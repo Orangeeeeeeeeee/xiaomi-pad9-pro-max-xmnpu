@@ -1,0 +1,444 @@
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-18 14:30 · 终稿）
+
+玄戒 O3 NPU（yingtian / 小米 Pad 9 Pro Max）的 xmnpu 内核 ELF 生成、汇编、加载执行、TMA/tile 向量内核、多 block 执行、图编译器与 FSR4 移植工具链。
+
+**当前状态（2026-12-18 14:30）**
+- **编译/执行底座**：自建 `.mida` ELF 可被 `libxnumd.so` 加载并在真机执行；基础内核 11/11、tile 18/18、多 block 17/17、图编译器 5 节点/64KB 图、xnnl 混排 19/19 均真机 PASS。
+- **已接入内核/原语**：stock conv raw（f16/i8、group 块对角、20 xparam、SDP per-tensor/per-OC+bias OC≤224/96）、stock Gather（K≤64）、Slice、dense CVT（f16/f32/i8/u8 + stock quant 8 节点）、elem（i8 逐点 + 独立 f32/f16 核）、phase（打包/解包/宽相位）以及 exactconv 自研精确内核（f16/f32/i8；p0/p3/p6/p9/p11/p13 与 CT2D；含 fp8 11 规格）。
+- **FSR4 4.0.2**：
+  - **i8 exact 严格链**（14/14 pass 0 mismatch）：真机 64x40 / 320x240 / 480x360 / 640x480 / **960x544**（27,369 节点、plan 22.0MB、arena 0.512GB、12 段、verify 88.3s）；**1920x1080 仅离线 compile-only**（128,698 节点、arena 116.5MB、arena 2.06GB、62 段、4,759 chunks、final_ref `d9e5a5d1054db4f9`，未真机）。详见 `notes/xmnpu-fsr402-full-chain.md` §10。
+  - **fp8_no_scale 严格链**：64x40 三配置真机 14/14 0 mismatch（857 节点、plan 374KB、inst 84–89ms + launch 14.8–15.1ms）；320x240 真机==本地严格链 0 mismatch（1941 IR/2241 plan 节点、447MB、inst 262.5ms + launch 113.4ms）。与 `fsr4_ref_fp8` 的差异起于 p0 1/307200（host 顺序累加 vs exact 成对累加，f32 舍入边界，已归因）。详见 `notes/xmnpu-fp8-model.md` §10。
+  - **fast 近似链 + 真实 GPU pre/post**：e2e vs 参考 PSNR 320x240 52.12dB、480x360 54.84dB、640x480 51.37dB（GPU pre 0.2–0.5ms、post 0.2–0.4ms；NPU launch 0.32–1.31s；端到端 wall 3–15s 主耗在 runner 计划加载/建图/IO）；temporal3 52.80–54.84dB（残差来自 f16 exact 1-ulp 经 recurrent 级联）。详见 `notes/xmnpu-fsr402-e2e-fast.md`。
+- **QA**：本地 `test_xmnpu_*` 26/26 PASS（~35s，`artifacts/xmnpu/qa/run_local_tests.py`）；真机冒烟 18 项 PASS（~2min）。SDK 根目录旧副本已清理，`artifacts` 扁平同步（不含 tmp）。
+- **未解/限制**：1080p 未真机（外推 6–10min/次，需 runner 常驻/权重常驻/少 in-file）；全量本地 interpret 1080p 需 38GB buffer 未跑；10-bit FP16 路线与 4.1.0/4.1.1 Full 未移植；dwConv raw 仅 f32 探针、f16 不可行；stride2/dilation/非方核仅靠相位拆解；scatter 未接入图编译器；runtime/内存复用与 4K/全帧仍受限。
+- 文档索引：`notes/xmnpu-toolchain-status.md` §16（终稿）、`notes/xmnpu-integration-qa.md`、各 `notes/xmnpu-*`；SDK 与工作区 `sdk/xmnpu/{tools,notes,src,artifacts}` 一致。
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `tools/xmnpu_elf.py` | `.mida` ELF 解析/构造（64/64 既有模块 round-trip 逐字节一致） |
+| `tools/xmnpu_asm.py` | 汇编器 DSL（`Asm`、`kernel_def`、`write_elf`、`copykernel_asm` 等） |
+| `tools/xmnpu_isa.py` / `xmnpu_decode.py` | ISA 字段表/反汇编/统计 |
+| `tools/xmnpu_kernels.py` | 基础内核库 11 个（copy/zero/fill/stride/f16/f32/memov/abs/not/branch），29/29 真机 PASS |
+| `tools/xmnpu_kernels_alu.py` | ALU 内核集（clampU8/reluU8/mulU8/subF32/negF32/reluF32/relu6F32/clampF32/relu6F16/subF16/i16Sub/pack*/absF16 等） |
+| `tools/xmnpu_kernels_alu3.py` | 可复用指令常量/配方（`--selftest`/`--verify`） |
+| `tools/xmnpu_kernels_tile.py` | tile 内核生成：patch stock `elf22_DemoAddKernel.elf` 模板 → 18 个 ELF（`demo_add_{f32,f16,u8}_{add,sub,mul,min,max,copy}.elf`） |
+| `tools/xmnpu_kernels_tile_test.py` | tile 单/多 block 真机自测（18/18 PASS） |
+| `tools/xmnpu_multiblock_test.py` | 多 block 配方与吞吐自测（17/17 PASS；P1={W,R,1}, P2={W,R,1,1}, P3={W,1,1,1}, dispatchDim[0]=R, bit22=0） |
+| `tools/xmnpu_graph_compiler.py` | 类 ONNX JSON IR → `xmnpu_kgraph_run --plan` 文本 + numpy 参考 fnv64；OPS/TILE_OPS 完整列表见 `--find`（含 conv/elem/phase/dense/quant/gather/copy2d/exactconv 等；03:10 时的“5+14”已过时） |
+| `tools/test_xmnpu_graph_tile.py` | 5 节点混合 dtype 图端到端真机测试（图编译器→plan→push→执行→fnv64 对拍） |
+| `tools/xmnpu_loader.py` | libxnumd loader 静态复刻（ELF 分发、参数打包规则） |
+| `tools/verify_kernels.py` | 真机逐字节验证脚本（`--no-build` 可复用二进制） |
+| `tools/xmnpu_kgraph_test.py` | 多内核 mida Graph 测试（13/13） |
+| `tools/kernel_abi.py` | 内核 ABI 辅助 |
+| `src/xmnpu_elf_run.cpp` | 单 ELF 内核运行器（`--arg ptr/u32/u64/va/tma/raw`、`--dispatch/--block/--grid/--shared/--in-file/--out-file/--selftest`） |
+| `src/xmnpu_kgraph_run.cpp` | 多内核图运行器（Kahn 拓扑/依赖保序；tile 节点 `arg=tma:NAME:FMT:GID[:WxR\|P1:P2:P3]`） |
+| `src/xnnl_fg4_mix.cpp` + `src/test_xnnl_mix.py` | 自研 ELF 节点与 xnnl 节点同一 subgraph 混排（19/19） |
+| `artifacts/kernels/` | 自建 ELF 样本（`asm_copyKernel.elf`、`asm_kernels.elf`、`asm_alu.elf` 等） |
+| `artifacts/tile/` | 18 个 tile ELF（`elfs/`）、自测结果（`results/selftest.json`、`validate_ops.json`）、`README.md` |
+| `artifacts/multiblock/` | 多 block 测试结果摘要（`results/multiblock_test.json`） |
+| `artifacts/kgraph/` | 早期图测试 plan（`plans/`） |
+| `artifacts/mix/` | xnnl 混排日志摘要（`logs/`） |
+| `tools/xmnpu_conv_ops.py` / `xmnpu_conv_raw.cpp` | stock convSplitHW raw ABI（20 xparam、wdst/SDP 布局、模板生成；`--check-tpl` 17/17） |
+| `tools/xmnpu_onnx_min.py` + `test_xmnpu_onnx_*.py` | ONNX 子集前端（Conv/QLinearConv/Gather/Slice/逐点 op；真机 19/19、12/12、9/9、8/8、8/8） |
+| `tools/xmnpu_gather_raw.cpp` / `xmnpu_gather_dump.cpp` | stock gather raw ABI（K≤64，8 参）与抓取工具 |
+| `tools/xmnpu_dense.py` / `xmnpu_kernels_dense.py` | 稠密 CVT 5 内核（f16/f32/s8/u8）+ `dense_*` 图节点（24/24） |
+| `tools/xmnpu_quant_stock_ops.py` / `xmnpu_dense_quant_stock.py` | stock `Quant_*_Gen` 9 参 ABI 与 host 参考；`artifacts/quantraw/quant.elf` |
+| `tools/xmnpu_fsr402_*.py` + `artifacts/fsr402_manifest/` | FSR4 4.0.2 14-pass manifest、10 gaps/staged_plan、stride2/CT2D 相位拆解与近似评估 |
+| `artifacts/kernels/dense_cvt.elf` | 稠密 CVT ELF（7720 B，md5 `e18e34fc862648ead53fb3a1a266a747`） |
+| `notes/` | 全部逆向/设计笔记（ELF、loader、ISA、VMEM/ALU、tile、多 block、图、混排、架构、状态） |
+
+| `tools/xmnpu_kernels_dense.py` / `xmnpu_dense.py` / `test_xmnpu_dense_cvt.py` | 5 个 512-lane 稠密转换内核（f16→f32、s8/u8→f32、f16）+ `dense_*` 图节点；24/24 真机 PASS |
+| `tools/xmnpu_kernels_elem.py` / `xmnpu_elem_ops.py` / `test_xmnpu_elem.py` | i8 逐点内核（relu/sub/add/affine/mul…）与独立 f32/f16 内核（打包 arg struct）；18/18 真机 PASS |
+| `tools/xmnpu_kernels_phase.py` / `xmnpu_phase.py` / `test_xmnpu_phase.py` | 相位交错/解包/宽相位内核（37/37 PASS）；CT2D/exact 链的基础 |
+| `tools/xmnpu_kernels_exactconv.py` / `xmnpu_exactconv_ops.py` / `test_xmnpu_exactconv.py` | 自研 exactconv（f16/f32/i8，p0/p3/p6/p9/p11/p13、CT2D；11 f16 规格含 fp8 p6、exactconv_fp8.elf）5/5+9 例真机 PASS |
+| `tools/xmnpu_fsr402_{p0,p36,ct2d,body,exact_e2e,exact_ct2d,full,fast,scale,review,e2e_demo}.py` | FSR4 4.0.2 i8 全 14 pass 各段/全链/e2e（从 exact 到 fast 近似）；见各 `test_xmnpu_fsr402_*.py` |
+| `tools/xmnpu_fp8_quant.py` / `xmnpu_kernels_fp8.py` / `xmnpu_fsr402_fp8_full.py` / `tools/fsr4/fsr4_ref_fp8.py` / `parse_hlsl_fp8.py` | FP8 E4M3FN 量化/解码内核与 fp8_no_scale 14-pass 严格链；`notes/xmnpu-fp8-model.md` |
+| `tools/fsr4/e2e_demo.py` / `e2e_fast_demo.py` / `prepost_gl.py` / `prepost_glsl/` | 真实 GPU pre/post（Mali pre 0.2–0.5ms/post 0.2–0.4ms）+ NPU 链 e2e；PNG/JSON 产物 |
+| `artifacts/xmnpu/{fsr402_full,fsr402_fast,fsr402_e2e,fsr402_e2e_fast,fp8,qa,fsr402_scale,...}` | 全链/fast/e2e/fp8/QA 的 JSON、日志、PNG（tmp 不入 SDK）；全量结果读 `results.json` 与 notes |
+
+## 快速工具用法（host 侧；真机命令需 adb root + 设备锁，见各笔记）
+
+以下命令在工作区根目录运行（系统 `python3` 无 numpy，统一 `tools/mlvenv/bin/python`；SDK 内单独使用按下方说明调整 `artifacts/` 前缀）。
+
+```bash
+# 生成 18 个 tile ELF（不依赖设备）
+tools/mlvenv/bin/python tools/xmnpu_kernels_tile.py build --out artifacts/xmnpu/tile/elfs
+# 反汇编/统计一个 .mida ELF
+tools/mlvenv/bin/python tools/xmnpu_decode.py --list artifacts/xmnpu/kernels/asm_kernels.elf
+# 图编译器：JSON IR → plan + expected（无需设备；另支持 --find/--emit-in-files/--emit-elf）
+tools/mlvenv/bin/python tools/xmnpu_graph_compiler.py ir.json --plan p.plan --expected e.json --print-plan
+# 全部本地 test_xmnpu_*（26 项，~35s；日志/结果 artifacts/xmnpu/qa/）
+tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py
+# 真机抽测 18 项（~2min，自动持 .devlock；只写 /data/local/tmp/fsr4_npu 与 /tmp）
+bash artifacts/xmnpu/qa/run_device_smoke.sh
+# 运行图（设备侧，脚本自动 push/持锁；设备目录 /data/local/tmp/fsr4_npu/xmnpu）
+tools/mlvenv/bin/python tools/test_xmnpu_graph_tile.py --serial 192.168.233.158:5555
+# tile / 多 block 真机自测
+tools/mlvenv/bin/python tools/xmnpu_kernels_tile_test.py --serial 192.168.233.158:5555 --bench
+tools/mlvenv/bin/python tools/xmnpu_multiblock_test.py --serial 192.168.233.158:5555 --bench --big
+```
+
+说明：脚本默认按工作区布局查找 `artifacts/...` 与 `../..`（相对路径）；在 SDK 内单独使用时把脚本里的
+`artifacts/xmnpu/...` 路径改为 `sdk/xmnpu/artifacts/...` 或在工作区根目录调用。
+真机运行约定：adb `192.168.233.158:5555`（root，`su -c`），所有 NPU 运行持 `/data/local/tmp/fsr4_npu/.devlock` 排他锁；
+绝不动系统分区。设备时钟：NPU 440 MHz、GPU top 238.74 MHz。
+
+## 真机验证摘要（fnv64 逐位 MATCH）
+
+- **5 节点混合 dtype 图**（tile_add_f32→tile_mul_f32→tile_max_f32、tile_add_u8、tile_copy_f16，len=16384）：graph-launch 1.406 ms；
+  y `2388f22cae212b83`、z `bd875969dcab2a43`、u `af5fa6c571f91d83`、v `41bb129b13ad5f83`。
+- **64 KB 大图**（pattern 16384 元素，5 节点图）：graph-launch 1.087–1.474 ms；
+  y `0a679c42d5850383`、z `47a707c0c2a14b83`、u `613bbeb8fe8d8383`、v `9914a9b8f3bd0383`。
+- **多 block 吞吐**（3-buffer 稳态）：2 MB 1.18 ms；8 MB ~1.54–1.65 ms ≈ 15.3 GB/s（单次 2.45 ms）；16 MB 3.59 ms；launch ~1 ms。
+- **tile 18/18 PASS**（512 lanes 逐元素）；**多 block 17/17 PASS**；**xnnl 混排 19/19 PASS**。
+
+## 关键结论（详见 `notes/`）
+
+- 分支 d44/d4c/d54 全为 PC 基址；d54 无条件；必须以 EXIT 结束。
+- 二元向量 `602/600`：`low=(srcB<<12)|(mode<<8)|srcA`；f32/f16 ADD `b4=01`、MUL `00`、MIN `02`、MAX `03`；
+  u8 SUB `602/1a`（mod 256）、u8 mul `602/0e`；f32 SUB 用 `602/14`+翻符号位或 `b4=01`+low bit22（0x400000）。
+- RELU/CLAMP：`d20/01 sX=imm32` + `602/03`(MAX)/`602/02`(MIN)；RELU=max(x,0)、RELU6=min(max(x,0),6)。
+- 一元：`702/b4=0a` ABS、`702/b4=05` NOT；VMEM `0x800` load / `0x820` store；`d02/06` 读参数流；`d20/01` MOVI imm32。
+- TMA 描述符：64 B，word0=`fmt|3<<3|gid<<5|1<<26`，bit22=0；fmt 3=f32/2=f16/1=u8；共享内存窗口 0x20000；
+  描述符槽 `0x800+s` / `0x20800+s`；多 block 必须 P3[1]=1、dispatchDim[0]=R。
+- 自研 ELF 与 xnnl 节点可同 sub 混排（instantiate 前加节点；instantiate 后添加会静默不执行）。
+- 未解：conv/dwconv、量化 CVT/ROUND、gather/scatter 未实现；d00 标量、600 f32 SUB 原生、f16 SUB、mode=2、
+  602 b4=04–09/33/34、512 b3=0x13、slot≥6、W>512、f16/u8 NaN/Inf 未解/未测；runner 未接零拷贝（copyin 性能）。
+
+## 2026-12-17 17:45 增补（kc-param-kernels / kc-isa3-quant / kc-cvt-full + CVT 图接入）
+
+- 新增工具（已同步 `sdk/xmnpu/tools/`）：`xmnpu_kernels_param.py`（运行期标量，7/7 PASS：fmaF32、scaleF32U64、clampFmaF32 等）、`xmnpu_kernels_alu3.py`、`xmnpu_quant_ops.py`、`xmnpu_cvt_ops.py`、`xmnpu_kernels_cvt.py`（8 个 CVT 内核 → `artifacts/xmnpu/kernels/asm_cvt.elf`，7280 B md5 66be78d872b464f3ef6cbd03ed146855）。
+- 新增笔记：`xmnpu-param-abi.md`、`xmnpu-isa-quant.md`、`xmnpu-cvt-f16.md`、`xmnpu-conv-feasibility.md`；`xmnpu-graph-compiler.md` 追加 param/quant/CVT。
+- 图编译器 `OPS` 扩到 **24 个**（+ fma_f32/scale_f32/clamp_fma_f32、f32_to_s32/s32_to_f32/f32_to_u32/u32_to_f32、quant_u8/quant_i8/clamp_s32、cvt_f32_f16/f16_f32/f32_s32/s32_f32/f32_u32/u32_f32/s8_f32/u8_f32）；`TILE_OPS` 21 个。
+- 真机验证：3 节点 param 图（fma/scale/clamp，1.058 ms）与解释器一致；6 节点 quant 图（1.068 ms）前 52B 逐字节一致；**10 节点 CVT/quant 图（1.135 ms）输出 y1..y8 前 64B 逐字节一致**（f32→f16→f32、f32→s32→f32、f32→u32→f32、quant_u8→u8→f32、quant_i8→s8→f32）。
+- 语义更正：`754/0c`（f32→u32）真机为完整 u32 饱和（65536→0x10000、1e30→0xffffffff、负→0），非 16-bit 回绕；`756/0c` 为 RNE s32；`758/02` f16→f32；`744/0c` f32→f16 RNE（溢出→Inf，写低16位保留高16位）。
+- 新发现的坑：(1) `recipe_clamp_f32` 的根因是向量 ALU/CVT 写 vreg 后到 VMEM store 之间需 ≥2 条同步间隔（`SY,NOP,SY` 或 `SY,SY`）；(2) 饱和常量用整数位型（`movi_v(1,0x7f)` / `movi_v(2,0xffffff80)`）而非 f32 位型；(3) 运行期标量只余 `s6/s7` 槽（硬件在首条指令前按 `.k_arg` word slot 预载 s0..s7，u64 占 2 槽；s6 默认被循环步长占用需转存）。
+- 卷积评估结论（`notes/xmnpu-conv-feasibility.md`，静态）：stock `convSplitHW` 无向量 ALU，是 5×TMA 结构体 + 15×u32 标量的固定功能内核（20 参数、5×u64+15×u32、dsmem=128），权重/SDP 重排仍不透明；自研 tile 软件卷积缺 FMA/gather/im2col/跨 lane 归约且无 i8 widen 优势，仅作兜底研究（满利用率粗估 ~0.5–0.8 TMAC/s）。
+
+## 2026-12-17 19:28 增补（kc-conv-raw：stock convSplitHW 接入图编译器 + ONNX Conv）
+
+- 新工具（已同步 `sdk/xmnpu/tools/`）：`xmnpu_conv_ops.py`（20 参数 stock conv 打包/SDP/plan 生成，`--selftest-tpl` 17/17）、
+  `xmnpu_conv_raw.cpp` + `conv_dump_shim.c` + `parse_conv_dump.py` + `conv_dump_to_tpl.py` + `conv_matrix.sh`
+  （真机直调 stock convSplitHW，xnnl golden 逐位 EXACT；`notes/xmnpu-conv-raw.md`）、
+  `test_xmnpu_conv_graph.py`（12/12 PASS：f16 8 例含链/混排，i8 4 例含 per-tensor/per-channel/OC32/链）、`test_xmnpu_onnx_conv.py`（4/4 PASS）。
+- 图编译器：`xmnpu_graph_compiler.py` 支持 `conv=1` f16 节点（`H,W,C,KH,KW,OC,stride_pad,stride,dilation,group` + `w_hex`，
+  自动打包 stock 权重 `[KH][KW][OC][C]` / `K'=KH*align32(KW*C)` 与 SDP，生成 5×va5+15×u32 plan）；
+  `interpret` 的 conv 参考实现通过独立 NumPy 参考验证。
+- ONNX 前端：`xmnpu_onnx_min.py` 新增 f16 Conv（1x1/3x3，pads/strides/dilations/group=1，bias 自动扩 `tile_add_f16`）、
+  f16 Add/Sub/Mul/Min/Max/Relu/Identity；`--emit-in-files` 导出全部 hex buffer。真机三方比对（NumPy NCHW /
+  host interpret / 设备）4/4 bit-exact：conv_k3_p1、conv_bias_relu、conv_chain_relu_conv（Conv→Relu→Conv）、conv_1x1_add_const。
+- 重要坑：f16 stock conv 输入通道 **C 需为 16 的倍数**（C=8、OC=16 时第二层输出通道错位）；f16 权重线性内存布局确认为
+  `[KH][KW][OC][IC]`；`in_hex` 按 ONNX NCHW 输入，中间张量用 meta `[N,H,W,C]`。
+- 设备目录 `/data/local/tmp/fsr4_npu/xmnpu/onnxconv/`；持有 `.devlock` 锁运行。
+
+## 2026-12-17 19:45 增补（ONNX QLinearConv 接入 + i8 OC 约束）
+
+- ONNX 前端新增 `QLinearConv`（int8 对称量化，x_zp=w_zp=y_zp=0）：支持 w_scale 标量（per-tensor）与
+  `w_scale[OC]` 向量（per-channel，OC≤32，192B SDP），xs=x_scale*w_scale、cs=1/y_scale、权重 `[OC,C,KH,KW]`→NHWC、
+  输入 NCHW int8→NHWC；不支持 bias/非对称 zp/stride·dilation≠1/group≠1/非对称 pad。
+- 真机测试 `tools/test_xmnpu_onnx_qconv.py` **4/4 PASS**（qconv_pt OC16 3x3、qconv_pc OC8 per-channel、
+  qconv_oc32_pc OC32 per-channel、qconv_chain 两层）。`test_xmnpu_conv_graph.py` 回归 12/12 PASS，`test_xmnpu_onnx_conv.py` 4/4 PASS。
+- **i8 卷积 OC 约束（实测）**：stock `convSplitHW` i8 路径要求 **OC=8 或 OC%16==0**；
+  OC=4/6/12/18/20/24/40/56/72 FAIL，OC=8/16/32/48/64 PASS（per-tensor 与 per-channel 同规则）。
+  前端/图编译器/interpret 已加拒绝检查；根因（kernel OC 分块或 wdst padding）待用 xnnl golden 探明。
+- 运行：`tools/mlvenv/bin/python tools/test_xmnpu_onnx_qconv.py [--local-only] [--only NAME]`。
+- 笔记：`notes/xmnpu-conv-raw.md` §OC 约束、`notes/xmnpu-onnx-frontend.md` §7。
+
+## 2026-12-17 21:46 增补（f16 布局更正、group/depthwise、i8 C 约束、图编译器 conv 基准）
+
+- **f16 权重布局更正**：stock `convSplitHW` 按 16 通道块 `[C/16][KH][KW][OC][16]` 读取 f16 权重
+  （逻辑 `w[oc][kh][kw][ic]`；C=16 等价于 `[KH][KW][OC][C]`，C≥32 时不 transpose 会错位）。
+  已修 `xmnpu_graph_compiler._conv_pack_weights` 与 ONNX 前端；C=32/48/64 真机 PASS。
+  约束：f16 要求 `C%16==0` 且（`OC%16==0` 或 `OC∈{1,2,4,8}`）；非方核拒绝。
+- **group/depthwise Conv**：ONNX 前端 `conv_weight_group` 将 group>1 权重块对角展开为
+  C_out×C_in 稠密权重 + 输出通道分组重排；真机 `test_xmnpu_onnx_groupconv.py` **8/8 PASS**
+  （group=2/4、depthwise C=16/32、3x3/1x1、bias）。
+- **i8 QLinearConv C/核约束**：除 OC=8 或 OC%16==0 外，3x3 时要求 `C∈{16,32}` 或
+  `C=8 且 OC%16==0`（C=4/12/20/24/40/48/64 FAIL；C=8+OC=8 FAIL）；1x1 任意 C 通过
+  （4/8/24/48/64/128）；5x5 C=8 OC16 PASS；非方核拒绝。校验统一在
+  `xmnpu_graph_compiler._conv_shape_check`（被 ONNX 前端/编译器/interpret 调用）。
+- 真机回归（21:41–21:42）：`test_xmnpu_onnx_conv.py` **9/9**（+conv_3x3_c64_oc16）、
+  `test_xmnpu_onnx_qconv.py` **5/5**（+qconv_1x1_c24）、`test_xmnpu_onnx_groupconv.py` 8/8、
+  `test_xmnpu_conv_graph.py` 12/12。
+- **图编译器 conv 基准**（`xmnpu_kgraph_run --iters 30` 设备真机 avg，f16 3x3 pad1，5 次取整）：
+  单层 64×64 C16→16 = **0.933 ms**；128×128 = **1.147 ms**；256×256 = **1.749 ms**；
+  两层链 64×64 = **1.051 ms**。
+- 笔记：`notes/xmnpu-conv-raw.md` §7.8/§图编译器集成、`notes/xmnpu-onnx-frontend.md` §6/§7、`notes/xmnpu-toolchain-status.md`。
+
+## 2026-12-17 21:50 增补（dwConvGeneral raw ABI 与真机直调）
+
+- 新增 `tools/xmnpu_dwconv_raw.py` 与 `notes/xmnpu-dwconv-raw.md`：dwConvGeneral 19 参（4×u64+15×u32）ABI 探明，真机 raw kernel node 直接调用成功（f32，16×16 C16 3x3 pad1 与 NumPy maxdiff 7.2e-7）。
+- 向量限制：dispatch=(b0,b1,b2) 写像素 b0*32+b1，y>0 行驱动尚未解出；f16 无 `0x600` 运算路径不可行；dwConvOptiK1x1C128/C256/Stride2 29 参（含 4×64B TMA 描述符）raw f32 不写 out，TMA-LS 结构未通。
+- 新 ISA 发现：`VMEM.LD/ST b4=00` 且 b1=09 时为 vreg 对 64 位地址的 gather/scatter（v5:v6 等），b1=08 为标量 sreg 地址；OP40/44/51 语义待续。
+- 后续方向（笔记 §7）：反汇编 d00 系统寄存器 0x0140..0x0220、host 按 y 预偏移、blockIdx.z/thread 维、TMA-LS 64B 结构。
+
+## 2026-12-17 21:55 增补（i8 group QLinearConv 真机验证）
+
+- `test_xmnpu_onnx_qconv.py` 扩到 **10/10 PASS**：新增 5 例 i8 group（group=2 C16/OC16；group=2 C32/OC16；group=4 C32/OC32；depthwise group=C=16 per-channel；group=2 1x1 C24/OC16），真机 bit-exact。
+- 块对角展开后按稠密 C 走 `_conv_shape_check`；FSR4 p7/p8 的 C=64/OC=32/group=4 无法稠密展开，需拆 4×(C16→OC8)+Slice/Concat。
+- FSR4 4.0.2 移植差距评估：`notes/xmnpu-fsr402-port.md`（stock conv 覆盖 1x1/3x3 i8；剩余缺口 stride2 conv、ConvTranspose2x2、C=64 partial conv 拆分、i8 residual/Concat）。
+
+## 2026-12-17 22:10 增补（stock Gather raw ABI 解锁）
+
+- 新笔记 `notes/xmnpu-gather-raw.md`：stock `gather*TmaSt` 节点 11 参数/几何完整 ABI（outer=prod(dims[:axis])、inner=prod(dims[axis+1:])，dispatch/grid={1,1,outer}，thdblk={32,K,1}，p0=64B TMA 输出描述符，fmt i8/u8=1、f16=2）。
+- `xmnpu_elf_run` 直调 `elf30_gatherFloat.elf::gatherInt8TmaSt` 真机两用例逐字节一致：`[8,32]` axis0 K5（160B md5 `e7862b1da5d8833cfbe16a6a60a97b53`）、axis1 K5 outer=8（40B md5 `b45cc4925d716c809a5fb93221e7cc36`）。
+- 解锁 Slice/Concat/stride2 子采样/conv 4 相位抽取的数据搬移：待接入图编译器 Gather op、ONNX 前端与抓 `scatternd*` ABI。
+
+## 2026-12-17 22:17 增补（Gather 接入图编译器，真机 8/8 PASS）
+
+- `xmnpu_graph_compiler.py` 新增 `gather` op（stock `elf30_gatherFloat.elf::gatherInt8TmaSt/gatherUint8TmaSt/gatherHalfTmaSt`；IR 支持 `dims`+`axis`+`K`+`idx_hex`，或 `outer/D/inner/K`；interpret 同步）。
+- `tools/test_xmnpu_gather_graph.py` 真机 8/8 PASS：i8 axis0/axis1、f16 rank3、u8 rank3、i8 Concat 交错、i8 stride2 行抽样、i8 channel Slice C=16、`tile_add_f16 → gather` 2 节点链；详见 `notes/xmnpu-gather-raw.md` §5。
+
+## 2026-12-17 22:28 增补（ONNX 前端 Gather，真机 12/12 PASS）
+
+- `xmnpu_onnx_min.py` 新增 ONNX `Gather`：data dtype 仅 f16/i8；indices 为 1-D 常量 int32/int64 初始值（越界/负值拒绝）；axis 默认 0、支持负轴；NHWC 生产者（Conv/QLinearConv `meta.nhwc=True`）按 ONNX NCHW 轴→物理 NHWC 轴 `{0:0,1:3,2:1,3:2}` 映射，runtime NCHW 输入（`nhwc=False`）轴不变；输出 `meta={dt,n,dims:odims(物理序),nhwc,buf}`；`__init__` 对 dtype 6/7 同时保留 `vals` 与 `val`。
+- `tools/test_xmnpu_onnx_gather.py` 真机 12/12 PASS：7 例 runtime NCHW 输入（f16/i8，axis1/2/3、K=1/16、int32/int64 索引）+ 4 例 `Conv(f16 3x3 pad1 16→16)→Gather`（axis1/2/3、全通道）+ 1 例 `Conv(C=32 3x3)→Gather(0..15)→Conv(1x1 C=16)` 链，host interpret==独立 numpy 参考且设备输出逐字节一致。
+- 现状：`Conv→Gather` 可产出 NHWC f16 连续张量供后续 Conv（C=16）；u8 data、动态 indices、Slice/Concat/Reshape/Transpose 前端尚未接入；输出交错仍需 scatter/自研写回。详见 `notes/xmnpu-gather-raw.md` §6、`notes/xmnpu-onnx-frontend.md` §8。
+
+
+## 2026-12-17 22:46 增补（ONNX 前端 Slice，真机 8/8 PASS）
+
+- `tools/xmnpu_onnx_min.py` 新增 ONNX `Slice`（f16/i8 data；starts/ends/axes/steps 为 1-D 常量 int32/int64 初始化器；支持负轴/负步长/多轴；NHWC-flagged rank-4 张量按 NCHW 轴→物理 NHWC 映射）。实现为逐轴 `gather` 图原语节点链，恒等切片退化为 `copy`。
+- 测试 `tools/test_xmnpu_onnx_slice.py`：host 8/8、真机 8/8 PASS（通道/空间 step/int32/i8 反向/多轴/Conv→Slice→Conv 链/恒等）。
+- 说明见 `notes/xmnpu-onnx-frontend.md` §9。
+
+## 2026-12-17 23:30 增补（FSR4 4.0.2 stride2/CT2D 相位拆解与 stock 能力结论）
+
+- 新笔记 `notes/xmnpu-stride2-ct2d-design.md` + `tools/xmnpu_fsr402_{stride2,p0_probe,ct2d_interleave_probe}.py`。
+- 离线拆解验证（npz 64×40）：p0 4×1x1 f32 相位和+量化 == pass00（0/10240）；p3/p6 int32 相位和 == 整卷积（0/5120、0/2560）；p9/p11/p13 交错 == transpose int32/bit-exact（0/5120、0/10240、0/20480）。
+- 能力结论：stock convSplitHW 无 stride/dilation/group/非方核字段；TMA 64B 无任意 stride → 不能 stride2/im2col/交错写回；唯一任意索引原语是 stock gather（真机 K≤64 可用，K=128 rc=8；处理全分辨率 CT2D W2=240/480/960 需自研/分块）。
+- CT2D 方案：单 conv OC=4*cout + 单 gather 交错（W2≤32 时），64×40 的 p9/p11/p13 真机 exact；全分辨率需自研写回。
+- p0 端到端真机：7 gather + 4 f16 1x1 conv + tile_add + host quant → 129/10240 mismatch maxerr=1（离线 f16 仿真一致）；bit-exact 需自研 f32 累加内核；p3/p6 精确 int32 与 p9/p11 skip/分组量化依赖 kc-asm 稠密 cvt/quant 或融合内核（依赖已在 notes 标注）。
+
+## 2026-12-18 00:27 增补（MVS 探针：SDP 全解、gather K 上限、MVS bench）
+
+- 新笔记 `notes/xmnpu-mvs-probe.md` + `tools/xmnpu_fsr402_{sdp_probe,gather_kprobe,mvs_probe}.py`；`notes/xmnpu-stride2-ct2d-design.md` §9 更新。
+- **SDP（s4）字段级**：头 64B `[xs,xb,ewS,ewB,actS,cs,cb,0×9]`；per-OC 数组 32 通道 chunk/槽宽 32 float；公式 `d=acc*xs+xb; q=d*cs+cb; y=clamp(RNE(q),-128,127)`；p17/p18∈1..8 选择标量/数组组合；header[2..4] 无效（无 act/residual）；仅 i8→i8 生效，f16 忽略 SDP、混合 dtype 不支持；s4 TMA box ≤256 floats。
+- **gather K 硬上限 64**（K=65/66/96/128 FAIL）；全分辨率 CT2D 需按 W2 分 32 像素块多次 gather（1920 宽末块真机 exact）；TMA 无零 stride 广播；MVS 自研 conv 吞吐粗估 5–30ms（TMA 持续 ~10–11 GB/s，512-lane block ~0.21–0.23µs）。
+- p0 近似误差 129/10240 maxerr=1 LSB 来自 f16 相位输出舍入；bit-exact 需自研 f32 累加。
+
+## 2026-12-18 00:48 增补（SDP 完整布局/模式接入 + QLinearConv 扩展，真机 19/19 PASS）
+
+- `tools/xmnpu_conv_ops.py`：`sdp_plan/make_sdp` 通用 SDP（64B 头 + 32-chunk × 32-float 槽、
+  `off=16+(g*n_active+a)*32`、p17/p18 1..8 模式、s4 box ≤256 floats 超限 ValueError）；
+  旧 per-tensor/per-channel OC≤32 字节保持兼容；`--check-tpl` 17/17。
+- `tools/xmnpu_graph_compiler.py`：conv 节点支持 `xs,xb,cs,cb,p17,p18`，自动 sdp_plan/上限校验，
+  `_conv_ref` 语义 `d=acc*xs+xb; q=d*cs+cb; clamp(RNE(q),-128,127)`。
+- `tools/xmnpu_onnx_min.py`：QLinearConv 解除 per-channel OC>32 限制，支持 int32 bias input[8]
+  折叠（`xs=x_scale*w_scale, xb=bias, cs=1/y_scale, cb=0`；注意 SDP 里 xb 在真实域）。
+- `tools/test_xmnpu_onnx_qconv.py` 真机 **19/19 PASS**：OC64/128/224 per-channel、bias p17=5/6/7/8、
+  group2+bias；`test_xmnpu_onnx_conv.py` 9/9、`conv_graph` 12/12、`groupconv` 8/8 回归通过；
+  SDP 上限测试：OC96 p17=8 n=208 编译通过、OC128 p17=8 n=272 明确报错。
+- 限制：p17=7 单数组 OC≤224；p17=8 双数组 OC≤96；更大 per-channel+bias 需拆 conv；
+  f16 SDP 忽略、i8↔f16 混合不支持。详见 `notes/xmnpu-conv-raw.md` 文末 task-4 节。
+
+## 2026-12-18 01:40 增补（FSR4 4.0.2 近似路线离线量化 + pass manifest）
+
+- `tools/xmnpu_fsr402_manifest.py`（14 pass 全清单 → `artifacts/fsr402_manifest/fsr402_manifest.json`，含 gaps/staged_plan，权重校验通过，对 fsr4_ref 64x40 与 320x240 全 14 pass bit-exact）；`tools/xmnpu_fsr402_approx.py`（离线近似评估 → `artifacts/fsr402_approx/approx_results.json`）；笔记 `notes/xmnpu-fsr402-approx.md`。
+- 误差结论（stock f16 相位 conv + f16/f32 求和 + RNE 量化近似 vs exact）：孤立 pass primary i8 1.2–1.7% 值不同（max 1 LSB，p0 1.25%/1.42%、p3 1.74%/1.67%、p6 1.21%/1.43%、p9 0.61%/0.55%、p11 0.47%/0.47%）；p0 近似主导；整链 final PSNR≈47.6/49.5 dB、99% 值不同、maxabs 1.28/1.68（f32 求和理想模型可达 61–122 dB，但需精确 f32/int32 内核）。错误路线（每相位先 i8 量化再求和）42–44% mismatch、max 21 LSB，不可用。→ 要 bit-exact/高质量需自研精确内核；stock 路线仅适合可接受 ~48–49 dB 的演示。
+- 10 gaps：dense cvt i8↔f16、dense quant f16→i8、f16 epilogue、i8 relu/clamp、residual add epilogue、grouped partial conv concat、grouped output quant、stride2 exact、ct2d int32 interleave、interleave gather。
+
+## 2026-12-18 03:05 增补（Round 7：稠密 CVT 内核 + stock Quant 图节点）
+
+- **稠密 CVT（kc-asm）**：`tools/xmnpu_kernels_dense.py` 5 个 512-lane tile 内核
+  （f16→f32、s8/u8→f32、s8/u8→f16）→ `artifacts/xmnpu/kernels/dense_cvt.elf`（7720 B，
+  md5 `e18e34fc862648ead53fb3a1a266a747`）；`tools/xmnpu_dense.py`（`DENSE_CVT_OPS` + `dense_ref`）。
+  结论：TMA 不按 fmt 自动 widen/narrow；lane 排布由窗口 dtype 码决定；convert 用等宽窗口 +
+  `758` 系 CVT + `602/14`/`602/33` 按输出宽度重算偏移，store 前必须专用 `SYNC_TMA`/`SYNC7`/`SYNC3`。
+  `f32→s8` 算术链真机 512/512 对，但 1B dense store 仍稀疏 → 该场景走 stock quant。详见 `notes/xmnpu-dense-cvt.md`。
+- **stock Quant_*_Gen（kc-conv）**：抓 `Quant_In__half_Scale__half_Outint8_t_Gen` 等 16 个内核 →
+  `artifacts/xmnpu/quantraw/quant.elf`、`tools/xmnpu_quant_stock_ops.py`；图编译器新增 8 个
+  `stock_quant_<in>_<out>` 节点（`kind=length`，9 参，P1={W,R,1} P2={W,R,1,1} P3={W,1,1,1}，
+  rpb=min(R,8)、block=32、dispatch=ceil(R/rpb)、shared=0x20000、interleave=1、traversal=2；
+  自动生成 `y__scale`/`y__zp` hex 缓冲）。`tools/test_xmnpu_quant_stock.py`（49 例）与
+  `tools/test_xmnpu_dense_cvt.py` 真机 **24/24 PASS**；回归 conv_graph 12/12、gather_graph 8/8、
+  onnx_gather 12/12、onnx_qconv 19/19、onnx_conv 9/9、groupconv 8/8 全 PASS。详见 `notes/xmnpu-quantraw.md`。
+- 限制：stock_quant 节点 W≤1024 且 `W*R == len`（无 padding）；f16 输入勿含 ±inf（设备饱和 ↔ numpy int64 cast 差）。
+- **FSR4 4.0.2 进度**：`notes/xmnpu-fsr402-approx.md` + `tools/xmnpu_fsr402_manifest.py`（10 gaps / staged_plan
+  stage0–4，stage1 = pass0 最小端到端）；task-7（kc-conv：p0 e2e 全设备图）与 task-8（kc-asm：自研
+  deinterleave/interleave 相位内核，解 W>64/full-width 与 CT2D 写回）进行中。
+
+## 2026-12-18 03:08 增补（stock dense quant 内核 ABI + 49 用例真机 PASS）
+
+- 新笔记 `notes/xmnpu-quantraw.md`，代码 `tools/xmnpu_quant_stock_ops.py`（实现）、`tools/xmnpu_dense_quant_stock.py`（兼容入口）、`tools/test_xmnpu_quant_stock.py`（49 用例真机自测），数据 `artifacts/quantraw/{quant.elf,plan_64x40.xkg,out_64x40_i8.bin,results.json}`；探针源码 `src/xnnl_quant_probe.cpp`。
+- `quant.elf` = elf43 `quant_kernel.mida`（sha256 `7277158824abe5f1d9ebdf4fa25d6402e0fffc54156ef2425edd95c59707f9ac`），16 个 `Quant_In{f16,f32}_Scale{f16,f32}_Out{i8,u8,i16,u16}_Gen`。9 参：p0/p1 为 64B inline TMA struct（xparam type=1, size=64；out gid2 fmt1/2、in gid1 fmt2/3），p2=0，p3=rpb，p4=W，p5=0，p6=R，p7 scale VA，p8 zp VA。
+- 几何：`block=32` 必需、`rpb=min(R,8)`、`dispatch=ceil(R/rpb)`；`shared=0x20000`；TMA P1={W,R,1}、P2={W,R,1,1}、P3={W,1,1,1}、TMA word0 bit22 必须 0。
+- 公式（真机验证）：f16/f32 标量 scale 先按 scale_dtype 缩窄→转 f32→`inv=1/scale`→`v=float32(x)*inv`→RNE (`np.rint`)→`+zp`→clamp 输出 dtype。仅 per-tensor（取标量首元素）；per-channel 需拆分调用。
+- 真机 49/49 PASS（W=64/R=40、128×72、320×240、960×540、W=8192/R=1、W=1/R=8192、全 16 dtype 组合×2 组 scale/zp、RNE tie、饱和；有限值输入）。耗时 ~1.0–1.6 ms/次（含 launch）。
+- 无 stock i8→f16/f32 稠密内核（elf43/elf04 仅 fp 输入→int 输出；elf23 DequantQuant 输出 int16 且输入 fp）；i8→f16 需 identity `convSplitHW`、自研 tile 或 kc-asm dense cvt。
+- kc-asm 已将 `stock_quant_{f16,f32}_{i8,u8,i16,u16}` 接入工作区图编译器（`STOCK_QUANT_OPS`；workspace graph_compiler/onnx 文件不在本次 sdk 同步内），`tools/test_xmnpu_dense_cvt.py` 真机 24/24 PASS。
+
+## 2026-12-18 03:47 增补（Round 7：FSR4 pass0 全设备 e2e + elem 仿射/激活内核）
+
+- **FSR4 pass0 全设备 e2e（kc-conv，task-7）**：`tools/xmnpu_fsr402_p0_e2e.py` + `tools/test_xmnpu_fsr402_p0.py`
+  （`--verify --shape both`，flock `.devlock` + su -c）。图：pad gather 7→16 → 2 row gather (+1) → 4 col gather
+  → 4×stock convSplitHW f16 1x1 pad0 C=16 OC=16 → tile_add_f16 树 → epilogue 两条路线：
+  f16epi（tile_add_f16 bias → stock_quant_f16_i8）与 primary（dense_f16_f32 → tile_add_f32 bias → stock_quant_f32_i8），
+  scale=0.012475206516683102 zp=0，bias 全在图内。真机结果：64x40（1 块，19 节点，DeviceSync 4.335ms）
+  y32 vs exact 129/10240=1.260% max1、y16 vs exact 1.523%（primary 预测 1.25%/1.42%）；320x240（6×40 行块，
+  114 节点，71.010ms）y32 vs exact 4344/307200=1.414% max1、y16 vs exact 1.567%。**新定位两条 stock 静默损坏**：
+  (1) stock gather dispatchDim z=outer，outer>65535 静默截断（须按 outer≤60000 行分块）；
+  (2) stock convSplitHW f16 1x1 当且仅当 `p5+p6>=0x80000`（512 KiB）静默损坏（p5=Hp*C*align16(Wp)*Bpp,
+  p6=OH*align512(OW*OC*Bpp)），须行分块使其严格小于（320x240→6×40 行）。详见 `notes/xmnpu-fsr402-p0-e2e.md`、
+  `artifacts/fsr402_p0e2e/`。
+- **i8 仿射/激活/残差/重定量（kc-elem，task-9）**：`tools/xmnpu_kernels_elem.py` 自研 512-lane dense f32
+  `ElemAffineF32Kernel_<hex>`/`ElemMulF32Kernel_<hex>`（y=min(max((a*ka+b*kb)+bias,lo),hi)，无 FMA），
+  `artifacts/kernels/elem.elf`（5 canonical 内核 8968 B，md5 `1b531a9c262023c8ed7d2da08d7ee6b0`）；
+  `tools/xmnpu_elem_ops.py`（独立 IR/plan 组装 + CPU interpret，不改图编译器）+ `tools/test_xmnpu_elem.py`
+  真机 **18/18 bit-exact PASS**（f32 内核 5、i8 ReLU/requant/残差加+bias/zp 9、per-channel 两半 4）。
+  图组合：i8 a,b → dense_s8_f32 → elem_affine_f32(ka=sa,kb=sb,bias=0,lo=0,hi=inf) → stock_quant_f32_i8(scale=1,zp=0)
+  = clip(RNE(a*sa+b*sb),-128,127) 逐位一致；per-channel 方案 = per-OC/两半 scale 折入 f32 向量 mvec（elem_mul_f32
+  y*mvec）+ stock_quant scale=1（C=16/32/64 已真机）。限制：常量编译期烘焙（每组合一个内核条目）；无 1B store。
+  详见 `notes/xmnpu-elem-kernels.md`。
+- 当前进行中：kc-asm task-8（deinterleave/interleave 相位 tile 内核 + 图编译器接入）；kc-conv task-10（p3/p6
+  特殊 pass e2e）；kc-elem task-11（elem 节点接入 xmnpu_graph_compiler.py）。
+
+## 2026-12-18 08:44 增补（设备 root 恢复：elem/phase/CT2D/p3p6 真机通过，精确相位卷积 exactconv 离线交付）
+
+- 设备 08:26 恢复唤醒与 KernelSU root（adb 192.168.233.158:5555，`su -c id` = uid=0 ksu）；真机测试统一持
+  `/data/local/tmp/fsr4_npu/.devlock` flock 串行。
+- **elem 真机**（kc-elem，task-11）：`test_xmnpu_elem.py --verify` 18/18 PASS（union elem.elf 12 内核 20336 B，
+  md5 `645b4d3d53ba104e3094721d601ada34`）；`test_xmnpu_elem_graph.py --verify` 7/7 PASS（canonical elem.elf
+  8968 B，md5 `1b531a9c262023c8ed7d2da08d7ee6b0`）。见 `notes/xmnpu-elem-kernels.md` §7。
+- **phase 内核**（kc-asm，task-8）：真机首测 `deint_4x64x16` 失败根因 = body 内多次 `602/33` 重生成 ramp 仅首次生效
+  （后续不重写 v0），修复为开头一次 `602/33` + `602/31` 自复制保存 v12 后再模式化生成；修复后该例 PASS（8192 B），
+  全量 37 例真机验证进行中。见 `notes/xmnpu-phase-kernels.md`。
+- **p3/p6 真机**（kc-conv，task-10）：`test_xmnpu_fsr402_p36.py --verify --shape both` 4 case rc=0；device vs
+  local/primary/exact 均 max 1 LSB：64x40 p3 0.078%/87(1.70%)、p6 0.039%/32(1.25%)；320x240 p3 0.093%/1.667%、
+  p6 0.066%/1.432%；结果 `artifacts/xmnpu/fsr402_p36e2e/results.json`。见 `notes/xmnpu-fsr402-p36-e2e.md` §6。
+- **CT2D p9/p11/p13 真机**（kc-conv，task-12）：先 gather 切 body 列（K=Wc≤32）→ 块内 dense_s8_f16 → 块内 conv
+  → 单 gather 交错，解 p5+p6 超限与 co 差分；修 ELFS 需带 `demo_add_f16_mul.elf`/`demo_add_f16_add.elf`。结果：
+  64x40 p9 vs host 1/5120 (0.02%)、p11 1/10240 (0.01%)；320x240 p9 29/153600 (0.019%)、p11 68/307200 (0.022%)；
+  p13 vs host 1.21–1.34%（≤2 ULP），vs primary 7.6–9.0%。见 `notes/xmnpu-fsr402-ct2d-e2e.md` §6/§7。
+- **精确相位卷积内核 exactconv**（kc-asm，task-14，离线）：`tools/xmnpu_exactconv_ops.py` /
+  `tools/xmnpu_kernels_exactconv.py` / `tools/test_xmnpu_exactconv.py` / `notes/xmnpu-exact-conv.md` /
+  `artifacts/xmnpu/kernels/exactconv.elf`（44080 B，md5 `fe035d2cca3c4529c2c354b78d89751e`）；6 内核
+  p0/p3/p6a/p6b/min/p0_f16out，指令级仿真 57 组合 0 mismatch、真实 pass 64x40/320x240 p0/p3/p6 与 f32sum
+  0 mismatch；真机验证待执行（notes §7 首测 min P1 再 p0/p3/p6）。task-15 进行中：exactconv 接入图编译器 +
+  p0/p3/p6 精确路线离线 e2e。
+- 新增任务：task-13（kc-elem，body ops 离线）、task-15（kc-asm，exact e2e）、task-16（kc-conv，dense_f32_f16 +
+  p13 精度收敛 + conv p5+p6 编译 guard）。
+
+## 2026-12-18 09:33 增补（真 exact 路线：p0/p3/p6 真机 12/12；p13 收敛；full-chain 集成启动）
+
+- **task-15 真 exact p0/p3/p6**（kc-asm）：exactconv i8/f16 权重模式 + 严格 epilogue 顺序，重建
+  `artifacts/xmnpu/kernels/exactconv.elf`（40496 B，md5 `f6595503b719600d4713179bad27e61b`）。
+  `tools/xmnpu_fsr402_exact_e2e.py` / `test_xmnpu_fsr402_exact_e2e.py` 离线 12/12、真机
+  `--verify --shape both --extra-seed` 12/12 **全 0 mismatch**（64x40/320x240 p0/p3/p6 vs fsr4_ref 真 exact）。
+  图编译器新增 `exactconv` 节点（`EXACT_OPS`/`_exact_spec`），坑：`EO.tma_arg_strings` 的 A/B/C 名需替换为
+  实际 buffer 名（否则 4KB 垃圾窗 → StreamSync=14）。见 `notes/xmnpu-fsr402-exact-e2e.md`、`notes/xmnpu-exact-conv.md`。
+  限制：p0 320x240 与 p3/p6 输入相位打包仍 host；每 pass 独立 e2e。
+- **task-16 dense_f32_f16 + p13 收敛**（kc-conv）：`xmnpu_kernels_dense.py` 新增
+  `DenseF32ToF16Kernel`（f32→744/0c RNE→f16），修正 602/33 语义（v0 按 dtype code 左移），
+  `dense_cvt.elf` 9200 B md5 `4856593d0e149a38ab519310b348a76a`，`test_xmnpu_dense_cvt.py --verify` **30/30 PASS**。
+  p13 epilogue 改 7 节点（conv→gather 交错→dense_f16_f32→elem_affine(cnb_scale)→dense_f32_f16→tile_add_f16(bias)）：
+  离线 graph vs primary 0 mismatch；真机 p13 vs primary 64x40 1.35%、320x240 1.22%（≤2 f16 ULP，残差来自
+  stock f16 相位 conv 1-ULP）。离线/真机 p9/p11 仍 ~0.01–0.02% 1-LSB。见 `notes/xmnpu-fsr402-ct2d-e2e.md` §9。
+- **conv memory guard**：`xmnpu_graph_compiler.py` 新增 `_conv_mem_check`（f16 p5+p6 ≥ 0x80000 报错提示分块），
+  `evaluate_shape` 自动列分块（max_col=32）；`test_xmnpu_conv_guard.py` 9/9。
+- **任务**：task-17（kc-fsr402-exact-ct2d p9/p11/p13 真 exact，kc-asm）、task-18（kc-body-device 8 body pass 真机，
+  kc-elem；64x40 全 PASS，320x240 p7/p8 ~14% mismatch 排查中）、task-19（kc-fsr402-exact-full 全 14-pass 真 exact 链
+  + 设备侧相位打包，kc-conv）。参考 `tools/xmnpu_fsr402_body_e2e.py`、`notes/xmnpu-fsr402-body-e2e.md`。
+
+## 2026-12-18 09:48 增补（body 8 pass 真机 16/16 bit-exact；320x240 根因修复）
+
+- **task-18 真机全通过**（kc-elem）：8 exact body pass 在 64x40 与 320x240 均 device vs fsr4_ref/golden/host **0 mismatch**：
+  - 64x40：p01 3.45ms/103 节点、p02 3.51/103、p04 3.86/137、p05 3.97/137、p07 5.83/241、p08 5.98/241、p10 3.81/137、p12 3.58/103。
+  - 320x240：p01/p02/p12 36.4–39.7ms/440 节点（4×30 行块，每块 76800B）；p04/p05/p10 24.3–25.4/274 节点（2×30 行块）；p07/p08 15.8/299 节点（单图，l1 split 后 241→299）。
+  - 320x240 根因：① stock convSplitHW f16 在 W%16==8 且 W>8 且 OC>64 时输出损坏（探针 W=40 OC=80..128 等；OC≤64/W=8/W%16==0 正常）→ FNB L1 expand `l1_split` 沿 OC 拆 ≤64 块，L2 直消费；② conv p5+p6≥0x80000 → CNB/FNB 行分块（手工 halo 零填充 + pad=0 + 残差中心行）。详见 `notes/xmnpu-fsr402-body-e2e.md` §7、`notes/xmnpu-fsr402-approx.md` §12。
+  - 工具：`tools/xmnpu_fsr402_body_e2e.py --verify --shape {64x40,320x240,both} --iters N`（push runner+ELF、flock、逐块 out-file 比对）；`test_xmnpu_fsr402_body.py` 增 320x240 分块本地测试。
+- 新增任务（lead）：task-20（kc-fsr402-verify：独立复核全链 + 480x360 离线扩展性/性能外推，kc-elem）。
+
+## 2026-12-18 10:19 增补（task-17：p9/p11/p13 真 exact CT2D 离线 18/18、真机 9/9）
+
+- **task-17 真 exact CT2D**（kc-asm）：`tools/xmnpu_fsr402_exact_ct2d.py`（图构造/本地 interpret/真机 `--verify`）、
+  `tools/test_xmnpu_fsr402_exact_ct2d.py`（`--local-only` / `--verify`）、`notes/xmnpu-fsr402-exact-ct2d.md`；
+  新 ELF `artifacts/xmnpu/kernels/exact_ct2d.elf`（15448 B，md5 `c0445ca9d530731596819339b962a742`，含
+  `ExactConv_s8_ws8_p1_c64_o128_f32Kernel`(p9)/`_c32_o64_`(p11)/`_c16_o32_`(p13) 三个 exact 内核）。
+- 路线：`q_fnb`/`q3` → exactconv phases=1 in=s8 w=s8 out=f32 OC=4*Cout（原始 i8 权重 f32 整数精确累加）→
+  gather f32 2x2 相位交错 → p9/p11 `elem_affine(acc*ct_scale+b3)` → skip(dense_s8_f32→*skip_scale→独立加) →
+  `elem_mul_f32(inv[oc])`（两半 s0/s1 乘法）→ `stock_quant_f32_i8(scale=1,zp=0)`；p13
+  `elem_affine(*ct_scale)` → `dense_f32_f16` → `tile_add_f16(bias)`。`ct_scale=f32(base_scale*f32(ws))`。
+- 验证：离线 18/18 PASS（64x40/320x240 seed0/seed1 p9/p11/p13 全 0 mismatch；chunked-cols 同 0）；真机 9/9 PASS
+  （64x40 seed0 fnv64 p9 `70b674084841d969`、p11 `3f821134a9c1a9c4`、p13 `c2e8670c422a5b89`；320x240 seed0
+  p9 `26c2a922ac9161fe`、p11 `4abfc3ead2f5cac0`、p13 `df2f33b7d7790e7f`；device==host==ref 0 mismatch；
+  320x240 行/列分块 chunks=2/6/20、nodes=317/328/560）。
+- 接口（供 task-19 full-chain）：`CT.build_pass_ir(pass_idx, x, skip, x_name=..., skip_name=...,
+  row_chunked=..., chunked_cols=..., max_col=32)`、`CT.combine_outputs(env,meta)`、`CT.reference_pass`；
+  `x_name`+`row_chunked=True` 暂不支持（先 xp{r0} 手工切片）。限制：320x240 设备侧相位打包仍待 task-19 方案；
+  seed1 320x240 设备未跑（本地已 0 mismatch）。
+
+## 2026-12-18 10:45 增补（task-19：FSR4 4.0.2 全 14 pass 单图 64x40 真机 14/14 0 mismatch）
+
+- **task-19 全链**（kc-conv）：`tools/xmnpu_fsr402_full.py`、`tools/test_xmnpu_fsr402_full.py`、
+  `notes/xmnpu-fsr402-full-chain.md`、`artifacts/xmnpu/fsr402_full/results.json`。
+  - 64x40 单图：1723 nodes、63 inputs（x + 权重等，plan 不嵌 hex，全部 `--in-file` 加载）、plan 995,827 B、
+    3,182 buffers 合计 47.91 MB、11 个 ELF 共 354,272 B。本地 `GC.interpret` 14/14 0 mismatch；真机
+    `xmnpu_kgraph_run`（flock）14/14 `mismatch=0` 且 `dev_vs_host=0`，final fnv64 `c2e8670c422a5b89`，耗时 2.1 s
+    （不含 push/pull/本地对拍）。逐 pass fnv 见 note §5.1。
+  - 320x240：per-pass 静态链本地 14/14 0 mismatch（final `df2f33b7d7790e7f`），p0/p3/p6 列分块
+    （step 16/16/16，末块 padding 裁列）+ body/CT2D 行分块；**设备单图受 GC/runner 无 concat/输出子区间写阻塞**（note §6），
+    已开 task-22（kc-fsr402-320p）实现该原语并打通。
+  - 480x360 p6 padding 边界：`test_p6_480x360` 0/172800 mismatch；`column_chunks` 统一支持 64x40/320x240/480x360。
+  - 部署边界：输入走文件（换帧只需替换 x.bin，无需重编译）；GPU/相机零拷贝需 runner 扩展 `--bind-va`/外部 VA（当前未做）。
+- **task-20 独立复核中**（kc-elem）：`tools/xmnpu_fsr402_review.py`、`tools/test_xmnpu_fsr402_scale.py`、
+  `artifacts/xmnpu/fsr402_scale/results_{64x40,320x240,480x360}.json`（480x360 本地 14-pass 0 mismatch，fnv64 `6086b5ead78cade0`；
+  480x360 真机代表 pass 进行中）；`notes` 待写。
+
+## 2026-12-18 12:52 增补（task-26：FSR 4.0.2 fp8_no_scale 参考与 O3 评估，kc-fp8-model）
+
+- 新增 `tools/fsr4/fsr4_ref_fp8.py`（14 pass NumPy 参考，E4M3FN RNE+饱和、全 scale=1.0、p0 f16/其余 fp8、
+  bias f32、p13 f16）、`tools/fsr4/parse_hlsl_fp8.py`（SDK fp8 HLSL 解析）、`tools/test_xmnpu_fsr4_fp8.py`
+  （8 组测试 ALL PASS 0.37s）、`tools/xmnpu_fsr402_fp8.py`（逐 pass O3 映射 + 量化模拟）、
+  `notes/xmnpu-fp8-model.md`；`tools/xmnpu_fp8_decode.py` 为 E4M3FN 编解码表。
+- 关键结论：fp8 模型 6 个 preset（balanced/drs/native/performance/quality/ultraperf，各 130088 B 且 md5 不同，
+  共用同一份 1904 行 passes shader）、无任何 per-tensor/per-channel scale；权重 122880/122880 可无损转 f16，
+  bias 1544 个中 1527 个不可 f16 精确；与 i8 balanced 同输入 64x40 输出 99.98% 不同（PSNR 15.12 dB）。
+- O3 严格移植阻断项：缺设备端 E4M3FN 激活量化内核（f32→E4M3FN RNE+饱和）；另有 f16 dense 3x3 图节点、
+  f16 exactconv 多规格、f16 CT2D 路线。省略 FP8 量化（f32/f16 激活）rmse 0.562、max_abs 10.26，不可接受；
+  bias 截 f16 rmse 0.532。64x40 strict full-chain 未落地（待 FP8 量化内核）。
+
+## 2026-12-18 13:55 增补（task-28：exact 全链泛化 480x360/640x480、GC arena、runner --split-nodes）
+
+- **exact 全链泛化**（kc-conv）：`tools/xmnpu_fsr402_exact_ct2d.py` `load_case` 通用 WxH + `artifacts/xmnpu/fsr402_scale/ref_<shape>_seed0.npz`，`tools/xmnpu_fsr402_full.py` 的 `build_full_ir_chunked`/`evaluate_local_full`/`verify_device` 参数化到任意 shape；480x360 与 640x480 单图 **真机 14/14 pass 0 mismatch**（`device_vs_host=0`）：
+  - 480x360: nodes=9553 inputs=479 aliases=2774 plan 逻辑 6,108,905→arena 7,189,912 B，buffers 2906.9→176.9 MB，本地 16.46s / 设备 25.2s，final `6086b5ead78cade0`。
+  - 640x480: nodes=15718 inputs=864 aliases=5701 plan 10,295,389→12,102,429 B，buffers 5195.3→299.2 MB，本地 31.2s / 设备 45.6s，final `1db8b9e6f479922f`。
+  - 64x40: buffers 48.78→8.28 MB（设备 1.9s）；320x240 单图: buffers 1277.5→83.6 MB（设备 10.6s），均 maintain 14/14 0 mismatch。
+  - `test_xmnpu_fsr402_full.py --verify --all` **ALL TESTS PASSED**（本地 9-shape geometry、480 p6 pad、64/320/320_full/480/640 本地 + 4 shape 真机）；`results.json` 写 64/320/320_full/480/640 与 arena 统计。
+- **GC `pack_arena`**（`tools/xmnpu_graph_compiler.py`）：只改写 plan，把非 pinned `init=out` 临时量按生命周期 best-fit 复用进 `__arena0`、只读 `init=zero` 去重进 `__zero0`，用 subbuf 别名 + strong reuse edges（旧 owner 所有 users→新 owner first；单条 last-user 边在 480 p04+ 出现覆盖错误，已修）；`va5:HEX:NAME` 需取 NAME 计引用。降幅 83–94%；离线 960x544 8.97GB→0.512GB、1920x1080 37.97GB→2.06GB（`arena_scale.json`，未真机验证）。
+- **runner `--split-nodes N` / `--no-inspect`**（`tools/npu/src/xmnpu_kgraph_run.cpp`）：`midaGraphInstantiate` 在 480x360 exact（10785 plan nodes）和 11k 节点 fast 图 SIGSEGV rc=139（非单纯内存不足）；plan 节点序按 N 切段，每段独立 instantiate→launch→sync→销毁，跨段依赖靠拓扑序+host 同步；`--no-inspect` 关闭大图诊断。当前 runner 171,072 B / md5 `2397e51c6ce0a74816c788c504407415`（task-22 版 169,520 B / `b599204f…`）；`verify_device` 对非 64/320 固定 `--split-nodes 3000 --no-inspect`。480=4 段、640=7 段。
+- 说明文档：`notes/xmnpu-fsr402-full-chain.md` §9、`notes/xmnpu-graph-compiler.md` 追加节；测试/日志在 `artifacts/xmnpu/fsr402_full/{results.json,local_480x360.json,local_640x480.json,arena_scale.json,test_verify_all.log,verify_all.log}`。
+- **未解限制**：960x544/1920x1080 仅离线构建+arena 估算，未加 `--shape` CLI、未真机、未 `GC.interpret` 全量对拍（1080 plan ~116.5MB/128k nodes、逻辑 buffer 38GB，本地解释内存需另议；设备 arena 后 2.06GB 可行）；`--split-nodes` 是规避 instantiate 崩溃的工程方案，分段 instantiate/host sync 开销未优化；kc-elem fast 480x360 旧失败同因，需同样改 runner 调用。
+
+
+## 2026-12-18 14:15 增补（task-32 集成 QA 与 SDK 清理 · kc-elem + lead）
+
+- **QA 报告**：`notes/xmnpu-integration-qa.md`（26 本地测试 26/26 PASS ~35s；真机冒烟 18 项 ~2min PASS；2 处测试过期断言修复；审计清单）。
+- **SDK 清理**（lead）：删除 `sdk/xmnpu/` 根 8 个 07:57 旧副本（xmnpu_graph_compiler.py 等），删除嵌套 `artifacts/xmnpu/` 与旧 tmp；工作区 `tools/`、`notes/`、`artifacts/xmnpu/`（排除 `tmp/`、`__pycache__/`）与 `artifacts/npu/` 已平铺同步进 SDK；补齐 `test_xmnpu_fp8_decode.py`、`xmnpu-fp8-analysis.md`、`fsr402_e2e`、`fsr402_e2e_fast`、`fsr402_exacte2e`、`fsr402_body_e2e`、`fsr402_scale`、`qa`、`npu/prepost` 等。SDK 体积 573M→274M（artifact tmp 与旧副本已剔除）。一致性：`diff -qr` 对 xmnpu_*/test_xmnpu_*/notes/xmnpu-* 与 artifacts（除 tmp）无差异。
+
+## 2026-12-18 14:23 增补（task-34：fp8_no_scale 严格链真机 64x40 三配置 14/14 0 mismatch · kc-asm）
+
+- 新增 f16 phases=2 conv 内核 `ExactConv_f16_wf16_p2_c32_o64_f32Kernel`/`_b2_`（B row 8192B，A/C 2048B，R=8；sim==ref 0 diff）；新 ELF `artifacts/xmnpu/fp8/exactconv_fp8.elf`（63,640B，md5 `1cfd198a4475933da420090475b7e959`，11 个 f16 规格）；既有 `exactconv.elf` 未动（40,496B md5 `f6595503b719600d4713179bad27e61b`）。
+- **64x40 真机**：balanced seed0/seed1、quality seed0 均 **14/14 pass 0 mismatch**（104,960 元素逐位）；857 节点、plan 374,086B、206 in-files 4.68MB；instantiate 84–89ms、launch 14.8–15.1ms、wall 0.58–0.59s（冷 6.56s）。全链 7 ELF：exactconv_fp8、fp8_quant、elem、dense_cvt、demo_add_f16/f32 copy、demo_add_f32_add；p13 fnv `c3861e0902b3f6da`/`17b90b35bd1df5d9`/`ed36126e83d8e121`。
+- **320x240 真机**：跑通（IR 1941、plan 2241 节点、1,090,115B、447.32MB、206 in-files 114.95MB；inst 262.5ms + launch 113.4ms、wall 2.48s），设备==本地严格链 14/14 **0 mismatch**（614,400 元素）；vs `fsr4_ref_fp8` 从 p0 起 1/307200（maxerr 2^-7）、p13 154,325/614,400（maxerr 12.9375）——根因 host 参考 conv 按通道顺序 f32 累加 vs 内核成对累加，非设备/内核错误。
+- 限制：480+ 需无 GC arena 复用的内存方案；fp8 激活存 f16 网格（内存 2×）。notes `xmnpu-fp8-model.md` §10；回归 `test_xmnpu_fp8_quant.py`、`test_xmnpu_exactconv.py --full` 5/5、`xmnpu_kernels_exactconv.py --selftest` 全 PASS。
+
+## 2026-12-18 14:24 增补（task-31：真实 GPU pre/post + fast 全链 e2e · fsr-prepost）
+
+- 工具 `tools/fsr4/e2e_fast_demo.py`（single/split@9，parse_fast_log、montage/zoom、JSON）；notes `xmnpu-fsr402-e2e-fast.md`；产物 `artifacts/xmnpu/fsr402_e2e_fast/`。
+- 真机（M367FC Mali-G2-Ultra-NX）结果：320x240 e2e 52.12dB（max 0.0630；post oracle ≤1ulp）、480x360 split@9 A 6678+B 4318 节点 e2e 54.84dB、640x480 18,252 节点 7 段 e2e 51.37dB；temporal3 @480x360 f0/f1/f2 = 54.84/52.80/52.83dB（f1/f2 特征 99.5% f16 不同来自 f0 fast-vs-exact 1-ulp tie 经 history 级联，图像误差不发散）。
+- 用时：NPU launch 0.32–1.31s/帧，device_total 3.03/7.41/14.80s（主耗 runner 启动/plan 解析/建图/日志 IO 2.0–9.9s 与 adb 传输）；GPU kernel 0.2–0.7ms 但 wall 0.5–1.0s 为 DeviceRunner 进程/IO。
+- 限制：fast 链是近似（严格用 task-29 `e2e_demo.py`）；depth/velocity=0（仅 temporal pan）；PNG 按线性处理；常驻 runner 为最大优化方向（未做）。
+
+## 2026-12-18 14:24 增补（task-33：960x544 exact 全链真机 14/14 0 mismatch；1080p 离线 compile-only · kc-conv）
+
+- **960x544 真机**：14/14 pass device==host==ref 0 mismatch，final fnv `56eff91651b3122a`；IR 27,369 节点、in-files 12,871（420.9MB）、plan arena 22,008,887B、buffers 逻辑 8.97GB→arena 31.1MB + kept 478.8MB + zero 2.09MB = **0.512GB**；12 段（`--split-nodes 3000 --no-inspect`），inst 8,254ms + launch 2,246ms，verify seconds 88.3s（其中 ~78s 为 runner 加载 12,871 文件），本地 54.12s。
+- **1920x1080 离线**：compile-only 24.69s；128,698 节点、12,019 in-files、逻辑 37.97GB→arena 84.1MB + kept 1.96GB + zero 8.3MB = **2.056GB**；plan 116,545,542B；62 段；hex in-files 63,102（1.72GB/raw 1.47GB）；final_ref_bits `d9e5a5d1054db4f9`；列/行分块总 4,759 chunks（p0 30、p3 15、p6 8、p9 136、p11 810、p13 3240 等）；预计真机 6–10min/次，**未跑真机**。
+- 代码：`tools/xmnpu_fsr402_full.py` 增 `--compile-only`/`--shape 960x544,1920x1080`、`offline_stats.json`；`test_xmnpu_fsr402_full.py` 增 `test_local_960x544`/`test_offline_1080p_stats`/`test_device_960x544`；notes `xmnpu-fsr402-full-chain.md` §10。回归全 PASS（`test_default_t33.log` 等）。
+
+## 2026-12-18 14:30 终稿备注
+
+- 所有任务均已完成并同步 SDK；设备约束（仅 root、bootloader 未解锁、只写 `/data/local/tmp/fsr4_npu` 与 `/tmp`、持 `.devlock` 串行）全程遵守。SDK 快照 = 工作区 `tools/xmnpu_*`、`tools/test_xmnpu_*`、`tools/fsr4/`（不含 weights/tests）、`notes/xmnpu-*`、`notes/fsr4-*`、`artifacts/xmnpu/`（不含 tmp）与 `artifacts/npu/`。
+- 后续可选方向：1080p 真机（runner 常驻、权重 in-file 缩减、arena/分块合并、timeout 3600s）；FSR 4.1.x Full 模型移植；自研通用卷积（stride2/dilation/非方核）；dwConv 原生 f32 扩展；scatter 原语；10-bit 精度以降低内存/提升时间稳定性和速度。

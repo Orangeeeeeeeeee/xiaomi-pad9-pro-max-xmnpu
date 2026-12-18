@@ -1,0 +1,132 @@
+# 玄戒 O3（Xiaomi Pad 9 Pro Max / yingtian）FSR4 工具链 SDK
+
+本目录是可迁移的交付包：包含把 FSR4 4.0.2 INT8 模型编译为 **TOSA MLIR → VGF**（GPU/NX 路线）的工具与源码、
+把同一模型离线编译为 **VPMN NBG**（玄戒 NPU 路线，`npu/`，本轮新增）的工具与产物、
+FSR4 模型/权重/参考实现、host 端运行栈（Arm ML 仿真层 + Lavapipe + Scenario Runner）、
+设备端 `scenario-runner` 与上机脚本，以及全部技术记录。**真机 GPU/NX 执行已完成**（2026-12-16：320×240 与 1080p 的 VGF 在平板 Mali-G2-Ultra-NX 上经 `VK_ARM_data_graph` 运行成功，设备输出与 host 仿真**逐位一致**；root shell、16 KB 页、`pro_int` 降级均已实测）。NPU 的 FSR4 NBG 编译在真机上逐字节复现，但 **O3 无可用 NBG 执行路径**（`libNPURuntime` 为 O1 遗留 sft ABI，`hpc-rpc.ko` 命令集与 `libxnumd` 匹配），NBG 执行输出全零；O3 NPU 实际栈为 xnnl/mida 预编译 kernel（详见 [docs/final-report.md](docs/final-report.md) §5、§8，`docs/notes/device-vgf-validation.md`、`docs/notes/npu-fsr4-nbg.md` §8）。
+
+**2026-12-18 更新**：xmnpu 自研内核/图工具链已可在 O3 NPU 上跑通 **FSR4 4.0.2 全 14 pass 链**（i8 exact 链真机 64x40–960x544 逐位 0 mismatch；fp8_no_scale 严格链真机 64x40/320x240；真实 Mali pre/post + NPU e2e PSNR 最优 54.84dB）；详见 `xmnpu/README.md` 与 `xmnpu/notes/xmnpu-toolchain-status.md` §16。
+
+## 1. 目录结构
+
+| 路径 | 内容 |
+|---|---|
+| `tools/fsr4/` | `lower_tosa.py`（FSR4→TOSA MLIR 编译器）、`tosa_mlir.py`、`nxhost.py`、`fsr4_ref.py`（NumPy 参考）、`parse_hlsl.py` / `extract_weights.py`（HLSL 前端）、WGSL 后备路径（`wgsl_plan.py`、`fsr4_wgsl.wgsl`、`wgsl_run.py`、`compare_wgsl.py`）、`build.py`、`run_full.py`、`validate_tosa.py`、`test_quant.py`、`model.json`、`weights/*.bin`、`tests/*.npz` |
+| `tools/model-converter` | Arm Model Converter 0.10.0 包装脚本（经 Ubuntu 24.04 loader 运行） |
+| `tools/{mlvenv,ubuntu2404,sr10,emul10,mc09}` | host 工具链：Python 3.11 venv（model_converter + numpy + cmake + ninja）、Ubuntu 24.04 运行库、Scenario Runner 0.10.0、Arm ML 仿真层 0.10.0、Model Converter 0.9.0 |
+| `nx/hostrun.sh` | host 端运行 Scenario Runner 的封装（Lavapipe + 仿真层） |
+| `nx/build-android/` | 设备端 `scenario-runner`（aarch64，API 35）、`libscenario_runner_jni.so` |
+| `out/fsr4_yingtian/` | 1080p / 320×240 的 `fsr4_*.tosa.mlir`、`fsr4_*.vgf`、`manifest_*.json`、`validation_*.json`，以及 `device_run/`（真机输出 `device_out_{320x240,1080p}.npy`、`device_validation_1080p.json`） |
+| `npu/` | 玄戒 NPU 离线 NBG 编译工具链（49 MB）：`README.md`、`bin/`（aarch64 `fsr4_timvx_gen`/探针）、`src/`、`scripts/`（`gen_fsr4_timvx.py`、`make_rootfs.py`）、`lib/`（`libtim-vx.so`+厂商编译期库）、`include/`、`out/`（`fsr4_64x40.nbg`、`fsr4_1080p.nbg`、`manifest_npu.json`）、`notes/npu-fsr4-nbg.md` |
+| `npu/fsr412_lite/` | FSR 4.1.2 Lite 的 O3 NPU + Mali Vulkan 端到端实现（可迁移）：`fsr412_lite_pipeline` 源/二进制（2400 帧 29.0 ms≈34.45 fps）、`fsr412_lite_frameloop`、`fsr412_lite_npu`、`data/*.spv`、`lite_weights.bin`、`lite_in_960x540.rgba16f`、参考实现与对比脚本、`README.md`、`fsr412-lite-frameloop.md`；一键安装脚本见 `device/install_fsr412_lite.sh` |
+| `xmnpu/` | 玄戒 O3 NPU 自研通用内核编译器 / 图工具链（**2026-12-18 14:30 终稿快照，274MB**）：`README.md`（当前状态与全部命令）、`tools/`（ELF/汇编/内核库/图编译器/ONNX 前端/FSR4 链/fp8/e2e）、`src/` 运行器源码、`notes/` 专题笔记（含 `xmnpu-toolchain-status.md` §16 终稿、`xmnpu-fsr402-full-chain.md`、`xmnpu-fp8-model.md`、`xmnpu-integration-qa.md`）、`artifacts/`（ELF/JSON/日志/PNG，不含 tmp） |
+| `out/fsr4_yingtian_npu/` | 与 `npu/out/` 相同（NPU NBG 与 manifest 的工作区侧副本） |
+| `device/` | `make_scenario.py`、`make_input.py`、`run_on_device.sh`、设备端步骤说明 |
+| `docs/` | `final-report.md` 与 `notes/*`（模型结构、前端语义、TOSA 验证、GPU/NX 栈、NPU 逆向、ROM 盘点、网络调研等） |
+
+## 2. 模型 I/O 合同
+
+- 输入 tensor `NHWC_inputs`：`VK_FORMAT_R16_SFLOAT`，形状 `[1,H,W,8]`。7 个有效通道：
+  `2*Y_current-1, 2*Y_history-1, color_distance, 2*recurrent0-1, 2*recurrent1-1, 2*recurrent2-1, 2*recurrent3-1`；
+  第 8 通道必须为 0。
+- 输出 tensor `__out`：`VK_FORMAT_R16_SFLOAT`，形状 `[1,H,W,8]`：
+  `model_filter0..3, recurrent0..3`（FSR4 4.0.2 INT8 balanced 的输出语义）。
+- 本图**不含** `pre.hlsl`（7→16 通道下采样）与 `post.hlsl`（模型滤波/显示输出）；它们是 ZN/显示阶段。
+- 分辨率要求：H、W 为 8 的倍数（1080p、320×240 已验证；40×64 仅用于逐 pass 测试）。
+
+## 3. host 快速开始（无需平板）
+
+```bash
+cd <sdk>
+# 端到端：加载参考输入 → 生成 14-pass 整链 MLIR → 必要的话转换 VGF → host 运行 → 对比参考
+tools/mlvenv/bin/python tools/fsr4/run_full.py \
+  --ref tools/fsr4/tests/fsr4_ref_64x40_seed0.npz \
+  --workdir /tmp/sdk_test --emit-vgf /tmp/sdk_test/fsr4_64x40.vgf \
+  --report /tmp/sdk_test/report.json
+# 预期（约 5–10 s）：ndiff 19763/20480 (96.499%)、maxdiff 0.8125、mean 0.03953、snr_db 约 29.57
+```
+（`run_full.py` 内部：`lower_tosa.Lowerer().make_model_graph(H0=H,W0=W)` → 写 MLIR → `nxhost.convert` 调用 `tools/model-converter` →
+`nxhost.host_run` 调用 `nx/hostrun.sh` → 读 `out/__out.npy` 与参考对比。）
+
+重建 1080p 交付物（MLIR + VGF + manifest）：
+```bash
+tools/mlvenv/bin/python tools/fsr4/build.py --h 1080 --w 1920 --outdir out/fsr4_yingtian \
+  --report out/fsr4_yingtian/validation_1080p.json
+```
+单独使用 Model Converter：
+```bash
+tools/model-converter --tosa-flatbuffer \
+  --input out/fsr4_yingtian/fsr4_1080p.tosa.mlir \
+  --output /tmp/fsr4_1080p.vgf --require-static-shape
+```
+逐 pass 验证（40×64，14 个 pass 分别建图运行并对比参考上游张量）：
+```bash
+tools/mlvenv/bin/python tools/fsr4/validate_tosa.py --ref tools/fsr4/tests/fsr4_ref_64x40_seed0.npz \
+  --workdir /tmp/tosaval
+```
+> 运行环境：tools/mlvenv 里的 Python 3.11 + numpy 2.4.6；需要系统有 `/usr/share/vulkan/icd.d/lvp_icd.json`（Mesa Lavapipe）。
+> 首次读参考 NPZ 时注意 `tools/fsr4/fsr4_ref.py` 的 `--input` 约定为 `(H,W,7)` fp16。
+
+### 3.1 WGSL 后备路径（CPU Vulkan 验证，未在 Mali 真机跑过）
+```bash
+tools/mlvenv/bin/python tools/fsr4/wgsl_run.py --w 64 --h 40 --seed 0   # wgpu-py + lavapipe，输出 tools/fsr4/tests/fsr4_wgsl_64x40.npz
+tools/mlvenv/bin/python tools/fsr4/compare_wgsl.py                       # 与 NumPy 参考的逐 pass 对比
+```
+64×40 全 14 pass 与参考逐字节一致；320×240 仅 1 个舍入边界 tie 点差 1 LSB（级联后 pass13 mean|d|=0.0052）。
+WGSL 路径未做 Android 端封装，不是主交付路线；真机已实测接受 `pro_int` 下的 f32 pass，此路仅作后备。
+
+### 3.2 NPU 离线 NBG 编译（玄戒 VIP9000，已编出 FSR4 NBG，未执行）
+`npu/out/` 已含用设备厂商 VeriSilicon OVXLIB 1.2.19 编译器 + 开源 TIM-VX 1.2.22 在 host（qemu-aarch64 + `rom/` 库）生成的 FSR4 NBG：
+`fsr4_64x40.nbg`（417,360 B）、`fsr4_1080p.nbg`（6,307,384 B；VPMN 1.33、layer_count=56、product `0x1000002b`）。
+复现与上机说明见 [npu/README.md](npu/README.md) 与 `npu/notes/npu-fsr4-nbg.md`；需要 `tools/fsr4/`、`tools/mlvenv/`、`tools/android-ndk-r27c/`、`tools/qemu-root/` 与 `rom/` 的工作区布局（本 SDK 可提供前二者与 `rom/` 的镜像路径；NDK/qemu 为外部工具）。
+
+### 3.3 xmnpu 自研通用内核编译器 / 图工具链（2026-12-17 快照）
+`xmnpu/` 是 O3 NPU（libxnumd/libxnnl 栈）自研 `.mida` 内核与图编译器的可迁移快照，详见 [xmnpu/README.md](xmnpu/README.md) 与 `xmnpu/notes/xmnpu-compiler-architecture.md`、`xmnpu/notes/xmnpu-toolchain-status.md`。
+- **已实现**：ELF/ABI/loader/runner（64/64 模块 round-trip、`--selftest` 6/6）；汇编器与 ISA 字段（11 个基础内核 29/29 真机逐字节 PASS）；
+  tile 内核库 f32/f16/u8 × add/sub/mul/min/max/copy（18 个 ELF，18/18 PASS）及 abs/not/relu/clamp 配方；
+  多 block 配方（P1={W,R,1}、P2={W,R,1,1}、P3={W,1,1,1}、dispatchDim[0]=R、bit22=0，17/17 PASS，R=16..8192 即 32 KB..16 MB）；
+  图编译器（JSON IR → `xmnpu_kgraph_run --plan` + numpy 参考 fnv64；5 节点混合 dtype 图与 64 KB 大图真机全 MATCH，graph-launch 1.087–1.474 ms）；
+  与 xnnl 节点同 subgraph 混排（19/19 PASS）。
+- **真机吞吐**：3-buffer 稳态 8 MB(R=4096) ~1.54–1.65 ms ≈ 15.3 GB/s；2 MB 1.18 ms；16 MB 3.59 ms；launch 固定 ~1 ms；
+  对照 stock copyKernel 65 KB 14.2–14.8 ms（4.4 MB/s）。
+- **未实现/未解**：conv/dwconv、量化转换（CVT/ROUND）、gather/scatter、transpose/pad/concat/归约等算子级原语；
+  d00 标量、600 f32 SUB 原生编码、f16 SUB、mode=2、602 b4=04–09/33/34、512 b3=0x13、slot≥6、W>512、f16/u8 NaN/Inf；
+  runner 尚未接 dmabuf/arena 零拷贝（copyin 性能）；缺跨节点融合/常驻 kernel 以摊薄 launch。
+- **复现入口**（需 adb root + `/data/local/tmp/fsr4_npu/.devlock` 排他锁；无设备仅可编译/生成）：
+  `python3 xmnpu/tools/xmnpu_kernels_tile_test.py --serial 192.168.233.158:5555 --bench`、
+  `python3 xmnpu/tools/xmnpu_multiblock_test.py --serial 192.168.233.158:5555 --bench --big`、
+  `python3 xmnpu/tools/test_xmnpu_graph_tile.py --serial 192.168.233.158:5555`。
+
+## 4. 设备端（GPU/NX 已在真机验证；以下为复现方式）
+
+详见 [device/README.md](device/README.md)。简要步骤：
+```bash
+# 1) 生成输入与场景（host）
+tools/mlvenv/bin/python device/make_input.py --h 1080 --w 1920 --seed 0 --out /tmp/fsr4dev/NHWC_inputs.npy
+cp nx/build-android/scenario-runner nx/build-android/libscenario_runner_jni.so \
+   out/fsr4_yingtian/fsr4_1080p.vgf /tmp/fsr4dev/
+python3 device/make_scenario.py --vgf /tmp/fsr4dev/fsr4_1080p.vgf \
+   --input /tmp/fsr4dev/NHWC_inputs.npy --h 1080 --w 1920 --out /tmp/fsr4dev/scenario.json
+# 2) 推送到平板并运行（需要 adb 设备）
+device/run_on_device.sh /tmp/fsr4dev
+```
+**真机实测结果（2026-12-16，Mali-G2-Ultra-NX MC16，Android 17 / API 37，16 KB 页）**：`scenario-runner` 经 `VK_ARM_data_graph` / `VK_ARM_tensors` 执行成功，驱动仅提示 neural accelerator statistics 特性未启用（仅统计不可用）；本图 p0 的 f32 conv/mul 与 p13 的 f32 cast/mul/cast 均被 `pro_int` 路径接受。
+- 320×240：设备输出 (1,240,320,8) fp16，与 host 仿真**逐位一致**（与 NumPy 参考 ndiff 96.4964%、maxdiff 1.2236、SNR 29.22 dB）；会话内存 4,915,200 B。
+- 1080p：设备输出 (1,1080,1920,8) fp16，与 host 仿真**逐位一致**（与参考 ndiff 96.5965%、maxdiff 1.6343、MSE 0.004268、SNR 28.96 dB）；会话内存 132,710,400 B。
+- 耗时：1080p setup（资源+会话，含着色器编译）首次约 2.97 s；单次 dispatch→写回 171 ms（含 fence 与 33 MB 写回）；10 条排队 dispatch 共 456 ms（≈45.6 ms/帧、≈22 fps）。设备负载高时 setup 可增至约 36 s；**排队勿超过 10 条 dispatch**（50 条使进程 RSS 达约 4.8 GB 并卡在 futex）。
+- 操作要点：设备 USB 接 Mac 时先在 Mac 上 `adb tcpip 5555`，host 用 `adb -s 192.168.233.158:5555`（或改用 USB 直连）；所有文件在 `/data/local/tmp/fsr4_vgf`，`LD_LIBRARY_PATH=/data/local/tmp/fsr4_vgf:/vendor/lib64:/system/lib64`。详见 `docs/notes/device-vgf-validation.md`。
+
+## 5. 验证状态与限制（务必阅读）
+
+- 逐 pass：9/14 与参考**逐位一致**；p02 4/10240、p04 1/5120、p09 13/5120 元素差 ±1 int8 LSB；p13 25% 元素差 ±1 fp16 ULP（max 0.015625）。
+- 整链：1080p 与参考 SNR ≈ 28.96 dB、mean |err| ≈ 0.0395、max ≈ 1.63；这是 int8 逐层重量化把舍入边界差异放大的结果，**不是图错误**。
+- host 运行用的是 Arm 官方仿真层（TOSA 语义）+ Lavapipe（CPU Vulkan），1080p host 耗时 14.4 s（仅作参考）。
+- **真机验证已完成（GPU/NX）**：驱动接受 `pro_int` 下的 f32 pass，Android 17/16 KB 页上 `scenario-runner` 正常运行，320×240 与 1080p 设备输出与 host 仿真逐位一致（§4）。p0 的 fp16 累加顺序在 64×40 上无差异；1080p/320×240 按参考语义验证。
+- 未包含：pre/post 阶段、4.1.0/fp8 模型、4.1.1 GPU DP4a 回退。
+- NPU 路线：FSR4 全 14 pass 已离线编译为 NBG（`npu/out/`），且在**真机**上逐字节复现 64×40 NBG（417,360 B，sha256 `d9a1afb5…`；需把设备 root-only 的 `libNNVXCBinary.so`/`libOvx12VXCBinary.so` 可读副本加入 `LD_LIBRARY_PATH`）；但设备上 `fsr4_timvx_run` 报 `Compile=1 / Run=1` 而输出全零。根因：`libNPURuntime.so`（`VIPLite … xring_o1.0`，tag `mnne_runtime`）为 O1 遗留 sft ABI，`Network::Create` 对 `/dev/hpc-rpmsg` 的 ioctl `0xc03c5800` 返回 ENOTTY，无 `/dev/ocm-buf`；O3 内核 `hpc-rpc.ko` 命令集与 `libxnumd.so` 匹配，O3 NPU 实际执行栈为 `libxnumd`+`libxnnl`（预编译 kernel，xnnl/mida 图 API）。FSR4 若要在 O3 NPU 上运行，需改走 xnnl 图 API（`xnnlConv*` 等 ABI 尚未逆向，未完成）；详见 `docs/notes/npu-fsr4-nbg.md` §8。
+
+## 6. 来源与许可
+
+- 模型来源：`Uklosk/FidelityFX-SDK-2.0.0`（Arm FidelityFX SDK 2.0.0 镜像，MIT），FSR4 4.0.2 INT8 balanced。
+- 工具链：Arm ML for Vulkan（`ai-ml-sdk-model-converter` 0.10.0、`ai-ml-emulation-layer-for-vulkan` 0.10.0、Scenario Runner、VGF、NX-101 固定 revision 的第三方源码）。
+- 本包中的自研代码（`tools/fsr4/lower_tosa.py` 等）按工作区原有许可使用；`fsr4_ref.py` / `parse_hlsl.py` 由本项目的子代理编写。
