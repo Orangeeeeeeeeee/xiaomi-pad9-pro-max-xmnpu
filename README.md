@@ -65,3 +65,7 @@ python3 tools/test_xmnpu_fsr402_full.py --verify     # 960x544 精确全链（�
 - 本仓库仅用于兼容性研究、安全研究与自用设备上的逆向分析，**不包含**官方 OTA/固件、小米/玄戒厂商驱动与库、VeriSilicon 专有库、Arm 闭源组件或用户数据。
 - FSR4 模型描述/权重文件与 HLSL/GLSL/WGSL 片段来源于公开的 AMD FidelityFX SDK 及本机驱动/程序的分析结果，仅作研究对照；相关商标与版权归其权利人所有。
 - 本仓库未附开源许可证；在公开传播前请自行确认各地区法律、设备许可与第三方权利。逆向/真机执行有风险，作者不对设备损坏或数据丢失负责。
+
+## 下载 / Releases
+
+- [v0.1-fsr4-graphs](https://github.com/Orangeeeeeeeeee/xiaomi-pad9-pro-max-xmnpu/releases/tag/v0.1-fsr4-graphs)：玄戒 O3 NPU 的 **FSR4 4.0.2** 精确全链图计划（`fsr4-4.0.2-graphs.zip`，含 5 形状 `plan.xkg`/ELF/runner）与 **FSR4 Lite** xnnl 全图计划（`fsr4-lite-graphs.zip`，含 slim/高分辨率 `.xfg4`/运行时/权重）。
