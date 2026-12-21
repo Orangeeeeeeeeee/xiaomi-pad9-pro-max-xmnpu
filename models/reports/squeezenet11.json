@@ -1,0 +1,170 @@
+{
+  "id": "squeezenet11",
+  "generated_at": "2026-12-21T04:09:35Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/squeezenet11.onnx",
+    "sha256": "3fd274a85fa2abb56e7fe896ecb5f9b7ea1e60dafb40a3ebc4c3a6aa0a110fe6",
+    "size": 4959503,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 3,
+    "nodes": 67,
+    "nodes_total": 67,
+    "has_subgraphs": false,
+    "initializers": 53,
+    "initializer_bytes": 4942000
+  },
+  "input_spec": [
+    {
+      "name": "data",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "squeezenet0_flatten0_reshape0",
+      "dtype": "float32",
+      "shape": [
+        1,
+        1000
+      ]
+    }
+  ],
+  "op_counts": {
+    "AveragePool": 1,
+    "Concat": 8,
+    "Constant": 1,
+    "Conv": 26,
+    "Dropout": 1,
+    "MaxPool": 3,
+    "Relu": 26,
+    "Reshape": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Conv",
+        "count": 26,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 26,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "AveragePool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Concat",
+        "count": 8,
+        "class": "v1_target"
+      },
+      {
+        "op": "Dropout",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 3,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 1,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 7.574,
+    "run_ms": 6.928,
+    "repeat_run_ms": [
+      6.606
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "data",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "squeezenet0_flatten0_reshape0",
+        "shape": [
+          1,
+          1000
+        ],
+        "dtype": "float32",
+        "n_elements": 1000,
+        "sha256": "2f59ceac25d8521f62dc23451a0ef856f9fcf3ec5afc5606eb7142b56bd89162",
+        "min": 0.0,
+        "max": 7.771304607391357,
+        "mean": 2.5341732752905517,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1000
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/squeezenet11.npz",
+      "sha256": "35b8f758d76f5547aeb2abecfc6a5dab53c2b5308640a39e8ecf2b7b8355a273",
+      "size": 561147
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

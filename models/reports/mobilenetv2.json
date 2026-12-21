@@ -1,0 +1,188 @@
+{
+  "id": "mobilenetv2",
+  "generated_at": "2026-12-21T04:09:35Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/mobilenetv2.onnx",
+    "sha256": "def147e9354995c9981b327a024f0ac288a46de7c80041e75b5ceb83376e6d83",
+    "size": 13967826,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 7,
+    "nodes": 106,
+    "nodes_total": 106,
+    "has_subgraphs": false,
+    "initializers": 177,
+    "initializer_bytes": 13951552
+  },
+  "input_spec": [
+    {
+      "name": "input",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "output",
+      "dtype": "float32",
+      "shape": [
+        "batch_size",
+        1000
+      ]
+    }
+  ],
+  "op_counts": {
+    "Add": 10,
+    "Clip": 35,
+    "Concat": 1,
+    "Constant": 2,
+    "Conv": 52,
+    "Gather": 1,
+    "Gemm": 1,
+    "GlobalAveragePool": 1,
+    "Reshape": 1,
+    "Shape": 1,
+    "Unsqueeze": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Add",
+        "count": 10,
+        "class": "supported"
+      },
+      {
+        "op": "Conv",
+        "count": 52,
+        "class": "supported"
+      },
+      {
+        "op": "Gather",
+        "count": 1,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "Clip",
+        "count": 35,
+        "class": "v1_target"
+      },
+      {
+        "op": "Concat",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Gemm",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "GlobalAveragePool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Unsqueeze",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 2,
+        "class": "extension"
+      },
+      {
+        "op": "Shape",
+        "count": 1,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 15.654,
+    "run_ms": 8.19,
+    "repeat_run_ms": [
+      7.673
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "input",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "shape": [
+          1,
+          1000
+        ],
+        "dtype": "float32",
+        "n_elements": 1000,
+        "sha256": "25a43f06898246bcedb52b449ae9417a57f8e9c2f4db63935f47b63d1501f981",
+        "min": -6.670558452606201,
+        "max": 6.565280914306641,
+        "mean": 6.965791992843151e-05,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1000
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/mobilenetv2.npz",
+      "sha256": "6f6cadc7e133f7506c8a63bd7cbf2bcca80d1910e5e2345fb689c0866474e7ce",
+      "size": 561218
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

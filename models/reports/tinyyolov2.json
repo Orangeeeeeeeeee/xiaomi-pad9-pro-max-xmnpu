@@ -1,0 +1,163 @@
+{
+  "id": "tinyyolov2",
+  "generated_at": "2026-12-21T04:09:36Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/tinyyolov2.onnx",
+    "sha256": "373d766938529a1d4c6c18df728ff2c1651bd7be3310b0b76e568cec50cedeb0",
+    "size": 63480594,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 5,
+    "nodes": 33,
+    "nodes_total": 33,
+    "has_subgraphs": false,
+    "initializers": 44,
+    "initializer_bytes": 63471556
+  },
+  "input_spec": [
+    {
+      "name": "image",
+      "shape": [
+        1,
+        3,
+        416,
+        416
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "grid",
+      "dtype": "float32",
+      "shape": [
+        1,
+        125,
+        13,
+        13
+      ]
+    }
+  ],
+  "op_counts": {
+    "Add": 1,
+    "BatchNormalization": 8,
+    "Conv": 9,
+    "LeakyRelu": 8,
+    "MaxPool": 6,
+    "Mul": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Add",
+        "count": 1,
+        "class": "supported"
+      },
+      {
+        "op": "Conv",
+        "count": 9,
+        "class": "supported"
+      },
+      {
+        "op": "Mul",
+        "count": 1,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "BatchNormalization",
+        "count": 8,
+        "class": "v1_target"
+      },
+      {
+        "op": "LeakyRelu",
+        "count": 8,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 6,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 86.741,
+    "run_ms": 63.552,
+    "repeat_run_ms": [
+      63.229
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "image",
+        "shape": [
+          1,
+          3,
+          416,
+          416
+        ],
+        "dtype": "float32",
+        "sha256": "f24b93d841d29468606845caf02326225eae0273103151b1f651ff11c04ae825"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "grid",
+        "shape": [
+          1,
+          125,
+          13,
+          13
+        ],
+        "dtype": "float32",
+        "n_elements": 21125,
+        "sha256": "178e8c1ce720d8e2331f75581743d853ff107ce030dc85dc42b6877622a1f71b",
+        "min": -13.630277633666992,
+        "max": 6.318637847900391,
+        "mean": -0.3009289128599446,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          125,
+          13,
+          13
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/tinyyolov2.npz",
+      "sha256": "094fd565308ee0757d23d7485b9019fac2abdd05bd31e31b3e1725ceff764827",
+      "size": 1998817
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

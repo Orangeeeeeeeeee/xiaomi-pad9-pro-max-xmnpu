@@ -1,0 +1,158 @@
+{
+  "id": "super_resolution",
+  "generated_at": "2026-12-21T04:09:34Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/super_resolution.onnx",
+    "sha256": "e3472f705af5add08ec337c6ea6b4abebbf8c63137d2fdc6f1154e271bea4261",
+    "size": 240135,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 4,
+    "nodes": 12,
+    "nodes_total": 12,
+    "has_subgraphs": false,
+    "initializers": 8,
+    "initializer_bytes": 238628
+  },
+  "input_spec": [
+    {
+      "name": "input",
+      "shape": [
+        1,
+        1,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "output",
+      "dtype": "float32",
+      "shape": [
+        1,
+        1,
+        672,
+        672
+      ]
+    }
+  ],
+  "op_counts": {
+    "Constant": 2,
+    "Conv": 4,
+    "Relu": 3,
+    "Reshape": 2,
+    "Transpose": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Conv",
+        "count": 4,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 3,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "Reshape",
+        "count": 2,
+        "class": "v1_target"
+      },
+      {
+        "op": "Transpose",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 2,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 1.19,
+    "run_ms": 54.948,
+    "repeat_run_ms": [
+      55.391
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "input",
+        "shape": [
+          1,
+          1,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "961a4a9022f0ab3ffb6efe78ce1b903a0134d03e7782803bdaf90273340a8bc4"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "shape": [
+          1,
+          1,
+          672,
+          672
+        ],
+        "dtype": "float32",
+        "n_elements": 451584,
+        "sha256": "3f8f3020656c2092cdf8981f4f4501952f429901d2c70a6abe9294e695cb2623",
+        "min": -1.4544548988342285,
+        "max": 2.10163950920105,
+        "mean": 0.23293394606765655,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1,
+          672,
+          672
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/super_resolution.npz",
+      "sha256": "50c0f1e6ba5f25d4039064ccabe0e15ad1b53dd2a047bf9d43b3097ac0960573",
+      "size": 1858760
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

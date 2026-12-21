@@ -1,0 +1,113 @@
+{
+  "source_repo": "https://github.com/onnx/models",
+  "models": {
+    "candy": {
+      "file": "onnx/candy.onnx",
+      "size": 6728029,
+      "sha256": "9d11a3529d1e547da6ae07201d93484dbab2ec0a3614535752c8f40f0fe2968a",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/style_transfer/fast_neural_style/model/candy-9.onnx"
+    },
+    "densenet121": {
+      "file": "onnx/densenet121.onnx",
+      "size": 32726877,
+      "sha256": "0294e7e88e5b3360de9b0fdc321baf9e6ef18b7f058c4536caae3b9f18ed9ed5",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/densenet-121/model/densenet-12.onnx"
+    },
+    "efficientnet_lite4": {
+      "file": "onnx/efficientnet_lite4.onnx",
+      "size": 51946641,
+      "sha256": "d111689907c06eea7c82e4833ddef758da6453b9d4cf60b7e99ca05c7cbd9c12",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/efficientnet-lite4/model/efficientnet-lite4-11.onnx"
+    },
+    "emotion_ferplus": {
+      "file": "onnx/emotion_ferplus.onnx",
+      "size": 35040571,
+      "sha256": "a2a2ba6a335a3b29c21acb6272f962bd3d47f84952aaffa03b60986e04efa61c",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/body_analysis/emotion_ferplus/model/emotion-ferplus-8.onnx"
+    },
+    "googlenet": {
+      "file": "onnx/googlenet.onnx",
+      "size": 28021836,
+      "sha256": "c99c507058eaf41de8723408fdda7db8325cb57f0a89f2ee07a716d6e963e14e",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/inception_and_googlenet/googlenet/model/googlenet-12.onnx"
+    },
+    "inceptionv1": {
+      "file": "onnx/inceptionv1.onnx",
+      "size": 28021958,
+      "sha256": "814b31a6316873bd03d2d808415ce1f40a7bf48ad88eab5ecc3cdc8dc6cf38ec",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/inception_and_googlenet/inception_v1/model/inception-v1-12.onnx"
+    },
+    "mnist": {
+      "file": "onnx/mnist.onnx",
+      "size": 26143,
+      "sha256": "5c688690f8bacf667d4c2074af5ad0646ca328d7ab03eccf944a65b320171bdd",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/mnist/model/mnist-12.onnx"
+    },
+    "mobilenetv2": {
+      "file": "onnx/mobilenetv2.onnx",
+      "size": 13964571,
+      "sha256": "c0c3f76d93fa3fd6580652a45618618a220fced18babf65774ed169de0432ad5",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/mobilenet/model/mobilenetv2-12.onnx"
+    },
+    "mobilenetv2_int8": {
+      "file": "onnx/mobilenetv2_int8.onnx",
+      "size": 3655033,
+      "sha256": "cc028fe6cae7bc11a4ff53cfc9b79c920e8be65ce33a904ec3e2a8f66d77f95f",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/mobilenet/model/mobilenetv2-12-int8.onnx"
+    },
+    "mosaic": {
+      "file": "onnx/mosaic.onnx",
+      "size": 6728029,
+      "sha256": "fa646dedade881243f8d5a2ceb7de2b93675b21fc24f7482894ac4851a9a0a47",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/style_transfer/fast_neural_style/model/mosaic-9.onnx"
+    },
+    "resnet18_v2": {
+      "file": "onnx/resnet18_v2.onnx",
+      "size": 46806737,
+      "sha256": "3b4d048057854022232aa20bf68262e31718ab7119a17f920b8a2dc1433f824b",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/resnet/model/resnet18-v2-7.onnx"
+    },
+    "shufflenetv2": {
+      "file": "onnx/shufflenetv2.onnx",
+      "size": 9218556,
+      "sha256": "ea69821b4dd374ae2f33f9710dd1229ac263d0ee5b5a46ca3521f6483e1ba035",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/shufflenet/model/shufflenet-v2-12.onnx"
+    },
+    "shufflenetv2_int8": {
+      "file": "onnx/shufflenetv2_int8.onnx",
+      "size": 2388912,
+      "sha256": "bf5eefde67941aa7eaa7787316c9c52c4b04e07fc9587a6ea7028883be9a8d4e",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/shufflenet/model/shufflenet-v2-12-int8.onnx"
+    },
+    "squeezenet11": {
+      "file": "onnx/squeezenet11.onnx",
+      "size": 4956208,
+      "sha256": "1eeff551a67ae8d565ca33b572fc4b66e3ef357b0eb2863bb9ff47a918cc4088",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/squeezenet/model/squeezenet1.1-7.onnx"
+    },
+    "super_resolution": {
+      "file": "onnx/super_resolution.onnx",
+      "size": 240078,
+      "sha256": "85f36ff88cc504a24af5e0602148bc56a8aa09a58eca8c0da2756f3e8186035e",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/super_resolution/sub_pixel_cnn_2016/model/super-resolution-10.onnx"
+    },
+    "tinyyolov2": {
+      "file": "onnx/tinyyolov2.onnx",
+      "size": 63480982,
+      "sha256": "583fb7fdc948435ceac9fa82efc7708701efe8382a859a3dd46526b155f5f2ae",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/object_detection_segmentation/tiny-yolov2/model/tinyyolov2-8.onnx"
+    },
+    "tinyyolov3": {
+      "file": "onnx/tinyyolov3.onnx",
+      "size": 35511756,
+      "sha256": "f715cc2d99740d22d312777e20d9de2b2ecdc250155be8fd3752ce7e8b823521",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/object_detection_segmentation/tiny-yolov3/model/tiny-yolov3-11.onnx"
+    },
+    "ultraface_rfb320": {
+      "file": "onnx/ultraface_rfb320.onnx",
+      "size": 1270727,
+      "sha256": "34cd7e60aeff28744c657de7a3dc64e872d506741de66987f3426f2b79f88017",
+      "source": "https://github.com/onnx/models/raw/main/validated/vision/body_analysis/ultraface/models/version-RFB-320.onnx"
+    }
+  }
+}

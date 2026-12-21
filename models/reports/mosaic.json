@@ -1,0 +1,224 @@
+{
+  "id": "mosaic",
+  "generated_at": "2026-12-21T04:09:35Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/mosaic.onnx",
+    "sha256": "ca21d11c617fbfd48278bf43c3107ebd26f579a3f2fccb974aa6f0bd653255f6",
+    "size": 6729779,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 4,
+    "nodes": 124,
+    "nodes_total": 124,
+    "has_subgraphs": false,
+    "initializers": 78,
+    "initializer_bytes": 6717964
+  },
+  "input_spec": [
+    {
+      "name": "input1",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "output1",
+      "dtype": "float32",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ]
+    }
+  ],
+  "op_counts": {
+    "Add": 5,
+    "Cast": 8,
+    "Concat": 4,
+    "Constant": 22,
+    "Conv": 16,
+    "Div": 2,
+    "Floor": 4,
+    "Gather": 4,
+    "InstanceNormalization": 15,
+    "Mul": 4,
+    "Pad": 16,
+    "Relu": 10,
+    "Resize": 2,
+    "Shape": 6,
+    "Slice": 2,
+    "Unsqueeze": 4
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Add",
+        "count": 5,
+        "class": "supported"
+      },
+      {
+        "op": "Conv",
+        "count": 16,
+        "class": "supported"
+      },
+      {
+        "op": "Gather",
+        "count": 4,
+        "class": "supported"
+      },
+      {
+        "op": "Mul",
+        "count": 4,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 10,
+        "class": "supported"
+      },
+      {
+        "op": "Slice",
+        "count": 2,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "Cast",
+        "count": 8,
+        "class": "v1_target"
+      },
+      {
+        "op": "Concat",
+        "count": 4,
+        "class": "v1_target"
+      },
+      {
+        "op": "Div",
+        "count": 2,
+        "class": "v1_target"
+      },
+      {
+        "op": "Pad",
+        "count": 16,
+        "class": "v1_target"
+      },
+      {
+        "op": "Resize",
+        "count": 2,
+        "class": "v1_target"
+      },
+      {
+        "op": "Unsqueeze",
+        "count": 4,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 22,
+        "class": "extension"
+      },
+      {
+        "op": "Floor",
+        "count": 4,
+        "class": "extension"
+      },
+      {
+        "op": "InstanceNormalization",
+        "count": 15,
+        "class": "extension"
+      },
+      {
+        "op": "Shape",
+        "count": 6,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 9.826,
+    "run_ms": 180.929,
+    "repeat_run_ms": [
+      183.622
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "input1",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output1",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "n_elements": 150528,
+        "sha256": "db2373f4eaef930086bf86248400fe9508bd262538af5a49de0d24ad47a2037b",
+        "min": -129.04920959472656,
+        "max": 317.6958312988281,
+        "mean": 162.35580594239764,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          3,
+          224,
+          224
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/mosaic.npz",
+      "sha256": "1b3870388cdfa4f44653819edaaa2619406ca743d346f65c1d3f50ac0c0e1141",
+      "size": 1085055
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

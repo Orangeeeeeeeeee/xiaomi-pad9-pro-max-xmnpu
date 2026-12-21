@@ -1,0 +1,188 @@
+{
+  "id": "shufflenetv2",
+  "generated_at": "2026-12-21T04:09:35Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/shufflenetv2.onnx",
+    "sha256": "30fa1973ba13e89fce7562af578ac6e6d540a0770d92cbbea7031fe78259cf8d",
+    "size": 9227562,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 7,
+    "nodes": 274,
+    "nodes_total": 274,
+    "has_subgraphs": false,
+    "initializers": 282,
+    "initializer_bytes": 9179136
+  },
+  "input_spec": [
+    {
+      "name": "input",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "output",
+      "dtype": "float32",
+      "shape": [
+        1,
+        1000
+      ]
+    }
+  ],
+  "op_counts": {
+    "BatchNormalization": 56,
+    "Concat": 16,
+    "Constant": 45,
+    "Conv": 56,
+    "Gemm": 1,
+    "MaxPool": 1,
+    "ReduceMean": 1,
+    "Relu": 37,
+    "Reshape": 32,
+    "Split": 13,
+    "Transpose": 16
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Conv",
+        "count": 56,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 37,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "BatchNormalization",
+        "count": 56,
+        "class": "v1_target"
+      },
+      {
+        "op": "Concat",
+        "count": 16,
+        "class": "v1_target"
+      },
+      {
+        "op": "Gemm",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "ReduceMean",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 32,
+        "class": "v1_target"
+      },
+      {
+        "op": "Split",
+        "count": 13,
+        "class": "v1_target"
+      },
+      {
+        "op": "Transpose",
+        "count": 16,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 45,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 20.308,
+    "run_ms": 4.52,
+    "repeat_run_ms": [
+      4.436
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "input",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "shape": [
+          1,
+          1000
+        ],
+        "dtype": "float32",
+        "n_elements": 1000,
+        "sha256": "3f530d542e378c1df8fc3391a9170e4dbc6bebd7188354c770d4142ea43077d2",
+        "min": -7.616827011108398,
+        "max": 5.622629165649414,
+        "mean": -1.5470958785116673,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1000
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/shufflenetv2.npz",
+      "sha256": "76a8f80dba94ac57702ddd4e9437ac5f5e848e68774cb742b66805b858fbe56b",
+      "size": 561165
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

@@ -1,0 +1,363 @@
+{
+  "id": "tinyyolov3",
+  "generated_at": "2026-12-21T04:09:37Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/tinyyolov3.onnx",
+    "sha256": "bfc37d94eec096284ad5f6cf8b705e72abe06ad53ad0b43d7d5c3034497cba31",
+    "size": 35531462,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 6,
+    "nodes": 321,
+    "nodes_total": 333,
+    "has_subgraphs": true,
+    "initializers": 269,
+    "initializer_bytes": 35436544
+  },
+  "input_spec": [
+    {
+      "name": "input_1",
+      "shape": [
+        1,
+        3,
+        416,
+        416
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    },
+    {
+      "name": "image_shape",
+      "shape": [
+        1,
+        2
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "yolonms_layer_1",
+      "dtype": "float32",
+      "shape": [
+        1,
+        null,
+        4
+      ]
+    },
+    {
+      "name": "yolonms_layer_1:1",
+      "dtype": "float32",
+      "shape": [
+        1,
+        80,
+        null
+      ]
+    },
+    {
+      "name": "yolonms_layer_1:2",
+      "dtype": "int32",
+      "shape": [
+        1,
+        "unk__23",
+        3
+      ]
+    }
+  ],
+  "op_counts": {
+    "Add": 8,
+    "BatchNormalization": 11,
+    "Cast": 46,
+    "Ceil": 4,
+    "Concat": 15,
+    "Constant": 42,
+    "Conv": 13,
+    "Div": 20,
+    "Exp": 2,
+    "Identity": 13,
+    "LeakyRelu": 11,
+    "Loop": 4,
+    "MaxPool": 6,
+    "Mul": 13,
+    "NonMaxSuppression": 1,
+    "ReduceMin": 2,
+    "Reshape": 12,
+    "Resize": 1,
+    "Round": 2,
+    "Shape": 3,
+    "Sigmoid": 6,
+    "Slice": 39,
+    "Squeeze": 13,
+    "Sub": 10,
+    "Tile": 4,
+    "Transpose": 3,
+    "Unsqueeze": 29
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Add",
+        "count": 8,
+        "class": "supported"
+      },
+      {
+        "op": "Conv",
+        "count": 13,
+        "class": "supported"
+      },
+      {
+        "op": "Identity",
+        "count": 13,
+        "class": "supported"
+      },
+      {
+        "op": "Mul",
+        "count": 13,
+        "class": "supported"
+      },
+      {
+        "op": "Slice",
+        "count": 39,
+        "class": "supported"
+      },
+      {
+        "op": "Sub",
+        "count": 10,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "BatchNormalization",
+        "count": 11,
+        "class": "v1_target"
+      },
+      {
+        "op": "Cast",
+        "count": 46,
+        "class": "v1_target"
+      },
+      {
+        "op": "Concat",
+        "count": 15,
+        "class": "v1_target"
+      },
+      {
+        "op": "Div",
+        "count": 20,
+        "class": "v1_target"
+      },
+      {
+        "op": "Exp",
+        "count": 2,
+        "class": "v1_target"
+      },
+      {
+        "op": "LeakyRelu",
+        "count": 11,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 6,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 12,
+        "class": "v1_target"
+      },
+      {
+        "op": "Resize",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Sigmoid",
+        "count": 6,
+        "class": "v1_target"
+      },
+      {
+        "op": "Squeeze",
+        "count": 13,
+        "class": "v1_target"
+      },
+      {
+        "op": "Transpose",
+        "count": 3,
+        "class": "v1_target"
+      },
+      {
+        "op": "Unsqueeze",
+        "count": 29,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Ceil",
+        "count": 4,
+        "class": "extension"
+      },
+      {
+        "op": "Constant",
+        "count": 42,
+        "class": "extension"
+      },
+      {
+        "op": "ReduceMin",
+        "count": 2,
+        "class": "extension"
+      },
+      {
+        "op": "Round",
+        "count": 2,
+        "class": "extension"
+      },
+      {
+        "op": "Shape",
+        "count": 3,
+        "class": "extension"
+      },
+      {
+        "op": "Tile",
+        "count": 4,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": [
+      {
+        "op": "Loop",
+        "count": 4,
+        "class": "out_of_scope"
+      },
+      {
+        "op": "NonMaxSuppression",
+        "count": 1,
+        "class": "out_of_scope"
+      }
+    ]
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 55.55,
+    "run_ms": 51.646,
+    "repeat_run_ms": [
+      51.286
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "input_1",
+        "shape": [
+          1,
+          3,
+          416,
+          416
+        ],
+        "dtype": "float32",
+        "sha256": "f24b93d841d29468606845caf02326225eae0273103151b1f651ff11c04ae825"
+      },
+      {
+        "name": "image_shape",
+        "shape": [
+          1,
+          2
+        ],
+        "dtype": "float32",
+        "sha256": "018b1f8aa1e156c40e24ea9d4a237b88846118bbc18947871d68bf2874f079ae"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "yolonms_layer_1",
+        "shape": [
+          1,
+          2535,
+          4
+        ],
+        "dtype": "float32",
+        "n_elements": 10140,
+        "sha256": "cfbc154dff7102d3ac717ab3d6f30fe795cd1dee7e0393f3ee26a206fcf99c41",
+        "min": -0.47003260254859924,
+        "max": 1.1862493753433228,
+        "mean": 0.4246005560916392,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          2535,
+          4
+        ]
+      },
+      {
+        "name": "yolonms_layer_1:1",
+        "shape": [
+          1,
+          80,
+          2535
+        ],
+        "dtype": "float32",
+        "n_elements": 202800,
+        "sha256": "eca5d970b01415c0a6290e3f9a3e4afa534c7375fd22747a34974c16c53cca7c",
+        "min": 0.0,
+        "max": 0.01593702659010887,
+        "mean": 6.685906855478975e-06,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          80,
+          2535
+        ]
+      },
+      {
+        "name": "yolonms_layer_1:2",
+        "shape": [
+          1,
+          0,
+          3
+        ],
+        "dtype": "int32",
+        "n_elements": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "declared_dtype": "int32",
+        "declared_shape": [
+          1,
+          "unk__23",
+          3
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/tinyyolov3.npz",
+      "sha256": "89ae7dd07ffd7353af94d374400426a2d4b7e1096053ded2ea33e9a3891da35d",
+      "size": 2702130
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

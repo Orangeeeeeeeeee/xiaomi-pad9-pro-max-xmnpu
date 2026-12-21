@@ -1,0 +1,182 @@
+{
+  "id": "googlenet",
+  "generated_at": "2026-12-21T04:09:36Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/googlenet.onnx",
+    "sha256": "7fe47aeb8203eedbcbfc85f63ec86c2c3e5bc86f58c57c5937ee2e38552ed355",
+    "size": 28021907,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 7,
+    "nodes": 143,
+    "nodes_total": 143,
+    "has_subgraphs": false,
+    "initializers": 118,
+    "initializer_bytes": 27994228
+  },
+  "input_spec": [
+    {
+      "name": "data_0",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "prob_1",
+      "dtype": "float32",
+      "shape": [
+        1,
+        1000
+      ]
+    }
+  ],
+  "op_counts": {
+    "AveragePool": 1,
+    "Concat": 9,
+    "Conv": 57,
+    "Dropout": 1,
+    "Gemm": 1,
+    "LRN": 2,
+    "MaxPool": 13,
+    "Relu": 57,
+    "Reshape": 1,
+    "Softmax": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Conv",
+        "count": 57,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 57,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "AveragePool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Concat",
+        "count": 9,
+        "class": "v1_target"
+      },
+      {
+        "op": "Dropout",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Gemm",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 13,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Softmax",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "LRN",
+        "count": 2,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 25.418,
+    "run_ms": 53.074,
+    "repeat_run_ms": [
+      53.23
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "data_0",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "prob_1",
+        "shape": [
+          1,
+          1000
+        ],
+        "dtype": "float32",
+        "n_elements": 1000,
+        "sha256": "75762aff0cfae7c1de9e77620284f6bd998c07214bf9d24e0542204fa598e9fe",
+        "min": 2.5441368052270263e-06,
+        "max": 0.32203182578086853,
+        "mean": 0.0009999999773829132,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1000
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/googlenet.npz",
+      "sha256": "f529c1c11105a91801d97c87c62e3540f52b112c6dcbcb9be307f61e42be09b8",
+      "size": 561176
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

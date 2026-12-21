@@ -1,0 +1,201 @@
+{
+  "id": "mobilenetv2_int8",
+  "generated_at": "2026-12-21T04:09:35Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/mobilenetv2_int8.onnx",
+    "sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+    "size": 3655588,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13,
+      "com.microsoft": 1,
+      "com.microsoft.nchwc": 1,
+      "ai.onnx.training": 1,
+      "ai.onnx.preview.training": 1,
+      "com.microsoft.experimental": 1,
+      "ai.onnx.ml": 2
+    },
+    "ir_version": 7,
+    "nodes": 74,
+    "nodes_total": 74,
+    "has_subgraphs": false,
+    "initializers": 348,
+    "initializer_bytes": 3629615
+  },
+  "input_spec": [
+    {
+      "name": "input",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "output",
+      "dtype": "float32",
+      "shape": [
+        "batch_size",
+        1000
+      ]
+    }
+  ],
+  "op_counts": {
+    "Concat": 1,
+    "Constant": 1,
+    "DequantizeLinear": 2,
+    "Gather": 1,
+    "QLinearConv": 52,
+    "QLinearMatMul": 1,
+    "QuantizeLinear": 1,
+    "Reshape": 1,
+    "Shape": 1,
+    "Unsqueeze": 1,
+    "com.microsoft::QLinearAdd": 11,
+    "com.microsoft::QLinearGlobalAveragePool": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "DequantizeLinear",
+        "count": 2,
+        "class": "supported"
+      },
+      {
+        "op": "Gather",
+        "count": 1,
+        "class": "supported"
+      },
+      {
+        "op": "QLinearConv",
+        "count": 52,
+        "class": "supported"
+      },
+      {
+        "op": "QuantizeLinear",
+        "count": 1,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "Concat",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Unsqueeze",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 1,
+        "class": "extension"
+      },
+      {
+        "op": "QLinearMatMul",
+        "count": 1,
+        "class": "extension"
+      },
+      {
+        "op": "Shape",
+        "count": 1,
+        "class": "extension"
+      }
+    ],
+    "custom": [
+      {
+        "op": "com.microsoft::QLinearAdd",
+        "count": 11,
+        "class": "custom"
+      },
+      {
+        "op": "com.microsoft::QLinearGlobalAveragePool",
+        "count": 1,
+        "class": "custom"
+      }
+    ],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 11.308,
+    "run_ms": 6.493,
+    "repeat_run_ms": [
+      6.189
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "input",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "shape": [
+          1,
+          1000
+        ],
+        "dtype": "float32",
+        "n_elements": 1000,
+        "sha256": "3a5f95a817d76454d11a0f719564ca5a64e0cb249180aad83aaf0c1055f369af",
+        "min": -6.405783176422119,
+        "max": 7.366650581359863,
+        "mean": 0.0038434706926345824,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1000
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/mobilenetv2_int8.npz",
+      "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+      "size": 558976
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

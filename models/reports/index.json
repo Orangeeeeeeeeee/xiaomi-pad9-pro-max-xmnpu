@@ -1,0 +1,1322 @@
+{
+  "generated_at": "2026-12-21T04:09:37Z",
+  "seed": 0,
+  "models": {
+    "mnist": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/mnist.onnx",
+      "nodes": 12,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 1.256,
+        "run_ms": 0.137,
+        "repeat_run_ms": [
+          0.057
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "Input3",
+            "shape": [
+              1,
+              1,
+              28,
+              28
+            ],
+            "dtype": "float32",
+            "sha256": "11cf2372e58222c513e074b67c55c9f7f3da57ce38920960c0e1404cbf8806ab"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/mnist.npz",
+          "sha256": "597f3f91e31bfbedf7fd4feff213cb2fa9f83003d46e7b6738b4a6a01a5075a0",
+          "size": 4012
+        },
+        "outputs": [
+          {
+            "name": "Plus214_Output_0",
+            "shape": [
+              1,
+              10
+            ],
+            "dtype": "float32",
+            "n_elements": 10,
+            "sha256": "a5410f8d0484925cdef601464745148f6c5e07cd11ad3f13541658c90ba7828b",
+            "min": -2.6574766635894775,
+            "max": 2.7460033893585205,
+            "mean": -0.08399410247802734,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              10
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/mnist.npz",
+        "sha256": "597f3f91e31bfbedf7fd4feff213cb2fa9f83003d46e7b6738b4a6a01a5075a0",
+        "size": 4012
+      },
+      "report": "models/reports/mnist.json"
+    },
+    "super_resolution": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/super_resolution.onnx",
+      "nodes": 12,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 1.19,
+        "run_ms": 54.948,
+        "repeat_run_ms": [
+          55.391
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "input",
+            "shape": [
+              1,
+              1,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "961a4a9022f0ab3ffb6efe78ce1b903a0134d03e7782803bdaf90273340a8bc4"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/super_resolution.npz",
+          "sha256": "50c0f1e6ba5f25d4039064ccabe0e15ad1b53dd2a047bf9d43b3097ac0960573",
+          "size": 1858760
+        },
+        "outputs": [
+          {
+            "name": "output",
+            "shape": [
+              1,
+              1,
+              672,
+              672
+            ],
+            "dtype": "float32",
+            "n_elements": 451584,
+            "sha256": "3f8f3020656c2092cdf8981f4f4501952f429901d2c70a6abe9294e695cb2623",
+            "min": -1.4544548988342285,
+            "max": 2.10163950920105,
+            "mean": 0.23293394606765655,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1,
+              672,
+              672
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/super_resolution.npz",
+        "sha256": "50c0f1e6ba5f25d4039064ccabe0e15ad1b53dd2a047bf9d43b3097ac0960573",
+        "size": 1858760
+      },
+      "report": "models/reports/super_resolution.json"
+    },
+    "candy": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/candy.onnx",
+      "nodes": 124,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 10.194,
+        "run_ms": 182.277,
+        "repeat_run_ms": [
+          181.395
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "input1",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/candy.npz",
+          "sha256": "eba7af7abaa08a26d7df73ffb3884c1d0a2c742103c9e3fcb5a270cb583c3ba1",
+          "size": 1092000
+        },
+        "outputs": [
+          {
+            "name": "output1",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "n_elements": 150528,
+            "sha256": "a1f2b8d4c7b8c355b04e68a1a567bfd50407455c90580481fb79168c21b57473",
+            "min": -112.3463134765625,
+            "max": 346.3259582519531,
+            "mean": 137.03539374563633,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              3,
+              224,
+              224
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/candy.npz",
+        "sha256": "eba7af7abaa08a26d7df73ffb3884c1d0a2c742103c9e3fcb5a270cb583c3ba1",
+        "size": 1092000
+      },
+      "report": "models/reports/candy.json"
+    },
+    "mosaic": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/mosaic.onnx",
+      "nodes": 124,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 9.826,
+        "run_ms": 180.929,
+        "repeat_run_ms": [
+          183.622
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "input1",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/mosaic.npz",
+          "sha256": "1b3870388cdfa4f44653819edaaa2619406ca743d346f65c1d3f50ac0c0e1141",
+          "size": 1085055
+        },
+        "outputs": [
+          {
+            "name": "output1",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "n_elements": 150528,
+            "sha256": "db2373f4eaef930086bf86248400fe9508bd262538af5a49de0d24ad47a2037b",
+            "min": -129.04920959472656,
+            "max": 317.6958312988281,
+            "mean": 162.35580594239764,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              3,
+              224,
+              224
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/mosaic.npz",
+        "sha256": "1b3870388cdfa4f44653819edaaa2619406ca743d346f65c1d3f50ac0c0e1141",
+        "size": 1085055
+      },
+      "report": "models/reports/mosaic.json"
+    },
+    "ultraface_rfb320": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/ultraface_rfb320.onnx",
+      "nodes": 287,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 13.449,
+        "run_ms": 3.006,
+        "repeat_run_ms": [
+          2.923
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "input",
+            "shape": [
+              1,
+              3,
+              240,
+              320
+            ],
+            "dtype": "float32",
+            "sha256": "6db4cc0a6deb1d8c87c35c88b9c85fc692aa7411622eb1a79080fd575231fac9"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/ultraface_rfb320.npz",
+          "sha256": "3580ba35be65d26489c768d228db79497ffd23c42c9af2ebab3fcaefe87edaa4",
+          "size": 946306
+        },
+        "outputs": [
+          {
+            "name": "scores",
+            "shape": [
+              1,
+              4420,
+              2
+            ],
+            "dtype": "float32",
+            "n_elements": 8840,
+            "sha256": "4751e765627f53b69df1e0053e22efc47ff5f0ef65c41839abf27dc121fac1a4",
+            "min": 0.003647386562079191,
+            "max": 0.9963525533676147,
+            "mean": 0.5000000001067229,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              4420,
+              2
+            ]
+          },
+          {
+            "name": "boxes",
+            "shape": [
+              1,
+              4420,
+              4
+            ],
+            "dtype": "float32",
+            "n_elements": 17680,
+            "sha256": "4d663ec106b5e252d32f2f263732b31d2b010da7f52fa380f06231c860c39a1c",
+            "min": -0.2721201479434967,
+            "max": 1.2700145244598389,
+            "mean": 0.4995897956428748,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              4420,
+              4
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/ultraface_rfb320.npz",
+        "sha256": "3580ba35be65d26489c768d228db79497ffd23c42c9af2ebab3fcaefe87edaa4",
+        "size": 946306
+      },
+      "report": "models/reports/ultraface_rfb320.json"
+    },
+    "mobilenetv2": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/mobilenetv2.onnx",
+      "nodes": 106,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 15.654,
+        "run_ms": 8.19,
+        "repeat_run_ms": [
+          7.673
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "input",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/mobilenetv2.npz",
+          "sha256": "6f6cadc7e133f7506c8a63bd7cbf2bcca80d1910e5e2345fb689c0866474e7ce",
+          "size": 561218
+        },
+        "outputs": [
+          {
+            "name": "output",
+            "shape": [
+              1,
+              1000
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "25a43f06898246bcedb52b449ae9417a57f8e9c2f4db63935f47b63d1501f981",
+            "min": -6.670558452606201,
+            "max": 6.565280914306641,
+            "mean": 6.965791992843151e-05,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/mobilenetv2.npz",
+        "sha256": "6f6cadc7e133f7506c8a63bd7cbf2bcca80d1910e5e2345fb689c0866474e7ce",
+        "size": 561218
+      },
+      "report": "models/reports/mobilenetv2.json"
+    },
+    "mobilenetv2_int8": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/mobilenetv2_int8.onnx",
+      "nodes": 74,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 11.308,
+        "run_ms": 6.493,
+        "repeat_run_ms": [
+          6.189
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "input",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/mobilenetv2_int8.npz",
+          "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+          "size": 558976
+        },
+        "outputs": [
+          {
+            "name": "output",
+            "shape": [
+              1,
+              1000
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "3a5f95a817d76454d11a0f719564ca5a64e0cb249180aad83aaf0c1055f369af",
+            "min": -6.405783176422119,
+            "max": 7.366650581359863,
+            "mean": 0.0038434706926345824,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/mobilenetv2_int8.npz",
+        "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+        "size": 558976
+      },
+      "report": "models/reports/mobilenetv2_int8.json"
+    },
+    "squeezenet11": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/squeezenet11.onnx",
+      "nodes": 67,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 7.574,
+        "run_ms": 6.928,
+        "repeat_run_ms": [
+          6.606
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "data",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/squeezenet11.npz",
+          "sha256": "35b8f758d76f5547aeb2abecfc6a5dab53c2b5308640a39e8ecf2b7b8355a273",
+          "size": 561147
+        },
+        "outputs": [
+          {
+            "name": "squeezenet0_flatten0_reshape0",
+            "shape": [
+              1,
+              1000
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "2f59ceac25d8521f62dc23451a0ef856f9fcf3ec5afc5606eb7142b56bd89162",
+            "min": 0.0,
+            "max": 7.771304607391357,
+            "mean": 2.5341732752905517,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/squeezenet11.npz",
+        "sha256": "35b8f758d76f5547aeb2abecfc6a5dab53c2b5308640a39e8ecf2b7b8355a273",
+        "size": 561147
+      },
+      "report": "models/reports/squeezenet11.json"
+    },
+    "shufflenetv2": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/shufflenetv2.onnx",
+      "nodes": 274,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 20.308,
+        "run_ms": 4.52,
+        "repeat_run_ms": [
+          4.436
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "input",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/shufflenetv2.npz",
+          "sha256": "76a8f80dba94ac57702ddd4e9437ac5f5e848e68774cb742b66805b858fbe56b",
+          "size": 561165
+        },
+        "outputs": [
+          {
+            "name": "output",
+            "shape": [
+              1,
+              1000
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "3f530d542e378c1df8fc3391a9170e4dbc6bebd7188354c770d4142ea43077d2",
+            "min": -7.616827011108398,
+            "max": 5.622629165649414,
+            "mean": -1.5470958785116673,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/shufflenetv2.npz",
+        "sha256": "76a8f80dba94ac57702ddd4e9437ac5f5e848e68774cb742b66805b858fbe56b",
+        "size": 561165
+      },
+      "report": "models/reports/shufflenetv2.json"
+    },
+    "shufflenetv2_int8": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/shufflenetv2_int8.onnx",
+      "nodes": 202,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 18.327,
+        "run_ms": 7.539,
+        "repeat_run_ms": [
+          4.427
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "input",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/shufflenetv2_int8.npz",
+          "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+          "size": 558952
+        },
+        "outputs": [
+          {
+            "name": "output",
+            "shape": [
+              1,
+              1000
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "f5a864f39494520a8659dc9271fcb23b388341d99a9c385f44d96cd522cb0d41",
+            "min": -7.930400371551514,
+            "max": 6.034000396728516,
+            "mean": -1.4850537060201168,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/shufflenetv2_int8.npz",
+        "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+        "size": 558952
+      },
+      "report": "models/reports/shufflenetv2_int8.json"
+    },
+    "googlenet": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/googlenet.onnx",
+      "nodes": 143,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 25.418,
+        "run_ms": 53.074,
+        "repeat_run_ms": [
+          53.23
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "data_0",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/googlenet.npz",
+          "sha256": "f529c1c11105a91801d97c87c62e3540f52b112c6dcbcb9be307f61e42be09b8",
+          "size": 561176
+        },
+        "outputs": [
+          {
+            "name": "prob_1",
+            "shape": [
+              1,
+              1000
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "75762aff0cfae7c1de9e77620284f6bd998c07214bf9d24e0542204fa598e9fe",
+            "min": 2.5441368052270263e-06,
+            "max": 0.32203182578086853,
+            "mean": 0.0009999999773829132,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/googlenet.npz",
+        "sha256": "f529c1c11105a91801d97c87c62e3540f52b112c6dcbcb9be307f61e42be09b8",
+        "size": 561176
+      },
+      "report": "models/reports/googlenet.json"
+    },
+    "inceptionv1": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/inceptionv1.onnx",
+      "nodes": 144,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 26.939,
+        "run_ms": 49.97,
+        "repeat_run_ms": [
+          50.13
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "data_0",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/inceptionv1.npz",
+          "sha256": "4d254488272b8c9903d7ad5aa6b8ac6d81742743ab856ecf0068e0879980ba3a",
+          "size": 561147
+        },
+        "outputs": [
+          {
+            "name": "prob_1",
+            "shape": [
+              1,
+              1000
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "f276139b19ec7ef286e41c7af91e92ea36c297c79cdbcb1c8f951c68ba5058f9",
+            "min": 8.7793641796452e-06,
+            "max": 0.20773909986019135,
+            "mean": 0.0010000000507170625,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/inceptionv1.npz",
+        "sha256": "4d254488272b8c9903d7ad5aa6b8ac6d81742743ab856ecf0068e0879980ba3a",
+        "size": 561147
+      },
+      "report": "models/reports/inceptionv1.json"
+    },
+    "densenet121": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/densenet121.onnx",
+      "nodes": 1152,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 93.449,
+        "run_ms": 63.689,
+        "repeat_run_ms": [
+          63.562
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "data_0",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/densenet121.npz",
+          "sha256": "24db5a31ab3e596147b2fc1e8dd5ec813a3696185f1fcb79f381b84cb21ea706",
+          "size": 561218
+        },
+        "outputs": [
+          {
+            "name": "fc6_1",
+            "shape": [
+              1,
+              1000,
+              1,
+              1
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "532f5b1057667ea41d1b5d755c00dccab61eaef12cde7dda77c2fd78bae5f20c",
+            "min": -4.473392963409424,
+            "max": 7.596841335296631,
+            "mean": 8.895871345885097e-06,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000,
+              1,
+              1
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/densenet121.npz",
+        "sha256": "24db5a31ab3e596147b2fc1e8dd5ec813a3696185f1fcb79f381b84cb21ea706",
+        "size": 561218
+      },
+      "report": "models/reports/densenet121.json"
+    },
+    "emotion_ferplus": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/emotion_ferplus.onnx",
+      "nodes": 58,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 35.715,
+        "run_ms": 17.1,
+        "repeat_run_ms": [
+          16.29
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "Input3",
+            "shape": [
+              1,
+              1,
+              64,
+              64
+            ],
+            "dtype": "float32",
+            "sha256": "0d3c9ea9c93741ae8a10f688bd09a162569ecf30d2f2b95d132b7d347b02d727"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/emotion_ferplus.npz",
+          "sha256": "73b451aa86e566c372dca22ca503457713f78c36f28d56e21207257beeb6b7f9",
+          "size": 16207
+        },
+        "outputs": [
+          {
+            "name": "Plus692_Output_0",
+            "shape": [
+              1,
+              8
+            ],
+            "dtype": "float32",
+            "n_elements": 8,
+            "sha256": "db9fe710133d594a05ba1f999f4d820c36c8d371f095668e9a7bfdb7e3683bc4",
+            "min": -3.0160164833068848,
+            "max": 4.332263469696045,
+            "mean": 0.05375837907195091,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              8
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/emotion_ferplus.npz",
+        "sha256": "73b451aa86e566c372dca22ca503457713f78c36f28d56e21207257beeb6b7f9",
+        "size": 16207
+      },
+      "report": "models/reports/emotion_ferplus.json"
+    },
+    "tinyyolov2": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/tinyyolov2.onnx",
+      "nodes": 33,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 86.741,
+        "run_ms": 63.552,
+        "repeat_run_ms": [
+          63.229
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "image",
+            "shape": [
+              1,
+              3,
+              416,
+              416
+            ],
+            "dtype": "float32",
+            "sha256": "f24b93d841d29468606845caf02326225eae0273103151b1f651ff11c04ae825"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/tinyyolov2.npz",
+          "sha256": "094fd565308ee0757d23d7485b9019fac2abdd05bd31e31b3e1725ceff764827",
+          "size": 1998817
+        },
+        "outputs": [
+          {
+            "name": "grid",
+            "shape": [
+              1,
+              125,
+              13,
+              13
+            ],
+            "dtype": "float32",
+            "n_elements": 21125,
+            "sha256": "178e8c1ce720d8e2331f75581743d853ff107ce030dc85dc42b6877622a1f71b",
+            "min": -13.630277633666992,
+            "max": 6.318637847900391,
+            "mean": -0.3009289128599446,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              125,
+              13,
+              13
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/tinyyolov2.npz",
+        "sha256": "094fd565308ee0757d23d7485b9019fac2abdd05bd31e31b3e1725ceff764827",
+        "size": 1998817
+      },
+      "report": "models/reports/tinyyolov2.json"
+    },
+    "tinyyolov3": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/tinyyolov3.onnx",
+      "nodes": 321,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 55.55,
+        "run_ms": 51.646,
+        "repeat_run_ms": [
+          51.286
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "input_1",
+            "shape": [
+              1,
+              3,
+              416,
+              416
+            ],
+            "dtype": "float32",
+            "sha256": "f24b93d841d29468606845caf02326225eae0273103151b1f651ff11c04ae825"
+          },
+          {
+            "name": "image_shape",
+            "shape": [
+              1,
+              2
+            ],
+            "dtype": "float32",
+            "sha256": "018b1f8aa1e156c40e24ea9d4a237b88846118bbc18947871d68bf2874f079ae"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/tinyyolov3.npz",
+          "sha256": "89ae7dd07ffd7353af94d374400426a2d4b7e1096053ded2ea33e9a3891da35d",
+          "size": 2702130
+        },
+        "outputs": [
+          {
+            "name": "yolonms_layer_1",
+            "shape": [
+              1,
+              2535,
+              4
+            ],
+            "dtype": "float32",
+            "n_elements": 10140,
+            "sha256": "cfbc154dff7102d3ac717ab3d6f30fe795cd1dee7e0393f3ee26a206fcf99c41",
+            "min": -0.47003260254859924,
+            "max": 1.1862493753433228,
+            "mean": 0.4246005560916392,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              2535,
+              4
+            ]
+          },
+          {
+            "name": "yolonms_layer_1:1",
+            "shape": [
+              1,
+              80,
+              2535
+            ],
+            "dtype": "float32",
+            "n_elements": 202800,
+            "sha256": "eca5d970b01415c0a6290e3f9a3e4afa534c7375fd22747a34974c16c53cca7c",
+            "min": 0.0,
+            "max": 0.01593702659010887,
+            "mean": 6.685906855478975e-06,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              80,
+              2535
+            ]
+          },
+          {
+            "name": "yolonms_layer_1:2",
+            "shape": [
+              1,
+              0,
+              3
+            ],
+            "dtype": "int32",
+            "n_elements": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "declared_dtype": "int32",
+            "declared_shape": [
+              1,
+              "unk__23",
+              3
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/tinyyolov3.npz",
+        "sha256": "89ae7dd07ffd7353af94d374400426a2d4b7e1096053ded2ea33e9a3891da35d",
+        "size": 2702130
+      },
+      "report": "models/reports/tinyyolov3.json"
+    },
+    "efficientnet_lite4": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/efficientnet_lite4.onnx",
+      "nodes": 189,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 44.978,
+        "run_ms": 30.437,
+        "repeat_run_ms": [
+          30.2
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "images:0",
+            "shape": [
+              1,
+              224,
+              224,
+              3
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/efficientnet_lite4.npz",
+          "sha256": "2d4c5337aea3d708575b1ae8dea51b78a0adfafdcbfeff9d212aedc5b7256156",
+          "size": 561131
+        },
+        "outputs": [
+          {
+            "name": "Softmax:0",
+            "shape": [
+              1,
+              1000
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "4e4c2f4f0f07d8503669cd6ceec42be15643b35d0fb28a1e7c04735b39de8382",
+            "min": 3.9738439227221534e-05,
+            "max": 0.07783589512109756,
+            "mean": 0.0009999999378778738,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/efficientnet_lite4.npz",
+        "sha256": "2d4c5337aea3d708575b1ae8dea51b78a0adfafdcbfeff9d212aedc5b7256156",
+        "size": 561131
+      },
+      "report": "models/reports/efficientnet_lite4.json"
+    },
+    "resnet18_v2": {
+      "status": "oracle_ok",
+      "prepared": "models/prepared/resnet18_v2.onnx",
+      "nodes": 69,
+      "opset": 13,
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 44.271,
+        "run_ms": 32.369,
+        "repeat_run_ms": [
+          32.28
+        ],
+        "process_maxrss_kb": 604116,
+        "inputs": [
+          {
+            "name": "data",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/resnet18_v2.npz",
+          "sha256": "9146b0f86e1628ea4f5ff89e3ef562ca1e9e85a33242249f609efbf090517986",
+          "size": 561261
+        },
+        "outputs": [
+          {
+            "name": "resnetv22_dense0_fwd",
+            "shape": [
+              1,
+              1000
+            ],
+            "dtype": "float32",
+            "n_elements": 1000,
+            "sha256": "6bc1ddfbb71490eec8d3aa43b317116c831475ba8e1fe458e9ac3c48b478cd07",
+            "min": -4.843084335327148,
+            "max": 6.527238845825195,
+            "mean": 8.304382115602493e-05,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              1000
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/resnet18_v2.npz",
+        "sha256": "9146b0f86e1628ea4f5ff89e3ef562ca1e9e85a33242249f609efbf090517986",
+        "size": 561261
+      },
+      "report": "models/reports/resnet18_v2.json"
+    }
+  }
+}

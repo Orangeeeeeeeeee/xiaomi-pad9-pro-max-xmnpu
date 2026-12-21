@@ -1,0 +1,169 @@
+{
+  "id": "resnet18_v2",
+  "generated_at": "2026-12-21T04:09:37Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/resnet18_v2.onnx",
+    "sha256": "2c1c8fc24d471793fd13e5ed19b84f5fd8c60ab9c40f97d5b8a420a39dbceed4",
+    "size": 46810194,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 3,
+    "nodes": 69,
+    "nodes_total": 69,
+    "has_subgraphs": false,
+    "initializers": 99,
+    "initializer_bytes": 46783200
+  },
+  "input_spec": [
+    {
+      "name": "data",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "resnetv22_dense0_fwd",
+      "dtype": "float32",
+      "shape": [
+        1,
+        1000
+      ]
+    }
+  ],
+  "op_counts": {
+    "Add": 8,
+    "BatchNormalization": 19,
+    "Conv": 20,
+    "Gemm": 1,
+    "GlobalAveragePool": 1,
+    "MaxPool": 1,
+    "Relu": 18,
+    "Reshape": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Add",
+        "count": 8,
+        "class": "supported"
+      },
+      {
+        "op": "Conv",
+        "count": 20,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 18,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "BatchNormalization",
+        "count": 19,
+        "class": "v1_target"
+      },
+      {
+        "op": "Gemm",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "GlobalAveragePool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 44.271,
+    "run_ms": 32.369,
+    "repeat_run_ms": [
+      32.28
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "data",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "resnetv22_dense0_fwd",
+        "shape": [
+          1,
+          1000
+        ],
+        "dtype": "float32",
+        "n_elements": 1000,
+        "sha256": "6bc1ddfbb71490eec8d3aa43b317116c831475ba8e1fe458e9ac3c48b478cd07",
+        "min": -4.843084335327148,
+        "max": 6.527238845825195,
+        "mean": 8.304382115602493e-05,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1000
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/resnet18_v2.npz",
+      "sha256": "9146b0f86e1628ea4f5ff89e3ef562ca1e9e85a33242249f609efbf090517986",
+      "size": 561261
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

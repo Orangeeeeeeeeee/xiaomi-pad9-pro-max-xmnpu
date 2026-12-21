@@ -1,0 +1,9 @@
+# 大文件不入库（下载的 ONNX 权重 ~354MB、prepared ~354MB、golden ~15MB）。
+# 入库保留：sources.json、manifest.json（sha256/size）、models.json、reports/*.json、
+#          download_models.py、README.md、.gitignore、golden/.gitkeep
+onnx/
+prepared/
+golden/*
+!golden/.gitkeep
+*.tmp
+__pycache__/

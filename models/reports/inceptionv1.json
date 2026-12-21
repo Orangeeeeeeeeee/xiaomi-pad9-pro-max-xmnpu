@@ -1,0 +1,182 @@
+{
+  "id": "inceptionv1",
+  "generated_at": "2026-12-21T04:09:36Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/inceptionv1.onnx",
+    "sha256": "0eb1d69e02d82c8d2149d3dddcb4456fcc8d4f7d0acbe4e15e8408cf3e477ad6",
+    "size": 28022029,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 7,
+    "nodes": 144,
+    "nodes_total": 144,
+    "has_subgraphs": false,
+    "initializers": 119,
+    "initializer_bytes": 27994244
+  },
+  "input_spec": [
+    {
+      "name": "data_0",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "prob_1",
+      "dtype": "float32",
+      "shape": [
+        1,
+        1000
+      ]
+    }
+  ],
+  "op_counts": {
+    "AveragePool": 1,
+    "Concat": 9,
+    "Conv": 57,
+    "Dropout": 1,
+    "Gemm": 1,
+    "LRN": 2,
+    "MaxPool": 13,
+    "Relu": 57,
+    "Reshape": 2,
+    "Softmax": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Conv",
+        "count": 57,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 57,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "AveragePool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Concat",
+        "count": 9,
+        "class": "v1_target"
+      },
+      {
+        "op": "Dropout",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Gemm",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 13,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 2,
+        "class": "v1_target"
+      },
+      {
+        "op": "Softmax",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "LRN",
+        "count": 2,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 26.939,
+    "run_ms": 49.97,
+    "repeat_run_ms": [
+      50.13
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "data_0",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "prob_1",
+        "shape": [
+          1,
+          1000
+        ],
+        "dtype": "float32",
+        "n_elements": 1000,
+        "sha256": "f276139b19ec7ef286e41c7af91e92ea36c297c79cdbcb1c8f951c68ba5058f9",
+        "min": 8.7793641796452e-06,
+        "max": 0.20773909986019135,
+        "mean": 0.0010000000507170625,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1000
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/inceptionv1.npz",
+      "sha256": "4d254488272b8c9903d7ad5aa6b8ac6d81742743ab856ecf0068e0879980ba3a",
+      "size": 561147
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

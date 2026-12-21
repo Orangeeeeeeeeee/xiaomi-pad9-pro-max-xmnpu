@@ -1,0 +1,202 @@
+{
+  "id": "shufflenetv2_int8",
+  "generated_at": "2026-12-21T04:09:35Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/shufflenetv2_int8.onnx",
+    "sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+    "size": 2397029,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13,
+      "com.microsoft": 1,
+      "com.microsoft.mlfeaturizers": 1,
+      "com.microsoft.nchwc": 1,
+      "ai.onnx.training": 1,
+      "ai.onnx.preview.training": 1,
+      "com.microsoft.experimental": 1,
+      "ai.onnx.ml": 2
+    },
+    "ir_version": 7,
+    "nodes": 202,
+    "nodes_total": 202,
+    "has_subgraphs": false,
+    "initializers": 414,
+    "initializer_bytes": 2336776
+  },
+  "input_spec": [
+    {
+      "name": "input",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "output",
+      "dtype": "float32",
+      "shape": [
+        1,
+        1000
+      ]
+    }
+  ],
+  "op_counts": {
+    "Concat": 16,
+    "Constant": 13,
+    "DequantizeLinear": 34,
+    "MaxPool": 1,
+    "QLinearConv": 56,
+    "QLinearMatMul": 1,
+    "QuantizeLinear": 18,
+    "ReduceMean": 1,
+    "Reshape": 32,
+    "Split": 13,
+    "Transpose": 16,
+    "com.microsoft::QLinearAdd": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "DequantizeLinear",
+        "count": 34,
+        "class": "supported"
+      },
+      {
+        "op": "QLinearConv",
+        "count": 56,
+        "class": "supported"
+      },
+      {
+        "op": "QuantizeLinear",
+        "count": 18,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "Concat",
+        "count": 16,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "ReduceMean",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 32,
+        "class": "v1_target"
+      },
+      {
+        "op": "Split",
+        "count": 13,
+        "class": "v1_target"
+      },
+      {
+        "op": "Transpose",
+        "count": 16,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 13,
+        "class": "extension"
+      },
+      {
+        "op": "QLinearMatMul",
+        "count": 1,
+        "class": "extension"
+      }
+    ],
+    "custom": [
+      {
+        "op": "com.microsoft::QLinearAdd",
+        "count": 1,
+        "class": "custom"
+      }
+    ],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 18.327,
+    "run_ms": 7.539,
+    "repeat_run_ms": [
+      4.427
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "input",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "shape": [
+          1,
+          1000
+        ],
+        "dtype": "float32",
+        "n_elements": 1000,
+        "sha256": "f5a864f39494520a8659dc9271fcb23b388341d99a9c385f44d96cd522cb0d41",
+        "min": -7.930400371551514,
+        "max": 6.034000396728516,
+        "mean": -1.4850537060201168,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1000
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/shufflenetv2_int8.npz",
+      "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+      "size": 558952
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

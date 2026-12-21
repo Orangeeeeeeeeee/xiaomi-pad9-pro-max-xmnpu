@@ -1,0 +1,182 @@
+{
+  "id": "emotion_ferplus",
+  "generated_at": "2026-12-21T04:09:36Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/emotion_ferplus.onnx",
+    "sha256": "64223a8cfc0e95d67b9ee51ef7bc46ea6cf8858bc6b93d6bfa793e239ebb1e0d",
+    "size": 35040859,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 3,
+    "nodes": 58,
+    "nodes_total": 58,
+    "has_subgraphs": false,
+    "initializers": 30,
+    "initializer_bytes": 35030856
+  },
+  "input_spec": [
+    {
+      "name": "Input3",
+      "shape": [
+        1,
+        1,
+        64,
+        64
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "Plus692_Output_0",
+      "dtype": "float32",
+      "shape": [
+        1,
+        8
+      ]
+    }
+  ],
+  "op_counts": {
+    "Add": 13,
+    "Constant": 6,
+    "Conv": 10,
+    "Div": 1,
+    "Dropout": 6,
+    "MatMul": 3,
+    "MaxPool": 4,
+    "Relu": 12,
+    "Reshape": 2,
+    "Sub": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Add",
+        "count": 13,
+        "class": "supported"
+      },
+      {
+        "op": "Conv",
+        "count": 10,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 12,
+        "class": "supported"
+      },
+      {
+        "op": "Sub",
+        "count": 1,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "Div",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Dropout",
+        "count": 6,
+        "class": "v1_target"
+      },
+      {
+        "op": "MatMul",
+        "count": 3,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 4,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 2,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 6,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 35.715,
+    "run_ms": 17.1,
+    "repeat_run_ms": [
+      16.29
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "Input3",
+        "shape": [
+          1,
+          1,
+          64,
+          64
+        ],
+        "dtype": "float32",
+        "sha256": "0d3c9ea9c93741ae8a10f688bd09a162569ecf30d2f2b95d132b7d347b02d727"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "Plus692_Output_0",
+        "shape": [
+          1,
+          8
+        ],
+        "dtype": "float32",
+        "n_elements": 8,
+        "sha256": "db9fe710133d594a05ba1f999f4d820c36c8d371f095668e9a7bfdb7e3683bc4",
+        "min": -3.0160164833068848,
+        "max": 4.332263469696045,
+        "mean": 0.05375837907195091,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          8
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/emotion_ferplus.npz",
+      "sha256": "73b451aa86e566c372dca22ca503457713f78c36f28d56e21207257beeb6b7f9",
+      "size": 16207
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

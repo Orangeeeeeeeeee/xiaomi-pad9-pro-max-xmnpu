@@ -1,0 +1,263 @@
+{
+  "id": "ultraface_rfb320",
+  "generated_at": "2026-12-21T04:09:35Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/ultraface_rfb320.onnx",
+    "sha256": "6d063aba993bd501be435026d5dfbaf051ce5c78167159dec97ddcc07286ff8d",
+    "size": 1268291,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 4,
+    "nodes": 287,
+    "nodes_total": 287,
+    "has_subgraphs": false,
+    "initializers": 244,
+    "initializer_bytes": 1124680
+  },
+  "input_spec": [
+    {
+      "name": "input",
+      "shape": [
+        1,
+        3,
+        240,
+        320
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "scores",
+      "dtype": "float32",
+      "shape": [
+        1,
+        4420,
+        2
+      ]
+    },
+    {
+      "name": "boxes",
+      "dtype": "float32",
+      "shape": [
+        1,
+        4420,
+        4
+      ]
+    }
+  ],
+  "op_counts": {
+    "Add": 3,
+    "BatchNormalization": 35,
+    "Concat": 13,
+    "Constant": 73,
+    "Conv": 52,
+    "Div": 2,
+    "Exp": 1,
+    "Flatten": 1,
+    "Gather": 8,
+    "Mul": 4,
+    "Relu": 37,
+    "Reshape": 9,
+    "Shape": 9,
+    "Slice": 6,
+    "Softmax": 1,
+    "Sub": 1,
+    "Transpose": 8,
+    "Unsqueeze": 24
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Add",
+        "count": 3,
+        "class": "supported"
+      },
+      {
+        "op": "Conv",
+        "count": 52,
+        "class": "supported"
+      },
+      {
+        "op": "Gather",
+        "count": 8,
+        "class": "supported"
+      },
+      {
+        "op": "Mul",
+        "count": 4,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 37,
+        "class": "supported"
+      },
+      {
+        "op": "Slice",
+        "count": 6,
+        "class": "supported"
+      },
+      {
+        "op": "Sub",
+        "count": 1,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "BatchNormalization",
+        "count": 35,
+        "class": "v1_target"
+      },
+      {
+        "op": "Concat",
+        "count": 13,
+        "class": "v1_target"
+      },
+      {
+        "op": "Div",
+        "count": 2,
+        "class": "v1_target"
+      },
+      {
+        "op": "Exp",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Flatten",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 9,
+        "class": "v1_target"
+      },
+      {
+        "op": "Softmax",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Transpose",
+        "count": 8,
+        "class": "v1_target"
+      },
+      {
+        "op": "Unsqueeze",
+        "count": 24,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 73,
+        "class": "extension"
+      },
+      {
+        "op": "Shape",
+        "count": 9,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 13.449,
+    "run_ms": 3.006,
+    "repeat_run_ms": [
+      2.923
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "input",
+        "shape": [
+          1,
+          3,
+          240,
+          320
+        ],
+        "dtype": "float32",
+        "sha256": "6db4cc0a6deb1d8c87c35c88b9c85fc692aa7411622eb1a79080fd575231fac9"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "scores",
+        "shape": [
+          1,
+          4420,
+          2
+        ],
+        "dtype": "float32",
+        "n_elements": 8840,
+        "sha256": "4751e765627f53b69df1e0053e22efc47ff5f0ef65c41839abf27dc121fac1a4",
+        "min": 0.003647386562079191,
+        "max": 0.9963525533676147,
+        "mean": 0.5000000001067229,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          4420,
+          2
+        ]
+      },
+      {
+        "name": "boxes",
+        "shape": [
+          1,
+          4420,
+          4
+        ],
+        "dtype": "float32",
+        "n_elements": 17680,
+        "sha256": "4d663ec106b5e252d32f2f263732b31d2b010da7f52fa380f06231c860c39a1c",
+        "min": -0.2721201479434967,
+        "max": 1.2700145244598389,
+        "mean": 0.4995897956428748,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          4420,
+          4
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/ultraface_rfb320.npz",
+      "sha256": "3580ba35be65d26489c768d228db79497ffd23c42c9af2ebab3fcaefe87edaa4",
+      "size": 946306
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

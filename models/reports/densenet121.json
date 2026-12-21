@@ -1,0 +1,194 @@
+{
+  "id": "densenet121",
+  "generated_at": "2026-12-21T04:09:36Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/densenet121.onnx",
+    "sha256": "4d613552221d889e2113de4f6dcc063b8f7ff027ec09bbe45901e9de42afc4fa",
+    "size": 32741397,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 7,
+    "nodes": 1152,
+    "nodes_total": 1152,
+    "has_subgraphs": false,
+    "initializers": 848,
+    "initializer_bytes": 32584608
+  },
+  "input_spec": [
+    {
+      "name": "data_0",
+      "shape": [
+        1,
+        3,
+        224,
+        224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "fc6_1",
+      "dtype": "float32",
+      "shape": [
+        1,
+        1000,
+        1,
+        1
+      ]
+    }
+  ],
+  "op_counts": {
+    "Add": 121,
+    "AveragePool": 3,
+    "BatchNormalization": 121,
+    "Concat": 58,
+    "Constant": 242,
+    "Conv": 121,
+    "GlobalAveragePool": 1,
+    "MaxPool": 1,
+    "Mul": 121,
+    "Relu": 121,
+    "Unsqueeze": 242
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Add",
+        "count": 121,
+        "class": "supported"
+      },
+      {
+        "op": "Conv",
+        "count": 121,
+        "class": "supported"
+      },
+      {
+        "op": "Mul",
+        "count": 121,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 121,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "AveragePool",
+        "count": 3,
+        "class": "v1_target"
+      },
+      {
+        "op": "BatchNormalization",
+        "count": 121,
+        "class": "v1_target"
+      },
+      {
+        "op": "Concat",
+        "count": 58,
+        "class": "v1_target"
+      },
+      {
+        "op": "GlobalAveragePool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "MaxPool",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Unsqueeze",
+        "count": 242,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [
+      {
+        "op": "Constant",
+        "count": 242,
+        "class": "extension"
+      }
+    ],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 93.449,
+    "run_ms": 63.689,
+    "repeat_run_ms": [
+      63.562
+    ],
+    "process_maxrss_kb": 604116,
+    "inputs": [
+      {
+        "name": "data_0",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "sha256": "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "fc6_1",
+        "shape": [
+          1,
+          1000,
+          1,
+          1
+        ],
+        "dtype": "float32",
+        "n_elements": 1000,
+        "sha256": "532f5b1057667ea41d1b5d755c00dccab61eaef12cde7dda77c2fd78bae5f20c",
+        "min": -4.473392963409424,
+        "max": 7.596841335296631,
+        "mean": 8.895871345885097e-06,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          1000,
+          1,
+          1
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/densenet121.npz",
+      "sha256": "24db5a31ab3e596147b2fc1e8dd5ec813a3696185f1fcb79f381b84cb21ea706",
+      "size": 561218
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}
