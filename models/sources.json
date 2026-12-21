@@ -1,0 +1,151 @@
+{
+  "source_repo": "https://github.com/onnx/models",
+  "license": "ONNX Model Zoo (see repo; models from public research, research/interop use)",
+  "note": "下载后由 tools/xmnpu_model_lib.py prepare 转换为静态 shape / opset 13 并生成 manifest",
+  "models": [
+    {
+      "id": "mnist",
+      "category": "classification",
+      "path": "validated/vision/classification/mnist/model/mnist-12.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/mnist/model/mnist-12.onnx",
+      "desc": "MNIST CNN (opset 12)",
+      "priority": "P0"
+    },
+    {
+      "id": "super_resolution",
+      "category": "super_resolution",
+      "path": "validated/vision/super_resolution/sub_pixel_cnn_2016/model/super-resolution-10.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/super_resolution/sub_pixel_cnn_2016/model/super-resolution-10.onnx",
+      "desc": "Sub-pixel CNN super resolution (opset 10)",
+      "priority": "P0"
+    },
+    {
+      "id": "candy",
+      "category": "style_transfer",
+      "path": "validated/vision/style_transfer/fast_neural_style/model/candy-9.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/style_transfer/fast_neural_style/model/candy-9.onnx",
+      "desc": "Fast neural style (opset 9)",
+      "priority": "P1"
+    },
+    {
+      "id": "mosaic",
+      "category": "style_transfer",
+      "path": "validated/vision/style_transfer/fast_neural_style/model/mosaic-9.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/style_transfer/fast_neural_style/model/mosaic-9.onnx",
+      "desc": "Fast neural style (opset 9)",
+      "priority": "P1"
+    },
+    {
+      "id": "ultraface_rfb320",
+      "category": "detection",
+      "path": "validated/vision/body_analysis/ultraface/models/version-RFB-320.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/body_analysis/ultraface/models/version-RFB-320.onnx",
+      "desc": "UltraFace RFB-320 detection",
+      "priority": "P1"
+    },
+    {
+      "id": "mobilenetv2",
+      "category": "classification",
+      "path": "validated/vision/classification/mobilenet/model/mobilenetv2-12.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/mobilenet/model/mobilenetv2-12.onnx",
+      "desc": "MobileNetV2 (opset 12)",
+      "priority": "P0"
+    },
+    {
+      "id": "mobilenetv2_int8",
+      "category": "classification_quant",
+      "path": "validated/vision/classification/mobilenet/model/mobilenetv2-12-int8.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/mobilenet/model/mobilenetv2-12-int8.onnx",
+      "desc": "MobileNetV2 int8 quantized (opset 12)",
+      "priority": "P1"
+    },
+    {
+      "id": "squeezenet11",
+      "category": "classification",
+      "path": "validated/vision/classification/squeezenet/model/squeezenet1.1-7.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/squeezenet/model/squeezenet1.1-7.onnx",
+      "desc": "SqueezeNet 1.1 (opset 7)",
+      "priority": "P1"
+    },
+    {
+      "id": "shufflenetv2",
+      "category": "classification",
+      "path": "validated/vision/classification/shufflenet/model/shufflenet-v2-12.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/shufflenet/model/shufflenet-v2-12.onnx",
+      "desc": "ShuffleNetV2 (opset 12)",
+      "priority": "P1"
+    },
+    {
+      "id": "shufflenetv2_int8",
+      "category": "classification_quant",
+      "path": "validated/vision/classification/shufflenet/model/shufflenet-v2-12-int8.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/shufflenet/model/shufflenet-v2-12-int8.onnx",
+      "desc": "ShuffleNetV2 int8 quantized (opset 12)",
+      "priority": "P1"
+    },
+    {
+      "id": "googlenet",
+      "category": "classification",
+      "path": "validated/vision/classification/inception_and_googlenet/googlenet/model/googlenet-12.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/inception_and_googlenet/googlenet/model/googlenet-12.onnx",
+      "desc": "GoogLeNet (opset 12)",
+      "priority": "P1"
+    },
+    {
+      "id": "inceptionv1",
+      "category": "classification",
+      "path": "validated/vision/classification/inception_and_googlenet/inception_v1/model/inception-v1-12.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/inception_and_googlenet/inception_v1/model/inception-v1-12.onnx",
+      "desc": "Inception-v1 (opset 12)",
+      "priority": "P1"
+    },
+    {
+      "id": "densenet121",
+      "category": "classification",
+      "path": "validated/vision/classification/densenet-121/model/densenet-12.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/densenet-121/model/densenet-12.onnx",
+      "desc": "DenseNet-121 (opset 12)",
+      "priority": "P1"
+    },
+    {
+      "id": "emotion_ferplus",
+      "category": "classification",
+      "path": "validated/vision/body_analysis/emotion_ferplus/model/emotion-ferplus-8.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/body_analysis/emotion_ferplus/model/emotion-ferplus-8.onnx",
+      "desc": "Emotion FerPlus (opset 8)",
+      "priority": "P1"
+    },
+    {
+      "id": "tinyyolov2",
+      "category": "detection",
+      "path": "validated/vision/object_detection_segmentation/tiny-yolov2/model/tinyyolov2-8.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/object_detection_segmentation/tiny-yolov2/model/tinyyolov2-8.onnx",
+      "desc": "Tiny YOLOv2 (opset 8)",
+      "priority": "P1"
+    },
+    {
+      "id": "tinyyolov3",
+      "category": "detection",
+      "path": "validated/vision/object_detection_segmentation/tiny-yolov3/model/tiny-yolov3-11.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/object_detection_segmentation/tiny-yolov3/model/tiny-yolov3-11.onnx",
+      "desc": "Tiny YOLOv3 (opset 11)",
+      "priority": "P1"
+    },
+    {
+      "id": "efficientnet_lite4",
+      "category": "classification",
+      "path": "validated/vision/classification/efficientnet-lite4/model/efficientnet-lite4-11.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/efficientnet-lite4/model/efficientnet-lite4-11.onnx",
+      "desc": "EfficientNet-Lite4 (opset 11)",
+      "priority": "P1"
+    },
+    {
+      "id": "resnet18_v2",
+      "category": "classification",
+      "path": "validated/vision/classification/resnet/model/resnet18-v2-7.onnx",
+      "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/resnet/model/resnet18-v2-7.onnx",
+      "desc": "ResNet-18 v2 (opset 7)",
+      "priority": "P1"
+    }
+  ]
+}
