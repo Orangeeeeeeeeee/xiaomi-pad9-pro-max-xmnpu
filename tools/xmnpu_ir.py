@@ -1,0 +1,1226 @@
+#!/usr/bin/env python3
+"""xmnpu Graph IR v2 for the Xuandie O3 xmnpu universal compiler (P0).
+
+Pure-Python (stdlib + optional numpy for const helpers) in-memory graph IR:
+  Value = {name, dtype, shape, layout?, const?, meta?}
+  Node  = {op, inputs, outputs, attrs, name, domain}
+  Graph = {inputs, outputs, values, nodes, opset, metadata}
+
+Properties:
+  * single static graph, SSA (each value defined exactly once), static integer
+    shapes, acyclic node dependencies, deterministic topological order;
+  * supported dtypes: f32/f16/f64, i8/u8/i16/u16/i32/u32/i64/u64, bool,
+    fp8 (E4M3FN), fp8e5m2;
+  * constants are raw little-endian bytes (hex in JSON);
+  * structured diagnostics: Diagnostic(code, message, node, op, hint) and
+    XmnpuError carrying code/message/node/op/hint/diagnostics;
+  * deterministic JSON round-trip (to_json/from_json).
+
+See notes/xmnpu-ir-v2.md for design, op coverage and API details.
+"""
+from __future__ import annotations
+
+import copy
+import heapq
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+IR_VERSION = "2.0"
+MIN_OPSET = 13
+MAX_OPSET = 17
+MAX_RANK = 8
+MAX_NUMEL = 2 ** 31 - 1
+
+# ---------------------------------------------------------------------------
+# Dtypes
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DTypeInfo:
+    name: str
+    itemsize: int
+    kind: str  # float | int | uint | bool
+
+
+DTYPES: Dict[str, DTypeInfo] = {
+    "f32": DTypeInfo("f32", 4, "float"),
+    "f16": DTypeInfo("f16", 2, "float"),
+    "f64": DTypeInfo("f64", 8, "float"),
+    "i8": DTypeInfo("i8", 1, "int"),
+    "u8": DTypeInfo("u8", 1, "uint"),
+    "i16": DTypeInfo("i16", 2, "int"),
+    "u16": DTypeInfo("u16", 2, "uint"),
+    "i32": DTypeInfo("i32", 4, "int"),
+    "u32": DTypeInfo("u32", 4, "uint"),
+    "i64": DTypeInfo("i64", 8, "int"),
+    "u64": DTypeInfo("u64", 8, "uint"),
+    "bool": DTypeInfo("bool", 1, "bool"),
+    "fp8": DTypeInfo("fp8", 1, "float"),
+    "fp8e5m2": DTypeInfo("fp8e5m2", 1, "float"),
+}
+
+DTYPE_ALIASES: Dict[str, str] = {
+    "float32": "f32",
+    "float": "f32",
+    "float16": "f16",
+    "half": "f16",
+    "float64": "f64",
+    "double": "f64",
+    "int8": "i8",
+    "uint8": "u8",
+    "int16": "i16",
+    "uint16": "u16",
+    "int32": "i32",
+    "uint32": "u32",
+    "int64": "i64",
+    "uint64": "u64",
+    "i1": "bool",
+    "f8": "fp8",
+    "fp8e4m3fn": "fp8",
+    "float8": "fp8",
+    "float8e4m3fn": "fp8",
+    "float8_e4m3fn": "fp8",
+    "float8e5m2": "fp8e5m2",
+    "float8_e5m2": "fp8e5m2",
+}
+
+FLOAT_DTYPES = frozenset(("f32", "f16", "f64"))
+FP8_DTYPES = frozenset(("fp8", "fp8e5m2"))
+SIGNED_INT_DTYPES = frozenset(("i8", "i16", "i32", "i64"))
+UNSIGNED_INT_DTYPES = frozenset(("u8", "u16", "u32", "u64"))
+INT_DTYPES = SIGNED_INT_DTYPES | UNSIGNED_INT_DTYPES
+NUMERIC_DTYPES = FLOAT_DTYPES | INT_DTYPES | FP8_DTYPES
+ARITH_DTYPES = FLOAT_DTYPES | INT_DTYPES  # non-fp8 arithmetic
+REAL_FLOAT_DTYPES = FLOAT_DTYPES  # excludes fp8 for compute ops
+
+# ONNX TensorProto.DataType -> IR dtype name (None = unsupported)
+ONNX_ELEM_TO_DTYPE: Dict[int, str] = {
+    1: "f32",
+    2: "u8",
+    3: "i8",
+    4: "u16",
+    5: "i16",
+    6: "i32",
+    7: "i64",
+    9: "bool",
+    10: "f16",
+    11: "f64",
+    12: "u32",
+    13: "u64",
+    17: "fp8",
+    18: "fp8e5m2",
+}
+DTYPE_TO_ONNX_ELEM: Dict[str, int] = {v: k for k, v in ONNX_ELEM_TO_DTYPE.items()}
+
+
+def canonical_dtype(name: Any) -> Any:
+    """Lower-case / alias-normalise a dtype name; unknown values pass through."""
+    if not isinstance(name, str):
+        return name
+    key = name.strip().lower()
+    key = DTYPE_ALIASES.get(key, key)
+    if key in DTYPES:
+        return key
+    return key
+
+
+def dtype_info(dtype: str) -> DTypeInfo:
+    key = canonical_dtype(dtype)
+    if key not in DTYPES:
+        raise KeyError(dtype)
+    return DTYPES[key]
+
+
+def numpy_dtype(dtype: str):
+    """Return a numpy dtype (ml_dtypes for fp8 variants)."""
+    import numpy as np
+
+    key = canonical_dtype(dtype)
+    if key == "f32":
+        return np.dtype("float32")
+    if key == "f16":
+        return np.dtype("float16")
+    if key == "f64":
+        return np.dtype("float64")
+    if key == "i8":
+        return np.dtype("int8")
+    if key == "u8":
+        return np.dtype("uint8")
+    if key == "i16":
+        return np.dtype("int16")
+    if key == "u16":
+        return np.dtype("uint16")
+    if key == "i32":
+        return np.dtype("int32")
+    if key == "u32":
+        return np.dtype("uint32")
+    if key == "i64":
+        return np.dtype("int64")
+    if key == "u64":
+        return np.dtype("uint64")
+    if key == "bool":
+        return np.dtype("bool")
+    if key in FP8_DTYPES:
+        try:
+            import ml_dtypes  # type: ignore
+        except Exception as exc:  # pragma: no cover - ml_dtypes is in mlvenv
+            raise XmnpuError(
+                "E_DTYPE",
+                "fp8 constant handling requires ml_dtypes (%s)" % (exc,),
+                hint="pip install ml_dtypes into the mlvenv",
+            )
+        return np.dtype(ml_dtypes.float8_e4m3fn if key == "fp8" else ml_dtypes.float8_e5m2)
+    raise XmnpuError("E_DTYPE", "unsupported dtype %r" % (dtype,),
+                     hint="supported: " + ", ".join(DTYPES))
+
+
+def array_to_bytes(arr: Any, dtype: str) -> bytes:
+    """Encode a python list / numpy array as raw little-endian bytes."""
+    import numpy as np
+
+    arr = np.asarray(arr)
+    key = canonical_dtype(dtype)
+    if key in ("bool",):
+        return np.asarray(arr).astype(np.bool_).tobytes()
+    if key in ("i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64"):
+        # integer arrays: cast via the exact target dtype (wrap-around semantics)
+        return arr.astype(numpy_dtype(key)).tobytes()
+    return arr.astype(numpy_dtype(key)).tobytes()
+
+
+def bytes_to_array(raw: bytes, dtype: str, shape: Sequence[int] = ()):
+    """Decode raw little-endian const bytes into a numpy array of `shape`."""
+    import numpy as np
+
+    key = canonical_dtype(dtype)
+    if key in FP8_DTYPES:
+        arr = np.frombuffer(raw, dtype=numpy_dtype(key)).copy()
+    elif key == "bool":
+        arr = np.frombuffer(raw, dtype=np.uint8).astype(np.bool_).copy()
+    else:
+        arr = np.frombuffer(raw, dtype=numpy_dtype(key)).copy()
+    return arr.reshape(tuple(int(d) for d in shape))
+
+
+def numel_of(shape: Sequence[int]) -> int:
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return n
+
+
+def nbytes_of(dtype: str, shape: Sequence[int]) -> int:
+    return numel_of(shape) * dtype_info(dtype).itemsize
+
+
+# ---------------------------------------------------------------------------
+# Diagnostics
+# ---------------------------------------------------------------------------
+
+DIAGNOSTIC_CODES: Dict[str, str] = {
+    "E_UNSUPPORTED_OP": "operator not supported by the IR/importer/lowering subset",
+    "E_UNSUPPORTED_OPSET": "ONNX opset or IR opset outside the supported range 13-17",
+    "E_DYNAMIC_SHAPE": "dynamic or unresolved shape / non-constant shape parameter",
+    "E_SHAPE_INFER": "shape inference failed or shape/const mismatch",
+    "E_DTYPE": "dtype unsupported or dtype mismatch",
+    "E_ATTR_VALUE": "attribute/parameter value invalid or unsupported",
+    "E_LIMIT": "static limit exceeded or legacy lowering limit",
+    "E_SSA": "SSA violation: duplicate or undefined value definition/use",
+    "E_TOPOLOGY": "graph node dependencies contain a cycle",
+    "E_GRAPH": "malformed graph / missing value definition",
+    "E_MODEL_PARSE": "failed to read or parse an ONNX/IR JSON model",
+    "E_LOWERING": "legacy P0 lowering (xmnpu_onnx_min.py) rejected the graph",
+}
+
+
+@dataclass(frozen=True)
+class Diagnostic:
+    code: str
+    message: str
+    node: Optional[str] = None
+    op: Optional[str] = None
+    hint: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "code": self.code,
+            "node": self.node,
+            "op": self.op,
+            "message": self.message,
+            "hint": self.hint,
+        }
+
+    def __str__(self) -> str:
+        s = "[%s]" % self.code
+        if self.node:
+            s += " node=%r" % self.node
+        if self.op:
+            s += " op=%s" % self.op
+        s += " " + self.message
+        if self.hint:
+            s += " (hint: %s)" % self.hint
+        return s
+
+
+class XmnpuError(Exception):
+    """Structured compiler error. Carries one or more Diagnostic records."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        node: Optional[str] = None,
+        op: Optional[str] = None,
+        hint: Optional[str] = None,
+        diagnostics: Optional[Sequence[Diagnostic]] = None,
+    ):
+        self.code = code
+        self.message = message
+        self.node = node
+        self.op = op
+        self.hint = hint
+        self.diagnostics: List[Diagnostic] = list(diagnostics) if diagnostics else [
+            Diagnostic(code, message, node, op, hint)
+        ]
+        super().__init__(self.format())
+
+    def format(self) -> str:
+        parts = ["[%s]" % self.code]
+        if self.node:
+            parts.append("node=%r" % self.node)
+        if self.op:
+            parts.append("op=%s" % self.op)
+        parts.append(self.message)
+        if self.hint:
+            parts.append("(hint: %s)" % self.hint)
+        return " ".join(parts)
+
+    def __str__(self) -> str:
+        return self.format()
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "error": {
+                "code": self.code,
+                "message": self.message,
+                "node": self.node,
+                "op": self.op,
+                "hint": self.hint,
+            },
+            "diagnostics": [d.to_dict() for d in self.diagnostics],
+        }
+
+    def to_json(self, indent: int = 2) -> str:
+        return json.dumps(self.to_dict(), indent=indent, sort_keys=True, ensure_ascii=False)
+
+    @classmethod
+    def from_diagnostics(
+        cls, diagnostics: Sequence[Diagnostic], message: Optional[str] = None
+    ) -> "XmnpuError":
+        diags = list(diagnostics)
+        if not diags:
+            raise ValueError("XmnpuError.from_diagnostics requires diagnostics")
+        first = diags[0]
+        if message is None:
+            message = first.message
+            if len(diags) > 1:
+                message += " (+%d more error%s)" % (len(diags) - 1, "s" if len(diags) > 2 else "")
+        return cls(
+            first.code,
+            message,
+            node=first.node,
+            op=first.op,
+            hint=first.hint,
+            diagnostics=diags,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Op registry
+# ---------------------------------------------------------------------------
+
+#: Operators accepted by the IR. "lowerable" marks the P0 subset that
+#: tools/xmnpu_onnx_min.py + xmnpu_graph_compiler.py can already lower/execute.
+P0_LOWERABLE_OPS: Tuple[str, ...] = (
+    "Add",
+    "Sub",
+    "Mul",
+    "Min",
+    "Max",
+    "Relu",
+    "Neg",
+    "Abs",
+    "Identity",
+    "QuantizeLinear",
+    "DequantizeLinear",
+    "Conv",
+    "QLinearConv",
+    "Gather",
+    "Slice",
+)
+
+REQUIRED_OPS: Tuple[str, ...] = (
+    "Conv",
+    "QLinearConv",
+    "Add",
+    "Sub",
+    "Mul",
+    "Min",
+    "Max",
+    "Relu",
+    "Neg",
+    "Abs",
+    "Identity",
+    "QuantizeLinear",
+    "DequantizeLinear",
+    "Gather",
+    "Slice",
+    "Reshape",
+    "Flatten",
+    "Gemm",
+    "MatMul",
+    "Transpose",
+    "Concat",
+    "Pad",
+    "BatchNormalization",
+    "GlobalAveragePool",
+    "MaxPool",
+    "AveragePool",
+    "Softmax",
+    "DepthToSpace",
+    "LeakyRelu",
+    "Clip",
+    "Cast",
+    "Upsample",
+    "Resize",
+    "Squeeze",
+    "Unsqueeze",
+    "Split",
+    "ReduceMean",
+    "ReduceMax",
+    "ReduceSum",
+    "Where",
+    "Constant",
+)
+
+EXTRA_OPS: Tuple[str, ...] = (
+    "Div",
+    "Pow",
+    "Sigmoid",
+    "Tanh",
+    "Exp",
+    "Log",
+    "Sqrt",
+    "Floor",
+    "Ceil",
+    "Reciprocal",
+    "Sign",
+    "Round",
+    "Sin",
+    "Cos",
+    "Softplus",
+    "HardSigmoid",
+    "HardSwish",
+    "Elu",
+    "Selu",
+    "Dropout",
+    "Shape",
+    "ConstantOfShape",
+    "InstanceNormalization",
+    "LRN",
+    "GlobalMaxPool",
+    "SpaceToDepth",
+    "ReduceMin",
+    "ReduceProd",
+    "Tile",
+    "Expand",
+)
+
+#: category used for documentation / reporting
+OP_CATEGORY: Dict[str, str] = {
+    "Conv": "conv",
+    "QLinearConv": "quant",
+    "Add": "elementwise",
+    "Sub": "elementwise",
+    "Mul": "elementwise",
+    "Div": "elementwise",
+    "Pow": "elementwise",
+    "Min": "elementwise",
+    "Max": "elementwise",
+    "Relu": "activation",
+    "Neg": "elementwise",
+    "Abs": "elementwise",
+    "Identity": "movement",
+    "QuantizeLinear": "quant",
+    "DequantizeLinear": "quant",
+    "Gather": "movement",
+    "Slice": "movement",
+    "Reshape": "movement",
+    "Flatten": "movement",
+    "Transpose": "movement",
+    "Concat": "movement",
+    "Split": "movement",
+    "Squeeze": "movement",
+    "Unsqueeze": "movement",
+    "Pad": "movement",
+    "Tile": "movement",
+    "Expand": "movement",
+    "Gemm": "matmul",
+    "MatMul": "matmul",
+    "BatchNormalization": "norm",
+    "InstanceNormalization": "norm",
+    "LRN": "norm",
+    "GlobalAveragePool": "pool",
+    "GlobalMaxPool": "pool",
+    "MaxPool": "pool",
+    "AveragePool": "pool",
+    "Softmax": "activation",
+    "DepthToSpace": "movement",
+    "SpaceToDepth": "movement",
+    "LeakyRelu": "activation",
+    "Sigmoid": "activation",
+    "Tanh": "activation",
+    "Exp": "elementwise",
+    "Log": "elementwise",
+    "Sqrt": "elementwise",
+    "Floor": "elementwise",
+    "Ceil": "elementwise",
+    "Reciprocal": "elementwise",
+    "Sign": "elementwise",
+    "Round": "elementwise",
+    "Sin": "elementwise",
+    "Cos": "elementwise",
+    "Softplus": "activation",
+    "HardSigmoid": "activation",
+    "HardSwish": "activation",
+    "Elu": "activation",
+    "Selu": "activation",
+    "Clip": "elementwise",
+    "Cast": "movement",
+    "Where": "elementwise",
+    "ReduceMean": "reduce",
+    "ReduceMax": "reduce",
+    "ReduceMin": "reduce",
+    "ReduceSum": "reduce",
+    "ReduceProd": "reduce",
+    "Upsample": "resize",
+    "Resize": "resize",
+    "Dropout": "movement",
+    "Shape": "shape",
+    "ConstantOfShape": "shape",
+    "Constant": "const",
+}
+
+IR_OPS: Dict[str, Dict[str, Any]] = {}
+for _op in REQUIRED_OPS + EXTRA_OPS:
+    IR_OPS[_op] = {
+        "lowerable": _op in P0_LOWERABLE_OPS,
+        "category": OP_CATEGORY.get(_op, "misc"),
+    }
+
+
+def op_is_lowerable(op: str) -> bool:
+    info = IR_OPS.get(op)
+    return bool(info and info["lowerable"])
+
+
+# ---------------------------------------------------------------------------
+# Attribute value encoding (JSON-safe)
+# ---------------------------------------------------------------------------
+
+
+def _json_safe(value: Any) -> Any:
+    """Validate/normalise an attribute value for deterministic JSON output."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            raise ValueError("non-finite float in attribute")
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, dict):
+        out = {}
+        for k in sorted(value):
+            if not isinstance(k, str):
+                raise ValueError("attribute dict keys must be strings")
+            out[k] = _json_safe(value[k])
+        return out
+    raise ValueError("value of type %s is not JSON-serialisable" % type(value).__name__)
+
+
+# ---------------------------------------------------------------------------
+# Value / Node / Graph
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Value:
+    name: str
+    dtype: str
+    shape: Tuple[int, ...] = ()
+    layout: Optional[str] = None
+    const: Optional[bytes] = None
+    meta: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.dtype = canonical_dtype(self.dtype)
+        if isinstance(self.shape, list):
+            self.shape = tuple(self.shape)
+
+    def numel(self) -> int:
+        return numel_of(self.shape)  # type: ignore[arg-type]
+
+    def nbytes(self) -> int:
+        return nbytes_of(self.dtype, self.shape)  # type: ignore[arg-type]
+
+    @property
+    def is_const(self) -> bool:
+        return self.const is not None
+
+    def const_array(self):
+        """Decode `const` bytes to a numpy array (raises XmnpuError if absent/invalid)."""
+        if self.const is None:
+            raise XmnpuError("E_GRAPH", "value %r has no constant data" % (self.name,))
+        if self.dtype not in DTYPES:
+            raise XmnpuError("E_DTYPE", "value %r has unsupported dtype %r" % (self.name, self.dtype))
+        try:
+            return bytes_to_array(self.const, self.dtype, self.shape)
+        except Exception as exc:
+            raise XmnpuError(
+                "E_SHAPE_INFER",
+                "value %r: cannot decode %d const bytes as %s%r (%s)"
+                % (self.name, len(self.const), self.dtype, tuple(self.shape), exc),
+            )
+
+    def to_dict(self) -> Dict[str, Any]:
+        d: Dict[str, Any] = {
+            "name": self.name,
+            "dtype": self.dtype,
+            "shape": list(self.shape),
+        }
+        if self.layout is not None:
+            d["layout"] = self.layout
+        if self.const is not None:
+            d["const"] = self.const.hex()
+        if self.meta:
+            d["meta"] = dict(self.meta)
+        return d
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "Value":
+        if not isinstance(d, dict):
+            raise XmnpuError("E_GRAPH", "value entry must be a JSON object")
+        for key in ("name", "dtype", "shape"):
+            if key not in d:
+                raise XmnpuError("E_GRAPH", "value entry missing required field %r" % key)
+        name = d["name"]
+        if not isinstance(name, str) or not name:
+            raise XmnpuError("E_GRAPH", "value name must be a non-empty string")
+        shape = d["shape"]
+        if not isinstance(shape, (list, tuple)):
+            raise XmnpuError("E_SHAPE_INFER", "value %r: shape must be a JSON array" % name)
+        const = None
+        if d.get("const") is not None:
+            if not isinstance(d["const"], str):
+                raise XmnpuError("E_SHAPE_INFER", "value %r: const must be a hex string" % name)
+            try:
+                const = bytes.fromhex(d["const"])
+            except ValueError as exc:
+                raise XmnpuError("E_SHAPE_INFER", "value %r: invalid const hex (%s)" % (name, exc))
+        layout = d.get("layout")
+        if layout is not None and not isinstance(layout, str):
+            raise XmnpuError("E_ATTR_VALUE", "value %r: layout must be a string" % name)
+        meta = d.get("meta") or {}
+        if not isinstance(meta, dict):
+            raise XmnpuError("E_GRAPH", "value %r: meta must be a JSON object" % name)
+        return cls(
+            name=name,
+            dtype=canonical_dtype(d["dtype"]),
+            shape=tuple(shape),
+            layout=layout,
+            const=const,
+            meta=dict(meta),
+        )
+
+
+@dataclass
+class Node:
+    op: str
+    inputs: List[str] = field(default_factory=list)
+    outputs: List[str] = field(default_factory=list)
+    attrs: Dict[str, Any] = field(default_factory=dict)
+    name: str = ""
+    domain: str = "ai.onnx"
+
+    def __post_init__(self) -> None:
+        if isinstance(self.inputs, tuple):
+            self.inputs = list(self.inputs)
+        if isinstance(self.outputs, tuple):
+            self.outputs = list(self.outputs)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "op": self.op,
+            "name": self.name,
+            "inputs": list(self.inputs),
+            "outputs": list(self.outputs),
+            "attrs": _json_safe(self.attrs),
+            "domain": self.domain,
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "Node":
+        if not isinstance(d, dict):
+            raise XmnpuError("E_GRAPH", "node entry must be a JSON object")
+        if "op" not in d:
+            raise XmnpuError("E_GRAPH", "node entry missing required field 'op'")
+        op = d["op"]
+        if not isinstance(op, str) or not op:
+            raise XmnpuError("E_UNSUPPORTED_OP", "node op must be a non-empty string")
+        inputs = d.get("inputs", [])
+        outputs = d.get("outputs", [])
+        if not isinstance(inputs, list) or not all(isinstance(x, str) for x in inputs):
+            raise XmnpuError("E_GRAPH", "node %r: inputs must be a list of strings", node=d.get("name"))
+        if not isinstance(outputs, list) or not all(isinstance(x, str) for x in outputs):
+            raise XmnpuError("E_GRAPH", "node %r: outputs must be a list of strings", node=d.get("name"))
+        attrs = d.get("attrs", {})
+        if attrs is None:
+            attrs = {}
+        if not isinstance(attrs, dict):
+            raise XmnpuError("E_ATTR_VALUE", "node %r: attrs must be a JSON object", node=d.get("name"), op=op)
+        name = d.get("name", "")
+        if not isinstance(name, str):
+            raise XmnpuError("E_GRAPH", "node name must be a string")
+        domain = d.get("domain", "ai.onnx")
+        if not isinstance(domain, str):
+            raise XmnpuError("E_UNSUPPORTED_OP", "node %r: domain must be a string", node=name, op=op)
+        return cls(op=op, inputs=list(inputs), outputs=list(outputs), attrs=dict(attrs), name=name, domain=domain)
+
+
+def _display_node_name(node: Node, idx: int) -> str:
+    return node.name or "%s_%d" % (node.op if isinstance(node.op, str) else "node", idx)
+
+
+def _node_topo_order(nodes: Sequence[Node]):
+    """Stable deterministic Kahn ordering. Returns (order_indices, cycle_indices)."""
+    n = len(nodes)
+    producers: Dict[str, int] = {}
+    for i, nd in enumerate(nodes):
+        if not isinstance(nd, Node):
+            continue
+        outs = nd.outputs if isinstance(nd.outputs, (list, tuple)) else []
+        for o in outs:
+            if isinstance(o, str) and o and o not in producers:
+                producers[o] = i
+    indeg = [0] * n
+    dependents: List[set] = [set() for _ in range(n)]
+    for i, nd in enumerate(nodes):
+        if not isinstance(nd, Node):
+            continue
+        deps = set()
+        ins = nd.inputs if isinstance(nd.inputs, (list, tuple)) else []
+        for inp in ins:
+            if isinstance(inp, str) and inp and inp in producers:
+                deps.add(producers[inp])
+        indeg[i] = len(deps)
+        for j in deps:
+            dependents[j].add(i)
+    ready = [i for i in range(n) if indeg[i] == 0]
+    heapq.heapify(ready)
+    order: List[int] = []
+    while ready:
+        i = heapq.heappop(ready)
+        order.append(i)
+        for j in sorted(dependents[i]):
+            indeg[j] -= 1
+            if indeg[j] == 0:
+                heapq.heappush(ready, j)
+    if len(order) == n:
+        return order, None
+    cycle = [i for i in range(n) if indeg[i] > 0]
+    return None, cycle
+
+
+@dataclass
+class Graph:
+    name: str = "graph"
+    nodes: List[Node] = field(default_factory=list)
+    values: Dict[str, Value] = field(default_factory=dict)
+    inputs: List[str] = field(default_factory=list)
+    outputs: List[str] = field(default_factory=list)
+    opset: int = MIN_OPSET
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    ir_version: str = IR_VERSION
+    doc_string: str = ""
+
+    # -- construction helpers ------------------------------------------------
+    def add_input(self, name: str, dtype: str, shape: Sequence[int], layout: Optional[str] = None,
+                  meta: Optional[Dict[str, Any]] = None) -> Value:
+        v = Value(name, canonical_dtype(dtype), tuple(int(d) for d in shape), layout=layout,
+                  meta=dict(meta or {}))
+        self.values[name] = v
+        if name not in self.inputs:
+            self.inputs.append(name)
+        return v
+
+    def add_const(self, name: str, dtype: str, shape: Sequence[int], data: Any,
+                  layout: Optional[str] = None, meta: Optional[Dict[str, Any]] = None) -> Value:
+        if isinstance(data, (bytes, bytearray, memoryview)):
+            raw = bytes(data)
+        else:
+            raw = array_to_bytes(data, dtype)
+        v = Value(name, canonical_dtype(dtype), tuple(int(d) for d in shape),
+                  layout=layout, const=raw, meta=dict(meta or {}))
+        self.values[name] = v
+        return v
+
+    def add_value(self, name: str, dtype: str, shape: Sequence[int], const: Optional[bytes] = None,
+                  layout: Optional[str] = None, meta: Optional[Dict[str, Any]] = None) -> Value:
+        v = Value(name, canonical_dtype(dtype), tuple(int(d) for d in shape), layout=layout,
+                  const=const, meta=dict(meta or {}))
+        self.values[name] = v
+        return v
+
+    def add_output(self, name: str) -> None:
+        if name not in self.outputs:
+            self.outputs.append(name)
+
+    def add_node(self, op: str, inputs: Sequence[str], outputs: Sequence[str],
+                 attrs: Optional[Dict[str, Any]] = None, name: str = "",
+                 domain: str = "ai.onnx") -> Node:
+        nd = Node(op=op, inputs=list(inputs), outputs=list(outputs),
+                  attrs=dict(attrs or {}), name=name, domain=domain)
+        self.nodes.append(nd)
+        return nd
+
+    def value(self, name: str) -> Value:
+        return self.values[name]
+
+    def input_values(self) -> List[Value]:
+        return [self.values[n] for n in self.inputs if n in self.values]
+
+    def output_values(self) -> List[Value]:
+        return [self.values[n] for n in self.outputs if n in self.values]
+
+    # -- canonical ordering --------------------------------------------------
+    def topo_sort(self) -> "Graph":
+        """Return a copy whose nodes are in deterministic topological order."""
+        order, cycle = _node_topo_order(self.nodes)
+        if cycle is not None:
+            diags = []
+            for idx in cycle:
+                nd = self.nodes[idx]
+                nname = _display_node_name(nd, idx)
+                diags.append(Diagnostic(
+                    "E_TOPOLOGY",
+                    "node %r is part of a dependency cycle" % nname,
+                    node=nname, op=nd.op if isinstance(nd.op, str) else None,
+                    hint="IR nodes must form a DAG (SSA values produced once)",
+                ))
+            raise XmnpuError.from_diagnostics(diags)
+        return Graph(
+            name=self.name,
+            nodes=[self.nodes[i] for i in order],
+            values=dict(self.values),
+            inputs=list(self.inputs),
+            outputs=list(self.outputs),
+            opset=self.opset,
+            metadata=copy.deepcopy(self.metadata),
+            ir_version=self.ir_version,
+            doc_string=self.doc_string,
+        )
+
+    # -- verification --------------------------------------------------------
+    def verify(self, max_rank: int = MAX_RANK, max_numel: int = MAX_NUMEL) -> List[Diagnostic]:
+        """Validate the graph; returns a list of diagnostics (empty == valid)."""
+        diags: List[Diagnostic] = []
+
+        def add(code: str, msg: str, node: Optional[str] = None, op: Optional[str] = None,
+                hint: Optional[str] = None) -> None:
+            diags.append(Diagnostic(code, msg, node, op, hint))
+
+        if not isinstance(self.ir_version, str) or self.ir_version != IR_VERSION:
+            add("E_GRAPH", "unsupported IR version %r (expected %r)" % (self.ir_version, IR_VERSION))
+        if (isinstance(self.opset, bool) or not isinstance(self.opset, int)
+                or not (MIN_OPSET <= self.opset <= MAX_OPSET)):
+            add("E_UNSUPPORTED_OPSET",
+                "opset %r is not supported (supported: %d-%d)" % (self.opset, MIN_OPSET, MAX_OPSET),
+                hint="re-export the model with opset 13-17 or convert with onnx.version_converter")
+        if not isinstance(self.name, str):
+            add("E_GRAPH", "graph name must be a string")
+        if not isinstance(self.metadata, dict):
+            add("E_GRAPH", "graph metadata must be a dict")
+
+        # ---- values
+        valid_values = set()
+        if not isinstance(self.values, dict):
+            add("E_GRAPH", "graph values must be a dict")
+            values_items: List[Tuple[Any, Any]] = []
+        else:
+            values_items = list(self.values.items())
+        for key, v in values_items:
+            if not isinstance(key, str) or not key:
+                add("E_GRAPH", "value name %r must be a non-empty string" % (key,))
+                continue
+            if not isinstance(v, Value):
+                add("E_GRAPH", "value %r is not a Value object" % key)
+                continue
+            if v.name != key:
+                add("E_GRAPH", "value key %r does not match Value.name %r" % (key, v.name))
+            if v.dtype not in DTYPES:
+                add("E_DTYPE", "value %r has unsupported dtype %r" % (key, v.dtype),
+                    hint="supported: " + ", ".join(DTYPES))
+            if not isinstance(v.shape, tuple):
+                add("E_SHAPE_INFER", "value %r: shape must be a tuple of ints" % key)
+                shape_ok = False
+            else:
+                shape_ok = True
+                for axis, d in enumerate(v.shape):
+                    if isinstance(d, str):
+                        shape_ok = False
+                        add("E_DYNAMIC_SHAPE",
+                            "value %r has symbolic dim %r at axis %d" % (key, d, axis),
+                            hint="bind dynamic dims with --shape NAME=D0xD1... or default_batch=1")
+                    elif isinstance(d, bool) or not isinstance(d, int) or d < 0:
+                        shape_ok = False
+                        add("E_SHAPE_INFER",
+                            "value %r has invalid dim %r at axis %d" % (key, d, axis))
+                if len(v.shape) > max_rank:
+                    add("E_LIMIT", "value %r rank %d exceeds max_rank=%d" % (key, len(v.shape), max_rank),
+                        hint="reduce tensor rank or raise max_rank")
+                if shape_ok and v.dtype in DTYPES:
+                    n = numel_of(v.shape)
+                    if n > max_numel:
+                        add("E_LIMIT",
+                            "value %r has %d elements, exceeds max_numel=%d" % (key, n, max_numel),
+                            hint="reduce tensor size or raise max_numel")
+            if v.layout is not None and not isinstance(v.layout, str):
+                add("E_ATTR_VALUE", "value %r: layout must be a string or None" % key)
+            if not isinstance(v.meta, dict):
+                add("E_GRAPH", "value %r: meta must be a dict" % key)
+            if v.const is not None:
+                if not isinstance(v.const, (bytes, bytearray)):
+                    add("E_SHAPE_INFER", "value %r: const must be bytes" % key)
+                elif v.dtype in DTYPES and isinstance(v.shape, tuple) and shape_ok:
+                    want = nbytes_of(v.dtype, v.shape)
+                    if len(v.const) != want:
+                        add("E_SHAPE_INFER",
+                            "value %r: const length %d bytes != expected %d for %s%r"
+                            % (key, len(v.const), want, v.dtype, tuple(v.shape)))
+            if not shape_ok:
+                continue
+            valid_values.add(key)
+
+        # ---- graph inputs
+        if not isinstance(self.inputs, (list, tuple)):
+            add("E_GRAPH", "graph inputs must be a list")
+            input_list: Sequence[Any] = []
+        else:
+            input_list = self.inputs
+        seen_inputs = set()
+        for name in input_list:
+            if not isinstance(name, str) or not name:
+                add("E_GRAPH", "graph input name %r must be a non-empty string" % (name,))
+                continue
+            if name in seen_inputs:
+                add("E_SSA", "duplicate graph input %r" % name)
+                continue
+            seen_inputs.add(name)
+            if name not in self.values:
+                add("E_GRAPH", "graph input %r is not defined in values" % name)
+                continue
+            if self.values[name].is_const:
+                add("E_SSA", "graph input %r must not also be a constant" % name,
+                    hint="initializers are constants, not runtime inputs")
+
+        # ---- graph outputs
+        if not isinstance(self.outputs, (list, tuple)):
+            add("E_GRAPH", "graph outputs must be a list")
+            output_list: Sequence[Any] = []
+        else:
+            output_list = self.outputs
+        if not output_list:
+            add("E_GRAPH", "graph has no outputs")
+        seen_outputs = set()
+        for name in output_list:
+            if not isinstance(name, str) or not name:
+                add("E_GRAPH", "graph output name %r must be a non-empty string" % (name,))
+                continue
+            if name in seen_outputs:
+                add("E_GRAPH", "duplicate graph output %r" % name)
+                continue
+            seen_outputs.add(name)
+            if name not in self.values:
+                add("E_GRAPH", "graph output %r is not defined in values" % name)
+
+        # ---- nodes
+        defined = set(seen_inputs)
+        defined |= {k for k, v in values_items
+                    if isinstance(k, str) and isinstance(v, Value) and v.is_const}
+        producers: Dict[str, int] = {}
+        if not isinstance(self.nodes, (list, tuple)):
+            add("E_GRAPH", "graph nodes must be a list")
+            nodes_list: Sequence[Any] = []
+        else:
+            nodes_list = self.nodes
+        for idx, nd in enumerate(nodes_list):
+            if not isinstance(nd, Node):
+                add("E_GRAPH", "node at index %d is not a Node object" % idx)
+                continue
+            nname = _display_node_name(nd, idx)
+            op = nd.op if isinstance(nd.op, str) else None
+            domain = nd.domain
+            if not isinstance(domain, str) or domain not in ("", "ai.onnx"):
+                add("E_UNSUPPORTED_OP",
+                    "node %r: operator domain %r is not supported (only default ai.onnx)" % (nname, domain),
+                    node=nname, op=op, hint="custom operator domains are not supported in v1")
+            elif op not in IR_OPS:
+                add("E_UNSUPPORTED_OP",
+                    "unsupported operator %r" % (op,),
+                    node=nname, op=op,
+                    hint="see notes/xmnpu-ir-v2.md for the supported operator table")
+            # outputs
+            outs = nd.outputs if isinstance(nd.outputs, (list, tuple)) else None
+            if not outs:
+                add("E_GRAPH", "node %r must have at least one output" % nname, node=nname, op=op)
+                outs = []
+            for out in outs:
+                if not isinstance(out, str) or not out:
+                    add("E_SSA", "node %r has an invalid output name %r" % (nname, out), node=nname, op=op)
+                    continue
+                if out in defined:
+                    add("E_SSA", "value %r is defined more than once (SSA violation; redefined by node %r)"
+                        % (out, nname), node=nname, op=op,
+                        hint="each value must have exactly one producer (node or graph input)")
+                else:
+                    defined.add(out)
+                    producers[out] = idx
+                if out not in self.values:
+                    add("E_GRAPH", "node %r output %r is missing from values" % (nname, out),
+                        node=nname, op=op)
+            # inputs
+            ins = nd.inputs if isinstance(nd.inputs, (list, tuple)) else None
+            if ins is None:
+                add("E_GRAPH", "node %r inputs must be a list" % nname, node=nname, op=op)
+                ins = []
+            for inp in ins:
+                if inp == "":
+                    continue  # omitted optional input
+                if not isinstance(inp, str):
+                    add("E_SSA", "node %r has an invalid input name %r" % (nname, inp), node=nname, op=op)
+                    continue
+                if inp not in self.values:
+                    add("E_SSA", "node %r uses undefined value %r" % (nname, inp), node=nname, op=op)
+            # attrs
+            if not isinstance(nd.attrs, dict):
+                add("E_ATTR_VALUE", "node %r attrs must be a dict" % nname, node=nname, op=op)
+            else:
+                for k, val in nd.attrs.items():
+                    if not isinstance(k, str):
+                        add("E_ATTR_VALUE", "node %r has non-string attribute key %r" % (nname, k),
+                            node=nname, op=op)
+                        continue
+                    try:
+                        _json_safe(val)
+                    except ValueError as exc:
+                        add("E_ATTR_VALUE", "node %r attribute %r is invalid: %s" % (nname, k, exc),
+                            node=nname, op=op)
+
+        # ---- dependency cycle check
+        typed_nodes = [nd for nd in nodes_list if isinstance(nd, Node)]
+        if len(typed_nodes) == len(nodes_list):
+            _, cycle = _node_topo_order(typed_nodes)
+            if cycle:
+                shown = cycle[:8]
+                for idx in shown:
+                    nd = typed_nodes[idx]
+                    nname = _display_node_name(nd, idx)
+                    add("E_TOPOLOGY",
+                        "node %r is part of a dependency cycle" % nname,
+                        node=nname, op=nd.op if isinstance(nd.op, str) else None,
+                        hint="IR nodes must form a DAG (SSA values produced once)")
+                if len(cycle) > len(shown):
+                    add("E_TOPOLOGY", "... and %d more node(s) in cycles" % (len(cycle) - len(shown)))
+        return diags
+
+    def raise_if_invalid(self, max_rank: int = MAX_RANK, max_numel: int = MAX_NUMEL) -> None:
+        diags = self.verify(max_rank=max_rank, max_numel=max_numel)
+        if diags:
+            raise XmnpuError.from_diagnostics(diags)
+
+    # -- serialization -------------------------------------------------------
+    def _value_order(self) -> List[str]:
+        order: List[str] = []
+        seen = set()
+
+        def push(name: Any) -> None:
+            if isinstance(name, str) and name in self.values and name not in seen:
+                seen.add(name)
+                order.append(name)
+
+        for n in self.inputs:
+            push(n)
+        for nd in self.nodes:
+            if isinstance(nd, Node):
+                for o in nd.outputs:
+                    push(o)
+        for n in sorted(self.values.keys(), key=lambda x: str(x)):
+            push(n)
+        return order
+
+    def to_dict(self) -> Dict[str, Any]:
+        g = self.topo_sort() if self.nodes else self
+        values = [g.values[n].to_dict() for n in g._value_order()]
+        d: Dict[str, Any] = {
+            "ir_version": self.ir_version,
+            "name": self.name,
+            "opset": self.opset,
+            "inputs": list(self.inputs),
+            "outputs": list(self.outputs),
+            "values": values,
+            "nodes": [nd.to_dict() for nd in g.nodes],
+            "metadata": _json_safe(self.metadata),
+        }
+        if self.doc_string:
+            d["doc_string"] = self.doc_string
+        return d
+
+    def to_json(self, indent: Optional[int] = 2) -> str:
+        return json.dumps(self.to_dict(), indent=indent, sort_keys=True, ensure_ascii=False)
+
+    def save(self, path: str, indent: Optional[int] = 2) -> None:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(self.to_json(indent=indent))
+
+    @classmethod
+    def from_dict(cls, obj: Dict[str, Any], *, verify: bool = True,
+                  max_rank: int = MAX_RANK, max_numel: int = MAX_NUMEL) -> "Graph":
+        if not isinstance(obj, dict):
+            raise XmnpuError("E_GRAPH", "IR JSON root must be an object")
+        diags: List[Diagnostic] = []
+        for key in ("nodes", "values", "inputs", "outputs"):
+            if key not in obj:
+                diags.append(Diagnostic("E_GRAPH", "IR JSON missing required field %r" % key))
+        if diags:
+            raise XmnpuError.from_diagnostics(diags)
+        ir_version = obj.get("ir_version", IR_VERSION)
+        if ir_version != IR_VERSION:
+            raise XmnpuError(
+                "E_GRAPH",
+                "unsupported IR version %r (this tool reads IR %r)" % (ir_version, IR_VERSION),
+                hint="re-import the ONNX model with xmnpu_onnx_importer",
+            )
+        raw_values = obj["values"]
+        raw_nodes = obj["nodes"]
+        raw_inputs = obj["inputs"]
+        raw_outputs = obj["outputs"]
+        if not isinstance(raw_values, list):
+            raise XmnpuError("E_GRAPH", "IR JSON 'values' must be a list")
+        if not isinstance(raw_nodes, list):
+            raise XmnpuError("E_GRAPH", "IR JSON 'nodes' must be a list")
+        if not isinstance(raw_inputs, list) or not all(isinstance(x, str) for x in raw_inputs):
+            raise XmnpuError("E_GRAPH", "IR JSON 'inputs' must be a list of strings")
+        if not isinstance(raw_outputs, list) or not all(isinstance(x, str) for x in raw_outputs):
+            raise XmnpuError("E_GRAPH", "IR JSON 'outputs' must be a list of strings")
+        values: Dict[str, Value] = {}
+        for entry in raw_values:
+            v = Value.from_dict(entry)
+            if v.name in values:
+                diags.append(Diagnostic("E_SSA", "duplicate value %r in IR JSON" % v.name))
+                continue
+            values[v.name] = v
+        nodes = [Node.from_dict(entry) for entry in raw_nodes]
+        metadata = obj.get("metadata") or {}
+        if not isinstance(metadata, dict):
+            raise XmnpuError("E_GRAPH", "IR JSON 'metadata' must be an object")
+        opset = obj.get("opset", MIN_OPSET)
+        name = obj.get("name", "graph")
+        if not isinstance(name, str):
+            raise XmnpuError("E_GRAPH", "IR JSON 'name' must be a string")
+        doc_string = obj.get("doc_string", "")
+        if not isinstance(doc_string, str):
+            raise XmnpuError("E_GRAPH", "IR JSON 'doc_string' must be a string")
+        g = cls(name=name, nodes=nodes, values=values, inputs=list(raw_inputs),
+                outputs=list(raw_outputs), opset=opset, metadata=dict(metadata),
+                ir_version=ir_version, doc_string=doc_string)
+        if verify:
+            diags.extend(g.verify(max_rank=max_rank, max_numel=max_numel))
+            if diags:
+                raise XmnpuError.from_diagnostics(diags)
+            g = g.topo_sort()
+        return g
+
+    @classmethod
+    def from_json(cls, data: Any, *, verify: bool = True,
+                  max_rank: int = MAX_RANK, max_numel: int = MAX_NUMEL) -> "Graph":
+        if isinstance(data, (bytes, bytearray)):
+            data = data.decode("utf-8")
+        if isinstance(data, str):
+            try:
+                obj = json.loads(data)
+            except Exception as exc:
+                raise XmnpuError("E_MODEL_PARSE", "cannot parse IR JSON: %s" % exc)
+        elif isinstance(data, dict):
+            obj = data
+        else:
+            raise XmnpuError("E_MODEL_PARSE", "Graph.from_json expects str/bytes/dict")
+        return cls.from_dict(obj, verify=verify, max_rank=max_rank, max_numel=max_numel)
+
+    @classmethod
+    def load(cls, path: str, **kwargs: Any) -> "Graph":
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                text = f.read()
+        except OSError as exc:
+            raise XmnpuError("E_MODEL_PARSE", "cannot read IR JSON %r: %s" % (path, exc))
+        return cls.from_json(text, **kwargs)
+
+    # -- reporting -----------------------------------------------------------
+    def summary(self) -> Dict[str, Any]:
+        ops: Dict[str, int] = {}
+        for nd in self.nodes:
+            ops[nd.op] = ops.get(nd.op, 0) + 1
+        return {
+            "name": self.name,
+            "ir_version": self.ir_version,
+            "opset": self.opset,
+            "num_inputs": len(self.inputs),
+            "num_outputs": len(self.outputs),
+            "num_values": len(self.values),
+            "num_consts": sum(1 for v in self.values.values() if v.is_const),
+            "num_nodes": len(self.nodes),
+            "ops": dict(sorted(ops.items())),
+        }
+
+
+__all__ = [
+    "IR_VERSION", "MIN_OPSET", "MAX_OPSET", "MAX_RANK", "MAX_NUMEL",
+    "DTypeInfo", "DTYPES", "DTYPE_ALIASES", "FLOAT_DTYPES", "FP8_DTYPES",
+    "SIGNED_INT_DTYPES", "UNSIGNED_INT_DTYPES", "INT_DTYPES", "NUMERIC_DTYPES",
+    "ARITH_DTYPES", "REAL_FLOAT_DTYPES", "ONNX_ELEM_TO_DTYPE", "DTYPE_TO_ONNX_ELEM",
+    "canonical_dtype", "dtype_info", "numpy_dtype", "array_to_bytes",
+    "bytes_to_array", "numel_of", "nbytes_of",
+    "DIAGNOSTIC_CODES", "Diagnostic", "XmnpuError",
+    "P0_LOWERABLE_OPS", "REQUIRED_OPS", "EXTRA_OPS", "OP_CATEGORY", "IR_OPS",
+    "op_is_lowerable", "Value", "Node", "Graph",
+]
+
+
+if __name__ == "__main__":  # tiny self-check
+    g = Graph(name="demo")
+    g.add_input("x", "f32", (1, 4))
+    g.add_const("b", "f32", (4,), [1.0, 2.0, 3.0, 4.0])
+    g.add_node("Add", ["x", "b"], ["s"], name="add0")
+    g.add_output("s")
+    g.add_value("s", "f32", (1, 4))
+    print("summary:", g.summary())
+    print("verify:", g.verify())
+    text = g.to_json(indent=None)
+    g2 = Graph.from_json(text)
+    assert g2.to_json(indent=None) == text
+    print("roundtrip OK:", len(text), "bytes")
