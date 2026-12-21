@@ -43,6 +43,12 @@ import xmnpu_phase as PH
 import xmnpu_exactconv_ops as EO
 import xmnpu_kernels_exactconv as KX
 import xmnpu_fp8_quant as FQ
+import xmnpu_layout_ops as LO  # kc-elem task-41: layout nodes expanded to copy2d/gather before compilation
+import xmnpu_kernels_pool as PL  # kc-asm task-39: pool nodes expanded to gather/tile/dense/scale
+import xmnpu_kernels_bcast as BC  # kc-asm task-44: fixed f16 scalar-broadcast kernels
+import xmnpu_tileir_ops as TO  # kc-elem task-48: Tile IR v1 generated pointwise kernels
+import xmnpu_ops as XOPS  # kc-asm task-53: reduce/pad_reflect/resize/div primitives
+import xmnpu_kernels_vecpoint as VP  # kc-asm task-74: fixed 512-lane f32 pointwise ELF for large fma/scale
 KERNEL_DIR = "kernels"  # relative to the runner cwd on device
 CONV_ELF = "convSplitHW.elf"
 CONV_KERNEL = "convSplitHW"
@@ -76,6 +82,14 @@ FP8_OPS = {
 }
 ELEM_ELF = KE.ELF_NAME
 _ELEM_ELF_DIR = KE.ELF_DIR
+# f16 scalar broadcast/clip kernels (kc-asm task-44, notes/xmnpu-bcast.md):
+#   tile_clip_f16      {op,in:[x],out,len,lo?,hi?}   clamp(x,lo,hi), lo/hi f16
+#   tile_add_bcast_f16 {op,in:[a],out,len,scalar}    y = f16(x + scalar)
+#   tile_mul_bcast_f16 {op,in:[a],out,len,scalar}    y = f16(x * scalar)
+#   fixed ELF bcast_f16.elf (3 kernels); runtime u32 slot6/7 carry lo/hi or scalar.
+#   Only scalar constants are supported; per-channel b/C is rejected (no lane
+#   shuffle / verified zero-stride TMA) and should use the full-buffer fallback.
+BCAST_OPS = ("tile_clip_f16", "tile_add_bcast_f16", "tile_mul_bcast_f16")
 
 def _conv_shape_check(dt, C, OC, KH=3, KW=3):
     """Device-probed stock convSplitHW dtype/shape constraints (2026-12-17)."""
@@ -99,12 +113,17 @@ def _conv_shape_check(dt, C, OC, KH=3, KW=3):
 
 
 def _conv_mem_check(dt, H, W, C, OC, KH=3, KW=3, pad=1, out=None):
-    """Reject f16 conv shapes whose stock convSplitHW smem sum p5+p6 >= 0x80000.
+    """Reject f16 conv shapes whose stock convSplitHW smem sum p5+p6+p7 >= 0x80000.
 
-    Device scan (notes/xmnpu-fsr402-p0-e2e.md §3.2, f16 1x1 pad0) shows output
-    corruption once p5+p6 >= 0x80000 (512 KiB); p5+p6=0x7F800 passes.
-      p5 = Hp*C*align16(Wp)*2, p6 = OH*align512(OW*OC*2)
-    Only f16 is guarded here; the boundary for f16 3x3 / i8 has not been scanned.
+    Device evidence 2026-12-21 (notes/xmnpu-m1-report.md §8.1, kc-model probes):
+    H=13/W=224/C=16/OC=64/5x5 pad2 (p5+p6+p7=554496) FAILS (output rows 0..3
+    corrupt), H=13 OC32 (342528) PASSES, H=12 OC64 (518144) PASSES.
+    Earlier p0 scan (notes/xmnpu-fsr402-p0-e2e.md §3.2, f16 1x1 pad0) had
+    p5+p6=0x7F800 PASS / 0x80000 FAIL (p7 was only 1024 there, compatible with
+    the p7-inclusive strict bound).  (The 51x160 case now sums to 0x7FC00.)
+      p5 = Hp*C*align16(Wp)*2, p6 = OH*align512(OW*OC*2),
+      p7 = OC*K'*2, K'=kprime('f16',C,OC,KH,KW)
+    Only f16 is guarded here; the boundary for i8 has not been scanned.
     """
     if dt != "f16":
         return
@@ -116,12 +135,13 @@ def _conv_mem_check(dt, H, W, C, OC, KH=3, KW=3, pad=1, out=None):
         raise SystemExit("conv node %r: invalid output size OH=%d OW=%d (H=%d W=%d KH=%d KW=%d pad=%d)" % (out, OH, OW, H, W, KH, KW, pad))
     p5 = Hp * C * CO.align(Wp, 16) * 2
     p6 = OH * CO.align(OW * OC * 2, 512)
-    if p5 + p6 >= 0x80000:
+    p7 = OC * CO.kprime("f16", C, OC, KH, KW) * 2
+    if p5 + p6 + p7 >= 0x80000:
         raise SystemExit(
-            "conv node %r: f16 p5+p6=%d (p5=%d p6=%d) >= 0x80000 (512 KiB) for H=%d W=%d C=%d OC=%d KH=%d KW=%d pad=%d; "
-            "stock convSplitHW corrupts output at >= 0x80000 (notes/xmnpu-fsr402-p0-e2e.md §3.2). "
+            "conv node %r: f16 p5+p6+p7=%d (p5=%d p6=%d p7=%d) >= 0x80000 (512 KiB) for H=%d W=%d C=%d OC=%d KH=%d KW=%d pad=%d; "
+            "stock convSplitHW corrupts output at >= 0x80000 (notes/xmnpu-m1-report.md §8.1; f16 H13 OC64 5x5 FAIL, H12/H13-OC32 PASS). "
             "Split rows/cols into smaller graph chunks (e.g. max_col<=32 / row_chunks)."
-            % (out, p5 + p6, p5, p6, H, W, C, OC, KH, KW, pad))
+            % (out, p5 + p6 + p7, p5, p6, p7, H, W, C, OC, KH, KW, pad))
 
 
 def _conv_pack_weights(raw, dtype, KH, KW, C, OC):
@@ -455,6 +475,40 @@ def write_elem_elf(compiled, out_dir):
             f.write(data)
     return p, data
 
+def _bcast_info(nd):
+    """Parse a tile_*_bcast_f16 node -> dict; rejects unsupported per-channel."""
+    op = nd["op"]
+    ins = nd.get("in", []) or []
+    a_name = nd.get("a") or (ins[0] if len(ins) > 0 else None)
+    if not a_name:
+        raise SystemExit("bcast node %s: missing input" % op)
+    out = nd.get("out")
+    if not out:
+        raise SystemExit("bcast node %s: missing out" % op)
+    L, R, N = BC._layout(nd)
+    if op == "tile_clip_f16":
+        lo = nd.get("lo", None)
+        hi = nd.get("hi", None)
+        lo_bits = BC.f16_u32(-np.inf if lo is None else lo)
+        hi_bits = BC.f16_u32(np.inf if hi is None else hi)
+        kernel = "TileClipF16Kernel"
+    elif op in ("tile_add_bcast_f16", "tile_mul_bcast_f16"):
+        if ("b" in nd) or ("b_in" in nd) or ("C" in nd):
+            raise SystemExit(
+                "%s: per-channel broadcast (b/C) is not supported natively "
+                "(no lane shuffle or verified zero-stride TMA); materialize the "
+                "bias buffer and use elem_affine_f32/tile_add, or keep the fallback" % op)
+        if "scalar" not in nd:
+            raise SystemExit("%s: missing scalar (or unsupported per-channel b/C)" % op)
+        lo_bits = BC.f16_u32(nd["scalar"])
+        hi_bits = 0
+        kernel = ("TileAddBcastF16Kernel" if op == "tile_add_bcast_f16"
+                  else "TileMulBcastF16Kernel")
+    else:
+        raise SystemExit("bcast node: unknown op %r" % op)
+    return dict(op=op, a=a_name, out=out, L=L, R=R, N=N, kernel=kernel,
+                lo_bits=lo_bits, hi_bits=hi_bits)
+
 def _exact_spec(nd):
     """Parse exactconv node spec -> normalized EO.ExactConvSpec."""
     import dataclasses
@@ -472,6 +526,9 @@ def _exact_spec(nd):
 
 
 def compile_graph(ir):
+    ir = LO.expand_ir(ir)  # kc-elem task-41: expand layout_* nodes to copy2d/gather (no new ELF)
+    ir = PL.expand_ir(ir)  # kc-asm task-39: expand maxpool_f16/avgpool_f16 to existing primitives
+    ir = XOPS.expand_ir(ir)  # kc-asm task-53: expand reduce_f16/pad_reflect_f16/resize_nearest_f16/tile_div_bcast_f16
     bufs = {}
     order = []
     def add_buf(name, nbytes, init):
@@ -515,6 +572,8 @@ def compile_graph(ir):
             elem_cfgs[KE.kernel_name(_c0)] = _c0
     elem_elf = _elem_elf_name(elem_cfgs)
     phase_elf = PH.elf_name(phase_cfgs)
+    tile_funcs = TO.collect_funcs(ir["nodes"])
+    tile_elf = TO.elf_name_for(tile_funcs) if tile_funcs else None
     for idx, nd in enumerate(ir["nodes"]):
         op = nd["op"]
         if op == "conv":
@@ -662,6 +721,47 @@ def compile_graph(ir):
                                   extra="block=512 dispatch=%d traversal=0 shared=0x20000" % rows))
                 seg_no += 1
             continue
+        # kc-asm task-74 Phase 1: large fma_f32/scale_f32 scalar kernels are
+        # replaced by the fixed TileIR pointwise ELF (len > 4096; Phase 2
+        # elem_affine routing is deferred).  interpret() keeps the original
+        # IR semantics; small nodes stay on asm_param.elf.
+        if op in ("fma_f32", "scale_f32") and int(nd.get("len", 1)) <= 0:
+            raise SystemExit("node %d %s: invalid len=%d (must be > 0)"
+                             % (idx, op, int(nd.get("len", 1))))
+        if op in ("fma_f32", "scale_f32") and int(nd.get("len", 1)) > VP.THRESHOLD:
+            L = int(nd.get("len", 1))
+            try:
+                R, need = VP.route_geometry(L)
+            except ValueError as exc:
+                raise SystemExit("node %d %s: %s" % (idx, op, exc))
+            in_name = (nd["in"][0] if "in" in nd else nd["input"])
+            out = nd["out"]
+            add_buf(in_name, need, "zero")
+            add_buf(out, need, "out")
+            scale_bits = int(np.float32(nd.get("scale", 1.0)).view(np.uint32))
+            if op == "fma_f32":
+                kern = VP.KERNEL_AFFINE
+                arg_p7 = int(np.float32(nd.get("bias", 0.0)).view(np.uint32))
+            else:
+                kern = VP.KERNEL_SCALE
+                arg_p7 = 0
+            # TileIR v1 TMA layout (P1/P2/P3), 3 desc + 3 u32; desc1 is a
+            # dummy reusing input a (the kernels only load tensor a).
+            tma = "512,%d,1:512,%d,1,1:512,1,1,1" % (R, R)
+            args = ["arg=tma:%s:3:0:%s" % (in_name, tma),
+                    "arg=tma:%s:3:1:%s" % (in_name, tma),
+                    "arg=tma:%s:3:2:%s" % (out, tma),
+                    "arg=u32:%d" % scale_bits, "arg=u32:%d" % arg_p7,
+                    "arg=u32:0"]
+            nid = "n%d_%s" % (idx, op)
+            if in_name in producers:
+                edges.append((producers[in_name], nid))
+            producers[out] = nid
+            nodes.append(dict(id=nid, elf=VP.ELF_NAME, kernel=kern, args=args,
+                              op=op, in_name=in_name, out=out, length=L, R=R,
+                              dtype="f32",
+                              extra="block=512 dispatch=%d traversal=0 shared=0x20000" % R))
+            continue
         if op in TILE_OPS:
             elf, kern, dt, alu, fmt = TILE_OPS[op]
             ins = nd.get("in", [nd.get("a"), nd.get("b")])
@@ -686,7 +786,7 @@ def compile_graph(ir):
                     "arg=tma:%s:%d:2:%s" % (out, fmt, tma_extra),
                     "arg=u32:0", "arg=u32:0", "arg=u32:0"]
             nid = "n%d_%s" % (idx, op)
-            for src in {a_name, b_name}:
+            for src in dict.fromkeys((a_name, b_name)):
                 if src in producers:
                     edges.append((producers[src], nid))
             producers[out] = nid
@@ -822,6 +922,64 @@ def compile_graph(ir):
                               out=out, length=N, dtype="f32", R=R, cfg=cfg,
                               extra="block=512 dispatch=%d traversal=0 shared=0x20000" % R))
             continue
+        if op in BCAST_OPS:
+            # f16 标量广播/截断 (kc-asm task-44): 固定 bcast_f16.elf, 3 TMA + 3 u32.
+            info = _bcast_info(nd)
+            a_name, out = info["a"], info["out"]
+            L, R, N = info["L"], info["R"], info["N"]
+            need = N * 2
+            add_buf(a_name, need, "zero")
+            add_buf(out, need, "out")
+            te = "512,1,1:512,%d,1,1:512,1,1,1" % R
+            args = ["arg=tma:%s:2:0:%s" % (a_name, te),
+                    "arg=tma:%s:2:1:%s" % (a_name, te),
+                    "arg=tma:%s:2:2:%s" % (out, te),
+                    "arg=u32:%d" % info["lo_bits"],
+                    "arg=u32:%d" % info["hi_bits"],
+                    "arg=u32:0"]
+            nid = "n%d_%s" % (idx, op)
+            if a_name in producers:
+                edges.append((producers[a_name], nid))
+            producers[out] = nid
+            nodes.append(dict(id=nid, elf=BC.ELF_NAME, kernel=info["kernel"],
+                              args=args, op=op, a_name=a_name, out=out,
+                              length=N, dtype="f16", R=R, info=info,
+                              extra="block=512 dispatch=%d traversal=0 shared=0x20000" % R))
+            continue
+        if op in TO.TILE_OPS:
+            # Tile IR v1 逐点/归约生成内核 (kc-elem task-48/59): f32/f16/u8/i8 任意组合、
+            # 运行时参数槽 p6/p7、2D stride（width<=512, stride<=65535；v1 pointwise 宽行
+            # width>512 由 TO.node_nodes 列向切 512 tile + subbuf 别名、TMA 尾块 box 截断）；
+            # 单图确定性 ELF tile_<md5[:12]>.elf（--emit-elf 写出）。TMA: 3 desc + 3 u32。
+            tns = TO.node_nodes(nd, "n%d_%s" % (idx, op), nd.get("elf", tile_elf))
+            t0 = tns[0]
+            # 父缓冲只登记一次（全部 tile 共用 a/b/p/out 父缓冲）
+            add_buf(t0["out"], t0["cfg"]["buf_bytes_c"], "out")
+            if t0["a_name"]:
+                add_buf(t0["a_name"], t0["cfg"]["buf_bytes_a"], "zero")
+            if t0["b_name"]:
+                add_buf(t0["b_name"], t0["cfg"]["buf_bytes_b"], "zero")
+            if t0.get("p_name"):
+                add_buf(t0["p_name"], t0["cfg"]["buf_bytes_p"], "zero")
+            prev_tid = None
+            for tn in tns:
+                # t>0 的列向 A/B/C 子视图经 plan `subbuf` 别名映射到父缓冲
+                for an, par, off in tn["aliases"]:
+                    add_alias(an, par, off, bufs[par]["size"] - off)
+                nid = tn["id"]
+                for src in dict.fromkeys(tn["in_names"]):
+                    if src in producers:
+                        edges.append((producers[src], nid))
+                if prev_tid is not None:
+                    edges.append((prev_tid, nid))  # 列 tile 串行链（末 tile 代表整节点输出）
+                producers[tn["out"]] = nid
+                nodes.append(dict(id=nid, elf=tn["elf"], kernel=tn["kernel"],
+                                  args=tn["args"], op=op, extra=tn["extra"],
+                                  a_name=tn["a_name"], b_name=tn["b_name"],
+                                  out=tn["out"], cfg=tn["cfg"], R=tn["R"], W=tn["W"],
+                                  length=tn["length"], params=tn["params"]))
+                prev_tid = nid
+            continue
         if op in STOCK_QUANT_OPS:
             # stock dense quant (kc-conv): 9 params = [out TMA, in TMA, 0, rpb,
             # W, 0, R, scaleVA, zpVA]; xnnl geometry rpb=min(R,8), block=32.
@@ -916,7 +1074,7 @@ def compile_graph(ir):
                     "arg=u32:%d" % D, "arg=u32:%d" % inner, "arg=u32:%d" % K,
                     "arg=u32:1", "arg=u32:1"]
             nid = "n%d_%s" % (idx, out)
-            for src in {data_name, idx_name}:
+            for src in dict.fromkeys((data_name, idx_name)):
                 if src in producers:
                     edges.append((producers[src], nid))
             if out in gather_last:
@@ -990,10 +1148,14 @@ def compile_graph(ir):
     return {"bufs": bufs, "nodes": nodes, "edges": edges, "plan": plan,
             "outputs": ir.get("outputs", []), "elem_configs": elem_cfgs,
             "elem_elf": elem_elf, "phase_configs": phase_cfgs,
-            "phase_elf": phase_elf, "aliases": aliases}
+            "phase_elf": phase_elf, "tile_funcs": tile_funcs,
+            "tile_elf": tile_elf, "aliases": aliases}
 
 def interpret(ir, compiled):
     """numpy reference for the same IR."""
+    ir = LO.expand_ir(ir)  # kc-elem task-41: expand layout_* nodes before reference eval
+    ir = PL.expand_ir(ir)  # kc-asm task-39: expand pool nodes before reference eval
+    ir = XOPS.expand_ir(ir)  # kc-asm task-53: expand missing-op nodes before reference eval
     env = {}
     for it in ir.get("inputs", []):
         n = compiled["bufs"][it["name"]]["size"]
@@ -1160,6 +1322,28 @@ def interpret(ir, compiled):
             raw_a = _getbuf(a_name).tobytes()
             raw_b = None if b_name is None else _getbuf(b_name).tobytes()
             raw = elem_ref(nd, raw_a, raw_b)
+            outarr = np.full(compiled["bufs"][out]["size"], 0x55, dtype=np.uint8)
+            outarr[:len(raw)] = np.frombuffer(raw, dtype=np.uint8)
+            env[out] = outarr
+            continue
+        if op in BCAST_OPS:
+            # f16 标量广播/截断 numpy 参考 (notes/xmnpu-bcast.md)
+            info = _bcast_info(nd)
+            raw_a = _getbuf(info["a"]).tobytes()
+            if op == "tile_clip_f16":
+                raw = BC.clip_ref(nd, raw_a)
+            elif op == "tile_add_bcast_f16":
+                raw = BC.add_bcast_ref(nd, raw_a)
+            else:
+                raw = BC.mul_bcast_ref(nd, raw_a)
+            outarr = np.full(compiled["bufs"][info["out"]]["size"], 0x55, dtype=np.uint8)
+            outarr[:len(raw)] = np.frombuffer(raw, dtype=np.uint8)
+            env[info["out"]] = outarr
+            continue
+        if op in TO.TILE_OPS:
+            # Tile IR v1 逐点参考（xmnpu_tileir.interpret_buffer；stride_c 空隙留 0x55）
+            raw = TO.node_ref(nd, _getbuf)
+            out = nd["out"]
             outarr = np.full(compiled["bufs"][out]["size"], 0x55, dtype=np.uint8)
             outarr[:len(raw)] = np.frombuffer(raw, dtype=np.uint8)
             env[out] = outarr
@@ -1627,6 +1811,10 @@ def main():
             rp = PH.write_phase_elf(c, args.emit_elf)
             if rp:
                 print("phase-elf %s (%d B)" % (rp[0], len(rp[1])))
+        if c.get("tile_funcs"):
+            rt = TO.write_tile_elf(c, args.emit_elf)
+            if rt:
+                print("tile-elf %s (%d B)" % (rt[0], len(rt[1])))
     exp = {}
     for name in ir.get("outputs", []):
         data = env[name].tobytes()

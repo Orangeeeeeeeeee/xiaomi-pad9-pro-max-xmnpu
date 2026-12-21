@@ -230,6 +230,16 @@ test_xmnpu_model_lib: 7/7 passed
 
 1. **仅 ORT CPU 参考**，无独立 NumPy 参考实现；量化 RNE/累加顺序与 padding 边界的独立核对留待
    需要时补（spec §2.1/§2.3）。18 模型 golden 均为 ORT 自一致结果。
+   - **2026-12-22 kc-asm 发现（量化 golden 风险）**：venv `onnxruntime 1.32.0` 的 CPU `QLinearConv`
+     在通道对 int16 饱和时与 ONNX 规范/ReferenceEvaluator/直接 int32 公式不一致（最小例
+     C16,H=W=8,OC=8,K1,x[:2]=200,w[:2]=100,xs=ws=0.02,ys=2,yz=128：REF=136，ORT=135；负例
+     REF=120/ORT=121；x∈0..127 或小权重时一致）。本库两个 int8 golden
+     （`mobilenetv2_int8`/`shufflenetv2_int8`，`__meta__`：`provider=CPUExecutionProvider`,
+     `ort_version=1.32.0`，2026-12-21 生成）若经 `QLinearConv` 计算即可能受此影响；且二者当前
+     compile 即失败（`QLinearAdd` contrib / `MaxPool u8`），尚无任何 int8 数值验收通过，M1 15/15
+     PASS 不受影响。**P1 量化验收前**应以 `onnx.reference.ReferenceEvaluator`/直接 int32 公式
+     核对或重生成 int8 golden，不得直接以现 ORT golden 判 bitwise PASS。f16/f32 非量化模型路径
+     不涉及 `QLinearConv`，不受此条影响。
 2. **无编译/真机证据**：本任务未调用 xmnpu 编译器/未接设备，所有模型“编译状态=未编译”；P0 烟雾三模型
    的编译与真机验收属于后续任务（真机需遵守持锁/超时/不重启红线）。报告里的 `run_ms/load_ms` 是主机
    单线程 ORT CPU 数值，`process_maxrss_kb` 是**整个进程峰值 RSS**（含 Python/ORT 库，~600MB 与模型
@@ -245,7 +255,8 @@ test_xmnpu_model_lib: 7/7 passed
    将其列入 `out_of_scope`，后续编译应明确诊断/分段，不得静默忽略。
 6. **量化模型自定义域**：`mobilenetv2_int8`/`shufflenetv2_int8` 依赖 `com.microsoft::QLinearAdd`（12）与
    `com.microsoft::QLinearGlobalAveragePool`（1）；ORT 内部实现使 oracle 通过，但编译器需等价别名/
-   分解或声明不支持。输入/输出为 f32（QDQ 边界），量化验收按 spec §2.3 与 ORT 逐位一致。
+   分解或声明不支持。输入/输出为 f32（QDQ 边界），量化验收按 spec §2.3；参考来源须用规范公式/
+   ReferenceEvaluator（见第 1 条 QLinearConv ORT 1.32.0 已知偏差），不能默认 ORT CPU 逐位一致。
 7. **opset import 冗余域**：两个 int8 模型保留多域 opset import（training/nchwc/ml 等），部分未使用；
    `onnx.checker` 与 ORT 可接受，但 P1 importer 若按 opset 表严格校验需容忍/清理未用域。
 8. **输入规则语义**：`tinyyolov3` 的 `image_shape` 用 uniform[-1,1] 仅为数值 smoke；`efficientnet_lite4`

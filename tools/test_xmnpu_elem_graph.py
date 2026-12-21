@@ -15,7 +15,8 @@ Covers:
 Usage:
   tools/mlvenv/bin/python tools/test_xmnpu_elem_graph.py --selftest
   tools/mlvenv/bin/python tools/test_xmnpu_elem_graph.py --local-only
-  tools/mlvenv/bin/python tools/test_xmnpu_elem_graph.py [--verify] [--only SUBSTR]
+  tools/mlvenv/bin/python tools/test_xmnpu_elem_graph.py                    # 默认仅本地
+  tools/mlvenv/bin/python tools/test_xmnpu_elem_graph.py --verify|--device [--only SUBSTR]  # 真机
 """
 import argparse
 import hashlib
@@ -455,6 +456,7 @@ def main():
     ap.add_argument("--selftest", action="store_true", help="CPU-only tests")
     ap.add_argument("--local-only", action="store_true")
     ap.add_argument("--verify", action="store_true", help="device byte-exact tests")
+    ap.add_argument("--device", action="store_true", help="alias of --verify")
     ap.add_argument("--only", default=None)
     a = ap.parse_args()
     path, data = ensure_canonical_elf()
@@ -466,10 +468,10 @@ def main():
         print("no cases matched")
         return 1
     selftest_cpu(cases)
-    if a.selftest or a.local_only:
+    if a.selftest or a.local_only or not (a.verify or a.device):
         print("LOCAL OK %d/%d" % (len(cases), len(cases)))
         return 0
-    # default / --verify: device
+    # --verify / --device: 显式真机
     shutil.rmtree(TMP, ignore_errors=True)
     os.makedirs(TMP)
     adb("shell", "mkdir -p " + DEV_DIR, check=False)

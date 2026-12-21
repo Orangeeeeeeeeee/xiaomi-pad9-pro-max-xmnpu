@@ -1,0 +1,241 @@
+{
+ "schema": "xmnpu.m1.e2e.v1",
+ "tool": "xmnpu_e2e_model",
+ "version": "1.0",
+ "id": "shufflenetv2_int8",
+ "mode": "local",
+ "precision": "f16",
+ "strict_ulp": false,
+ "tolerance": {
+  "schema": "xmnpu.m1.tolerance.v1",
+  "precision": "exact",
+  "model": "shufflenetv2_int8",
+  "basis": "bitwise_exact",
+  "gate": "bitwise_exact",
+  "atol": 0.0,
+  "rtol": 0.0,
+  "close_rule": "exact byte equality (bitwise); shape and dtype must match",
+  "strict_ulp": false,
+  "ulp_target": 0,
+  "ulp_domain_min_abs": 0.001,
+  "ulp_target_scope": "not applicable (bitwise exact gate)",
+  "near_zero_ulp_note": "output is declared bitwise-exact (spec §2); f16 ULP metrics are retained as diagnostics but are not the gate",
+  "f16_reference_note": "Quantized (QLinear int8/u8) model declaration (notes/xmnpu-v1-spec.md §2): quantized outputs must match the reference bit-for-bit, so the gate is exact bitwise equality rather than an f16 atol/rtol band. Note: the exported ONNX graph returns f32 (dequantized) tensors and golden is f32; kc-ir's quant lowering route must preserve exact reference semantics end-to-end. f16/ULP diagnostics are retained but are not the gate for this model.",
+  "declared": true,
+  "ruling": null,
+  "kc_ir_f16_reference": null,
+  "provisional": true,
+  "quantized": true,
+  "output_overrides": {},
+  "source": "notes/xmnpu-v1-spec.md §2 (quantized int8/u8 bitwise exact) + P1 18-model registration declaration 2026-12-21"
+ },
+ "suite": "extended",
+ "category": "classification_quant",
+ "model_spec": {
+  "id": "shufflenetv2_int8",
+  "suite": "extended",
+  "category": "classification_quant",
+  "inputs": [
+   {
+    "name": "input",
+    "shape": [
+     1,
+     3,
+     224,
+     224
+    ],
+    "dtype": "float32",
+    "layout": "NCHW"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "output",
+    "shape": [
+     1,
+     1000
+    ],
+    "dtype": "float32",
+    "layout": "NC"
+   }
+  ],
+  "precision_route": "exact"
+ },
+ "generated_at": "2026-12-21T09:25:50Z",
+ "model": {
+  "path": "models/prepared/shufflenetv2_int8.onnx",
+  "sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b"
+ },
+ "golden": {
+  "path": "models/golden/shufflenetv2_int8.npz",
+  "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+  "model_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+  "meta": {
+   "id": "shufflenetv2_int8",
+   "seed": 0,
+   "created_at": "2026-12-21T04:09:35Z",
+   "ort_version": "1.32.0",
+   "provider": "CPUExecutionProvider",
+   "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+   "input_spec": [
+    {
+     "name": "input",
+     "shape": [
+      1,
+      3,
+      224,
+      224
+     ],
+     "dtype": "float32",
+     "rule": "uniform[-1,1]",
+     "seed": 0
+    }
+   ]
+  },
+  "input_names": [
+   "input"
+  ],
+  "output_names": [
+   "output"
+  ],
+  "sha_match": true,
+  "warnings": [],
+  "spec_id": "shufflenetv2_int8",
+  "spec_checked": true
+ },
+ "work_dir": "/tmp/xmnpu_ext_work/shufflenetv2_int8/shufflenetv2_int8",
+ "checks": {
+  "golden": {
+   "ran": true,
+   "ok": true,
+   "path": "models/golden/shufflenetv2_int8.npz",
+   "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+   "model_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+   "meta": {
+    "id": "shufflenetv2_int8",
+    "seed": 0,
+    "created_at": "2026-12-21T04:09:35Z",
+    "ort_version": "1.32.0",
+    "provider": "CPUExecutionProvider",
+    "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+    "input_spec": [
+     {
+      "name": "input",
+      "shape": [
+       1,
+       3,
+       224,
+       224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+     }
+    ]
+   },
+   "input_names": [
+    "input"
+   ],
+   "output_names": [
+    "output"
+   ],
+   "sha_match": true,
+   "warnings": [],
+   "spec_id": "shufflenetv2_int8",
+   "spec_checked": true
+  },
+  "compile": {
+   "ran": true,
+   "ok": false,
+   "precision": "f16",
+   "status": "error",
+   "error": {
+    "error": {
+     "code": "E_DTYPE",
+     "message": "MaxPool input '341_quantized' has dtype 'u8', expected one of: f16, f32, f64",
+     "node": "MaxPool_3_quant",
+     "op": "MaxPool",
+     "hint": "dtype is outside the supported IR v2 subset for this op"
+    },
+    "diagnostics": [
+     {
+      "code": "E_DTYPE",
+      "node": "MaxPool_3_quant",
+      "op": "MaxPool",
+      "message": "MaxPool input '341_quantized' has dtype 'u8', expected one of: f16, f32, f64",
+      "hint": "dtype is outside the supported IR v2 subset for this op"
+     }
+    ]
+   }
+  },
+  "io_contract": {
+   "ok": false
+  },
+  "local": {
+   "ran": false
+  },
+  "elfs": {
+   "ran": false
+  },
+  "guard": {
+   "ran": false
+  },
+  "staging": {
+   "ran": false
+  },
+  "device": {
+   "ran": false
+  }
+ },
+ "blockers": [
+  {
+   "stage": "compile",
+   "code": "E_COMPILE_ERROR",
+   "message": "XmnpuError: [E_DTYPE] node='MaxPool_3_quant' op=MaxPool MaxPool input '341_quantized' has dtype 'u8', expected one of: f16, f32, f64 (hint: dtype is outside the supported IR v2 subset for this op)"
+  }
+ ],
+ "status": "fail",
+ "ok": false,
+ "summary": {
+  "status": "fail",
+  "ok": false,
+  "mode": "local",
+  "precision": "f16",
+  "tolerance": {
+   "schema": "xmnpu.m1.tolerance.v1",
+   "model": "shufflenetv2_int8",
+   "precision": "exact",
+   "basis": "bitwise_exact",
+   "gate": "bitwise_exact",
+   "atol": 0.0,
+   "rtol": 0.0,
+   "strict_ulp": false,
+   "ulp_target": 0,
+   "ulp_domain_min_abs": 0.001,
+   "ulp_target_scope": "not applicable (bitwise exact gate)",
+   "f16_reference_note": "Quantized (QLinear int8/u8) model declaration (notes/xmnpu-v1-spec.md §2): quantized outputs must match the reference bit-for-bit, so the gate is exact bitwise equality rather than an f16 atol/rtol band. Note: the exported ONNX graph returns f32 (dequantized) tensors and golden is f32; kc-ir's quant lowering route must preserve exact reference semantics end-to-end. f16/ULP diagnostics are retained but are not the gate for this model.",
+   "declared": true,
+   "ruling": null,
+   "kc_ir_f16_reference": null,
+   "provisional": true,
+   "quantized": true,
+   "output_overrides": {}
+  },
+  "suite": "extended",
+  "category": "classification_quant",
+  "blocker_codes": [
+   "E_COMPILE_ERROR"
+  ],
+  "local_pass": null,
+  "guard_pass": null,
+  "device_pass": null,
+  "plan_sha256": null,
+  "compare": {},
+  "max_abs": null,
+  "max_ulp": null,
+  "max_ulp_all": null,
+  "max_ulp_nonzero": null,
+  "fail_count": null
+ },
+ "report_path": "models/reports/m1_shufflenetv2_int8.json"
+}

@@ -9,15 +9,19 @@
   tools/mlvenv/bin/python tools/xmnpu_compile.py model.onnx --out build/foo
   tools/mlvenv/bin/python tools/xmnpu_compile.py model.onnx --analyze-only --emit-ir
   tools/mlvenv/bin/python tools/xmnpu_compile.py model.onnx --shape input=1x3x224x224 --precision f16
+  tools/mlvenv/bin/python tools/xmnpu_compile.py model.onnx --precision f16 --out build/foo --bundle-dir build/bundle
 退出码：0 成功；2 导入/IR/校验/诊断错误；3 IR 合法但 lowering 尚不支持（P1 待补算子）。
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
 import time
+
+import numpy as np
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -25,7 +29,7 @@ _TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 
-from xmnpu_ir import Diagnostic, Graph, XmnpuError, canonical_dtype  # noqa: E402
+from xmnpu_ir import Diagnostic, Graph, XmnpuError, canonical_dtype, numpy_dtype  # noqa: E402
 from xmnpu_onnx_importer import (  # noqa: E402
     implemented_ops,
     import_onnx,
@@ -36,7 +40,10 @@ from xmnpu_onnx_importer import (  # noqa: E402
 )
 
 VALID_PRECISIONS = ("auto", "f32", "f16", "i8", "u8")
-TOOL_VERSION = "0.1-p0"
+VALID_LOWERING = ("auto", "p0", "p1")
+VALID_TILE_BACKENDS = ("off", "tileir")
+P1_PRECISIONS = ("auto", "f16")
+TOOL_VERSION = "0.2-p1"
 EXIT_OK = 0
 EXIT_ERROR = 2
 EXIT_LOWERING_UNSUPPORTED = 3
@@ -55,6 +62,23 @@ class CompileResult:
     plan_bytes: int = 0
     outputs_fnv64: Dict[str, str] = field(default_factory=dict)
     report: Dict[str, Any] = field(default_factory=dict)
+    # P1 lowering artifacts (also for the P0 legacy path, for a uniform API):
+    legacy_ir: Optional[Dict[str, Any]] = None
+    compiled: Optional[Dict[str, Any]] = None
+    io_layout: Optional[Dict[str, Any]] = None
+    lowering_stats: Dict[str, Any] = field(default_factory=dict)
+    lowering_notes: List[str] = field(default_factory=list)
+    # Filled when run_reference=True: {"outputs": {name: logical np.ndarray},
+    # "outputs_fnv64": {name: hex}, "precision": dtype}; else None.
+    interpret_result: Optional[Dict[str, Any]] = None
+    # Filled when compile_model(..., bundle_dir=...) exported a runtime bundle
+    # (tools/xmnpu_kgraph_bundle.py): manifest dict / directory / ok flag.
+    runtime_bundle: Optional[Dict[str, Any]] = None
+    bundle_dir: Optional[str] = None
+    bundle_ok: bool = False
+    # P2 TileIR 物化（out_dir/elfs/tile_<12hex>.elf；None 表示本次编译未产物化）
+    tile_elf_path: Optional[str] = None
+    tile_elf_sha256: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return self.report
@@ -122,15 +146,52 @@ def compile_model(
     run_reference: bool = False,
     fold_constants: bool = True,
     input_hex: Optional[Dict[str, str]] = None,
+    lowering: str = "auto",
+    bundle_dir: Optional[str] = None,
+    bundle_preflight: bool = True,
+    tile_backend: str = "off",
 ) -> CompileResult:
     """编译 ONNX 模型到 xmnpu IR/plan（P0 骨架）。
 
     导入/校验失败抛 XmnpuError；IR 合法但存在尚无 lowering 的算子时返回
     status='lowering_unsupported' + diagnostics（strict_lowering=True 则抛 E_LOWERING）。
+
+    lowering:
+      * "auto"（默认）— precision == "f16" 时使用 P1 通用 lowering（xmnpu_lowering.lower_graph），
+        其它 precision 保持 P0 legacy 路径（11 算子、i8/u8/f32 兼容行为）。
+      * "p1" — 强制 P1 通用 lowering（仅 f16 计算；precision 必须 "auto"/"f16"）。
+      * "p0" — 强制 P0 legacy 路径。
+    P1 路径返回 result.compiled（xmnpu_graph_compiler.compile_graph 结果，含 plan/bufs）、
+    result.legacy_ir（legacy xkg IR dict）、result.io_layout（host<->plan IO 契约元数据）。
+
+    bundle_dir: 编译成功后调用 xmnpu_kgraph_bundle.export_runtime_bundle 导出统一
+    runtime bundle（plan.xkg/io_layout.json/manifest.json/preflight.json/consts/elfs）；
+    bundle_preflight=False 时跳过 xmnpu_preflight 守卫。bundle 不完整/守卫失败抛 E_BUNDLE。
+    tile_backend: "off"（默认，旧 P1 lowering，plan 逐字节不变）或 "tileir"（P2 集成：
+    逐点/Relu/Clip/Exp 改走 P2 TileIR backend，见 notes/xmnpu-lowering.md §15）。
     """
     if precision not in VALID_PRECISIONS:
         raise XmnpuError("E_DTYPE", f"unsupported --precision {precision!r}",
                          hint="valid: " + ", ".join(VALID_PRECISIONS))
+    if lowering not in VALID_LOWERING:
+        raise XmnpuError("E_DTYPE", f"unsupported lowering engine {lowering!r}",
+                         hint="valid: " + ", ".join(VALID_LOWERING))
+    if tile_backend not in VALID_TILE_BACKENDS:
+        raise XmnpuError("E_LOWERING", f"unsupported tile_backend {tile_backend!r}",
+                         hint="valid: " + ", ".join(VALID_TILE_BACKENDS))
+    use_p1 = (lowering == "p1") or (lowering == "auto" and precision == "f16")
+    if tile_backend == "tileir" and not use_p1:
+        raise XmnpuError("E_LOWERING",
+                         "--tile-backend tileir requires P1 lowering (f16)",
+                         hint="use --lowering p1 (or auto with --precision f16)")
+    if use_p1 and precision not in P1_PRECISIONS:
+        raise XmnpuError("E_DTYPE",
+                         f"P1 lowering computes in f16 only; --precision {precision!r} is unsupported",
+                         hint="use --precision f16 (or auto) with P1 lowering, or --lowering p0")
+    if analyze_only and bundle_dir is not None:
+        raise XmnpuError("E_BUNDLE",
+                         "cannot export a runtime bundle with analyze_only=True",
+                         hint="run without analyze_only / --analyze-only")
     model_path = os.fspath(model_path)
     if not os.path.isfile(model_path):
         raise XmnpuError("E_MODEL_PARSE", f"model file not found: {model_path!r}")
@@ -144,7 +205,10 @@ def compile_model(
         fold_constants=fold_constants,
         verify=True,
     )
-    diags = lowerable_diagnostics(graph)
+    # P0 legacy xmnpu_onnx_min only recognizes its own lowerable subset; the P1
+    # lowering engine (xmnpu_lowering.lower_graph) covers the full P1 op set, so
+    # do not gate the P1 path on the P0 lowerable diagnostics.
+    diags = [] if use_p1 else lowerable_diagnostics(graph)
     result = CompileResult(
         model=model_path,
         status="analyze_only" if analyze_only else "ok",
@@ -167,13 +231,27 @@ def compile_model(
         "model": model_path,
         "precision": precision,
         "precision_note": "P0 阶段不做 dtype 转换；计算精度由 lowering/内核决定（现有 P0 lowering: f16/i8）",
+        "tile_backend": tile_backend,
         "graph": _graph_report(graph),
         "diagnostics": [d.to_dict() for d in diags],
         "ir_path": result.ir_path,
         "analyze_only": analyze_only,
+        "tile_elf": None,
     }
 
     if analyze_only:
+        if use_p1:
+            # P1 内省：干跑 lowering（不编译 legacy 图/不触设备），报告可行性
+            try:
+                from xmnpu_lowering import probe_lowering  # late import
+                report["lowering"] = probe_lowering(
+                    graph, precision="f16",
+                    tile_backend=("tileir" if tile_backend == "tileir" else None))
+            except Exception as exc:  # pragma: no cover - defensive
+                report["lowering"] = {
+                    "supported": False, "engine": "p1",
+                    "error": {"code": "E_LOWERING", "message": f"{type(exc).__name__}: {exc}"},
+                }
         result.report = report
         result.report["status"] = result.status
         result.report["elapsed_s"] = round(time.time() - t0, 4)
@@ -187,6 +265,7 @@ def compile_model(
         report["status"] = result.status
         report["lowering"] = {
             "supported": False,
+            "engine": "p0",
             "unsupported_ops": sorted({d.op for d in diags if d.op}),
             "unsupported_nodes": len(diags),
             "hint": "这些算子已进入 IR v2；P1 需实现通用 lowering/内核后即可编译。",
@@ -195,47 +274,212 @@ def compile_model(
         result.report["elapsed_s"] = round(time.time() - t0, 4)
         return result
 
-    # P0 legacy lowering
-    try:
-        ir = to_legacy_ir(graph, onnx_source=model_path, input_hex=input_hex)
-    except XmnpuError:
-        raise
-    except Exception as exc:
-        raise XmnpuError("E_LOWERING", f"legacy lowering failed: {type(exc).__name__}: {exc}") from exc
+    engine = "p1" if use_p1 else "p0"
+    effective_precision = "f16" if use_p1 and precision == "auto" else precision
+    lowering_stats: Dict[str, Any] = {}
+    lowering_notes: List[str] = []
+    io_layout: Optional[Dict[str, Any]] = None
+
+    if use_p1:
+        # P1 generic lowering: IR v2 -> legacy xkg graph (tools/xmnpu_lowering.py)
+        from xmnpu_lowering import lower_graph  # late import
+        try:
+            lres = lower_graph(graph, precision="f16",
+                               tile_backend=("tileir" if tile_backend == "tileir" else None))
+        except XmnpuError as exc:
+            if exc.code != "E_LOWERING":
+                raise
+            if strict_lowering:
+                raise
+            result.status = "lowering_unsupported"
+            result.precision = effective_precision
+            result.diagnostics = list(exc.diagnostics)
+            report["precision"] = effective_precision
+            report["status"] = result.status
+            report["diagnostics"] = [d.to_dict() for d in result.diagnostics]
+            report["lowering"] = {
+                "supported": False,
+                "engine": "p1",
+                "error": exc.to_dict().get("error", exc.to_dict()),
+                "unsupported_ops": sorted({d.op for d in result.diagnostics if d.op}),
+                "unsupported_nodes": [d.node for d in result.diagnostics if d.node],
+                "hint": "P1 lowering does not support this graph/shape yet; see diagnostics for node/op.",
+            }
+            result.report = report
+            report["elapsed_s"] = round(time.time() - t0, 4)
+            return result
+        except Exception as exc:
+            raise XmnpuError("E_LOWERING", f"P1 lowering failed: {type(exc).__name__}: {exc}") from exc
+        ir = lres.legacy_ir
+        io_layout = lres.io_layout
+        lowering_stats = dict(lres.stats)
+        lowering_notes = list(lres.notes)
+    else:
+        # P0 legacy lowering
+        try:
+            ir = to_legacy_ir(graph, onnx_source=model_path, input_hex=input_hex)
+        except XmnpuError:
+            raise
+        except Exception as exc:
+            raise XmnpuError("E_LOWERING", f"legacy lowering failed: {type(exc).__name__}: {exc}") from exc
 
     from xmnpu_graph_compiler import compile_graph, interpret  # late import
 
     try:
         comp = compile_graph(ir)
+    except SystemExit as exc:
+        # graph compiler shape/dtype guards keep their legacy SystemExit
+        # contract; the compile API surfaces them as structured E_LOWERING.
+        raise XmnpuError("E_LOWERING", f"graph compile guard: {exc}",
+                         hint="reduce layer/weight geometry (e.g. fewer OC or row splits) or see notes/xmnpu-lowering.md") from exc
     except Exception as exc:
         raise XmnpuError("E_LOWERING", f"graph compile failed: {type(exc).__name__}: {exc}") from exc
 
-    result.plan_bytes = len(comp["plan"])
-    report["lowering"] = {
-        "supported": True,
-        "legacy_ops": ["Add", "Sub", "Mul", "Min", "Max", "Neg", "Abs", "Relu", "Conv",
-                       "QLinearConv", "QuantizeLinear", "DequantizeLinear", "Gather", "Slice", "Identity"],
-        "plan_bytes": result.plan_bytes,
-        "num_bufs": len(comp.get("bufs", {})),
-    }
+    plan_text = comp["plan"] if isinstance(comp.get("plan"), str) else str(comp.get("plan", ""))
+    result.compiled = comp
+    result.legacy_ir = ir
+    result.io_layout = io_layout
+    result.lowering_stats = lowering_stats
+    result.lowering_notes = lowering_notes
+    result.report["tile_backend"] = tile_backend
+    result.plan_bytes = len(plan_text.encode("utf-8"))
+    if use_p1:
+        report["precision"] = effective_precision
+        report["lowering"] = {
+            "supported": True,
+            "engine": "p1",
+            "ir_ops": sorted({str(n.op) for n in graph.nodes}),
+            "legacy_ops": sorted({str(n.get("op")) for n in ir.get("nodes", [])}),
+            "plan_bytes": result.plan_bytes,
+            "num_bufs": len(comp.get("bufs", {})),
+            "stats": lowering_stats,
+            "notes": lowering_notes,
+            "tile_backend": tile_backend,
+        }
+        report["io_layout"] = io_layout
+    else:
+        report["lowering"] = {
+            "supported": True,
+            "engine": "p0",
+            "legacy_ops": ["Add", "Sub", "Mul", "Min", "Max", "Neg", "Abs", "Relu", "Conv",
+                           "QLinearConv", "QuantizeLinear", "DequantizeLinear", "Gather", "Slice", "Identity"],
+            "plan_bytes": result.plan_bytes,
+            "num_bufs": len(comp.get("bufs", {})),
+        }
+    if run_reference:
+        # expected 摘要（interpret 参考）；不依赖 out_dir（供 API 调用者直接取用）
+        env = interpret(ir, comp)
+        interp_outputs: Dict[str, Any] = {}
+        if use_p1 and io_layout:
+            for name, ent in io_layout.get("outputs", {}).items():
+                data = _p1_output_bytes(ent, env)
+                result.outputs_fnv64[name] = _fnv64(data)
+                arr = np.frombuffer(data, dtype=np.float16).copy()
+                arr = arr.reshape(tuple(int(v) for v in ent.get("logical_shape", [])))
+                interp_outputs[name] = arr
+        else:
+            for name in ir.get("outputs", []):
+                data = env[name].tobytes()
+                result.outputs_fnv64[name] = _fnv64(data)
+                interp_outputs[name] = np.asarray(env[name]).copy()
+        result.interpret_result = {
+            "outputs": interp_outputs,
+            "outputs_fnv64": dict(result.outputs_fnv64),
+            "precision": effective_precision,
+        }
     if out_dir:
         if emit_plan:
             result.plan_path = os.path.join(out_dir, "plan.xkg")
             with open(result.plan_path, "w", encoding="utf-8") as f:
-                f.write(comp["plan"])
-            # expected 摘要（interpret 参考）
-            if run_reference:
-                env = interpret(ir, comp)
-                for name in ir.get("outputs", []):
-                    data = env[name].tobytes()
-                    result.outputs_fnv64[name] = _fnv64(data)
+                f.write(plan_text)
+        if comp.get("tile_funcs"):
+            # P2 TileIR：plan 引用的动态 tile_<12hex>.elf 必须与 plan 一起物化，
+            # 否则 runner/preflight 无法解析（镜像元素/phase 动态 ELF 的约定）。
+            try:
+                from xmnpu_tileir_ops import write_tile_elf  # late import
+                written = write_tile_elf(comp, os.path.join(out_dir, "elfs"))
+            except Exception as exc:
+                raise XmnpuError(
+                    "E_LOWERING",
+                    f"tile ELF materialization failed: {type(exc).__name__}: {exc}",
+                    hint="retry with a writable --out directory") from exc
+            if written is not None:
+                elf_path, elf_data = written
+                result.tile_elf_path = elf_path
+                result.tile_elf_sha256 = hashlib.sha256(elf_data).hexdigest()
+                report["tile_elf"] = {
+                    "name": comp.get("tile_elf"),
+                    "path": elf_path,
+                    "bytes": len(elf_data),
+                    "sha256": result.tile_elf_sha256,
+                }
     report["plan_path"] = result.plan_path
     if result.outputs_fnv64:
         report["outputs_fnv64"] = result.outputs_fnv64
     report["status"] = result.status
     report["elapsed_s"] = round(time.time() - t0, 4)
+    _attach_runtime_bundle(result, report, bundle_dir, bundle_preflight, t0)
     result.report = report
     return result
+
+
+def _attach_runtime_bundle(result: CompileResult, report: Dict[str, Any],
+                           bundle_dir: Optional[str], bundle_preflight: bool,
+                           t0: float) -> None:
+    """Export runtime bundle (if requested) and add its summary to report."""
+    if bundle_dir is None:
+        return
+    if result.compiled is None:
+        return
+    from xmnpu_kgraph_bundle import export_runtime_bundle  # late import
+
+    manifest = export_runtime_bundle(result, bundle_dir, preflight=bundle_preflight,
+                                     strict=True)
+    result.runtime_bundle = manifest
+    result.bundle_dir = os.path.abspath(os.fspath(bundle_dir))
+    result.bundle_ok = bool(manifest.get("ok"))
+    report["bundle"] = {
+        "dir": result.bundle_dir,
+        "ok": result.bundle_ok,
+        "manifest": "manifest.json",
+        "plan": manifest["plan"],
+        "consts": len(manifest["consts"]),
+        "elfs": len(manifest["elfs"]["resolved"]),
+        "inputs": len(manifest["inputs"]),
+        "outputs": len(manifest["outputs"]),
+        "guard": {k: manifest["guard"].get(k) for k in
+                  ("ran", "ok", "strict", "allow_waiver", "counts", "errors_total",
+                   "warnings_total", "missing_count", "elapsed_s")},
+        "config_files": {k: v for k, v in manifest.items()
+                         if k in ("io_layout", "runner_args_consts", "unbound_in_buffers")},
+    }
+    report["elapsed_s"] = round(time.time() - t0, 4)
+
+
+def _p1_output_bytes(entry: Optional[Dict[str, Any]], env: Dict[str, Any]) -> bytes:
+    """Logical output bytes (NCHW/NC f16) for a P1 io_layout entry."""
+    if not entry:
+        return b""
+    raw = env[entry["buffer"]]
+    # interpret() keeps buffers as uint8 byte arrays; the payload starts at byte 0
+    # and covers physical_shape elements (buffer allocation may be page-padded).
+    shape = list(entry.get("logical_shape", []))
+    pshape = entry.get("physical_shape") or shape
+    nelem = 1
+    for v in pshape:
+        nelem *= int(v)
+    payload = np.asarray(raw, dtype=np.uint8).tobytes()[: nelem * 2]
+    arr = np.frombuffer(payload, dtype="<f2")
+    if len(shape) == 4:
+        # physical [N,H,W,Cp] -> logical [N,C,H,W]; honour padded widths
+        n, c, h, w = [int(x) for x in shape]
+        cp = int(entry.get("channel_pad", c))
+        arr = arr.reshape(n, h, w, cp)[:, :, :, :c].transpose(0, 3, 1, 2).copy()
+    elif len(shape) == 2:
+        n, c = [int(x) for x in shape]
+        cp = int(entry.get("channel_pad", c))
+        arr = arr.reshape(n, cp)[:, :c].copy()
+    return arr.astype(np.float16, copy=False).tobytes()
 
 
 def _fnv64(data: bytes) -> str:
@@ -268,6 +512,13 @@ def _print_human(res: CompileResult, as_json: bool) -> None:
         print(f"  lowering: ok, plan={rep['lowering']['plan_bytes']} B -> {rep.get('plan_path')}")
     elif "lowering" in rep:
         print(f"  lowering: unsupported ({', '.join(rep['lowering'].get('unsupported_ops', []))})")
+    if rep.get("tile_elf"):
+        te = rep["tile_elf"]
+        print(f"  tile ELF: {te['name']} ({te['bytes']} B, sha256 {te['sha256'][:16]}...) -> {te['path']}")
+    if rep.get("bundle"):
+        b = rep["bundle"]
+        print(f"  bundle : ok={b['ok']} -> {b['dir']} "
+              f"(consts={b['consts']} elfs={b['elfs']} guard_ok={b['guard'].get('ok')})")
     print(f"  elapsed: {rep.get('elapsed_s')} s")
 
 
@@ -283,8 +534,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--default-dims", action="append", default=[], metavar="SYM=INT",
                     help="绑定未定符号维（可重复），如 --default-dims seq=128")
     ap.add_argument("--precision", default="auto", choices=VALID_PRECISIONS,
-                    help="目标精度（P0 仅记录，不做 dtype 转换）")
-    ap.add_argument("--out", metavar="DIR", help="输出目录（ir_v2.json / plan.xkg / report.json）")
+                    help="目标精度；precision=f16（或 --lowering p1）时走 P1 通用 lowering（f16）")
+    ap.add_argument("--lowering", default="auto", choices=VALID_LOWERING,
+                    help="lowering 引擎：auto（precision=f16 用 P1，否则 P0）/ p0 / p1")
+    ap.add_argument("--tile-backend", default="off", choices=VALID_TILE_BACKENDS,
+                    help="P2 tile backend（默认 off=旧 P1 plan 不变；tileir=逐点/Relu/Clip/Exp 走 TileIR）")
+    ap.add_argument("--out", metavar="DIR",
+                    help="输出目录（ir_v2.json / plan.xkg / elfs/tile_*.elf / report.json）")
     ap.add_argument("--analyze-only", action="store_true", help="仅导入/校验/诊断，不 lowering")
     ap.add_argument("--emit-ir", action="store_true", help="写 IR v2 JSON（默认在 --out 下自动写）")
     ap.add_argument("--no-plan", action="store_true", help="不写 plan.xkg")
@@ -294,7 +550,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--no-fold", action="store_true", help="关闭常量折叠")
     ap.add_argument("--json", action="store_true", help="机器可读 JSON 输出（stdout）")
     ap.add_argument("--report", metavar="FILE", help="另存 report JSON 文件")
+    ap.add_argument("--bundle-dir", metavar="DIR",
+                    help="导出统一 runtime bundle（plan.xkg/io_layout.json/manifest.json/"
+                         "preflight.json/consts/elfs）到 DIR")
+    ap.add_argument("--bundle-only", action="store_true",
+                    help="只导出 runtime bundle（需 --bundle-dir；不向 --out 写 IR/plan/report）")
+    ap.add_argument("--no-bundle-preflight", action="store_true",
+                    help="bundle 导出时跳过 xmnpu_preflight 守卫（仍校验 consts/elfs 完整性）")
     args = ap.parse_args(argv)
+    if args.bundle_only and not args.bundle_dir:
+        print(XmnpuError("E_BUNDLE", "--bundle-only requires --bundle-dir").format(),
+              file=sys.stderr)
+        return EXIT_ERROR
 
     shape_arg: Any = None
     if args.shape:
@@ -328,13 +595,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             default_batch=args.default_batch,
             default_dims=dims_arg,
             precision=args.precision,
-            out_dir=args.out,
-            emit_ir=True,
-            emit_plan=not args.no_plan,
+            out_dir=None if args.bundle_only else args.out,
+            emit_ir=not args.bundle_only,
+            emit_plan=not args.no_plan and not args.bundle_only,
             analyze_only=args.analyze_only,
             strict_lowering=args.strict_lowering,
             run_reference=args.reference,
             fold_constants=not args.no_fold,
+            lowering=args.lowering,
+            tile_backend=args.tile_backend,
+            bundle_dir=args.bundle_dir,
+            bundle_preflight=not args.no_bundle_preflight,
         )
     except XmnpuError as exc:
         if args.json:
@@ -373,6 +644,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except OSError:
             pass
     _print_human(res, args.json)
+    if args.bundle_dir and res.status == "ok" and res.runtime_bundle is None:
+        err = XmnpuError("E_BUNDLE",
+                         "--bundle-dir requires a runnable compile result "
+                         f"(status={res.status!r}); no runtime bundle was written")
+        print(err.format(), file=sys.stderr)
+        return EXIT_ERROR if res.status == "analyze_only" else EXIT_LOWERING_UNSUPPORTED
     if res.status == "lowering_unsupported":
         return EXIT_LOWERING_UNSUPPORTED
     return EXIT_OK

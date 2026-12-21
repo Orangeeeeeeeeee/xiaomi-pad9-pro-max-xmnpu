@@ -76,6 +76,47 @@ a = A.copykernel_asm(pre_prologue=pre, post_sync=[...], elem_bytes=4, stride=4)
 2. 把循环尾 `d02/13` 的地址改到 `0x6008/0xc008`（想把 len 挪 slot8）→ StreamSync=14 (~5485ms)。循环控制硬编码在 word4。
 3. `s8` 曾误当 bias slot：硬件不预载 slot8，读到残值 0x01001080 等；第一版 `build_fma` bias 默认 slot8 时 out 变成 `2*x`（bias 未生效）。改成 slot7 即正确。
 4. u64 参数必须对齐：`u64` 放 slot6 时占 word6/7 → s6=低32、s7=高32；高32 必须 0（本模块仅用低32 f32 bits）。若同时需要 bias，则改用 u32 scale+u32 bias@6/7 的 `fmaF32Kernel`。
+5. **大 len 不可用于 asm_param 标量内核（2026-12-22 googlenet StreamSync=10 教训）**：
+   反汇编确认 `fmaF32Kernel`/`scaleF32U64Kernel` 是 copyKernel 风格的**单元素/轮**
+   标量 VMEM 循环：循环计数 = u64 `len`（word4），`block=128` 的每个线程都独立重跑
+   同一段标量循环（并不分摊元素），FMA 每轮含 3 个 `d60/01` sync（MUL/ADD 各一次），
+   scale 每轮 2 个 sync；VMEM 标量 load/store 每次 1 个元素，无 TMA/512-lane 向量化。
+   此前 `xmnpu_kernels_param.py --verify` 只验证过 `len=300`（以及 googlenet 里
+   `scaleF32U64Kernel len=1024`），从未验证大 len。googlenet LRN 展开产生 288 个
+   `fmaF32Kernel`（`len` 262080×144、200704×72、77952×72，共 57,802,752 轮，
+   173M 次 sync；另有 softmax 24 个小 fma），真机首段在 3806ms 以
+   `StreamSync=10` 看门狗超时（rc=8，设备无重启）；同 plan 本地解释正确。
+   **结论：`fma_f32`/`scale_f32` 的 len 超过几千即应视为性能事故风险**；经验上仅
+   用于 len ≤ 4096（更保守 ≤ 1024）的小规模场景，且不得出现在上千万元素的展开链中。
+6. `scale_f32`（`scaleF32U64Kernel`）同样是单元素/轮标量循环（2 sync/元素），
+   风险与 fma 相同；`tile_div_bcast` 的大 len 以及 reduce-mean 的 `scale_f32`
+   必须改为 512-lane 向量路径（见 §7）。
+
+## 7. 大 len 向量化替代（512-lane，2026-12-22）
+
+- 推荐将 `fma_f32` 在 plan 展开期替换为 512-lane 稠密仿射内核：
+  `elem_affine_f32`（kc-elem 的 `ElemAffineF32Kernel`，真机已验证 R≤9600，
+  f32 512-lane，3 TMA + 3 u32，R=ceil(len/512)，尾部按 512 向上取整）。
+  取 b=a、ka=scale、kb=0、bias=bias、lo=-inf、hi=+inf 时，对有限输入逐位等于
+  `round32(round32(a*scale)+bias)`；验证过的 googlenet 所有 fma 节点 len≤262080
+  → R≤512，远低于 9600 上限。
+  * 等价性边界（kc-asm 2026-12-22 审核）：因多算了一项 `a*0` 并多一次加法，
+    (a) 对非有限输入 a=±inf/NaN 不再与两步 fma 等价（±inf*0→NaN；NaN 还可能被
+    clamp 的 min/max 改写）；(b) 有限输入下存在 signed-zero 差异：如 a=+0、
+    scale<0、bias=-0 时原 fma 得 -0，elem 得 +0。输入均为有限且无符号零可观测时
+    可按逐位等价使用；否则应使用只含 A 输入的表达式 `a*p6+p7`
+    （`tile_pointwise` 运行期参数方案，kc-asm 已本地 8/8 ops PASS、n=1000 逐位
+    一致；同样需 guard 对动态 ELF 审核）。
+  * 尾块：elem 按 N=R*512 行分配/计算，尾部（非 512 倍数）会写满填充区；
+    逻辑 len 之后的字节不得被下游/输出比较读取；R 超过 9600 前需按行分带。
+- `scale_f32` 可用同一 `elem_affine_f32`（b=a, ka=scale, kb=0, bias=0）替代；
+  或使用 `tile_pointwise` 的 `a*p6`。`div_bcast` 应走
+  dense_f16_f32 → elem_affine(scale=inv) → dense_f32_f16。
+- `tile_exp`/`softmax`/LRN/InstanceNorm 中的 `_fma32`（含 `_zero_vec_f32`）、
+  `_rsqrt_piecewise_f32`、`_exp_poly_f32` 及 reduce-mean 的 `scale_f32` 是同一
+  标量风险路径；展开期统一改走上述 512-lane 替代后，这些 ops 对任意大 len
+  不再产生标量 fma/scale 循环。`reduce` 的 sum/max/min 与 pad/resize 本身使用
+  copy2d/gather/tile 512-lane，无此问题。
 
 ## 5. 设备执行方式
 

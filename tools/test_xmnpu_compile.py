@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import subprocess
 import sys
@@ -113,6 +114,50 @@ def main():
     check("cli_success_json_status", bool(rep) and rep.get("status") == "ok", str(r.stdout)[:200])
     check("cli_success_plan_file", os.path.isfile(os.path.join(out2, "plan.xkg")))
     check("cli_success_report_file", os.path.isfile(os.path.join(out2, "compile_report.json")))
+    check("off_tile_elf_none", bool(rep) and rep.get("tile_elf") is None,
+          str(rep.get("tile_elf") if rep else None))
+    check("off_no_elfs_dir", not os.path.isdir(os.path.join(out2, "elfs")))
+
+    # 3b) P2 TileIR materialization: API + CLI 都落盘 out_dir/elfs/tile_<12hex>.elf 并写 report
+    out_tile = os.path.join(tmp, "out_tile")
+    res_t = XC.compile_model(dyn, shape={"x": [1, 16, 8, 8]}, lowering="p1",
+                             tile_backend="tileir", out_dir=out_tile)
+    te = res_t.report.get("tile_elf") or {}
+    tpath = te.get("path") or ""
+    check("tileir_api_ok", res_t.status == "ok", res_t.status)
+    check("tileir_elf_written",
+          bool(tpath) and os.path.isfile(tpath)
+          and os.path.dirname(os.path.abspath(tpath)) == os.path.abspath(os.path.join(out_tile, "elfs")),
+          tpath)
+    check("tileir_elf_name", str(te.get("name", "")).startswith("tile_") and tpath.endswith(te.get("name", "~")),
+          str(te))
+    check("tileir_elf_attr_consistent",
+          res_t.tile_elf_path == tpath and bool(res_t.tile_elf_sha256)
+          and res_t.tile_elf_sha256 == te.get("sha256"), str(te))
+    tdata = open(tpath, "rb").read() if tpath and os.path.isfile(tpath) else b""
+    check("tileir_elf_sha_bytes",
+          len(tdata) > 0 and len(tdata) == te.get("bytes"),
+          f"len={len(tdata)} info={te}")
+    check("tileir_elf_sha_match",
+          hashlib.sha256(tdata).hexdigest() == te.get("sha256"), te.get("sha256"))
+    out4 = os.path.join(tmp, "out4")
+    r4 = run([dyn, "--shape", "x=1x16x8x8", "--lowering", "p1", "--tile-backend", "tileir",
+              "--out", out4, "--json"])
+    rep4 = None
+    try:
+        rep4 = json.loads(r4.stdout)
+    except Exception:
+        pass
+    te4 = (rep4 or {}).get("tile_elf") or {}
+    check("tileir_cli_exit0", r4.returncode == 0, f"rc={r4.returncode} stderr={r4.stderr[:300]}")
+    check("tileir_cli_elf_written",
+          bool(te4.get("path")) and os.path.isfile(te4["path"])
+          and os.path.dirname(os.path.abspath(te4["path"])) == os.path.abspath(os.path.join(out4, "elfs")),
+          str(te4))
+    with open(os.path.join(out4, "compile_report.json")) as f:
+        rep4_file = json.load(f)
+    check("tileir_cli_report_has_elf",
+          (rep4_file.get("tile_elf") or {}).get("sha256") == te4.get("sha256") and bool(te4), str(te4))
 
     # 4) CLI unsupported op -> exit 3 with E_LOWERING
     out3 = os.path.join(tmp, "out3")

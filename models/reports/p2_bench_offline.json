@@ -1,0 +1,137 @@
+{
+  "mnist": {
+    "plan_off": {
+      "plan_bytes": 26354,
+      "plan_sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4"
+    },
+    "plan_tileir": {
+      "plan_bytes": 26398,
+      "plan_sha256": "7cff53d7b50deb6ee629ae5b1685df267b52e1129967202add693f0e27628adf"
+    },
+    "nodes_off": 49,
+    "nodes_tileir": 49,
+    "dispatch_sum_off": 207,
+    "dispatch_sum_tileir": 207,
+    "dispatch_nodes_off": 49,
+    "dispatch_nodes_tileir": 49,
+    "no_dispatch_off": {},
+    "no_dispatch_tileir": {},
+    "tile_nodes": 5,
+    "tile_dispatch": 65,
+    "tile_unique_kernels": 5,
+    "tile_elf": {
+      "name": "tile_da205394bd05.elf",
+      "bytes": 8144,
+      "sha256": "dd2a83a586effa109b723676c9ed003a45896803a1793e00ab11d339b41475ce"
+    },
+    "tile_node_share_pct": 10.2,
+    "tile_dispatch_share_pct": 31.4,
+    "baseline_off_device": {
+      "device_baseline_segments": 1,
+      "instantiate_ms": [
+        6.967
+      ],
+      "sync_ms": [
+        1.494
+      ],
+      "elapsed_log_s": 0.161
+    },
+    "source_bench_work": "/tmp/xmnpu_p2_e2e_0439/p2_bench_offline.json"
+  },
+  "googlenet": {
+    "plan_off": {
+      "plan_bytes": 3070977,
+      "plan_sha256": "0fd768a73ce0350d6dc68a70108b7c96aaa21cc748c23600975101b2d77f6f2a"
+    },
+    "plan_tileir": {
+      "plan_bytes": 3071933,
+      "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995"
+    },
+    "nodes_off": 5283,
+    "nodes_tileir": 5283,
+    "dispatch_sum_off": 404192,
+    "dispatch_sum_tileir": 404192,
+    "dispatch_nodes_off": 5257,
+    "dispatch_nodes_tileir": 5257,
+    "no_dispatch_off": {
+      "scaleF32U64Kernel": 1,
+      "fmaF32Kernel": 24,
+      "zeroKernel": 1
+    },
+    "no_dispatch_tileir": {
+      "scaleF32U64Kernel": 1,
+      "fmaF32Kernel": 24,
+      "zeroKernel": 1
+    },
+    "tile_nodes": 57,
+    "tile_dispatch": 6328,
+    "tile_unique_kernels": 25,
+    "tile_elf": {
+      "name": "tile_c28ec5ad19bc.elf",
+      "bytes": 37144,
+      "sha256": "7bbb902738b942ac6df2680a470443cb2e891e05b1e9d258f64ec795663db32f"
+    },
+    "tile_node_share_pct": 1.08,
+    "tile_dispatch_share_pct": 1.57,
+    "baseline_off_device": {
+      "device_baseline_segments": 2,
+      "instantiate_ms": [
+        245.915,
+        269.9
+      ],
+      "sync_ms": [
+        124.316,
+        61.07
+      ],
+      "elapsed_log_s": 4.235
+    },
+    "source_bench_work": "/tmp/xmnpu_p2_e2e_0439/p2_bench_offline.json"
+  },
+  "densenet121": {
+    "plan_off": {
+      "plan_bytes": 4353095,
+      "plan_sha256": "0ab231787ced57375f9404ec5599e8f1c8709469e9b8b4c6611d32e5b0feb7c6"
+    },
+    "plan_tileir": {
+      "plan_bytes": 4357751,
+      "plan_sha256": "74a6edaf405d79e080bca6569218669994bbc42fbafd5ea69339f7dc183c7833"
+    },
+    "nodes_off": 8042,
+    "nodes_tileir": 8042,
+    "dispatch_sum_off": 365263,
+    "dispatch_sum_tileir": 365263,
+    "dispatch_nodes_off": 8041,
+    "dispatch_nodes_tileir": 8041,
+    "no_dispatch_off": {
+      "scaleF32U64Kernel": 1
+    },
+    "no_dispatch_tileir": {
+      "scaleF32U64Kernel": 1
+    },
+    "tile_nodes": 363,
+    "tile_dispatch": 91887,
+    "tile_unique_kernels": 162,
+    "tile_elf": {
+      "name": "tile_861b64d7bd92.elf",
+      "bytes": 235800,
+      "sha256": "ceb5e531228921e0804fc311ab3c76f10cd16d743432baf02e1ce8ce00679401"
+    },
+    "tile_node_share_pct": 4.51,
+    "tile_dispatch_share_pct": 25.16,
+    "baseline_off_device": {
+      "device_baseline_segments": 3,
+      "instantiate_ms": [
+        419.719,
+        467.788,
+        298.976
+      ],
+      "sync_ms": [
+        64.278,
+        54.867,
+        32.459
+      ],
+      "elapsed_log_s": 6.447
+    },
+    "source_bench_work": "/tmp/xmnpu_p2_e2e_0439/p2_bench_offline.json"
+  }
+}

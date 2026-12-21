@@ -143,3 +143,40 @@ edge n2_elem_affine_f32 n3_stock_quant_f32_i8
   - `resadd_relu_C16_64x40` y/q PASS；`pc_twohalf_C16_64x40` ym/q PASS；`unary_relu_default_b` y/q PASS；`affine_mul_direct_f32` y/z PASS；`clamp_relu6_f32` y PASS；`tail_len1000` y PASS；`same_cfg_twice` z PASS。
   - 同时 `tools/test_xmnpu_elem.py --verify` **18/18 PASS**（union elem.elf 12 kernels 20336 B md5 645b4d3d53ba104e3094721d601ada34；canonical `artifacts/xmnpu/kernels/elem.elf` 8968 B md5 1b531a9c262023c8ed7d2da08d7ee6b0）。
   - 结论：task-9（内核真机 18/18）与 task-11（图节点真机 7/7）真机 bit-exact 闭环完成。
+
+## 8. 2026-12-22 task-73 切换审计、provenance 与 R=512 边界（kc-conv2）
+
+### 8.1 `_fma32_par` 切换（task-73）逐位等价审计
+- kc-ir 在 `tools/xmnpu_ops.py` 将 LRN/softmax/`_exp_poly_f32`/IN 的大张量 `fma=` 参数切到 `_fma32_par`（`_FMA32_PAR_MIN_LEN = 4096`：`len<=4096` 仍走 asm_param `fmaF32Kernel`，否则发 `elem_affine_f32` a=b=src、ka=scale、kb=0、bias=bias、lo=-inf、hi=+inf）。googlenet 新 plan `0fd768a73ce0350d6dc68a70108b7c96aaa21cc748c23600975101b2d77f6f2a`（3,070,977 B / 2227 bufs / 5283 nodes）中 288 个 elem 节点 + 24 个小 softmax fma + 1 个 scale。
+- **硬件 fma 语义**：`xmnpu_kernels_param._fma_ops()` 生成 `vec_binary(0x00, ...)`（`0x602/00` f32 MUL）→ SYNC → `vec_binary(0x01, ...)`（`0x602/01` f32 ADD）→ SYNC，即**两次独立舍入**，不融合；`interpret` 同 `(a*scale)+bias`，elem 参考 `elem_ref` 为 `f32(f32(f32(a*ka)+f32(b*kb))+bias)`（每步 RNE）。对 `b=a, kb=0`：`f32(f32(a*ka)+f32(a*0))+bias`，有限 a 下与旧 `fmaF32Kernel` 逐位一致（`x + (-0)` 一般等于 x，边界见下）。
+- 差异边界：(a) signed-zero：`a=+0, scale<0, bias=-0` 时旧 `dtype` 结果 -0、新 +0；(b) `a=±Inf/NaN` 时 `a*0=NaN` 污染输出（旧 fma 不乘 0）。LRN/softmax/exp/IN 中间值有界有限（softmax clamp [-18,12]；LRN 输入有限 f16；IN/rsqrt clamp），在 op 合约内；已在 `_fma32_par` 文档注明 finite-input 前提。
+- 审计脚本：`/tmp/xmnpu_conv2_work/audit_fma_par_small.py`（old=monkeypatch 回旧 `_fma32`；new=当前 hybrid；覆盖 LRN、softmax R1..R8、`_exp_poly_f32`、IN 小图，L=8192/262080/77952/4097，±0/±65504/±1e-4 特殊值）：**有限输入全部 logical_equal=True**；`cp=4097` 被 softmax 校验拒绝。`/tmp/xmnpu_conv2_work/audit_googlenet_oldnew.py`：旧 plan `efade60954c94e475afbc895ecf2cf26d51e6d9d6bea9f4220a06846f0682fcf` vs 新 plan，输出 `prob_1`（2016 B payload / 6112 B buffer）**logical_equal=True, whole_equal=True**；解释耗时 1.784s→1.267s（结果 `/tmp/xmnpu_conv2_work/audit_googlenet/audit.json`）。
+- 跨 15 模型 plan 的 asm_param/elem 扫描（`/tmp/kc_ir_t73_all`）：googlenet 288 elem+24 fma(≤128)+scale 1024；inceptionv1 288 elem+24 fma；ultraface 25 elem；candy/mosaic 975 fma（总 104k iters≈23ms）；densenet 4 scale 总 176k iters（max len=100352≈22ms，留 task-74）；efficientnet 24 fma+scale 1280；其余 scale≤1280；无其它大标量 fma。旧 googlenet 的 312 个 `_fma32` 节点变为 288 elem + 24 小 fma。
+
+### 8.2 ELF provenance 与 guard（task-72）
+- 动态 elem ELF 命名规则：`elem_<md5(",".join(sorted(kernel_names)))[:8]>.elf`；`elem.elf` 仅允许 `CANONICAL_CONFIGS` 集合；动态名必须与 `KE.build_elf_bytes` 字节级重放一致（section insertion order；不排序）。
+- googlenet 新 plan：`elem_89eb343f.elf`（96,200 B，md5 `6e4c110d7464e9b654b98d40779eb2bd`，sha256 `cb6ca8d0f05d01a1170dfbcff125c26bd941b5af71ae3f4fc5824ef831783822`，58 kernels/288 nodes）；filename hash 与 `KE.build_elf_bytes` 重建 byte-identical 均 True。原型 `elem_c0d985b8.elf`（112,624 B，sha256 `a90e1772…`，68k/312n）亦验证。脚本 `/tmp/xmnpu_conv2_work/elem_elf_provenance.py`，map `elem_89eb343f_map.json` / `elem_c0d985b8_map.json`。
+- kc-guard task-72 复核（notes/xmnpu-guard.md §9.26）：`elem_89eb343f.elf` provenance ok、`waiver=True` PASS waived=638（522 sync+116 ctrl）；对应 googlenet plan `--elf-root ... --allow-waiver` PASS waived=987（保留 `PLAN_LARGE_INSTANTIATE`×1）；原型 `elem_c0d985b8.elf` PASS waived=748。guard 不新增 SHA 白名单，改为 builder 逐字节 provenance。
+- 单节点探针用动态名 `elem_18ca1867.elf`（2,544 B，md5 `edcc25179d87024c413eac5b268d0fa9`，sha256 `fa0232de769df83f9dd43b887aa0d3dddc7d67bc008dbe8683b9328a5da20c13`）通过 `run_guard_preflight(strict, allow_waiver=True)`：ok=True / errors=0 / warnings=0 / missing=0 / waived=22（既有 stock ISA policy 豁免；`--verify` 真机脚本此前用 `elem.elf` 名会被 `ELF_ELEM_PROVENANCE_MISMATCH` 拒，已改动态名）。
+
+### 8.3 R=512 未真机测：单节点探针（已交 kc-model 队列，真机结果待回填）
+- 此前端点：elem 真机单测仅 R≤8 + i8 R=300；googlenet LRN 需 R=512（L=262080）与 R=153（L=77952）。残余风险 = 大 R 下 TMA dispatch/线程块或尾 lane 行为。
+- 探针 `/tmp/xmnpu_conv2_work/probe_elem_R512.py`（单节点 `elem_affine_f32`，b=a，ka=0.001234567、kb=0、bias=-0.5、lo=-inf、hi=+inf；输入含 ±0/±65504/±1e-4/±3.4e38 头 + 随机[-6,6]，有限输入）：
+  - `R512_tail64`：L=262080 / R=512 / N=262144，plan sha256 `5db36cb8ca7bf43c21f6bd88002c561691412f8cc6192e44c0f7e1385bef499e`
+  - `R153_tail384`：L=77952 / R=153 / N=78336，plan sha256 `992cd0742180054872d5f324ba9bf7ccf0208855bbd215a177d8816dd19e9de3`
+  - `R512_tail0`：L=262144 / R=512（control；plan sha 同 tail64，差别只在 a.bin 尾 lane 非零）
+  - 本地 `AP.interpret` == numpy 参考（整块 N*4 B）3/3 True；guard preflight 3/3 ok（22 waived）；产物 `/tmp/xmnpu_conv2_work/probe_R512/`（含 `probe.json`、`guard_preflight.json`）。
+  - 真机执行：由 kc-model 持锁/单次/timeout15/前后 health（boot_id 一致+uid=0）运行；**截至 02:55 未执行，结果待回填本节**。
+
+## 9. R/tile 行数上限守卫（kc-elem，2026-12-22 02:38 落盘，03:15 补测试）
+
+- 问题：`tools/xmnpu_elem_ops.py` 的 `_elem_layout` 原用 `R=max(1,ceil(len/512))` 直接写入 TMA 描述符 `P1/P2[1]=R`（u16）；`R>65535`（len>33,553,920）会被静默截断/回绕，且 `len<0` 非法。
+- 修改（`tools/xmnpu_elem_ops.py`，仅本文件）：
+  - `MAX_ELEM_R = 65535`；`_check_r(R)`：`1..65535` 之外 `ValueError("elem: R=%d out of range 1..65535 (TMA u16 row field; max len=33553920)")`。
+  - `_elem_layout(L)`：`L<0` → `ValueError("elem: len=%d < 0")`；`R=ceil(L/512)` 经 `_check_r`，不再截断。
+  - `elem_tma_extra(R)` / `elem_extra(R)` 入口调用 `_check_r`；`compile_graph` 经 `_elem_layout` 自动 fail-closed（旧 plan 的合法形状不变：`R<=65535` 的 plan 字节/内核名无变化）。
+- 本地测试（`tools/test_xmnpu_elem.py` 新增 `selftest_r_guard()`，在 `--selftest/--local-only/--verify` 均先跑）：
+  - `_elem_layout(-1)`、`_elem_layout(512*65536)` 抛 `ValueError`；`_elem_layout(512*65535)==(65535,33553920)`；`elem_tma_extra(0/65536)`、`elem_extra(0/65536)` 抛 `ValueError`；`compile_graph(len=512*65536)` 抛 `ValueError`；R=65535 的 TMA 串 `...:512,65535,1,1:512,1,1,1`。
+  - 运行：`tools/mlvenv/bin/python tools/test_xmnpu_elem.py --selftest` → 18 cases CPU OK + `[r_guard] OK`（union elem.elf 12 kernels/20336 B/md5 `645b4d3d53ba104e3094721d601ada34`）；`tools/test_xmnpu_elem_graph.py` 7/7 本地 PASS（未触设备）。
+  - 真机：未跑（本改动不改变合法形状的内核/参数；既有真机 18/18、图 7/7 结果仍有效；如需真机复跑须 lead 放行）。
+- 注：本机入口 `elem_args` 仍固定 3 描述符 + 3×u32；任何「节点内多描述符/多行」扩展（P2 研究）需另立 ABI/模板，不复用此守卫。

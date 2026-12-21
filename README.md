@@ -18,7 +18,7 @@
 | FSR4 4.1.2 Lite 全 NPU 链（xnnl） | 自研图编译器/运行时 V4–V7 slim、双缓冲异步零拷贝；540p/1080p 真机 bit-exact，540p 一发约 14–20 ms（440 MHz CU4P5） | 已完成；代码/笔记见 `tools/npu/`、`notes/fsr412-lite-*`、`notes/o3-npu-*`、`sdk/npu/` |
 | xmnpu 通用内核/图编译器逆向 | ELF/ISA/loader 逆向、98 个自研 tile 内核（copy/ALU/CVT/quant/tile/TMA/多 block）、`xmnpu_graph_compiler.py`、ONNX 前端、stock raw conv（group/C=16/32/64、SDP 布局、per-channel OC≤224、bias）、Gather、Slice、fp8 quant/dequant | 已完成；SDK 快照 `sdk/xmnpu/`，笔记 `notes/xmnpu-*` |
 | FSR4 4.0.2 / 4.1.x 移植 | 精确路线 full chain（960x544 真机 14/14 PASS）；快速路线（64x40/480x360/640x480 + temporal3）；fp8 4.0.2 严格链（64x40、320x240 真机 PASS）；1920x1080 离线编译通过 | 已完成阶段交付（2026-12-18），待解项见 `notes/xmnpu-toolchain-status.md` §16 |
-| 通用 ONNX 编译器 | 路线图 `notes/xmnpu-general-compiler-roadmap.md`（P0–P4、验收口径、首个冲刺）；按用户计划下周开始 | 计划中 |
+| 通用 ONNX 编译器 | 路线图 `notes/xmnpu-general-compiler-roadmap.md`（P0–P4）。P0 完成（IR v2、18 模型库、CLI、守卫、QA 26/26）。P1：M1 15/15 真机 PASS（18 模型库 15 个 device PASS；2 个 int8 路线与 tinyyolov3 另列）；布局/池化/逐点/缺失算子、conv 几何修复、TileIR v1/v2b、Gather/Slice 落地。P2：`--tile-backend tileir`（googlenet/densenet121 真机 PASS、off 逐位一致）、动态 TileIR ELF provenance guard、P-M1 计数循环探针真机 PASS（1.2ms）；P-L1 multi-TMA 待模板；int8 路线（QLinearConv/Add/GAP/MatMul）进行中 | 进行中；状态见 `notes/xmnpu-toolchain-status.md` §17–§20，M1 报告 `models/reports/m1_*.json`，P2 见 `notes/xmnpu-p2-*.md` |
 
 ## 目录结构
 

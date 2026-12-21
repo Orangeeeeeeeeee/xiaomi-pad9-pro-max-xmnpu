@@ -31,6 +31,14 @@
      逐模型可放宽但需在模型清单声明；目标默认 atol=rtol=1e-4）。
    - f16 路线（输入/权重/激活 f16 计算）vs ORT f32：默认 `atol=2e-2, rtol=2e-2`（约 f16 1–2 ULP 量级），
      另外报告 max ULP（按 f16 输出量化后的 ULP 差值，目标 ≤2 ULP）；大值累加/concat 等可声明放宽。
+     **M1 起验收门禁口径（2026-12-21 裁定）**：默认以逐元素 `abs(a-b) <= atol + rtol*abs(ref)` 为 PASS 门禁；
+     ULP 作为报告指标（全元素 max ULP + `|ref|>=1e-3` 域 max ULP 与 >2ULP 元素数 + 近零/subnormal 说明），
+     不再要求全元素 max ULP<=2；`--strict-ulp` 保留用于合成/可控用例（非零域 max ULP<=2）。
+     每个模型的容差与门禁需在 `models/models.json` 与 M1 报告 `models/reports/m1_*.json` 的 `tolerance` 字段声明；
+     任何 atol/rtol 失败视为真实失败，不得通过放宽口径掩盖。
+     已声明放宽（2026-12-21）：`mobilenetv2` `atol=0.05, rtol=0.02`，其余 4 个 M1 目标保持 `atol=rtol=2e-2`；
+     依据为 100 节点深图 f16 逐层舍入 + device conv f16 输出经 `tile_add_f16` 加 bias 的噪声底约 0.04，
+     kc-ir 的 ORT f16-storage 模拟 max_abs=0.0365（其余 4 模型 0 fail，非 lowering bug）；超出声明容差仍判真实失败。
    - 逻辑/lookup 输出（argmax/量化索引/nonzero）必须逐位一致。
 3. **量化路线（int8/u8）**：按模型内 QDQ/QLinear 属性，参考定义为：整数累加（C 顺序）、乘 scale 后的 f32 值
    `real = acc*xs + bias*?`、输出 RNE tie-to-even 到偶数、饱和裁剪到目标类型范围；输出与 ORT 逐位一致为验收；

@@ -44,6 +44,14 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+try:
+    import xmnpu_conv_geometry as conv_geometry
+except ImportError:  # direct script execution / unusual import path
+    _GUARD_DIR = os.path.dirname(os.path.abspath(__file__))
+    if _GUARD_DIR not in sys.path:
+        sys.path.insert(0, _GUARD_DIR)
+    import xmnpu_conv_geometry as conv_geometry
+
 VERSION = "1.0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -177,6 +185,69 @@ KNOWN_CACHEINFO = frozenset({0x0, 0x6, 0x7, 0x404, 0x406, 0x407})
 # required verified barrier form (copyKernel 0x90; notes/xmnpu-isa-vmem-alu.md).
 VERIFIED_SYNC = frozenset({(0xD60, 0x01, 0, 0, 1)})  # (op, b4, reg, low, b5l)
 
+# Observed d60 sync/barrier variants in artifacts/**/*.elf (3701 kernels,
+# 73982 d60 words; full evidence in artifacts/xmnpu/isa_ctrl/corpus_ctrl_sync.json
+# and notes/xmnpu-isa-ctrl-sync.md).  Key = (b4, b5l); every observed variant
+# has reg=0.  ``lows`` is the exact set of observed low32 payload values.
+# Anything outside this table (or with reg!=0 / low outside ``lows``) is an
+# unobserved variant -> ISA_SYNC_UNKNOWN_VARIANT (policy), never verified.
+SYNC_VARIANT_TABLE: Dict[Tuple[int, int], Dict[str, Any]] = {
+    (0x00, 0x03): {"lows": frozenset({0x0}), "observed": 4405},
+    (0x00, 0x08): {"lows": frozenset({0x0}), "observed": 108},
+    (0x00, 0x0F): {"lows": frozenset({0x0}), "observed": 22},
+    (0x01, 0x01): {"lows": frozenset(
+        {0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15}), "observed": 21070},
+    (0x01, 0x04): {"lows": frozenset(
+        [0x0] + [i * 0x1000 for i in range(1, 16)] + [0x11000]),
+        "observed": 13638},
+    (0x01, 0x05): {"lows": frozenset({0x0}), "observed": 8},
+    (0x01, 0x07): {"lows": frozenset({0x0}), "observed": 8452},
+    (0x01, 0x0F): {"lows": frozenset({0x0}), "observed": 532},
+    (0x02, 0x01): {"lows": frozenset(range(16)), "observed": 16812},
+    (0x02, 0x03): {"lows": frozenset({0x0}), "observed": 8935},
+}
+
+# Control-form semantics derived from corpus layout + device probes
+# (notes/xmnpu-isa-ctrl-sync.md; notes/xmnpu-isa-vmem-alu.md §4.1):
+#   d44/02, d4c/02 : conditional, PC-relative, target = idx + s20(low), unit 8B
+#   d54/02         : unconditional (still ISA_CTRL_UNCONFIRMED policy), same base
+#   d44/04, d4c/06 : unverified control markers, NOT branches; zero/negative
+#                    displacement semantics; guard models both as fallthrough.
+# No hardware delay slot is assumed: 57 d4c/02 + 10 d54/02 are immediately
+# followed by EXIT and 14 d54/02 are the final raw word (no word in a slot);
+# a delay slot would change reachability/termination, so it stays an explicit
+# assumption until a device probe confirms it.
+CTRL_FORM_SEMANTICS: Dict[Tuple[int, int], Dict[str, Any]] = {
+    (0xD44, 0x02): {
+        "kind": "conditional_branch", "branch": True, "pc_relative": True,
+        "regs": frozenset({0xF7}), "b5l": 0x0F, "delay_slot": False},
+    (0xD4C, 0x02): {
+        "kind": "conditional_branch", "branch": True, "pc_relative": True,
+        "regs": frozenset({0xF6, 0xF7, 0xFA}), "b5l": 0x0F,
+        "delay_slot": False},
+    (0xD54, 0x02): {
+        "kind": "unconditional_branch", "branch": True, "pc_relative": True,
+        "regs": frozenset({0x00}), "b5l": 0x0F, "delay_slot": False},
+    (0xD44, 0x04): {
+        "kind": "control_marker", "branch": False, "pc_relative": False,
+        "regs": frozenset({0x64}), "b5l": 0x00, "delay_slot": False},
+    (0xD4C, 0x06): {
+        "kind": "control_marker", "branch": False, "pc_relative": False,
+        "regs": frozenset({0x00}), "b5l": 0x0F, "delay_slot": False,
+        "exact_word": 0xD4C00F0600000000},
+}
+BRANCH_IMM_BITS = 20
+BRANCH_UNIT_BYTES = 8
+
+_SYNC_BEFORE_D4C06 = frozenset({
+    0xD600070100000000,                  # d60/01 reg=0 low=0 b5l=7
+    0xD600030200000000,                  # d60/02 reg=0 low=0 b5l=3
+})
+_SYNC_D44_04_PREV = (
+    0xD6000F0100000000,                  # d60/01 reg=0 low=0 b5l=15
+    0xD600030200000000,                  # d60/02 reg=0 low=0 b5l=3
+)
+
 # VMEM load/store element encodings verified in notes/xmnpu-isa-vmem-alu.md:
 #   b4=0x30,b3=1 -> u8 (1B); b4=0x50,b3=2 -> f16 (2B); b4=0x00,b3=4 -> f32 (4B)
 # where b3 = low[31:24].  Everything else in the corpus is unverified here.
@@ -206,6 +277,18 @@ TMA_MAX_GID = 0xFFFF
 TMA_P3_STRIDES = frozenset({1, 4})   # P3[2] observed values (1 or 4 bytes?)
 TMA_P2_FIELD4 = 1                    # P2[3] == 1 in all stock plans
 TMA_P3_FIELD4 = 1                    # P3[3] == 1 in all stock plans
+
+# Task-76: fixed task-74 large f32 pointwise ELF contract (tile_pointwise_f32.elf;
+# tools/xmnpu_kernels_vecpoint.py module docstring).  The two fixed kernels are
+# reused for every R; R is carried only by the plan's TMA descriptors.
+VECPOINT_KERNEL_AFFINE = "tile_6d9f40a85c"
+VECPOINT_KERNEL_SCALE = "tile_ed0fe47577"
+VECPOINT_KERNELS = frozenset({VECPOINT_KERNEL_AFFINE, VECPOINT_KERNEL_SCALE})
+VECPOINT_ELF_SHA256 = (
+    "192de77ff9f2509bf8570653a846f87ff57660a6ed2562672e9bbea93ee34cfb")
+VECPOINT_WIDTH = 512
+VECPOINT_MAX_ROWS = 65535
+VECPOINT_SHARED = 0x20000
 
 INIT_TOKENS = frozenset({"zero", "0", "in", "1", "out", "sentinel", "2"})
 
@@ -261,10 +344,264 @@ KNOWN_NEGATIVE_PLAN_SHA256: Dict[str, str] = {
         "fixture; cycle is downgraded to waived WARN only for this exact digest",
 }
 
+# Post-P0 reviewed additions: exact SHA-256 only, each with documented static
+# review evidence (notes/xmnpu-guard.md §9.5 / §9.11 / §9.12).  They get the same
+# policy-only waiver as BASELINE_ELF_SHA256; hard hazards are never waived.
+# Do not add wildcards, names or directory rules here.
+REVIEWED_P1_ELF_SHA256: Dict[str, str] = {
+    "5b6e4d8716639b80f82175ed87b7053b02f7722eed84237cf4ba732136d8fa7f":
+        "artifacts/xmnpu/kernels/bcast_f16.elf (tools/xmnpu_kernels_bcast.py "
+        "rebuilt: stock DemoAdd template + pre_prologue + s6/s7 restore "
+        "(movi_s 6,0 / 7,0 + sync) after scalar transfer; 3 kernels; policy-only "
+        "ISA_CTRL_UNVERIFIED(d4c/06 x6) + ISA_SYNC_UNVERIFIED x27; supersedes "
+        "pre-fix sha 44155f20... (not whitelisted); notes/xmnpu-guard.md §9.11)",
+    'cb261fef4f7656591432253a5d52d23422429e2c73e9577730c5fc261b1d8c4a':
+        'artifacts/xmnpu/tileir/t_abs_f32.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x10; notes/xmnpu-guard.md §9.12)',
+    '2e747e790ff697ddad980e8499b07ba3dc035c6711db41664c183c71adee6be7':
+        'artifacts/xmnpu/tileir/t_add_f16_700.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    'c0b386aa8d6ad25db3e57092914cdcb43c5529b494b73804a7179200a38eba94':
+        'artifacts/xmnpu/tileir/t_add_f32_1000.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    'bf2de6355701b544412db8cecb1e1bc02588ddd90f71d07470af63cef93b9bef':
+        'artifacts/xmnpu/tileir/t_add_f32_512.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '03c2813c431754258b9fbd0b9866e61a47a6ca7ca6dfc7731c210e62a786e263':
+        'artifacts/xmnpu/tileir/t_addc_f16.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '3c11c03af54e6eedbacb1670a2d7af92a3b00373db67c905d6471263b025d414':
+        'artifacts/xmnpu/tileir/t_addc_f32.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '2efd104005631d35f61670c7e6918831ad5ab2df059e35ea34e8fbc51c70386a':
+        'artifacts/xmnpu/tileir/t_axpy_f16.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '5861ef57ca608a0025b89f83af1cb2077477c2ff6391f0ab836cc99e289c797e':
+        'artifacts/xmnpu/tileir/t_clamp_f16.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '333a4e82002184c22a03bdd08f7d36fba60a95db24857f7fa53c0c8765a43ca6':
+        'artifacts/xmnpu/tileir/t_clamp_f32.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '7b6ae00cfc6e2dd146a7cb0d606ffdd76402a2282644afab3c403d32ab66a9dd':
+        'artifacts/xmnpu/tileir/t_copyb_f32.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '07b9eb25ac9b0929a8805d63cf23e48140626df1c6c3e8858bd153c1b9113d5c':
+        'artifacts/xmnpu/tileir/t_lrelu_f32.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x10; notes/xmnpu-guard.md §9.12)',
+    '8ffd317d5308487945131a99e3c311e4b00cad6dffdb0c7e6184c0f2b8fd6bc0':
+        'artifacts/xmnpu/tileir/t_neg_f32.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '4d4e4874299d1425653545900f4c1c17525712a3e170a6f0a5bbeecc82a2da67':
+        'artifacts/xmnpu/tileir/t_reduce_max_f16_1536.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x27; notes/xmnpu-guard.md §9.12)',
+    'f3776b3996113fa7e16f4702a5e3bbbf9a603e690803ce1daee0f5b5b926ea7b':
+        'artifacts/xmnpu/tileir/t_reduce_max_f32_2048.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x27; notes/xmnpu-guard.md §9.12)',
+    '18a53d089352c6bc5aebb09d0499031a5cd7210646e5982d4713164b077ce784':
+        'artifacts/xmnpu/tileir/t_reduce_min_f32_512.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x27; notes/xmnpu-guard.md §9.12)',
+    'cd0fd4c4d390542c0bd61c225182fa880f9f573bd873562063d74efa06a3da45':
+        'artifacts/xmnpu/tileir/t_reduce_sum_f16_1024.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x27; notes/xmnpu-guard.md §9.12)',
+    '79ec512835a3267b22269929e2a0ac47c520b96724d7c8d768480e0a73562528':
+        'artifacts/xmnpu/tileir/t_reduce_sum_f32_1024.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x27; notes/xmnpu-guard.md §9.12)',
+    'b4a9742256a193fdc50d3941b9f2c53917c95ea84c3196a37f58b7ca2c38f9dc':
+        'artifacts/xmnpu/tileir/t_reduce_sum_f32_1400.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x27; notes/xmnpu-guard.md §9.12)',
+    'e4edee5aca16a7a3502a89c1f0f3245ff77e7a3c8da276fd3a3110400545d4b4':
+        'artifacts/xmnpu/tileir/t_reduce_sum_f32_512.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x27; notes/xmnpu-guard.md §9.12)',
+    '5de45c7e78715cf5772a33c27694b28c8a1b54ffd43a93d1c07925ba2115a68b':
+        'artifacts/xmnpu/tileir/t_relu_f16.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '9f84bed6db028a40bbce4ca303ea6e3e2462b146675a41b84f41bc14526d4a1b':
+        'artifacts/xmnpu/tileir/t_relu_f32.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '6ec87edba55e2a3141fb59619f37989f954334a5fe92a52256b5498cfd7b62ec':
+        'artifacts/xmnpu/tileir/t_sub_ab_f16.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    'c7dc2830591808a4e624df079eb0659e017e159b49da35849e07563beca295ac':
+        'artifacts/xmnpu/tileir/t_sub_mul_f32.elf (kc-elem task-45 Tile IR v0; tools/test_xmnpu_tileir.py --device 23/23 bit-exact PASS; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '0d5e1b4ceac19742963b7cc09a3c5019027bc7cfa5af62b88e784466f4e12e78':
+        'artifacts/xmnpu/tileir/perf_add_f16_1024.elf (kc-elem task-45 perf; tools/test_xmnpu_tileir.py --perf device bit-exact PASS, notes/xmnpu-tileir.md §6; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    'd16e378aa138f0f65bd91f08183552acd1cd65fa169f0e609dc157eb3d01a04e':
+        'artifacts/xmnpu/tileir/perf_add_f32_1024.elf (kc-elem task-45 perf; tools/test_xmnpu_tileir.py --perf device bit-exact PASS, notes/xmnpu-tileir.md §6; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '1b5ba1c7d407693c2a25fce8a5fcb501b545065c7fb367803d236e617479ac3e':
+        'artifacts/xmnpu/tileir/perf_add_f32_512.elf (kc-elem task-45 perf; tools/test_xmnpu_tileir.py --perf device bit-exact PASS, notes/xmnpu-tileir.md §6; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.12)',
+    '42f8f78a5e681293877137406c66d63fddd26fd7104338c273f60310a07fcb86':
+        'artifacts/xmnpu/tileir/perf_reduce_sum_f32_2048.elf (kc-elem task-45 perf; tools/test_xmnpu_tileir.py --perf device bit-exact PASS, notes/xmnpu-tileir.md §6; stock DemoAdd prefix/suffix + generated body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x27; notes/xmnpu-guard.md §9.12)',
+    # --- task-48 Tile IR v1 (kc-elem; artifacts/xmnpu/tileir/v1/tile_*.elf) ---
+    # Each digest was independently re-emitted byte-identically with
+    # tools/test_xmnpu_tileir_ops.py --emit-elf and checked with
+    # validate_elf(strict=True, waiver=False): policy-only findings
+    # ISA_CTRL_UNVERIFIED (stock d4c/06) + ISA_SYNC_UNVERIFIED (stock/TMA
+    # recipe syncs), no hard CFG/ELF/ABI errors.  Device evidence reported by
+    # kc-elem: test_xmnpu_tileir_ops.py --device-only 15/15 bit-exact PASS
+    # (notes/xmnpu-tileir-v1.md; see notes/xmnpu-guard.md §9.14).
+    '23243ea869660100f1ef4117dd0e79c27272e8db6c2d55cc838bf8d0dbfadb02':
+        'artifacts/xmnpu/tileir/v1/tile_14688a7f55ad.elf (kc-elem task-48 Tile IR v1; size=2472, 1 kernel, text 144 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    'e2fa6f9d48d93946fbb0308ef855c8a2a18a2013bbe46063a421a3992ca80e11':
+        'artifacts/xmnpu/tileir/v1/tile_7936500ff93b.elf (kc-elem task-48 Tile IR v1; size=2472, 1 kernel, text 144 words, presave 9; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x10; notes/xmnpu-guard.md §9.14)',
+    '16c84c6aac20ef572d842daf6bcf4f7c8de23b6b35157b4948d79685722445d9':
+        'artifacts/xmnpu/tileir/v1/tile_2e57e5a550da.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    'c18c7dde2d801f3973f881ae22bb14b58498055584e72e1f2ad8a56a50caa590':
+        'artifacts/xmnpu/tileir/v1/tile_0ba0348558a9.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    'e909732ba0389670e27cc375e243f43bcb2d2ce2f3ee7ddc22548d604929d524':
+        'artifacts/xmnpu/tileir/v1/tile_2601eaa342c4.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    'f872408773f04d97741c5de71479bb9b4bb7df05cdad7dd8e0888b58da4136ad':
+        'artifacts/xmnpu/tileir/v1/tile_1eb4d72ee8bf.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    '1f64d1322bc0d83729fae3ee088ea6eff89daa0a8f921121ec46e8cec3131bf3':
+        'artifacts/xmnpu/tileir/v1/tile_acec0ae4f874.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    '72dea77910e4e42459c2433be53c52625869f2025ffd9974d57891526aa5302e':
+        'artifacts/xmnpu/tileir/v1/tile_c90295371312.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    '4f8decf47ae2c5256c043c9febb0b5a348c766dded7f3962761d4e9bb86700a5':
+        'artifacts/xmnpu/tileir/v1/tile_8f1991ec21a9.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    'aba29bfe20ea865c1af2cfe5b30a8c4d31198a70ade2e51b4a20b02c23ff8895':
+        'artifacts/xmnpu/tileir/v1/tile_71ad3f04349f.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    '7574c8ad5bd02cb16b7e13368a1526791b0cab09df43170b5c979a37e5d5e4f6':
+        'artifacts/xmnpu/tileir/v1/tile_fa062fe6a714.elf (kc-elem task-48 Tile IR v1; size=3928, 2 kernels (tile_70d0c4c944 + tile_7a0dff9cfb), text 128+144 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 bodies; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x4) + ISA_SYNC_UNVERIFIED x19; notes/xmnpu-guard.md §9.14)',
+    '6abb58a4c4f5af1a3b5409154b13fecdfe715232f220f7c100ff235c928a14b2':
+        'artifacts/xmnpu/tileir/v1/tile_ad98922745e8.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    'cbe86013b8f376525bf01b77c40b9586d136792af7895ba5506b675c26335b36':
+        'artifacts/xmnpu/tileir/v1/tile_c29d6f2ab92f.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words, presave 7; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x8; notes/xmnpu-guard.md §9.14)',
+    '2d1f392ab2497a5a96796439e106a731299dcc394eb84c935c27571e4bb777eb':
+        'artifacts/xmnpu/tileir/v1/tile_983d5ced2eed.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.14)',
+    '29bbd49ba7dce6c8fa52bd982a063db1b0ec9d156dad42856af48dc041f424eb':
+        'artifacts/xmnpu/tileir/v1/tile_4b51c1b4cef1.elf (kc-elem task-48 Tile IR v1; size=2344, 1 kernel, text 128 words; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS; stock DemoAdd prefix/suffix + v1 body; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x10; notes/xmnpu-guard.md §9.14)',
+    # --- task-56 Tile IR v1 tile_reduce (kc-elem; artifacts/xmnpu/tileir/reduce/tile_*.elf) ---
+    # Independently re-emitted byte-identically with
+    # tools/test_xmnpu_tileir_reduce.py --emit-elf; guard strict/no-waiver
+    # findings are policy-only (d4c/06 + stock/TMA sync recipes).  Device
+    # evidence reported by kc-elem: 15/15 bit-exact x3, 80/80 stress PASS
+    # after adding SYNC7+SYNC3 after a20 in the fold (RAW vis. race fix).
+    '1468a80ccda4bfdb3b7c52d2daa440c29d5aaccc149460f32d337f1f6edd3129':
+        'artifacts/xmnpu/tileir/reduce/tile_013d70f52485.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=sum_f32_f32; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    'c41bcd7ff917a7567d7c91dbeb712f4892eaa783a52ab8b9b4aa559fb109d3ab':
+        'artifacts/xmnpu/tileir/reduce/tile_0badd5dbb0bb.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=rows1_sum_f16; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    '7b892e4803c269cdec3a024e1c0a4a7e9c6bdab3037b888715d1c1e68c9f14e9':
+        'artifacts/xmnpu/tileir/reduce/tile_1eef3f986e95.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=max_f32_f32; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    '544c97cf597a68b6a0a65d84fdc936ef5fe5de64ecac20ce8233d6a59a02bd7d':
+        'artifacts/xmnpu/tileir/reduce/tile_1fddd20d68aa.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=sum_f16_f16_f32acc; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    'da78b84b840c9d2470f2f5910787d66b3373dd7745cdf411bbfa69e0e1e0f3e2':
+        'artifacts/xmnpu/tileir/reduce/tile_31b694dc8eac.elf (kc-elem task-56 tile_reduce; size=2984, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=sum_f16_f16_f16acc; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    '7315f436c1ee841e500762088ad9b139685926f39c5f9d325e77915104f1d745':
+        'artifacts/xmnpu/tileir/reduce/tile_4a9aa9cc6e2d.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=mean_f32_f32; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    '5af1719f53756d798f578b805ce07a75268bf9aa52975d0ea1165ebdc58730c6':
+        'artifacts/xmnpu/tileir/reduce/tile_5340d1dbc68f.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=min_f32_f32; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    '4133f61914296e95247eea6254154c32c3660cc38b0327ba0b9def0913d79b17':
+        'artifacts/xmnpu/tileir/reduce/tile_54eac1a0e5f7.elf (kc-elem task-56 tile_reduce; size=4568, 2 kernels (tile_c05fd7a93a + tile_1fddd20d68); re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=chain_pw_reduce; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x4) + ISA_SYNC_UNVERIFIED x45; notes/xmnpu-guard.md §9.16)',
+    'fb744f2886840e084ae65221d99367019b58c1f1496e634cdceb044fb452cc49':
+        'artifacts/xmnpu/tileir/reduce/tile_6113ee152ce2.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=max_f16_f16_f32acc; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    '6b811a43f41b73fca949c31a77c6d55c0a766f44a0e731de2e029f08406e98ed':
+        'artifacts/xmnpu/tileir/reduce/tile_7c10d29ab7f3.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=stra_sum_f16; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    '89538144d0ea744d47aef26bee8383e2d2cc5c2f0d5bfb825ac51333a546f608':
+        'artifacts/xmnpu/tileir/reduce/tile_88fe3a8d71a4.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=mean_f16_f16_f32acc; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    'dadef57fbbc2f7881c6c94afb0459970f3ff2d23de207f85f253d0bfbcd32513':
+        'artifacts/xmnpu/tileir/reduce/tile_8985f3981f56.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=strc_sum_f32; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    '1680c5e14b9e8b7479203cb08e071e82b586ad8daa69a48539e7c96a049eb9fe':
+        'artifacts/xmnpu/tileir/reduce/tile_a0686b7e87a2.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=min_f16_f16_f32acc; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    '7da19d80ff34de0778f801642621f4b2f68450bbc5b8e82f081c81f449bc0ac8':
+        'artifacts/xmnpu/tileir/reduce/tile_c06cbf7bf0b1.elf (kc-elem task-56 tile_reduce; size=3112, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 15/15 bit-exact PASS x3 + stress 80/80 after SYNC7+SYNC3 fix; cases=sum_f16_f32out; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x36; notes/xmnpu-guard.md §9.16)',
+    # --- task-56 TileIR v2 (kc-elem; artifacts/xmnpu/tileir/v2/tile_*.elf) ---
+    # Independently re-emitted byte-identically with
+    # tools/test_xmnpu_tileir_ops.py --emit-elf /tmp/... --v2; guard
+    # strict/no-waiver findings are policy-only (d4c/06 x2 + stock/TMA sync
+    # recipes, same classes as v1/reduce).  Device evidence reported by
+    # kc-elem: --device-only 21/21 bit-exact PASS x3 (local --local-only
+    # 32/32 PASS).  Local-only guard remains fail-closed without this digest.
+    'ebed72d31de727400c1978d08a4b745ddb8b86fd64d55dc7ca81c5f61974c6be':
+        'artifacts/xmnpu/tileir/v2/tile_7d8639a40d74.elf (kc-elem task-56 TileIR v2; size=2344, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 21/21 bit-exact PASS x3; cases=c15_rowparam_affine_f32; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x11; notes/xmnpu-guard.md §9.18)',
+    '3e98da64288c44a329b5db1b8624dfca276ad0356aedb8724528c7771e922684':
+        'artifacts/xmnpu/tileir/v2/tile_bbc427602f07.elf (kc-elem task-56 TileIR v2; size=2344, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 21/21 bit-exact PASS x3; cases=c16_rowparam_only_f32; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.18)',
+    'bee919763a12394855c80109b805fd629733d0ea066e3829b0fc30d769743ec3':
+        'artifacts/xmnpu/tileir/v2/tile_f780e4860d63.elf (kc-elem task-56 TileIR v2; size=2344, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 21/21 bit-exact PASS x3; cases=c17_f32_to_u8_sat; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.18)',
+    '1e093ca333ee4fa4fe2dc0cc52a8671bf42772b3b3a0f3bbe11d005fca7add4c':
+        'artifacts/xmnpu/tileir/v2/tile_5340051c83d0.elf (kc-elem task-56 TileIR v2; size=2344, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 21/21 bit-exact PASS x3; cases=c18_f32_to_i8_sat; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.18)',
+    '6cb5e7335ade5fcda98ef30d341defad2c1b966184d50c1ae4d3ff51ca2142eb':
+        'artifacts/xmnpu/tileir/v2/tile_8c9df4b10957.elf (kc-elem task-56 TileIR v2; size=2472, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 21/21 bit-exact PASS x3; cases=c19_u8_f32_u8; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.18)',
+    'd8895a22c11db57eed5cf3240b6e4757b3e056835b8864a8db7209890b5c455a':
+        'artifacts/xmnpu/tileir/v2/tile_bea3653ee316.elf (kc-elem task-56 TileIR v2; size=2472, 1 kernel; re-emitted byte-identical; kc-elem device --device-only 21/21 bit-exact PASS x3; cases=c20_rowparam_u8_out; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x11; notes/xmnpu-guard.md §9.18)',
+    # --- task-59 TileIR v2b (kc-elem; guard review task-62; artifacts/xmnpu/tileir/v2b/tile_*.elf) ---
+    # Offline review task-62: re-emitted 8/8 byte-identically with
+    # tools/test_xmnpu_tileir_ops.py --emit-v2b ...; 8/8 SHA/bytes/funcs/cases
+    # match manifest.json.  local --local-only 41/41 PASS.  Follow-up device
+    # evidence (kc-elem, lead-approved single run 2026-12-21 22:04-22:06):
+    # --device-only --include-v2b 8/8 bit-exact PASS under .devlock + timeout/
+    # 逐字节对比 GC.interpret；既有 21 case 回归 21/21 PASS；健康检查前后
+    # root/boot_id 一致。  The device result was recorded after the original
+    # whitelist enrollment (task-62 was offline-only); the whitelist reason
+    # and notes/xmnpu-guard.md §9.19 were synced in task-68 per lead m05565.
+    # strict/no-waiver findings are policy-only (d4c/06 x2 + stock/TMA sync
+    # recipes, same classes as v1/v2/reduce); no unknown op/b4, CFG/ABI/TMA
+    # hard errors.  Exact-SHA whitelist only downgrades policy findings.
+    'a2656f04fa9f8c00cb132b197bd48e401e11afa7d570476f621c01b20aa42741':
+        'artifacts/xmnpu/tileir/v2b/tile_6eead0bf960c.elf (kc-elem task-59 TileIR v2b; guard review task-62; size=2344, 1 kernel; re-emitted byte-identical; local --local-only 41/41 PASS; kc-elem device --device-only --include-v2b 8/8 bit-exact PASS (2026-12-21 22:04-22:06); cases=v2b_c21_f16_to_u8; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.19)',
+    '5a10f61304a7517ef93710ad017c8ea3a5c6917335a049ab85ef91f2d58967cf':
+        'artifacts/xmnpu/tileir/v2b/tile_e45fe64b0c76.elf (kc-elem task-59 TileIR v2b; guard review task-62; size=2344, 1 kernel; re-emitted byte-identical; local --local-only 41/41 PASS; kc-elem device --device-only --include-v2b 8/8 bit-exact PASS (2026-12-21 22:04-22:06); cases=v2b_c22_f16_to_i8; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.19)',
+    '975d9a9353a8697f8552c61de6f0a965afe5c231a6780df9b330134f55eb55f4':
+        'artifacts/xmnpu/tileir/v2b/tile_3821ef177868.elf (kc-elem task-59 TileIR v2b; guard review task-62; size=2344, 1 kernel; re-emitted byte-identical; local --local-only 41/41 PASS; kc-elem device --device-only --include-v2b 8/8 bit-exact PASS (2026-12-21 22:04-22:06); cases=v2b_c23_f16_to_f32; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.19)',
+    '218c102c38fd685daf563203b2cea2a7b011d6a6aff14ff4a959beb34a3af334':
+        'artifacts/xmnpu/tileir/v2b/tile_0f8e967ecae7.elf (kc-elem task-59 TileIR v2b; guard review task-62; size=2472, 1 kernel; re-emitted byte-identical; local --local-only 41/41 PASS; kc-elem device --device-only --include-v2b 8/8 bit-exact PASS (2026-12-21 22:04-22:06); cases=v2b_c24_i8_int_max; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.19)',
+    '0eb1c3c94c0b9c1d6edee353cedbd89e3e9dde26537d0ccc9ff3a7325a91e1d5':
+        'artifacts/xmnpu/tileir/v2b/tile_e5b82269f5ab.elf (kc-elem task-59 TileIR v2b; guard review task-62; size=2472, 1 kernel; re-emitted byte-identical; local --local-only 41/41 PASS; kc-elem device --device-only --include-v2b 8/8 bit-exact PASS (2026-12-21 22:04-22:06); cases=v2b_c25_i8_min_wrap; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.19)',
+    'a8d59d61ea53d7a9beb1f08e6166d554b8b7c681ceb9025360050c4813ef9879':
+        'artifacts/xmnpu/tileir/v2b/tile_cf19b38dbbf9.elf (kc-elem task-59 TileIR v2b; guard review task-62; size=2344, 1 kernel; re-emitted byte-identical; local --local-only 41/41 PASS; kc-elem device --device-only --include-v2b 8/8 bit-exact PASS (2026-12-21 22:04-22:06); cases=v2b_c26_i8_int_relu; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.19)',
+    '9c5c8a60fc3bd186ef8cba504b4546bf5b996652887c30126870dbded00a8357':
+        'artifacts/xmnpu/tileir/v2b/tile_91b958a5e350.elf (kc-elem task-59 TileIR v2b; guard review task-62; size=2472, 1 kernel; re-emitted byte-identical; local --local-only 41/41 PASS; kc-elem device --device-only --include-v2b 8/8 bit-exact PASS (2026-12-21 22:04-22:06); cases=v2b_c27_i8_clamp_neg; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.19)',
+    '297ef535d402eac02bb1e6d4182e865ac7216dbbe17db1a58f71f187c0138fa9':
+        'artifacts/xmnpu/tileir/v2b/tile_26662edf7169.elf (kc-elem task-59 TileIR v2b; guard review task-62; size=2472, 1 kernel; re-emitted byte-identical; local --local-only 41/41 PASS; kc-elem device --device-only --include-v2b 8/8 bit-exact PASS (2026-12-21 22:04-22:06); cases=v2b_c28_i8_tree; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x10; notes/xmnpu-guard.md §9.19)',
+    # --- task-59 TileIR wide row_tiles (column multi-tile + subbuf aliases +
+    # TMA tail box; kc-elem; guard review task-68) ---
+    # Offline-only review: re-emitted 2/2 byte-identically with
+    # tools/test_xmnpu_tileir_ops.py --emit-wide /tmp/...; 2/2 SHA/bytes/funcs/
+    # cases match manifest.json; local --local-only 51/51 PASS; device NOT RUN
+    # yet (pending lead approval).  strict/no-waiver findings are policy-only
+    # (d4c/06 x2 + stock/TMA sync recipes): c30 has 9 sync + 2 ctrl, c31 has
+    # 11 sync + 2 ctrl; no unknown op/b4, CFG/ABI/TMA hard errors.  Exact-SHA
+    # whitelist only downgrades policy findings; it is NOT device/numeric
+    # validation evidence.  c30 also passes --template-policy (waived 11).
+    # c31's f16-in + f32-rowparam + u8-out recipe is outside the audited
+    # TileIR v1 pointwise template grammar (756/0c CVT, d40/00 NOP pad, mixed
+    # load b4 0x50/0x0), so --template-policy still reports TEMPLATE_* for
+    # c31; use plain --allow-waiver for c31 after this enrollment, or extend
+    # the template contract separately (notes/xmnpu-guard.md §9.23).
+    '71256a94120dd74027b562e73681a788f3e5f2e0be1551038e170abb5765d961':
+        'artifacts/xmnpu/tileir/wide/tile_dbd4f042642e.elf (kc-elem task-59 TileIR wide; guard review task-68; size=2472, 1 kernel, text 144 words, presave 9; re-emitted byte-identical; local --local-only 51/51 PASS; device NOT RUN (pending lead approval); cases=wide_c30_f32_affine_relu_800; template-policy passes; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9; notes/xmnpu-guard.md §9.23)',
+    '4d0c1f0029ee6a1e8780ac2467fee0287b032d4ff8b8b5f36fce00e0ddfe6969':
+        'artifacts/xmnpu/tileir/wide/tile_755d2fda1724.elf (kc-elem task-59 TileIR wide; guard review task-68; size=2472, 1 kernel, text 144 words, presave 0; re-emitted byte-identical; local --local-only 51/51 PASS; device NOT RUN (pending lead approval); cases=wide_c31_rowparam_f16_u8_1100; plain --allow-waiver PASS but --template-policy still TEMPLATE_* (f16-in+f32-rowparam+u8-out recipe outside v1 template grammar; 756/0c, d40/00 NOP, mixed load b4); policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x11; notes/xmnpu-guard.md §9.23)',
+    # --- task-74 fixed tile_pointwise_f32.elf (kc-asm; guard review task-76) ---
+    # Offline review: byte-exact replay by
+    # tools/xmnpu_kernels_vecpoint.py build_info() / kc-conv2's
+    # /tmp/xmnpu_conv2_work/vecpoint_repro verify script (bytes=3936,
+    # sha256=192de77f...cfb, md5=46b967f6..., kernels tiled names);
+    # validate_template_elf(contract="tileir_pointwise_v1") and
+    # validate_elf(template_policy=True) PASS both kernels with policy-only
+    # ISA_CTRL_UNVERIFIED(d4c/06 x4) + ISA_SYNC_UNVERIFIED x18 (waived=22).
+    # Plain strict/no-waiver fails only those 2 policy code classes.
+    # Device NOT RUN at enrollment (kc-model device recheck pending); this
+    # exact-SHA entry only downgrades policy findings, never hard hazards.
+    # Plan-level fixed-ELF contract is enforced in validate_plan (task-76;
+    # PLAN_VECPOINT_* hard codes): 3 TMA + 3 u32 args, gid/fmt/P1/P2/P3,
+    # R 1..65535, block=512/dispatch=R/traversal=0/shared=0x20000,
+    # a/out buffers >= R*512*4 bytes.  notes/xmnpu-guard.md §9.27.
+    '192de77ff9f2509bf8570653a846f87ff57660a6ed2562672e9bbea93ee34cfb':
+        'artifacts/xmnpu/kernels/tile_pointwise_f32.elf (kc-asm task-74 Phase1 fixed TileIR v1 f32 pointwise ELF; guard review task-76; size=3936, 2 kernels tile_6d9f40a85c affine + tile_ed0fe47577 scale, byte-exact xmnpu_kernels_vecpoint replay; template-policy tileir_pointwise_v1 PASS waived=22; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x4) + ISA_SYNC_UNVERIFIED x18; kc-conv2 local densenet plan interpret PASS; device NOT RUN at enrollment; notes/xmnpu-guard.md §9.27)',
+    # kc-elem task-75 P-M1-loop: exact-SHA review 2026-12-22.  The ELF passes
+    # guard/preflight with zero policy findings
+    # (only INFO CFG_SEMANTICS_ASSUMPTION), so this entry is traceability for
+    # the device window, not a waiver.  Approved only for the minimal probe
+    # plan pm1_alu_loop.xkg (len=8, block=128, dispatch=1).  On 2026-12-22
+    # 06:19 the lead-approved device window ran it once and PASSED
+    # (out 4096B sha256 ed2e2707...8384e; before/after healthy; evidence
+    # artifacts/xmnpu/p2probes/device_pm1.log, notes/xmnpu-p2-probes.md §4.2).
+    # No template contract is required because there are no
+    # policy-only findings to waive.  P-L1-pack (f339c713...) is NOT approved:
+    # it needs the separate multi_tma_pass_v1 structural contract.
+    '6502085dd8f78a51cc0e60b8126d295fb33d1b1cd29bd849a52f6763d8a22ba2':
+        'artifacts/xmnpu/p2probes/probe_aluLoopProbe_6502085dd8.elf (kc-elem task-75 P-M1-loop aluLoopProbe counter-loop probe; 48 instr/1696B; guard review 2026-12-22: 0 ERROR/0 WARN, only INFO CFG_SEMANTICS_ASSUMPTION; approved probe-only with pm1_alu_loop.xkg len=8 block=128 dispatch=1; device PASS 1x 2026-12-22 06:19, out sha256 ed2e2707...8384e, evidence artifacts/xmnpu/p2probes/device_pm1.log; notes/xmnpu-p2-probes.md §3.1/§4.2)',
+    # --- REVOKED 2026-12-21 22:42 (task-66): task-59 TileIR v2c row_tiles ---
+    # The three v2c ELFs were briefly reviewed/whitelisted (task-63) for
+    # offline-only use, then removed after kc-elem's single device run of
+    # c29 failed: rows 0..4 matched but rows 5..7 were not written.  Root
+    # cause: the TMA multi-row box semantics cannot express non-overlapping
+    # multi-row tiles (box row start advances in blockIdx units; box rows=2
+    # overlaps).  row_tiles is withdrawn and the artifacts were deleted.
+    # Their SHAs are intentionally NOT in this dict or BASELINE; never
+    # re-add without a corrected design and device evidence:
+    #   43c70a0ae95be0038f747c7dadf7a0734a6323214c786ab924cbc1cd9b6cb987
+    #     artifacts/xmnpu/tileir/v2c/tile_ad6e261e3fdf.elf (v2c_c29)
+    #   e58e9ef775bcedba381d4ce52f902bf6b045dbeee82a3189bdf7868267735e14
+    #     artifacts/xmnpu/tileir/v2c/tile_1f269c71ea9f.elf (v2c_c30)
+    #   9974499486b2746e8d849fc1bdbe789fb2d2b21e87fa643d1df16d0431c57c60
+    #     artifacts/xmnpu/tileir/v2c/tile_a1edf812b6a7.elf (v2c_c31)
+    # See notes/xmnpu-guard.md §9.20 (revocation record) and
+    # test_reviewed_p1_tileir_v2c_elfs_withdrawn.
+}
+
 # Baseline digest sets: SHA-256 of every existing .elf / plan artifact at the
-# time P0-GUARD was written.  A matching digest only downgrades *policy*
-# findings from strict ERROR to waived WARN; hard hazards are never waived.
-# Any modified file has a different digest and is checked with no exemption.
+# time P0-GUARD was written, plus REVIEWED_P1_ELF_SHA256.  A matching digest
+# only downgrades *policy* findings from strict ERROR to waived WARN; hard
+# hazards are never waived.  Any modified file has a different digest and is
+# checked with no exemption.
 BASELINE_ELF_SHA256 = frozenset({
     '00914154dc52d854401062c26c8fb019963cf23a6cdb07d6f55503ea503ec3d1',
     '01edb1662e5f0429b47baea77e18c2e91c14973657ebf08d275d5094eb1e762d',
@@ -447,7 +784,20 @@ BASELINE_ELF_SHA256 = frozenset({
     'fbe3653fc781e0811674f351e3029e705cfcd041614e3e0f6208d561140cee43',
     'fc7fea27a52e33278eebad5ee8b3ebeadfc5a0c180be66131b159edacfe6b918',
     'fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84',
-})
+}) | frozenset(REVIEWED_P1_ELF_SHA256)
+
+# Exact, evidence-backed ELF token aliases used by the stock dev/runtime
+# scripts.  `convSplitHW.elf` is the on-device push name of
+# `conv_16x16_c16_oc16_3x3_f16.elf` (same sha256 1c11d990910eac79... as
+# artifacts/mac-analysis/kernels/elf18_convSplitHW.elf; see
+# tools/xmnpu_e2e_model.py `_static_elf_candidates`, tools/test_xmnpu_conv_graph.py
+# and tools/test_xmnpu_fsr402_body.py).  Aliases are *not* applied by default
+# for backwards compatibility; xmnpu_preflight passes PINNED aliases explicitly.
+# This is a name alias, not a waiver: the resolved file is still validated and
+# its sha256 must be in BASELINE_ELF_SHA256 to receive policy waivers.
+KNOWN_ELF_ALIASES: Dict[str, str] = {
+    "convSplitHW.elf": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
+}
 
 BASELINE_PLAN_SHA256 = frozenset({
     '00344e81e3bf37c1026f73df6fc8f5625caf929c1f759101a139dc57de729a39',
@@ -558,6 +908,14 @@ NONWAIVABLE_CODES = frozenset({
     "ELF_SECTION_BOUNDS",
     "ELF_SECTION_NAME_BOUNDS",
     "ELF_META_TRUNCATED",
+    # task-72: dynamic Elem ELF provenance is a hard safety property; a
+    # baseline SHA waiver must never hide a forged/tampered/unknown kernel.
+    "ELF_ELEM_PROVENANCE_MISMATCH",
+    # task-77: dynamic TileIR ELFs (tile_<12hex>.elf) must carry a
+    # byte-exact builder recipe/replay provenance plus the structural v1
+    # contract.  A baseline SHA waiver must never hide a forged/tampered
+    # kernel or a missing recipe.
+    "ELF_TILEIR_PROVENANCE_MISMATCH",
     "ABI_DTYPE_UNSUPPORTED",
     "ABI_SLOT_OVERLAP",
     "ABI_PARAM_SIZE",
@@ -576,7 +934,81 @@ NONWAIVABLE_CODES = frozenset({
     "PLAN_SUBBUF_DUP",
     "PLAN_SUBBUF_RANGE",
     "PLAN_BUF_REDECLARED",
+    "E_CONV_GEOMETRY",
+    # task-71: stock gather*TmaSt kernels are only verified for K<=64 /
+    # <=2048 block threads; K>64 (and split-block_y variants) fail on device
+    # or can hang the NPU.  A plan/ELF digest waiver must never hide it.
+    "E_GATHER_THREADS",
+    # task-76: fixed tile_pointwise_f32.elf plan contract (TMA pairing,
+    # R<=65535, R*512*4 buffers, launch attrs).  These are layout/safety
+    # invariants of the reviewed ELF, never hidden by a plan SHA exemption.
+    "PLAN_VECPOINT_ARGS",
+    "PLAN_VECPOINT_TMA",
+    "PLAN_VECPOINT_ROWS",
+    "PLAN_VECPOINT_BUFFER",
+    "PLAN_VECPOINT_LAUNCH",
+    # task-70: advisory capacity warning, intentionally not waivable so a
+    # baseline plan SHA cannot hide the single-instantiate hazard.  Still
+    # non-blocking (WARN; only --fail-on-warn fails on it).
+    "PLAN_LARGE_INSTANTIATE",
+    "HOST_TEXT_RUN_ALIGN",
+    "HOST_TEXT_BLOCK_RANGE",
+    "HOST_TEXT_EMPTY_KERNEL",
+    "HOST_TEXT_NO_KERNEL",
 })
+
+# task-70: observed libxnumd single-instantiate limits (notes/xmnpu-fsr402-fast.md
+# §9.1, notes/xmnpu-runner.md).  These are advisory boundaries only: large plans
+# are legal when the runner splits them (xmnpu_e2e_model.py >4096 auto-adds
+# --split-nodes 3000 --no-inspect).
+PLAN_LARGE_INSTANTIATE_THRESHOLD = 4096
+PLAN_SINGLE_INSTANTIATE_OBSERVED_MAX_NODES = 7081
+PLAN_SINGLE_INSTANTIATE_OBSERVED_MAX_ARGBYTES = 1622452
+
+# task-71: observed safe envelope of stock gather*TmaSt kernels
+# (notes/xmnpu-mvs-probe.md §2.1, notes/xmnpu-guard.md §9.25).
+#   * K=63/64 PASS; K=65/66/80/128 FAIL on device.
+#   * K>block_y split variants (k65_by64/k66_by64/k128_by64/k128_by32) also
+#     FAIL: the kernel has no loop along K, so changing block_y does not make
+#     a larger K safe.
+#   * stock launch is block={32,K,1} => 32*K threads; K=64 => 2048 threads.
+# The plan checker rejects any gather*TmaSt node outside this envelope:
+# block threads > 2048, block_y > 64, or either K u32 slot > 64.  This is
+# deliberately fail-closed and never waivable.
+GATHER_TMA_MAX_BLOCK_THREADS = 2048
+GATHER_TMA_MAX_BLOCK_Y = 64
+GATHER_TMA_MAX_K = 64
+# xmnpu_graph_compiler.py GATHER_SPEC emits 11 args: 3 descriptor/pointer
+# args followed by 8 u32 scalars in the order
+#   outer, inner, K, D, inner, K, 1, 1
+# K therefore appears at u32 index 2 and 5 (K and inner are swapped relative
+# to the intuitive (outer,K,inner,D,...) order).
+GATHER_TMA_K_U32_SLOTS = (2, 5)
+
+# Safe codegen template-contract violations (task-51) are always hard: a
+# baseline SHA waiver must never hide a broken safe-template structure.
+TEMPLATE_NONWAIVABLE_CODES = frozenset({
+    "TEMPLATE_CONTRACT_UNKNOWN",
+    "TEMPLATE_SHA_UNKNOWN",
+    "TEMPLATE_NAME",
+    "TEMPLATE_LAYOUT",
+    "TEMPLATE_META",
+    "TEMPLATE_SKELETON",
+    "TEMPLATE_CONTROL",
+    "TEMPLATE_BODY",
+    "TEMPLATE_SYNC",
+    "TEMPLATE_TMA",
+    "TEMPLATE_CFG",
+    "TEMPLATE_CFG_FALLOFF",
+    "TEMPLATE_CFG_OOB",
+    "TEMPLATE_CFG_SELF_LOOP",
+    "TEMPLATE_CFG_NO_EXIT",
+    "TEMPLATE_UNREACHABLE",
+    "TEMPLATE_REG",
+    "TEMPLATE_OP",
+    "TEMPLATE_TARGET",
+})
+NONWAIVABLE_CODES = NONWAIVABLE_CODES | TEMPLATE_NONWAIVABLE_CODES
 
 
 def _is_waivable_code(code: str) -> bool:
@@ -665,7 +1097,7 @@ class Report:
                 severity = "WARN"
             waived = True
             waiver = self.waiver_reason
-        if path is None and self.kind in ("elf", "plan"):
+        if path is None and self.kind in ("elf", "plan", "template"):
             path = self.target
         if key is not None:
             akey = (severity, code, key, waived)
@@ -833,6 +1265,74 @@ def _fmt_word(w: int) -> str:
     f = _decode_word(w)
     return "op=0x%x b4=0x%x low=0x%x reg=0x%x b5l=0x%x" % (
         f["op"], f["b4"], f["low"], f["reg"], f["b5l"])
+
+
+def classify_sync_word(word: int) -> Dict[str, Any]:
+    """Classify a d60 sync/barrier word against the observed corpus table.
+
+    Returns a dict with ``variant_known``, ``fields_ok``, ``verified`` and
+    ``status`` in {verified, known_unverified, unknown_fields, unknown_variant}.
+    Only the documented (d60/01 b4=1, reg=0, low=0, b5l=1) form is verified;
+    every other observed d60 variant stays a waivable policy finding.
+    """
+    f = _decode_word(word)
+    op, b4, reg, low, b5l = f["op"], f["b4"], f["reg"], f["low"], f["b5l"]
+    if op != SYNC_OP:
+        return {"sy": False, "op": op, "b4": b4, "reg": reg, "low": low,
+                "b5l": b5l, "variant_known": False, "fields_ok": False,
+                "verified": False, "status": "not_sync"}
+    exact = (op, b4, reg, low, b5l) in VERIFIED_SYNC
+    ent = SYNC_VARIANT_TABLE.get((b4, b5l))
+    variant_known = ent is not None
+    fields_ok = bool(variant_known and reg == 0 and low in ent["lows"])
+    if exact:
+        status = "verified"
+    elif variant_known and not fields_ok:
+        status = "unknown_fields"
+    elif fields_ok and not exact:
+        status = "known_unverified"
+    else:
+        status = "unknown_variant"
+    return {"sy": True, "op": op, "b4": b4, "reg": reg, "low": low,
+            "b5l": b5l, "variant_known": variant_known,
+            "fields_ok": fields_ok, "verified": exact, "status": status}
+
+
+def classify_control_word(word: int) -> Optional[Dict[str, Any]]:
+    """Classify branch/control forms and validate their observed field shape.
+
+    Branch displacement is 20-bit signed in low[19:0] (unit 8 bytes, PC
+    relative).  d44/04 and d4c/06 are unverified control markers (not
+    branches); d4c/06 must be the exact zero-payload word.  Returns None for
+    words that are not a modeled control form.
+    """
+    f = _decode_word(word)
+    op, b4, reg, low, b5l = f["op"], f["b4"], f["reg"], f["low"], f["b5l"]
+    spec = CTRL_FORM_SEMANTICS.get((op, b4))
+    if spec is None:
+        return None
+    form_ok = reg in spec["regs"] and b5l == spec["b5l"]
+    if spec.get("pc_relative"):
+        form_ok = form_ok and (low >> BRANCH_IMM_BITS) == 0
+    if "exact_word" in spec:
+        form_ok = form_ok and word == spec["exact_word"]
+    return {"op": op, "b4": b4, "reg": reg, "low": low, "b5l": b5l,
+            "spec": spec, "branch": bool(spec["branch"]),
+            "pc_relative": bool(spec["pc_relative"]), "form_ok": form_ok,
+            "imm": _signed20(low) if spec["branch"] else None}
+
+
+def _ctrl_context_ok(op: int, b4: int, i: int, words: List[int]) -> bool:
+    """Check observed sync/control neighbourhoods for d44/04 and d4c/06."""
+    if op == 0xD44 and b4 == 0x04:
+        return (i >= 2 and i + 2 < len(words)
+                and words[i - 2] == _SYNC_D44_04_PREV[0]
+                and words[i - 1] == _SYNC_D44_04_PREV[1]
+                and words[i + 1] == _SYNC_D44_04_PREV[0]
+                and words[i + 2] == _SYNC_D44_04_PREV[1])
+    if op == 0xD4C and b4 == 0x06:
+        return i > 0 and words[i - 1] in _SYNC_BEFORE_D4C06
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -1087,6 +1587,389 @@ def _describe_kernel_raws(path: str) -> Set[str]:
 
 
 # ---------------------------------------------------------------------------
+# Elem builder provenance (task-72, notes/xmnpu-guard.md §9.26)
+# ---------------------------------------------------------------------------
+# Dynamic Elem ELFs (``elem_<8hex>.elf``) are deterministic output of
+# ``xmnpu_kernels_elem.build_elf_bytes`` for the kernel configs embedded in
+# their stock DemoAdd skeleton (movi_v v3..v5/v3..v7 constants + generated
+# ALU/sync body).  Only these two exact filename shapes get provenance
+# handling; every other path keeps the pre-existing guard behavior.
+ELEM_PROV_CANONICAL_NAME = "elem.elf"
+ELEM_PROV_DYNAMIC_PREFIX = "elem_"
+ELEM_PROV_DYNAMIC_SUFFIX = ".elf"
+ELEM_PROV_DYNAMIC_HEX_LEN = 8
+
+
+def _elem_elf_filename_kind(basename: str) -> Optional[str]:
+    """Return 'canonical' for elem.elf, 'dynamic' for elem_<8hex>.elf, else None."""
+    if basename == ELEM_PROV_CANONICAL_NAME:
+        return "canonical"
+    if not (basename.startswith(ELEM_PROV_DYNAMIC_PREFIX)
+            and basename.endswith(ELEM_PROV_DYNAMIC_SUFFIX)):
+        return None
+    mid = basename[len(ELEM_PROV_DYNAMIC_PREFIX):-len(ELEM_PROV_DYNAMIC_SUFFIX)]
+    if (len(mid) == ELEM_PROV_DYNAMIC_HEX_LEN
+            and all(c in "0123456789abcdef" for c in mid)):
+        return "dynamic"
+    return None
+
+
+def _elem_cfg_from_kernel_text(name: str, text: bytes,
+                               KE: Any) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Recover one Elem kernel config and verify its name/kernel_text replay."""
+    if name.startswith(KE.KERNEL_PREFIX):
+        mode = "affine"
+        keys = ("ka", "kb", "bias", "lo", "hi")
+    elif name.startswith(KE.MUL_KERNEL_PREFIX):
+        mode = "mul"
+        keys = ("bias", "lo", "hi")
+    else:
+        return None, "kernel name is not %s*/%s*: %r" % (
+            KE.KERNEL_PREFIX, KE.MUL_KERNEL_PREFIX, name)
+    if len(text) % 8:
+        return None, "kernel text length %d is not 8-byte aligned" % len(text)
+    nwords = len(text) // 8
+    need = 62 + len(keys)
+    if nwords < need:
+        return None, ("kernel text has %d words; need at least %d for the "
+                      "movi_v constants" % (nwords, need))
+    words = list(struct.unpack("<%dQ" % nwords, text))
+    cfg: Dict[str, Any] = {"mode": mode}
+    for j, key in enumerate(keys):
+        w = words[62 + j]
+        bits = w & 0xFFFFFFFF
+        if key in ("lo", "hi") and (bits & 0x7F800000) == 0x7F800000 \
+                and (bits & 0x7FFFFF):
+            return None, "%s constant is NaN (bits=0x%08x)" % (key, bits)
+        if w != KE.A.movi_v(3 + j, bits):
+            return None, ("constant %s at word %d is not movi_v(v%d): "
+                          "word=0x%016x" % (key, 62 + j, 3 + j, w))
+        cfg[key] = bits
+    if KE.kernel_name(cfg) != name:
+        return None, ("kernel name hash does not bind to embedded config "
+                      "(expected %s)" % KE.kernel_name(cfg))
+    if KE.kernel_text(cfg) != text:
+        return None, ("kernel text is not a byte-exact KE.kernel_text replay "
+                      "for %s" % name)
+    return cfg, None
+
+
+def _elem_builder_provenance_from_raw(raw: Any, data: bytes,
+                                      basename: str) -> Dict[str, Any]:
+    """Check that data is a byte-exact xmnpu_kernels_elem builder ELF.
+
+    Fail-closed: any unknown kernel, duplicate section, malformed constant,
+    NaN lo/hi, name/hash mismatch, filename hash mismatch, or non-byte-exact
+    ELF replay returns ok=False with a concrete reason.
+    """
+    kind = _elem_elf_filename_kind(basename)
+
+    def fail(reason: str) -> Dict[str, Any]:
+        return {"ok": False, "reason": reason, "filename": basename,
+                "kind": kind, "kernels": 0}
+
+    if kind is None:
+        return fail("not an Elem ELF name (expected elem.elf or elem_<8hex>.elf)")
+    try:
+        import xmnpu_kernels_elem as KE  # lazy: guard stays stdlib-only otherwise
+    except Exception as exc:
+        return fail("cannot import xmnpu_kernels_elem for replay: %r" % (exc,))
+    sections: List[Tuple[str, bytes]] = []
+    for s in raw.sections:
+        if not s.name.startswith(".k_text."):
+            continue
+        nm = s.name[len(".k_text."):]
+        if not nm or s.type != SHT_PROGBITS:
+            continue
+        sections.append((nm, s.data if s.data is not None else b""))
+    if not sections:
+        return fail("ELF has no .k_text.<kernel> PROGBITS sections")
+    cfgs: Dict[str, Dict[str, Any]] = {}
+    order: List[str] = []
+    for nm, text in sections:
+        if nm in cfgs:
+            return fail("duplicate kernel section %s" % nm)
+        cfg, err = _elem_cfg_from_kernel_text(nm, text, KE)
+        if cfg is None:
+            return fail("%s: %s" % (nm, err))
+        cfgs[nm] = cfg
+        order.append(nm)
+    if kind == "canonical":
+        if cfgs != KE.CANONICAL_CONFIGS:
+            return fail("canonical elem.elf config set differs from "
+                        "xmnpu_kernels_elem.CANONICAL_CONFIGS")
+        try:
+            expected = KE.build_elf_bytes(KE.CANONICAL_CONFIGS)
+        except Exception as exc:
+            return fail("canonical builder replay failed: %r" % (exc,))
+    else:
+        want = "elem_%s.elf" % hashlib.md5(
+            ",".join(sorted(order)).encode("utf-8")).hexdigest()[:8]
+        if basename != want:
+            return fail("filename %s does not bind to kernel name set "
+                        "(expected %s)" % (basename, want))
+        try:
+            # ELF section order is the builder's dict insertion order; do NOT
+            # sort here (sorted rebuild bytes differ, notes task-72).
+            expected = KE.build_elf_bytes({nm: cfgs[nm] for nm in order})
+        except Exception as exc:
+            return fail("dynamic builder replay failed: %r" % (exc,))
+    if len(expected) != len(data):
+        return fail("builder replay length %d != file length %d"
+                    % (len(expected), len(data)))
+    if expected != data:
+        return fail("ELF bytes are not a byte-exact KE.build_elf_bytes replay "
+                    "(expected sha256=%s)"
+                    % hashlib.sha256(expected).hexdigest())
+    return {
+        "ok": True,
+        "reason": "byte-exact KE.build_elf_bytes replay: %d kernel(s), %s order"
+                  % (len(order), kind),
+        "filename": basename,
+        "kind": kind,
+        "kernels": len(order),
+        "kernel_names": list(order),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
+
+
+def elem_builder_provenance(path: str) -> Dict[str, Any]:
+    """Public host-only provenance check for elem.elf / elem_<8hex>.elf.
+
+    Returns ``{"ok": bool, "reason": str, "filename": ..., "kind": ...,
+    "kernels": int, ...}``.  Never touches a device.
+    """
+    basename = os.path.basename(path)
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError as exc:
+        return {"ok": False, "reason": "cannot read ELF: %s" % exc,
+                "filename": basename,
+                "kind": _elem_elf_filename_kind(basename), "kernels": 0}
+    try:
+        raw = _parse_elf_raw(data, os.path.abspath(path))
+    except ElfError as exc:
+        return {"ok": False, "reason": "ELF parse failed: %s" % exc.message,
+                "filename": basename,
+                "kind": _elem_elf_filename_kind(basename), "kernels": 0}
+    return _elem_builder_provenance_from_raw(raw, data, basename)
+
+
+# ---------------------------------------------------------------------------
+# TileIR builder provenance (task-77, notes/xmnpu-guard.md §9.28)
+# ---------------------------------------------------------------------------
+# Dynamic TileIR ELFs (``tile_<12hex>.elf``) are deterministic output of
+# ``xmnpu_tileir.elf_bytes_for_funcs``.  The ELF body does not encode n /
+# width / rows / strides (those only appear in the canonical key hashed into
+# the kernel/ELF names and in the plan TMA args), so geometry cannot be
+# recovered from the ELF alone.  The compiler therefore drops a sibling
+# ``tile_<12hex>.recipe.json`` next to the ELF; the helper in
+# ``xmnpu_tileir_provenance`` replays the recipe through the official builder
+# and requires a byte-exact match, a matching canonical ELF name, and a
+# matching kernel/order set.
+#
+# Static reviewed TileIR ELFs (``artifacts/xmnpu/tileir/**/tile_<12hex>.elf``)
+# are already pinned by exact SHA-256 in REVIEWED_P1_ELF_SHA256 /
+# BASELINE_ELF_SHA256; they keep the baseline policy-only waiver and do not
+# require a recipe sidecar.  Only *new* dynamic-named ELFs need provenance.
+TILEIR_PROV_DYNAMIC_PREFIX = "tile_"
+TILEIR_PROV_DYNAMIC_SUFFIX = ".elf"
+TILEIR_PROV_DYNAMIC_HEX_LEN = 12
+TILEIR_PROV_RECIPE_SUFFIX = ".recipe.json"
+TILEIR_PROV_WAIVER_NOTE = "notes/xmnpu-guard.md §9.28"
+TILEIR_RECIPE_TOP_FIELDS = (
+    "format", "module_name", "elf", "elf_sha256", "functions")
+
+
+def _tileir_elf_filename_kind(basename: str) -> Optional[str]:
+    """Return 'dynamic' for tile_<12 lowercase hex>.elf, else None."""
+    if not (basename.startswith(TILEIR_PROV_DYNAMIC_PREFIX)
+            and basename.endswith(TILEIR_PROV_DYNAMIC_SUFFIX)):
+        return None
+    mid = basename[len(TILEIR_PROV_DYNAMIC_PREFIX):-len(TILEIR_PROV_DYNAMIC_SUFFIX)]
+    if (len(mid) == TILEIR_PROV_DYNAMIC_HEX_LEN
+            and all(c in "0123456789abcdef" for c in mid)):
+        return "dynamic"
+    return None
+
+
+def _tileir_recipe_path(path: str) -> str:
+    """Sidecar path for tile_<12hex>.elf -> tile_<12hex>.recipe.json."""
+    if path.endswith(TILEIR_PROV_DYNAMIC_SUFFIX):
+        return path[:-len(TILEIR_PROV_DYNAMIC_SUFFIX)] + TILEIR_PROV_RECIPE_SUFFIX
+    return path + TILEIR_PROV_RECIPE_SUFFIX
+
+
+def _tileir_recipe_cache_key(path: str, sha: str) -> Optional[str]:
+    """Cache discriminator for the sidecar recipe (None for static ELFs)."""
+    if (_tileir_elf_filename_kind(os.path.basename(path)) != "dynamic"
+            or sha in BASELINE_ELF_SHA256):
+        return None
+    rp = _tileir_recipe_path(path)
+    try:
+        with open(rp, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return "<missing>"
+
+
+def _tileir_recipe_provenance(path: str) -> Dict[str, Any]:
+    """Thin fail-closed adapter around xmnpu_tileir_provenance."""
+    basename = os.path.basename(path)
+    kind = _tileir_elf_filename_kind(basename)
+    recipe = _tileir_recipe_path(path)
+
+    def fail(reason: str) -> Dict[str, Any]:
+        return {"ok": False, "reason": reason, "filename": basename,
+                "kind": kind, "functions": 0, "kernels": [], "recipe": recipe,
+                "errors": [reason]}
+
+    if kind != "dynamic":
+        return fail("not a dynamic TileIR ELF name (expected tile_<12hex>.elf)")
+    # The helper validates the function schema, but tolerates extra top-level
+    # keys.  Recipe provenance is fail-closed, so reject any top-level field
+    # outside the documented v1 manifest keys here as well.
+    if os.path.isfile(recipe):
+        try:
+            with open(recipe, "r", encoding="utf-8") as fh:
+                raw_recipe = json.load(fh)
+        except Exception:
+            raw_recipe = None  # let the helper report JSON/MISSING errors
+        if isinstance(raw_recipe, dict):
+            extra = sorted(set(raw_recipe) - set(TILEIR_RECIPE_TOP_FIELDS))
+            if extra:
+                return fail(
+                    "E_TILE_PROV_SCHEMA: recipe has unknown top-level "
+                    "field(s): %s" % ", ".join(str(k) for k in extra))
+    try:
+        import xmnpu_tileir_provenance as TP  # lazy; stdlib-only guard otherwise
+    except Exception as exc:
+        return fail("cannot import xmnpu_tileir_provenance: %r" % (exc,))
+    fn = getattr(TP, "tile_elf_provenance", None)
+    if not callable(fn):
+        return fail("xmnpu_tileir_provenance.tile_elf_provenance is missing")
+    try:
+        res = fn(path, strict=False)
+    except Exception as exc:
+        return fail("%s: %s" % (type(exc).__name__, exc))
+    if not isinstance(res, dict):
+        return fail("provenance helper returned %s, expected dict"
+                    % type(res).__name__)
+    errors = res.get("errors")
+    if errors is None:
+        errors = []
+    elif not isinstance(errors, list):
+        errors = [errors]
+
+    def fmt_err(e: Any) -> str:
+        if isinstance(e, dict):
+            code = e.get("code")
+            msg = e.get("message", e)
+            return ("%s: %s" % (code, msg)) if code else str(msg)
+        return str(e)
+
+    ok = bool(res.get("ok", not errors))
+    reason = res.get("reason")
+    if not reason:
+        if errors:
+            reason = "; ".join(fmt_err(e) for e in errors)
+        elif ok:
+            nk = res.get("functions")
+            if not isinstance(nk, int):
+                nk = len(res.get("kernels") or [])
+            reason = ("byte-exact xmnpu_tileir.elf_bytes_for_funcs replay "
+                      "(%d kernel(s))" % nk)
+        else:
+            reason = "provenance failed (no reason supplied)"
+    out = dict(res)
+    out.update({
+        "ok": ok,
+        "reason": str(reason),
+        "filename": basename,
+        "kind": kind,
+        "recipe": res.get("recipe") or recipe,
+        "errors": [fmt_err(e) for e in errors],
+    })
+    kernels = res.get("kernels")
+    if isinstance(kernels, tuple):
+        kernels = list(kernels)
+    if not isinstance(kernels, list):
+        kernels = []
+    out["kernels"] = kernels
+    if not isinstance(out.get("functions"), int):
+        out["functions"] = len(kernels)
+    return out
+
+
+def _tileir_structural_into(path: str, report: Report) -> List[Finding]:
+    """Run the TileIR v1 structural contract on every kernel of one ELF.
+
+    Adds findings directly to ``report`` (TEMPLATE_* codes, hard) and returns
+    the newly added ERROR findings.  Dynamic TileIR ELFs are currently
+    v1 pointwise only; v0/reduce bodies fail this contract closed.
+    """
+    before = len(report.findings)
+    ap = os.path.abspath(path)
+    try:
+        raws = _extract_kernel_raws(ap)
+    except Exception as exc:
+        report.hard("ELF_TILEIR_PROVENANCE_MISMATCH",
+                    "cannot extract kernel sections for structural check: %s"
+                    % exc, key=("tileir_struct", os.path.basename(path)))
+        return report.errors[-1:]
+    if not raws:
+        report.hard("ELF_TILEIR_PROVENANCE_MISMATCH",
+                    "ELF has no .k_text.<kernel> sections for TileIR structural "
+                    "check", key=("tileir_struct_empty", os.path.basename(path)))
+        return report.errors[-1:]
+    for kn in sorted(raws):
+        rk = raws[kn] or {}
+        text = rk.get("text") or b""
+        if len(text) % 8:
+            report.hard("TEMPLATE_META",
+                        "kernel %s: .k_text length %d is not 8-byte aligned"
+                        % (kn, len(text)), kernel=kn)
+            continue
+        count = len(text) // 8
+        if count == 0:
+            report.hard("TEMPLATE_META",
+                        "kernel %s: empty .k_text in TileIR ELF" % kn,
+                        kernel=kn)
+            continue
+        words = list(struct.unpack("<%dQ" % count, text))
+        _tileir_v1_check_kernel(kn, words, rk, report, require_meta=True)
+    return [f for f in report.findings[before:] if f.severity == "ERROR"]
+
+
+def tileir_builder_provenance(path: str) -> Dict[str, Any]:
+    """Public host-only provenance check for dynamic tile_<12hex>.elf.
+
+    Combines the sibling recipe + official builder byte-exact replay with the
+    independent TileIR v1 structural contract.  Returns a dict with ``ok``,
+    ``reason``, ``filename``, ``kind``, ``kernels``, ``recipe``, ``errors``
+    (and any helper fields).  Never touches a device.
+    """
+    res = _tileir_recipe_provenance(path)
+    if not res.get("ok"):
+        return res
+    srep = Report(path, "elf", True)
+    errs = _tileir_structural_into(path, srep)
+    if errs:
+        first = errs[0]
+        res["ok"] = False
+        res["reason"] = ("recipe replay matched but TileIR v1 structural "
+                         "contract failed: %s: %s"
+                         % (first.code, first.message))
+        res["structural_errors"] = ["%s: %s" % (f.code, f.message)
+                                    for f in errs]
+        res["errors"] = list(res.get("errors") or []) + res["structural_errors"]
+    else:
+        res["structural_ok"] = True
+    return res
+
+
+# ---------------------------------------------------------------------------
 # ELF validation
 # ---------------------------------------------------------------------------
 
@@ -1132,33 +2015,69 @@ def _check_kernel_isa_and_cfg(name: str, text: bytes, report: Report) -> None:
             report.policy("ISA_EXIT_VARIANT",
                           "d40/01 EXIT with non-zero payload at %#x: 0x%016x" % (addr, w),
                           kernel=name, addr=addr, key="exit_variant")
-        # Control flow policy.
-        if op == 0xD54 and b4 == 0x02:
-            report.policy(
-                "ISA_CTRL_UNCONFIRMED",
-                "d54/02 unconditional jump used at %#x (kernel %s); PC-base "
-                "semantics are from notes/xmnpu-isa-vmem-alu.md but the task "
-                "owner still marks d54 unconfirmed (see gaps G-01)" % (addr, name),
-                kernel=name, addr=addr, key="d54_2")
-        elif op == 0xD44 and b4 == 0x04:
-            report.policy(
-                "ISA_CTRL_UNVERIFIED",
-                "d44/04 control form (reg=%#x) at %#x is not decoded (gaps G-03)" % (reg, addr),
-                kernel=name, addr=addr, key="d44_4")
-        elif op == 0xD4C and b4 == 0x06:
-            report.policy(
-                "ISA_CTRL_UNVERIFIED",
-                "d4c/06 control form at %#x is not decoded (gaps G-03)" % addr,
-                kernel=name, addr=addr, key="d4c_6")
+        # Control flow policy (branch/control semantics: CTRL_FORM_SEMANTICS).
+        ctrl = classify_control_word(w)
+        if ctrl is not None:
+            ilen = len(words)
+            if not ctrl["form_ok"]:
+                report.policy(
+                    "ISA_CTRL_FORM_UNEXPECTED",
+                    "control form 0x%x/%#x at %#x (kernel %s) has unexpected "
+                    "fields: %s (expected reg in %s, b5l=%#x%s; gaps G-03)"
+                    % (op, b4, addr, name, _fmt_word(w),
+                       sorted("0x%x" % r for r in ctrl["spec"]["regs"]),
+                       ctrl["spec"]["b5l"],
+                       ", low[31:20]=0" if ctrl["pc_relative"] else ""),
+                    kernel=name, addr=addr,
+                    key=("ctrl_form", op, b4, "fields"))
+            elif not _ctrl_context_ok(op, b4, i, words):
+                report.policy(
+                    "ISA_CTRL_FORM_UNEXPECTED",
+                    "control form 0x%x/%#x at %#x (kernel %s) is outside its "
+                    "observed sync neighbourhood (d44/04 needs d60/01 b5l=15 + "
+                    "d60/02 b5l=3 before and after; d4c/06 needs preceding "
+                    "d60/01 b5l=7 or d60/02 b5l=3; gaps G-03)"
+                    % (op, b4, addr, name),
+                    kernel=name, addr=addr,
+                    key=("ctrl_form", op, b4, "context"))
+            if op == 0xD54 and b4 == 0x02:
+                report.policy(
+                    "ISA_CTRL_UNCONFIRMED",
+                    "d54/02 unconditional jump used at %#x (kernel %s); PC-base "
+                    "semantics are from notes/xmnpu-isa-vmem-alu.md but the task "
+                    "owner still marks d54 unconfirmed (see gaps G-01); no delay "
+                    "slot observed (14/14 shown)" % (addr, name),
+                    kernel=name, addr=addr, key="d54_2")
+            elif op == 0xD44 and b4 == 0x04:
+                report.policy(
+                    "ISA_CTRL_UNVERIFIED",
+                    "d44/04 control form (reg=%#x) at %#x is not decoded (gaps G-03)" % (reg, addr),
+                    kernel=name, addr=addr, key="d44_4")
+            elif op == 0xD4C and b4 == 0x06:
+                report.policy(
+                    "ISA_CTRL_UNVERIFIED",
+                    "d4c/06 control form at %#x is not decoded (gaps G-03)" % addr,
+                    kernel=name, addr=addr, key="d4c_6")
         # Sync / barrier policy.
         if op == SYNC_OP:
-            if (op, b4, reg, low, b5l) not in VERIFIED_SYNC:
-                report.policy(
-                    "ISA_SYNC_UNVERIFIED",
-                    "unverified sync/barrier pattern at %#x (kernel %s): "
-                    "b4=%#x reg=%#x low=%#x b5l=%#x; only d60/01 reg=0 low=0 b5l=1 is "
-                    "documented verified (gaps G-04)" % (addr, name, b4, reg, low, b5l),
-                    kernel=name, addr=addr, key="sync_unverified")
+            syn = classify_sync_word(w)
+            if not syn["verified"]:
+                if syn["status"] == "known_unverified":
+                    report.policy(
+                        "ISA_SYNC_UNVERIFIED",
+                        "unverified sync/barrier pattern at %#x (kernel %s): "
+                        "b4=%#x reg=%#x low=%#x b5l=%#x; observed d60 variant but not the "
+                        "documented verified d60/01 reg=0 low=0 b5l=1 form (gaps G-04)"
+                        % (addr, name, b4, reg, low, b5l),
+                        kernel=name, addr=addr, key="sync_unverified")
+                else:
+                    report.policy(
+                        "ISA_SYNC_UNKNOWN_VARIANT",
+                        "unobserved sync/barrier variant at %#x (kernel %s): "
+                        "b4=%#x reg=%#x low=%#x b5l=%#x; not in 10 observed d60 "
+                        "variants / field sets (gaps G-04)"
+                        % (addr, name, b4, reg, low, b5l),
+                        kernel=name, addr=addr, key="sync_unknown")
         # VMEM policy.
         if op in VMEM_OPS:
             b3 = (low >> 24) & 0xFF
@@ -1274,6 +2193,41 @@ def _check_kernel_isa_and_cfg(name: str, text: bytes, report: Report) -> None:
             "either loops forever or relies on unmodeled termination"
             % (name, n),
             kernel=name, key=("no_exit", name))
+
+    # ---- 3. Statically check unreachable branch words too. -----------------
+    # The reachability walk above only validates words it visits.  A branch in
+    # unreachable padding/dead code is still executable if control flow is
+    # mis-modeled (gaps G-03), so validate target bounds, unconditional
+    # self-loops and terminal conditional falloff for every branch word.
+    for i in range(n):
+        if i in reachable:
+            continue
+        w = words[i]
+        f = _decode_word(w)
+        op, b4, low = f["op"], f["b4"], f["low"]
+        if (op, b4) not in COND_BRANCH and (op, b4) not in UNCOND_BRANCH:
+            continue
+        imm = _signed20(low)
+        target = i + imm
+        addr = i * 8
+        if not (0 <= target < n):
+            report.hard(
+                "CFG_BRANCH_OOB",
+                "kernel %s: unreachable branch op=0x%x/%#x at %#x imm=%d targets "
+                "index %d outside non-pad text [0,%d)" % (name, op, b4, addr, imm, target, n),
+                kernel=name, addr=addr, key=("branch_oob", name, i))
+        elif (op, b4) in UNCOND_BRANCH and target == i:
+            report.hard(
+                "CFG_SELF_LOOP",
+                "kernel %s: unreachable unconditional d54/02 at %#x targets itself "
+                "(infinite self-loop)" % (name, addr),
+                kernel=name, addr=addr, key=("self_loop", name, i))
+        elif (op, b4) in COND_BRANCH and i + 1 >= n:
+            report.hard(
+                "CFG_FALLOFF",
+                "kernel %s: unreachable conditional branch at %#x falls through "
+                "past the last non-NOP word (n=%d)" % (name, addr, n),
+                kernel=name, addr=addr, key=("falloff", name))
 
 
 def _check_kernel_abi_raw(name: str, raws: Dict[str, Any], report: Report) -> None:
@@ -1410,6 +2364,87 @@ def _check_kernel_abi_raw(name: str, raws: Dict[str, Any], report: Report) -> No
                 kernel=name, key=("slot_overlap", name, ai, bi))
 
 
+def _host_elf_layout(raw: RawElf) -> Dict[str, Any]:
+    """Simulate ModuleImpl::Load's executable-text layout (notes/xmnpu-loader.md).
+
+    Iterates PROGBITS sections in section-table order exactly like the loader:
+    ``.k_text.*`` requires the running offset to be 128B aligned (Load returns
+    8 otherwise) and advances by align128(size); ``.text`` advances by raw
+    size and only warns when size % 128 != 0, which can break following
+    ``.k_text.*`` offsets.  A kernel aligned size > 0x800000 leaves the IB
+    blocks field 0.
+    """
+    entries: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+    off = 0
+    n_kernels = 0
+    for s in raw.sections:
+        if s.type != SHT_PROGBITS:
+            continue
+        if s.name.startswith(".k_text."):
+            name = s.name[len(".k_text."):]
+            raw_size = s.size
+            aligned = (raw_size + 127) & ~127
+            blocks = aligned >> 7
+            n_kernels += 1
+            if off & 0x7F:
+                errors.append({
+                    "code": "HOST_TEXT_RUN_ALIGN", "kernel": name,
+                    "message": ("kernel %s: .k_text running offset %#x is not "
+                                "128B aligned (.text size before it must be 0 or "
+                                "a multiple of 128); ModuleImpl::Load returns 8"
+                                % (name, off))})
+            if aligned > 0x800000:
+                errors.append({
+                    "code": "HOST_TEXT_BLOCK_RANGE", "kernel": name,
+                    "message": ("kernel %s: align128(.k_text size %#x)=%#x > "
+                                "0x800000; loader leaves IB blocks=0 (invalid "
+                                "launch)" % (name, raw_size, aligned))})
+            if raw_size == 0:
+                errors.append({
+                    "code": "HOST_TEXT_EMPTY_KERNEL", "kernel": name,
+                    "message": ("kernel %s: .k_text size is 0 (blocks=0, no "
+                                "entry instruction)" % name)})
+            elif raw_size & 0x7F:
+                warnings.append({
+                    "code": "HOST_TEXT_RAW_UNALIGNED", "kernel": name,
+                    "message": ("kernel %s: .k_text raw size %#x not a multiple "
+                                "of 128; loader pads to %#x (warn only in "
+                                "loader; guard ELF_TEXT_SIZE_ALIGN policy applies)"
+                                % (name, raw_size, aligned))})
+            entries.append({"kind": "kernel", "name": name,
+                            "run_offset": off, "size": raw_size,
+                            "aligned_size": aligned, "blocks": blocks})
+            off += aligned
+        elif s.name.startswith(".text"):
+            raw_size = s.size
+            if raw_size & 0x7F:
+                warnings.append({
+                    "code": "HOST_TEXT_COMMON_UNALIGNED", "kernel": None,
+                    "message": ("%s size %#x not a multiple of 128; loader "
+                                "warns and advances by raw size (may misalign "
+                                "following .k_text sections)"
+                                % (s.name, raw_size))})
+            entries.append({"kind": "common", "name": s.name,
+                            "run_offset": off, "size": raw_size,
+                            "aligned_size": raw_size, "blocks": 0})
+            off += raw_size
+    if n_kernels == 0:
+        if off == 0:
+            msg = ("no PROGBITS .text/.k_text.* text bytes; ModuleImpl::Load "
+                   "returns 11 (module no kernel)")
+        else:
+            msg = ("no PROGBITS .k_text.<kernel> section found (text total "
+                   "%#x); loader loads a module with 0 kernels, nothing to "
+                   "launch" % off)
+        errors.append({
+            "code": "HOST_TEXT_NO_KERNEL", "kernel": None,
+            "message": msg})
+    return {"entries": entries, "total_text": off,
+            "errors": errors, "warnings": warnings}
+
+
 def _validate_elf_uncached(path: str, strict: bool, waiver: bool) -> Report:
     t0 = time.time()
     report = Report(path, "elf", strict)
@@ -1437,10 +2472,14 @@ def _validate_elf_uncached(path: str, strict: bool, waiver: bool) -> Report:
         return report
 
     if waiver and sha in BASELINE_ELF_SHA256:
+        if sha in REVIEWED_P1_ELF_SHA256:
+            match = "reviewed P1 addition: " + REVIEWED_P1_ELF_SHA256[sha]
+        else:
+            match = "matches existing artifacts corpus"
         report.set_waiver_reason(
-            "baseline ELF sha256=%s… matches existing artifacts corpus "
+            "baseline ELF sha256=%s… %s "
             "(notes/xmnpu-guard.md §3; policy findings downgraded to waived WARN)"
-            % sha[:16])
+            % (sha[:16], match))
 
     # Structural parse (fatal errors are hard and never waived).
     try:
@@ -1449,6 +2488,71 @@ def _validate_elf_uncached(path: str, strict: bool, waiver: bool) -> Report:
         report.hard(exc.code, "%s: %s" % (os.path.basename(path), exc.message))
         report.elapsed_s = time.time() - t0
         return report
+    # ---- TileIR builder provenance (task-77) -----------------------------
+    # New dynamic TileIR ELFs (tile_<12hex>.elf) that are not already pinned
+    # by a reviewed baseline digest require: (1) a sibling recipe replayed
+    # byte-exactly through xmnpu_tileir.elf_bytes_for_funcs with matching
+    # kernel set/order and canonical ELF name, and (2) every kernel passing
+    # the independent TileIR v1 structural contract.  Missing recipe or any
+    # mismatch is a hard, non-waivable error.  Static reviewed TileIR ELFs
+    # (sha in BASELINE_ELF_SHA256) keep the old policy-only waiver.
+    tile_base = os.path.basename(path)
+    tile_prov_ok = False
+    if (_tileir_elf_filename_kind(tile_base) == "dynamic"
+            and sha not in BASELINE_ELF_SHA256):
+        tile_prov = _tileir_recipe_provenance(path)
+        report.notes.append("tileir builder provenance: %s"
+                            % tile_prov["reason"])
+        if not tile_prov["ok"]:
+            report.hard(
+                "ELF_TILEIR_PROVENANCE_MISMATCH",
+                "ELF %s rejected by TileIR builder provenance: %s"
+                % (tile_base, tile_prov["reason"]),
+                key=("tileir_provenance", tile_base))
+        else:
+            struct_errors = _tileir_structural_into(path, report)
+            tile_prov_ok = not struct_errors
+            if struct_errors:
+                report.notes.append(
+                    "tileir builder provenance: recipe replay matched but "
+                    "TileIR v1 structural contract failed (%d error(s))"
+                    % len(struct_errors))
+        if tile_prov_ok and waiver and report.waiver_reason is None:
+            report.set_waiver_reason(
+                "tileir builder provenance: %s; recipe byte-exact builder "
+                "replay + TileIR v1 structural contract passed (%s; policy "
+                "findings downgraded to waived WARN)"
+                % (tile_prov["reason"], TILEIR_PROV_WAIVER_NOTE))
+    # ---- Elem builder provenance (task-72) ------------------------------
+    # Only elem.elf / elem_<8hex>.elf take this path.  A byte-exact builder
+    # replay is required for the provenance waiver; any mismatch is a hard
+    # ERROR (ELF_ELEM_PROVENANCE_MISMATCH is in NONWAIVABLE_CODES).
+    elem_base = os.path.basename(path)
+    if _elem_elf_filename_kind(elem_base) is not None:
+        prov = _elem_builder_provenance_from_raw(raw, data, elem_base)
+        report.notes.append("elem builder provenance: %s" % prov["reason"])
+        if prov["ok"]:
+            if waiver and report.waiver_reason is None:
+                report.set_waiver_reason(
+                    "elem builder provenance: %s; byte-exact "
+                    "KE.build_elf_bytes replay (notes/xmnpu-guard.md §9.26; "
+                    "stock template policy findings downgraded to waived WARN)"
+                    % prov["reason"])
+        else:
+            report.hard(
+                "ELF_ELEM_PROVENANCE_MISMATCH",
+                "ELF %s rejected by elem builder provenance: %s"
+                % (elem_base, prov["reason"]),
+                key=("elem_provenance", elem_base))
+    # Host loader text-layout hard rules (notes/xmnpu-loader.md §2.3/§4):
+    # running offset of each executable text section is 128B aligned; a
+    # non-128-multiple .text before .k_text makes ModuleImpl::Load return 8;
+    # per-kernel aligned size > 0x800000 leaves IB blocks=0.
+    for hv in _host_elf_layout(raw)["errors"]:
+        if hv["code"] in ("HOST_TEXT_RUN_ALIGN", "HOST_TEXT_BLOCK_RANGE"):
+            report.hard(hv["code"], hv["message"],
+                        kernel=hv.get("kernel"),
+                        key=("host_text", hv["code"], hv.get("kernel") or ""))
 
     # ---- header policy checks -------------------------------------------
     hdr = raw
@@ -1687,18 +2791,25 @@ def _validate_elf_uncached(path: str, strict: bool, waiver: bool) -> Report:
     return report
 
 
-_VALIDATE_ELF_CACHE: Dict[Tuple[str, str, bool, bool], Report] = {}
+_VALIDATE_ELF_CACHE: Dict[Tuple[str, str, bool, bool, Optional[str]], Report] = {}
 
 
 def validate_elf(path: str, strict: bool = True, waiver: bool = True,
-                 extra_waivers: Optional[Dict[str, str]] = None) -> Report:
+                 extra_waivers: Optional[Dict[str, str]] = None,
+                 template_policy: bool = False) -> Report:
     """Validate one .mida ELF on the host.  Never touches a device.
 
     ``strict=True`` (default): unverified ISA/mode/CFG/ABI policy findings are
     ERROR; ``strict=False``: they are WARN while hard hazards remain ERROR.
     ``waiver=True`` applies baseline SHA-256 exemptions (Section 3 of notes).
+    ``template_policy=True`` additionally applies the opt-in structural
+    TileIR v1 pointwise contract (task-55) instead of requiring a per-SHA
+    entry; unrelated ELFs keep the default behavior.
     Returns a :class:`Report`; ``report.ok`` is True iff no ERROR remains.
     """
+    if template_policy:
+        return _validate_elf_with_template_policy(
+            path, strict=strict, waiver=waiver, extra_waivers=extra_waivers)
     try:
         with open(path, "rb") as fh:
             h = hashlib.sha256()
@@ -1711,7 +2822,11 @@ def validate_elf(path: str, strict: bool = True, waiver: bool = True,
     except OSError:
         return _validate_elf_uncached(path, strict, waiver)  # emits IO error
     ap = os.path.abspath(path)
-    key = (ap, sha, bool(strict), bool(waiver))
+    # Dynamic TileIR ELFs depend on the sibling recipe file; include its
+    # digest in the cache key so adding/changing a recipe cannot reuse a
+    # stale provenance result.
+    key = (ap, sha, bool(strict), bool(waiver),
+           _tileir_recipe_cache_key(path, sha))
     rep = _VALIDATE_ELF_CACHE.get(key)
     if rep is None:
         rep = _validate_elf_uncached(path, strict, waiver)
@@ -1727,6 +2842,1751 @@ def validate_elf(path: str, strict: bool = True, waiver: bool = True,
     clone.notes = list(rep.notes)
     clone.elapsed_s = rep.elapsed_s
     return clone
+
+
+def _validate_elf_with_template_policy(
+        path: str, strict: bool = True, waiver: bool = True,
+        extra_waivers: Optional[Dict[str, str]] = None) -> Report:
+    """Base guard + opt-in TileIR v1 pointwise structural contract policy."""
+    base = validate_elf(path, strict=strict, waiver=waiver,
+                        extra_waivers=extra_waivers)
+    if not os.path.isfile(path):
+        return base
+    ap = os.path.abspath(path)
+    try:
+        raws = _extract_kernel_raws(ap)
+    except Exception:
+        return base
+    if not raws:
+        return base
+    candidates: List[Tuple[str, Dict[str, Any], List[int]]] = []
+    for kn in sorted(raws):
+        raw = raws[kn] or {}
+        text = raw.get("text") or b""
+        if len(text) % 8:
+            continue
+        try:
+            count = len(text) // 8
+            words = list(struct.unpack("<%dQ" % count, text)) if count else []
+        except struct.error:
+            continue
+        if _tileir_v1_candidate_words(words):
+            candidates.append((kn, raw, words))
+    if not candidates:
+        return base
+    pol = Report(path, "elf", strict)
+    for kn, raw, words in candidates:
+        _tileir_v1_check_kernel(kn, words, raw, pol, require_meta=True)
+    base.findings.extend(pol.findings)
+    all_candidate = len(candidates) == len(raws)
+    policy_ok = not any(f.severity == "ERROR" for f in pol.findings)
+    if policy_ok and all_candidate:
+        reason = TILEIR_V1_WAIVER_REASON
+        waived_any = False
+        for f in base.findings:
+            if f.code not in ("ISA_SYNC_UNVERIFIED", "ISA_CTRL_UNVERIFIED"):
+                continue
+            if not f.waived:
+                if f.severity == "ERROR":
+                    f.severity = "WARN"
+                f.waived = True
+                base.note_waiver(f.code, f.count, reason)
+            f.waiver = reason
+            waived_any = True
+        if waived_any:
+            for code in ("ISA_SYNC_UNVERIFIED", "ISA_CTRL_UNVERIFIED"):
+                if code in base.waivers:
+                    base.waivers[code]["reasons"] = [reason]
+            base.waiver_reason = reason
+            base.notes.append(
+                "template-policy:tileir_pointwise_v1 structural contract "
+                "passed; sync/control-flow policy findings downgraded to "
+                "waived WARN without SHA-256 enrollment")
+    return base
+
+
+# ---------------------------------------------------------------------------
+# Safe codegen template contracts (task-51, notes/xmnpu-isa-codegen-patterns.md)
+# ---------------------------------------------------------------------------
+# Host-only structural validation for the two *audited* codegen recipes:
+#
+#   counted_loop_v1  : stock copyKernel/fillKernel counted-loop skeleton
+#                      (verified 32-word layout, runtime length in s4/s5 via
+#                      d02/13 path, PC-relative d44 forward guard + d4c loop
+#                      back-edge, canonical sync (d60/01 low=0 reg=0 b5l=1)).
+#   tma_pointwise_v1 : stock DemoAdd / bcast/TileIR TMA pointwise skeleton
+#                      (TMA load -> (d60/01 b5l=4) wait -> compute -> TMA store
+#                      -> SYNC7 (b5l=7) + SYNC3 (d60/02 b5l=3), no loop).
+#
+# These checks are deliberately conservative and independent from SHA waivers:
+# violations use TEMPLATE_* codes that are in NONWAIVABLE_CODES.  They do NOT
+# invent semantics for unverified scalar ALU/compare/branch-condition forms;
+# only the audited skeleton/sequence is accepted.
+
+TEMPLATE_COPY_PREFIX15 = (
+    0x70000F1000000008, 0x70201F0200000FFF, 0x6020013000001100,
+    0x60200F310000000A, 0x70201F0200000000, 0x60208F2000001100,
+    0xD2007F0100000000, 0xD2006F0000000007, 0xD02FAF1300006004,
+    0xD200AF01FFFFFFFF, 0xD0006F290000700A, 0xD000602000008006,
+    0xD2008F00000000F7, 0xD0006F2000006008, 0xD20F7F0000000006,
+)
+TEMPLATE_LOOP_TAIL7 = (
+    0xD200BF000000000A, 0xD0204F060000A004, 0xD0200F0600006000,
+    0xD0202F0600006002, 0xD200CF0000000007, 0xD200DF0000000007,
+    0xD02FAF130000C004,
+)
+TEMPLATE_EPILOGUE_WORD = 0xD00F7F21000080F7
+TEMPLATE_EXIT_WORD = 0xD400000100000000
+TEMPLATE_NOP_WORD = 0xD400000000000000
+TEMPLATE_SYNC_CANON = 0xD600010100000000
+TEMPLATE_SYNC7_WORD = 0xD600070100000000
+TEMPLATE_SYNC3_WORD = 0xD600030200000000
+TEMPLATE_VMEM_B4 = {1: 0x30, 2: 0x50, 4: 0x00}
+TEMPLATE_B4_ELEM = {0x30: 1, 0x50: 2, 0x00: 4}
+
+TEMPLATE_COUNTED_ABI = bytes.fromhex("100200002026000018000000")
+TEMPLATE_COUNTED_INFO = bytes.fromhex("000000000000000004040000")
+TEMPLATE_COUNTED_ARG = bytes.fromhex("000302030403")
+TEMPLATE_TMA_ALLOWED_META = frozenset({
+    # stock DemoAddKernel (notes/xmnpu-tileir.md; device verified)
+    (bytes.fromhex("200300013026000018000000"),
+     bytes.fromhex("000000000000000007000000"),
+     bytes.fromhex("000302030403060207020802")),
+    # bcast_f16 / TileIR v1 resource shape (sreg32, vreg16, dsmem128)
+    (bytes.fromhex("201000013026000018000000"),
+     bytes.fromhex("000000000000000007000000"),
+     bytes.fromhex("000302030403060207020802")),
+})
+# Sync recipes observed in the device-verified stock DemoAdd / bcast templates.
+# (b4,b5l) with reg=0 and low=0.  Only (1,1) is generally verified; the rest
+# are accepted *only inside this TMA pointwise template sequence*.
+TEMPLATE_TMA_SYNC_RECIPES = frozenset({
+    (0x01, 0x01), (0x02, 0x01), (0x00, 0x03),
+    (0x02, 0x03), (0x01, 0x07), (0x01, 0x04),
+})
+TEMPLATE_TMA_SYNC7_PAIR = frozenset({(0x01, 0x07), (0x02, 0x03)})
+TEMPLATE_602_VECTOR_B4 = frozenset({
+    0x00, 0x01, 0x02, 0x03, 0x0A, 0x0C, 0x0E, 0x0F, 0x10, 0x11, 0x12,
+    0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x30, 0x31, 0x33,
+})
+
+TEMPLATE_CONTRACTS = {
+    "counted_loop_v1": {
+        "description": "stock copy/fill counted loop: 15-word verified prologue, "
+                       "d44/02 guard -> epilogue (EXIT), runtime-length loop via "
+                       "d02/13 + d4c/02 back-edge to body, canonical sync only",
+        "status": "offline-structural (runtime length loop skeleton device-verified "
+                  "in stock copyKernel; probe ELFs generated by task-51 not yet "
+                  "device-run without lead approval)",
+        "evidence": "notes/xmnpu-asm.md; notes/xmnpu-isa-codegen-patterns.md; "
+                    "notes/xmnpu-guard.md §9.11 (bcast presave/s6 fix)",
+    },
+    "tma_pointwise_v1": {
+        "description": "stock DemoAdd/bcast TMA pointwise: TMA load -> d60/01 b5l=4 "
+                       "wait -> vector compute -> TMA store -> SYNC7+SYNC3; "
+                       "allowed TMA sync recipe set; 2x d44/02 forward guards + "
+                       "2x d4c/06 marker with SYNC7/SYNC3 context; no loops",
+        "status": "offline-structural (stock DemoAdd/bcast bodies device-verified; "
+                  "sync recipe scope limited to TMA context)",
+        "evidence": "notes/xmnpu-tileir.md; notes/xmnpu-bcast.md; "
+                    "notes/xmnpu-isa-ctrl-sync.md; notes/xmnpu-isa-codegen-patterns.md",
+    },
+    "tileir_pointwise_v1": {
+        "description": "TileIR v1 pointwise emitter (task-48/55): metadata exact, "
+                       "ps in {0,7,9} stock 55-word prefix with exact presave, "
+                       "16-word-aligned stock 44-word suffix (+NOP pad), exact "
+                       "movi_v(1,0)+RAMP head, one of 36 offset-setup sequences, "
+                       "whitelisted load/CVT/ALU/sync body with exact d60 sync "
+                       "context, and sync->movi11->add->a20->SYNC7->SYNC3 tail; "
+                       "no control-flow or unknown op in the body; d4c/06 markers "
+                       "only at prefix/suffix with SYNC7/SYNC3 neighborhoods",
+        "status": "offline-structural policy (task-55; replaces per-SHA TileIR v1 "
+                  "exemptions for --template-policy; 15/15 v1 ELFs device-verified "
+                  "bit-exact by kc-elem task-48)",
+        "evidence": "notes/xmnpu-tileir-v1.md; notes/xmnpu-guard.md; "
+                    "notes/xmnpu-isa-codegen-patterns.md; tools/xmnpu_tileir.py",
+    },
+}
+
+# Exact-SHA opt-in mapping for validate_template_elf(path) auto contract lookup.
+# Updated only with evidence in notes/xmnpu-isa-codegen-patterns.md (task-51
+# write scope does not include notes/xmnpu-guard.md; no SHA waivers are added).
+TEMPLATE_ELF_CONTRACTS: Dict[str, str] = {
+    # stock DemoAddKernel (artifacts/mac-analysis/kernels/elf22_DemoAddKernel.elf)
+    "fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84": "tma_pointwise_v1",
+    # bcast_f16.elf (reviewed P1 sha in REVIEWED_P1_ELF_SHA256)
+    "5b6e4d8716639b80f82175ed87b7053b02f7722eed84237cf4ba732136d8fa7f": "tma_pointwise_v1",
+    # task-51 generated core-skeleton probes (artifacts/xmnpu/codegen_probe;
+    # validated strict without waiver; regenerate via xmnpu_codegen_patterns.py)
+    "f69f361ae6b45ac52e5e5d13e1b67591d3ceb0e9c21927f2a99ff3f744925bc6": "counted_loop_v1",
+    "0a3dc247beeb42b447798bd86248c01438ac7ac9716e7c5150255fff2310baf3": "counted_loop_v1",
+}
+
+
+def _tp_tma_low_ok(low: int, elem: int) -> bool:
+    """Verified TMA descriptor low pattern: high byte=elem bytes, byte2=0x10,
+    low16 carries the buffer/block offset (stock A=0, B=0x2000)."""
+    return (low >> 24) == elem and ((low >> 16) & 0xFF) == 0x10
+
+
+def _tp_word(op: int, b4: int = 0, low: int = 0, reg: int = 0,
+             b5l: int = 0xF) -> int:
+    return (((op & 0xFFF) << 52) | ((reg & 0xFF) << 44)
+            | ((b5l & 0xF) << 40) | ((b4 & 0xFF) << 32) | (low & 0xFFFFFFFF))
+
+
+def _tp_branch_forms(words: Sequence[int]) -> Dict[str, Any]:
+    """Collect branch/marker/EXIT/sync counts for template diagnostics."""
+    out: Dict[str, Any] = {"d44": [], "d4c2": [], "d54": [], "d4c06": [],
+                           "d4404": [], "exit": [], "sync": [], "ctrl_other": []}
+    for i, w in enumerate(words):
+        f = _decode_word(w)
+        op, b4 = f["op"], f["b4"]
+        if op == 0xD44 and b4 == 0x02:
+            out["d44"].append(i)
+        elif op == 0xD4C and b4 == 0x02:
+            out["d4c2"].append(i)
+        elif op == 0xD54 and b4 == 0x02:
+            out["d54"].append(i)
+        elif op == 0xD4C and b4 == 0x06:
+            out["d4c06"].append(i)
+        elif op == 0xD44 and b4 == 0x04:
+            out["d4404"].append(i)
+        elif op == 0xD40 and b4 == 0x01 and f["low"] == 0:
+            out["exit"].append(i)
+        elif op == 0xD60:
+            out["sync"].append(i)
+    return out
+
+
+def _tp_cfg_check(words: Sequence[int], report: Report, kernel: str) -> None:
+    """Template CFG check using PC-relative s20(low) branch targets.
+
+    Hard structural errors use TEMPLATE_CFG_* codes (never waived): branch out
+    of range, self-loop, falloff, no reachable EXIT, unreachable non-NOP word.
+    Trailing NOP padding after EXIT is allowed.
+    """
+    n = len(words)
+    if n == 0:
+        report.add("ERROR", "TEMPLATE_LAYOUT", "kernel %s: empty template text" % kernel,
+                   kernel=kernel)
+        return
+    exits_seen = [i for i, w in enumerate(words)
+                  if _decode_word(w)["op"] == 0xD40
+                  and _decode_word(w)["b4"] == 0x01
+                  and _decode_word(w)["low"] == 0]
+    if len(exits_seen) != 1:
+        report.add("ERROR", "TEMPLATE_CFG_NO_EXIT",
+                   "kernel %s: template must contain exactly one d40/01 EXIT "
+                   "(found %d at %s)" % (kernel, len(exits_seen), exits_seen),
+                   kernel=kernel)
+    reach: Set[int] = set()
+    stack = [0]
+    reached_exit = False
+    while stack:
+        i = stack.pop()
+        if i in reach:
+            continue
+        if i < 0 or i >= n:
+            report.add("ERROR", "TEMPLATE_CFG_FALLOFF",
+                       "kernel %s: template control flow leaves text bounds "
+                       "(index %d, n=%d)" % (kernel, i, n),
+                       kernel=kernel)
+            continue
+        reach.add(i)
+        f = _decode_word(words[i])
+        op, b4, low = f["op"], f["b4"], f["low"]
+        if op == 0xD40 and b4 == 0x01 and low == 0:
+            reached_exit = True
+            continue
+        if op == 0xD44 and b4 == 0x02:
+            tgt = i + _signed20(low)
+            if tgt < 0 or tgt >= n:
+                report.add("ERROR", "TEMPLATE_CFG_OOB",
+                           "kernel %s: d44/02 at idx %d targets out-of-range "
+                           "idx %d (n=%d)" % (kernel, i, tgt, n),
+                           kernel=kernel)
+            elif tgt == i:
+                report.add("ERROR", "TEMPLATE_CFG_SELF_LOOP",
+                           "kernel %s: d44/02 at idx %d branches to itself"
+                           % (kernel, i), kernel=kernel)
+            else:
+                stack.append(tgt)
+            if i + 1 >= n:
+                report.add("ERROR", "TEMPLATE_CFG_FALLOFF",
+                           "kernel %s: d44/02 at idx %d fallthrough past end "
+                           "of template text" % (kernel, i), kernel=kernel)
+            else:
+                stack.append(i + 1)
+        elif op in (0xD4C, 0xD54) and b4 == 0x02:
+            tgt = i + _signed20(low)
+            if tgt < 0 or tgt >= n:
+                report.add("ERROR", "TEMPLATE_CFG_OOB",
+                           "kernel %s: op=%#x b4=2 at idx %d targets out-of-range "
+                           "idx %d (n=%d)" % (kernel, op, i, tgt, n),
+                           kernel=kernel)
+            elif tgt == i:
+                report.add("ERROR", "TEMPLATE_CFG_SELF_LOOP",
+                           "kernel %s: op=%#x at idx %d branches to itself"
+                           % (kernel, op, i), kernel=kernel)
+            else:
+                stack.append(tgt)
+            if op == 0xD4C:
+                if i + 1 >= n:
+                    report.add("ERROR", "TEMPLATE_CFG_FALLOFF",
+                               "kernel %s: d4c/02 at idx %d fallthrough past end"
+                               % (kernel, i), kernel=kernel)
+                else:
+                    stack.append(i + 1)
+        else:
+            if i + 1 >= n:
+                report.add("ERROR", "TEMPLATE_CFG_FALLOFF",
+                           "kernel %s: template falls off end at idx %d without EXIT"
+                           % (kernel, i), kernel=kernel)
+            else:
+                stack.append(i + 1)
+    if not reached_exit:
+        report.add("ERROR", "TEMPLATE_CFG_NO_EXIT",
+                   "kernel %s: no reachable EXIT from entry 0" % kernel,
+                   kernel=kernel)
+    for i, w in enumerate(words):
+        if i in reach or w == TEMPLATE_NOP_WORD:
+            continue
+        report.add("ERROR", "TEMPLATE_UNREACHABLE",
+                   "kernel %s: unreachable non-NOP instruction at idx %d (%s)"
+                   % (kernel, i, _fmt_word(w)), kernel=kernel)
+
+
+# ---------------------------------------------------------------------------
+# TileIR v1 pointwise structural policy (task-55)
+# ---------------------------------------------------------------------------
+# Opt-in ``--template-policy``: instead of enrolling every new TileIR v1 ELF by
+# SHA-256, validate the emitted structure against the fixed TileIR v1 recipe
+# (notes/xmnpu-tileir-v1.md; notes/xmnpu-guard.md).  The two stock prefix/suffix
+# regions are copied verbatim by tools/xmnpu_tileir.py, so they are pinned as
+# constants here (no runtime dependency on xmnpu_asm/xmnpu_tileir).
+
+TILEIR_V1_STOCK_WORDS = tuple([
+    0x70001F100000000C, 0x70200F0200000FFF, 0x6020013000000101,
+    0xD2009F010000000C, 0x70202F0100000009, 0x4C201F0009002101,
+    0x60201F3100001100, 0x70202F0200000000, 0x60209F2000002101,
+    0xD200AF00000000F7, 0xD000B0200000900A, 0xD20F7F000000000B,
+    0xD44F7F0200000026, 0xD0006F070040600E, 0xC0010F5000000800,
+    0xC0000F2000020800, 0xD2001F0100000010, 0xD001AF2300001006,
+    0xD2006F0100000008, 0xD600010200000000, 0xD000BF2300006000,
+    0xD200CF01000000FF, 0xD0000F200000C000, 0xD0000F210000B000,
+    0xD200BF0100001000, 0x70201F0100000000, 0x70202F0100000016,
+    0x50201F000B002101, 0x70218F0400000101, 0xD2019F0000000017,
+    0xD201BF0100000000, 0xD201CF000000001B, 0xD201DF000000001B,
+    0xD201EF000000001B, 0xF00000000001B010, 0xD0000F070040700E,
+    0xC0010F5000000802, 0xC0002F2000020802, 0xD001AF2300001000,
+    0xD600010200000000, 0xD0000F2300006002, 0xD0001F200000C002,
+    0xD0000F2100000001, 0x70201F0100000000, 0x70202F0100000016,
+    0x50201F000B002101, 0x70218F0400000101, 0xD2019F0000000017,
+    0xD2000F0100002000, 0xF000000000000010, 0xD00F7F210000A0F7,
+    0xD600030000000000, 0xD600030200000000, 0xD600070100000000,
+    0xD4C00F0600000000, 0x70201F0200000002, 0x60200F3300001100,
+    0xA000100004100000, 0x70202F0200002000, 0x60202F1400002100,
+    0xA000200004102000, 0xD600040100000000, 0x60201F0100002101,
+    0x70202F0200004000, 0x60200F3100002100, 0xA200100004100000,
+    0xD600070100000000, 0xD600030200000000, 0xD4C00F0600000000,
+    0xD2000F00000000F7, 0xD0001F2000009000, 0xD20F7F0000000001,
+    0xD44F7F0200000018, 0xD0001F070040800E, 0xC0006F5000000804,
+    0xC0002F2000020804, 0xD2003F0100000010, 0xD0010F2300003001,
+    0xD2001F0100000008, 0xD600010200000000, 0xD0001F2300001002,
+    0xD2003F01000000FF, 0xD0002F2000003002, 0xD0001F2100001002,
+    0xD2002F0100001000, 0x70200F0100000001, 0x70201F010000000C,
+    0x50200F0002001100, 0x7020EF0400000100, 0xD200FF000000000D,
+    0xD2011F0100000000, 0xD2012F0000000011, 0xD2013F0000000011,
+    0xD2014F0000000011, 0xD2001F0100004000, 0xF100000000001006,
+    0xD00F7F21000000F7, 0xD400000100000000, 0xD400000000000000,
+    0xD400000000000000, 0xD400000000000000, 0xD400000000000000,
+    0xD400000000000000, 0xD400000000000000, 0xD400000000000000,
+    0xD400000000000000, 0xD400000000000000, 0xD400000000000000,
+    0xD400000000000000, 0xD400000000000000, 0xD400000000000000,
+    0xD400000000000000,
+])
+
+TILEIR_V1_ABI = bytes.fromhex("201000013026000018000000")
+TILEIR_V1_INFO = bytes.fromhex("000000000000000007000000")
+TILEIR_V1_ARG = bytes.fromhex("000302030403060207020802")
+
+TILEIR_V1_PREFIX = TILEIR_V1_STOCK_WORDS[:55]
+TILEIR_V1_SUFFIX = TILEIR_V1_STOCK_WORDS[68:]
+TILEIR_V1_PRESAVE_LEN = (0, 7, 9)
+
+TILEIR_V1_HEAD = (
+    0x70201F0200000000,   # movi_v(1, 0)
+    0x60200F3300001100,   # RAMP_WORD
+)
+TILEIR_V1_SYNC_CANON = 0xD600010100000000
+TILEIR_V1_SYNC4 = 0xD600040100000000
+TILEIR_V1_SYNC7 = 0xD600070100000000
+TILEIR_V1_SYNC3 = 0xD600030200000000
+TILEIR_V1_SYNC_WORDS = frozenset({
+    TILEIR_V1_SYNC_CANON, TILEIR_V1_SYNC4, TILEIR_V1_SYNC7, TILEIR_V1_SYNC3,
+})
+TILEIR_V1_MOVI11_0 = 0x7020BF0200000000
+TILEIR_V1_ADD0_EPILOGUE = 0x60200F140000B10A
+TILEIR_V1_CVT_744 = 0x74401F0C00000101
+TILEIR_V1_MARKER = 0xD4C00F0600000000
+TILEIR_V1_BRANCH_PREFIX = 0xD44F7F0200000026
+TILEIR_V1_BRANCH_SUFFIX = 0xD44F7F0200000018
+TILEIR_V1_EXIT = 0xD400000100000000
+TILEIR_V1_NOP = 0xD400000000000000
+TILEIR_V1_BCAST_MOVI_V_1_1 = 0x70201F0200000001
+TILEIR_V1_DEMOADD_MOVI_V_1_2 = 0x70201F0200000002
+
+# TMA/data-type byte (b4) -> element size (bytes).  IO_DT in xmnpu_tileir.py.
+TILEIR_V1_B4_ELEM = {0x00: 4, 0x50: 2, 0x30: 1}
+TILEIR_V1_ELEM_B3 = {4: 4, 2: 2, 1: 1}
+# 0x33 is only legal as the fixed RAMP head word (idx 1), never in the
+# expression region; keep it out of the expression whitelist.
+TILEIR_V1_VEC602_B4 = frozenset({0x00, 0x01, 0x02, 0x03, 0x0E, 0x14, 0x1A})
+TILEIR_V1_VEC600_B4 = frozenset({0x00, 0x01, 0x02, 0x03})
+TILEIR_V1_CVT758_B4 = frozenset({0x02, 0x08, 0x09})
+TILEIR_V1_BODY_OPS = frozenset({
+    0x702, 0x602, 0x600, 0xA00, 0xA20, 0x758, 0x744, 0xD60,
+})
+TILEIR_V1_CTRL_OPS = frozenset({0xD40, 0xD44, 0xD4C, 0xD54})
+TILEIR_V1_WAIVER_REASON = (
+    "template-policy:tileir_pointwise_v1 structural contract (no SHA-256 "
+    "registry; notes/xmnpu-guard.md §9.15)"
+)
+
+
+def _tileir_v1_movi_v(reg: int, low: int = 0) -> int:
+    return _tp_word(0x702, 0x02, low, reg=reg, b5l=0xF)
+
+
+def _tileir_v1_add(reg: int, src_a: int, src_b: int) -> int:
+    return _tp_word(0x602, 0x14, (src_b << 12) | (1 << 8) | src_a,
+                    reg=reg, b5l=0xF)
+
+
+def _tileir_v1_sync_ok(word: int) -> bool:
+    return word in TILEIR_V1_SYNC_WORDS
+
+
+def _tileir_v1_presave_candidates(ps: int) -> Tuple[Tuple[int, ...], ...]:
+    """Exact presave sequences emitted for each possible leading length."""
+    def make(slots: Sequence[int]) -> Tuple[int, ...]:
+        out: List[int] = [_tileir_v1_movi_v(15, 0), TILEIR_V1_SYNC_CANON]
+        for slot in slots:
+            dst = 13 if slot == 6 else 14
+            out.append(_tp_word(0x602, 0x14, (15 << 12) | slot,
+                                reg=dst, b5l=0xF))
+            out.append(TILEIR_V1_SYNC_CANON)
+        out.extend([
+            _tp_word(0xD20, 0x01, 0, reg=6, b5l=0xF),
+            _tp_word(0xD20, 0x01, 0, reg=7, b5l=0xF),
+            TILEIR_V1_SYNC_CANON,
+        ])
+        return tuple(out)
+    if ps == 0:
+        return ((),)
+    if ps == 7:
+        return (make((6,)), make((7,)))
+    if ps == 9:
+        return (make((6, 7)),)
+    return ()
+
+
+def _tileir_v1_scale_words(tgt: int, elem: int) -> List[int]:
+    if elem == 1:
+        return [_tileir_v1_movi_v(tgt, 0), _tileir_v1_add(tgt, 0, tgt)]
+    if elem == 2:
+        return [_tileir_v1_add(tgt, 0, 0)]
+    if elem == 4:
+        return [_tileir_v1_add(tgt, 0, 0), _tileir_v1_add(tgt, tgt, tgt)]
+    raise ValueError("bad elem %r" % (elem,))
+
+
+def _tileir_v1_offset_sequences() -> List[Tuple[Tuple[int, ...], Tuple[bool, bool, int, int]]]:
+    """All 36 valid build_offsets() sequences with (uses_a, uses_b, ea, ec)."""
+    seqs: List[Tuple[Tuple[int, ...], Tuple[bool, bool, int, int]]] = []
+    for uses_a in (False, True):
+        for uses_b in (False, True):
+            for ea in (1, 2, 4):
+                for ec in (1, 2, 4):
+                    ws: List[int] = []
+                    if uses_a:
+                        ws.extend(_tileir_v1_scale_words(8, ea))
+                    if uses_b:
+                        ws.extend(_tileir_v1_scale_words(9, ea))
+                        ws.append(_tileir_v1_movi_v(11, 0x2000))
+                        ws.append(_tileir_v1_add(9, 9, 11))
+                    ws.extend(_tileir_v1_scale_words(10, ec))
+                    ws.append(_tileir_v1_movi_v(11, 0x4000))
+                    ws.append(_tileir_v1_add(10, 10, 11))
+                    seqs.append((tuple(ws), (uses_a, uses_b, ea, ec)))
+    return seqs
+
+
+def _tileir_v1_candidate_words(words: Sequence[int]) -> bool:
+    """Recognize a TileIR v1 pointwise candidate by its fixed skeleton.
+
+    Does not rely on metadata (metadata damage is reported as TEMPLATE_META by
+    the checker).  A candidate has the TileIR v1 body head [movi_v(1,0), RAMP]
+    at one of the legal prefix positions, or the stock 55-word prefix with a
+    head that is neither the stock DemoAdd (movi_v(1,2)) nor bcast
+    (movi_v(1,1)) head (so a damaged TileIR head is still diagnosed while the
+    unrelated stock templates are not misclassified; all three share the stock
+    55-word prefix and 44-word suffix).
+    """
+    n = len(words)
+    for ps in TILEIR_V1_PRESAVE_LEN:
+        if n >= ps + 57 and tuple(words[ps + 55:ps + 57]) == TILEIR_V1_HEAD:
+            return True
+        if n >= ps + 57 and tuple(words[ps:ps + 55]) == TILEIR_V1_PREFIX:
+            if words[ps + 55] == TILEIR_V1_HEAD[0]:
+                return True
+            if (words[ps + 56] == TILEIR_V1_HEAD[1]
+                    and words[ps + 55] not in (
+                        TILEIR_V1_BCAST_MOVI_V_1_1,
+                        TILEIR_V1_DEMOADD_MOVI_V_1_2)):
+                return True
+    return False
+
+
+def _tileir_v1_epilogue_tail(out_b4: int) -> List[int]:
+    b3 = TILEIR_V1_B4_ELEM[out_b4]
+    return [
+        TILEIR_V1_SYNC_CANON,
+        TILEIR_V1_MOVI11_0,
+        TILEIR_V1_ADD0_EPILOGUE,
+        _tp_word(0xA20, out_b4, (b3 << 24) | 0x100000, reg=1, b5l=0),
+        TILEIR_V1_SYNC7,
+        TILEIR_V1_SYNC3,
+    ]
+
+
+def _tileir_v1_check_layout(kernel: str, words: Sequence[int],
+                            report: Report) -> Tuple[Optional[int], Optional[int], str]:
+    """Locate prefix/presave and suffix; report layout defects.  Returns
+    (ps, suf, mode) where mode is 'ok', 'approx' or 'broken'."""
+    words = tuple(int(w) & 0xFFFFFFFFFFFFFFFF for w in words)
+    n = len(words)
+    if n == 0:
+        report.hard("TEMPLATE_LAYOUT", "kernel %s: empty TileIR v1 text" % kernel,
+                    kernel=kernel)
+        return None, None, "broken"
+    if n % 16:
+        report.hard("TEMPLATE_LAYOUT",
+                    "kernel %s: TileIR v1 text length %d words is not a multiple "
+                    "of 16 (16-word/128B padding)" % (kernel, n), kernel=kernel)
+    ps: Optional[int] = None
+    for cand in TILEIR_V1_PRESAVE_LEN:
+        if n < cand + 57:
+            continue
+        if (words[cand:cand + 55] == TILEIR_V1_PREFIX
+                and tuple(words[:cand]) in _tileir_v1_presave_candidates(cand)):
+            ps = cand
+            break
+    if ps is None:
+        for cand in TILEIR_V1_PRESAVE_LEN:
+            if (n >= cand + 57
+                    and tuple(words[cand + 55:cand + 57]) == TILEIR_V1_HEAD
+                    and tuple(words[:cand]) in _tileir_v1_presave_candidates(cand)):
+                ps = cand
+                break
+    if ps is None:
+        for cand in TILEIR_V1_PRESAVE_LEN:
+            if n >= cand + 57 and tuple(words[cand + 55:cand + 57]) == TILEIR_V1_HEAD:
+                ps = cand
+                break
+    if ps is None:
+        for cand in TILEIR_V1_PRESAVE_LEN:
+            if n >= cand + 55 and words[cand:cand + 55] == TILEIR_V1_PREFIX:
+                ps = cand
+                break
+    if ps is None:
+        report.hard("TEMPLATE_SKELETON",
+                    "kernel %s: cannot locate stock 55-word prefix + TileIR v1 "
+                    "body head/presave (ps in %s)" % (kernel, TILEIR_V1_PRESAVE_LEN),
+                    kernel=kernel)
+        return None, None, "broken"
+
+    if tuple(words[:ps]) not in _tileir_v1_presave_candidates(ps):
+        report.hard("TEMPLATE_SKELETON",
+                    "kernel %s: presave words (: %d) do not match the expected "
+                    "TileIR v1 presave sequence" % (kernel, ps), kernel=kernel)
+    if words[ps:ps + 55] != TILEIR_V1_PREFIX:
+        diffs = [i for i in range(55)
+                 if ps + i < n and words[ps + i] != TILEIR_V1_PREFIX[i]]
+        report.hard("TEMPLATE_SKELETON",
+                    "kernel %s: stock 55-word prefix mismatch at relative "
+                    "indices %s" % (kernel, diffs[:8]), kernel=kernel)
+    if n < ps + 57 or tuple(words[ps + 55:ps + 57]) != TILEIR_V1_HEAD:
+        report.hard("TEMPLATE_SKELETON",
+                    "kernel %s: body head is not movi_v(1,0)+RAMP_WORD"
+                    % kernel, kernel=kernel)
+
+    body_start = ps + 55
+    suf: Optional[int] = None
+    exact_hits = [i for i in range(body_start + 2, n - 43)
+                  if words[i:i + 44] == TILEIR_V1_SUFFIX]
+    if len(exact_hits) == 1:
+        suf = exact_hits[0]
+    elif len(exact_hits) > 1:
+        report.hard("TEMPLATE_LAYOUT",
+                    "kernel %s: stock 44-word suffix occurs multiple times (%s)"
+                    % (kernel, exact_hits), kernel=kernel)
+        suf = exact_hits[0]
+    else:
+        # Try to find a suffix damaged at one of the control/padding words by
+        # its long stable tail (suffix words 1..43), for diagnostics.
+        approx = [i for i in range(body_start + 2, n - 43)
+                  if words[i + 1:i + 44] == TILEIR_V1_SUFFIX[1:]]
+        if approx:
+            suf = approx[0]
+            diffs = [j for j in range(44)
+                     if suf + j < n and words[suf + j] != TILEIR_V1_SUFFIX[j]]
+            report.hard("TEMPLATE_LAYOUT",
+                        "kernel %s: stock 44-word suffix mismatch at relative "
+                        "indices %s" % (kernel, diffs[:8]), kernel=kernel)
+        else:
+            # Match any 16-word tail of the suffix (e.g. more damaged).
+            for cut in (20, 16, 12, 8):
+                for base in range(n - 44 + cut, n - 4):
+                    if base < body_start + 2:
+                        continue
+                    if words[base:base + (44 - cut)] == TILEIR_V1_SUFFIX[cut:]:
+                        suf = base - cut
+                        break
+                if suf is not None:
+                    break
+            if suf is not None and suf >= body_start + 2:
+                report.hard("TEMPLATE_LAYOUT",
+                            "kernel %s: stock 44-word suffix damaged (partial "
+                            "match at idx %d)" % (kernel, suf), kernel=kernel)
+            else:
+                report.hard("TEMPLATE_LAYOUT",
+                            "kernel %s: stock 44-word suffix not found"
+                            % kernel, kernel=kernel)
+                return ps, None, "broken"
+    if suf < body_start + 2:
+        report.hard("TEMPLATE_LAYOUT",
+                    "kernel %s: suffix at idx %d overlaps prefix/head"
+                    % (kernel, suf), kernel=kernel)
+        return ps, suf, "broken"
+    if suf + 44 > n:
+        report.hard("TEMPLATE_LAYOUT",
+                    "kernel %s: suffix at idx %d extends past text end (n=%d)"
+                    % (kernel, suf, n), kernel=kernel)
+        return ps, suf, "broken"
+    for j in range(suf + 44, n):
+        if words[j] != TILEIR_V1_NOP:
+            report.hard("TEMPLATE_LAYOUT",
+                        "kernel %s: trailing word idx %d after suffix is not NOP "
+                        "(got %s)" % (kernel, j, _fmt_word(words[j])),
+                        kernel=kernel)
+            break
+    return ps, suf, ("ok" if len(exact_hits) == 1 else "approx")
+
+
+def _tileir_v1_check_control(kernel: str, words: Sequence[int],
+                             ps: Optional[int], suf: Optional[int],
+                             report: Report) -> None:
+    """Control-flow / d4c marker placement, branch words and CFG reachability."""
+    n = len(words)
+    for i, w in enumerate(words):
+        f = _decode_word(w)
+        op, b4, low = f["op"], f["b4"], f["low"]
+        if op == 0xD4C and b4 == 0x06:
+            allowed = set()
+            if ps is not None:
+                allowed.add(ps + 54)
+            if suf is not None:
+                allowed.add(suf)
+            if i not in allowed:
+                report.hard("TEMPLATE_CONTROL",
+                            "kernel %s: d4c/06 marker at idx %d is outside the "
+                            "stock prefix/suffix positions %s"
+                            % (kernel, i, sorted(allowed)), kernel=kernel)
+            elif ps is not None and suf is not None:
+                if i == ps + 54:
+                    # prefix marker must equal stock word preceded by SYNC7
+                    if w != TILEIR_V1_MARKER or i < 1 or words[i - 1] != TILEIR_V1_SYNC7:
+                        report.hard("TEMPLATE_CONTROL",
+                                    "kernel %s: prefix d4c/06 at idx %d must be "
+                                    "stock word 0xD4C00F0600000000 preceded by "
+                                    "SYNC7 (d60/01 b5l=7)" % (kernel, i),
+                                    kernel=kernel)
+                if i == suf:
+                    if w != TILEIR_V1_MARKER:
+                        report.hard("TEMPLATE_CONTROL",
+                                    "kernel %s: suffix d4c/06 at idx %d must be "
+                                    "stock word 0xD4C00F0600000000" % (kernel, i),
+                                    kernel=kernel)
+                    if i < 1 or words[i - 1] != TILEIR_V1_SYNC3:
+                        report.hard("TEMPLATE_CONTROL",
+                                    "kernel %s: suffix d4c/06 at idx %d must be "
+                                    "immediately preceded by body SYNC3 "
+                                    "(d60/02 b5l=3)" % (kernel, i), kernel=kernel)
+        elif op == 0xD4C and b4 == 0x02:
+            report.hard("TEMPLATE_CONTROL",
+                        "kernel %s: d4c/02 loop/branch at idx %d is not part of "
+                        "the TileIR v1 pointwise recipe" % (kernel, i),
+                        kernel=kernel)
+        elif op == 0xD54 and b4 == 0x02:
+            report.hard("TEMPLATE_CONTROL",
+                        "kernel %s: d54/02 control transfer at idx %d is not part "
+                        "of the TileIR v1 pointwise recipe" % (kernel, i),
+                        kernel=kernel)
+        elif op == 0xD44 and b4 == 0x02:
+            allowed = set()
+            if ps is not None:
+                allowed.add(ps + 12)
+            if suf is not None:
+                allowed.add(suf + 4)
+            if i not in allowed:
+                report.hard("TEMPLATE_CONTROL",
+                            "kernel %s: d44/02 header branch at idx %d is outside "
+                            "the stock prefix/suffix positions %s"
+                            % (kernel, i, sorted(allowed)), kernel=kernel)
+            expected = (TILEIR_V1_BRANCH_PREFIX if ps is not None and i == ps + 12
+                        else TILEIR_V1_BRANCH_SUFFIX)
+            if w != expected:
+                report.hard("TEMPLATE_CONTROL",
+                            "kernel %s: d44/02 at idx %d differs from stock word "
+                            "%s (got %s)" % (kernel, i, _fmt_word(expected),
+                                             _fmt_word(w)), kernel=kernel)
+        elif op == 0xD40 and b4 == 0x01 and low == 0:
+            if suf is None or i != suf + 29:
+                report.hard("TEMPLATE_CONTROL",
+                            "kernel %s: d40/01 EXIT at idx %d is outside the "
+                            "stock suffix EXIT position" % (kernel, i),
+                            kernel=kernel)
+    # Internal-unreachable/falloff checks (same code family as other templates).
+    if ps is not None and suf is not None:
+        _tp_cfg_check(words, report, kernel)
+    else:
+        _tp_cfg_check(words, report, kernel)
+
+
+def _tileir_v1_check_offsets(kernel: str, body: Sequence[int],
+                             report: Report) -> Tuple[Optional[int],
+                                                      Optional[Tuple[bool, bool, int, int]]]:
+    """Match build_offsets() sequences after the 2-word head.  Returns
+    (expr_start_index, (uses_a, uses_b, ea, ec)) or (None, None)."""
+    for seq, cfg in _tileir_v1_offset_sequences():
+        if len(body) >= 2 + len(seq) and tuple(body[2:2 + len(seq)]) == seq:
+            return 2 + len(seq), cfg
+    report.hard("TEMPLATE_BODY",
+                "kernel %s: body offset setup does not match any of the 36 "
+                "TileIR v1 build_offsets sequences" % kernel, kernel=kernel)
+    return None, None
+
+
+def _tileir_v1_expr_classify(word: int) -> str:
+    f = _decode_word(word)
+    op, b4 = f["op"], f["b4"]
+    if op in TILEIR_V1_CTRL_OPS:
+        return "control"
+    if op == 0x702 and b4 == 0x02:
+        return "movi_v"
+    if op == 0x602 and b4 in TILEIR_V1_VEC602_B4:
+        return "vec602"
+    if op == 0x600 and b4 in TILEIR_V1_VEC600_B4:
+        return "vec600"
+    if op == 0xA00 and b4 in TILEIR_V1_B4_ELEM:
+        return "load"
+    if op == 0xA20 and b4 in TILEIR_V1_B4_ELEM:
+        return "store"
+    if op == 0x758 and b4 in TILEIR_V1_CVT758_B4:
+        return "cvt758"
+    if op == 0x744 and b4 == 0x0C:
+        return "cvt744"
+    if op == 0xD60:
+        return "sync"
+    return "unknown"
+
+
+def _tileir_v1_check_word_form(kind: str, word: int, kernel: str, idx: int,
+                               report: Report, n_vreg: int = 16) -> Optional[Dict[str, int]]:
+    """Validate the exact bit-level form of a whitelisted body instruction."""
+    f = _decode_word(word)
+    op, b4, low, reg, b5l = f["op"], f["b4"], f["low"], f["reg"], f["b5l"]
+    bad = False
+    if kind == "movi_v":
+        bad = (op != 0x702 or b4 != 0x02 or b5l != 0xF or reg >= n_vreg)
+    elif kind in ("vec602", "vec600"):
+        bad = (b5l != 0xF or reg >= n_vreg)
+        if not bad:
+            if low & ~0x0040FF0F:
+                bad = True
+            if ((low >> 8) & 0xF) != 1:
+                bad = True
+            src_a = low & 0xF
+            src_b = (low >> 12) & 0xF
+            extra = low & ~0x0000FF0F
+            if src_a >= n_vreg or src_b >= n_vreg:
+                bad = True
+            # For op=600 only b4=01 (f16 add/sub) may carry extra 0x400000;
+            # for op=602 only b4=01 (f32 add/sub) may carry it; the integer
+            # ALU b4 values (0x0e/0x14/0x1a) and min/max never carry it.
+            if extra not in (0, 0x400000):
+                bad = True
+            if extra == 0x400000 and not (op in (0x602, 0x600) and b4 == 0x01):
+                bad = True
+            if op == 0x602 and b4 in (0x0E, 0x14, 0x1A) and extra != 0:
+                bad = True
+    elif kind == "load":
+        b3 = TILEIR_V1_B4_ELEM.get(b4, 0)
+        t = (low >> 12) & 0xF
+        bad = (b5l != 0 or reg >= n_vreg or t not in (8, 9)
+               or low != ((b3 << 24) | 0x100000 | (t << 12)))
+    elif kind == "store":
+        b3 = TILEIR_V1_B4_ELEM.get(b4, 0)
+        bad = (b5l != 0 or reg >= n_vreg
+               or low != ((b3 << 24) | 0x100000))
+    elif kind == "cvt758":
+        bad = (b5l != 0xF or reg >= n_vreg or low != (0x100 | reg))
+    elif kind == "cvt744":
+        bad = (b5l != 0xF or reg >= n_vreg or low != (0x100 | reg))
+    elif kind == "sync":
+        bad = word not in TILEIR_V1_SYNC_WORDS
+    if bad:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: body idx %d invalid/unverified %s encoding (%s; "
+                    "expected %s form, vreg<%d)" % (kernel, idx, kind, _fmt_word(word),
+                                                    kind, n_vreg),
+                    kernel=kernel)
+        return None
+    return f
+
+
+def _tileir_v1_check_body(kernel: str, body: Sequence[int], report: Report,
+                          n_vreg: int = 16) -> None:
+    """Structural grammar + sync/dataflow checks for the v1 pointwise body."""
+    n = len(body)
+    if n < 8:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: body too short (%d words; need head, offsets, "
+                    "expression and epilogue)" % (kernel, n), kernel=kernel)
+        return
+    if tuple(body[:2]) != TILEIR_V1_HEAD:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: body head != [movi_v(1,0), RAMP_WORD]"
+                    % kernel, kernel=kernel)
+    # Scan every body word for unverified opcodes / control flow up front.
+    for i, w in enumerate(body):
+        f = _decode_word(w)
+        op = f["op"]
+        if op in TILEIR_V1_CTRL_OPS:
+            report.hard("TEMPLATE_CONTROL",
+                        "kernel %s: control-flow op %#x inside body idx %d "
+                        "(TileIR v1 pointwise body must have no branches/loops)"
+                        % (kernel, op, i), kernel=kernel)
+        elif op not in TILEIR_V1_BODY_OPS:
+            report.hard("TEMPLATE_OP",
+                        "kernel %s: unverified/unknown opcode in body idx %d (%s)"
+                        % (kernel, i, _fmt_word(w)), kernel=kernel)
+
+    expr_start, cfg = _tileir_v1_check_offsets(kernel, body, report)
+
+    # Locate and validate the exact epilogue tail.  The optional f32->f16 CVT
+    # (0x744) is always followed by two canonical syncs, so tail_start=n-8.
+    if n < 6:
+        return
+    tail_start = n - 6
+    has_744 = False
+    if n >= 8 and body[n - 8] == TILEIR_V1_CVT_744:
+        has_744 = True
+        tail_start = n - 8
+    final_a20 = body[n - 3]
+    fa20 = _decode_word(final_a20)
+    out_b4: Optional[int] = None
+    if fa20["op"] == 0xA20 and fa20["b4"] in TILEIR_V1_B4_ELEM:
+        out_b4 = fa20["b4"]
+        expected_tail = _tileir_v1_epilogue_tail(out_b4)
+        if list(body[n - 6:]) != expected_tail:
+            diffs = [j for j in range(6)
+                     if body[n - 6 + j] != expected_tail[j]]
+            report.hard("TEMPLATE_SYNC",
+                        "kernel %s: epilogue tail mismatch at tail offsets %s "
+                        "(expected sync_canon,movi_v(11,0),add0,a20,SYNC7,SYNC3)"
+                        % (kernel, diffs), kernel=kernel)
+        if has_744:
+            if body[n - 7] != TILEIR_V1_SYNC_CANON or body[n - 6] != TILEIR_V1_SYNC_CANON:
+                report.hard("TEMPLATE_SYNC",
+                            "kernel %s: 744 f32->f16 CVT must be followed by two "
+                            "canonical syncs before movi_v(11,0)" % kernel,
+                            kernel=kernel)
+        # Any other 744 or any extra A20 in the expression region is illegal.
+    else:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: final body word group does not contain the "
+                    "expected a20 TMA store at tail idx -3 (got %s)"
+                    % (kernel, _fmt_word(final_a20)), kernel=kernel)
+        return
+    # Reject stray CVT 744 elsewhere, and stray A20 before the epilogue.
+    scan_end = tail_start
+    for i in range(max(expr_start or 0, 0), max(scan_end, 0)):
+        if body[i] == TILEIR_V1_CVT_744:
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: unexpected 744 CVT in expression at idx %d"
+                        % (kernel, i), kernel=kernel)
+        ff = _decode_word(body[i])
+        if ff["op"] == 0xA20:
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: unexpected a20 store in expression at idx %d"
+                        % (kernel, i), kernel=kernel)
+    if expr_start is None or cfg is None:
+        return
+    # ``tail_start`` points at the first fixed epilogue word: the optional
+    # 744 CVT when present (preceded by the final expression/ALU word), or
+    # the always-present canonical sync before movi_v(11,0) when absent.
+    expr_end = tail_start
+    if expr_end < expr_start:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: no expression instructions between offsets and "
+                    "epilogue" % kernel, kernel=kernel)
+        return
+    expr = body[expr_start:expr_end]
+    uses_a, uses_b, ea, ec = cfg
+
+    # Infer input dtype/T-values and validate TMA loads.
+    in_b4s: Set[int] = set()
+    t_seen: Set[int] = set()
+    cvts758: List[Tuple[int, int]] = []  # (idx, b4)
+    vec602_b4s: List[int] = []
+    vec600_present = False
+    for j, w in enumerate(expr):
+        idx = expr_start + j
+        kind = _tileir_v1_expr_classify(w)
+        f = _tileir_v1_check_word_form(kind, w, kernel, idx, report, n_vreg)
+        if kind == "unknown":
+            report.hard("TEMPLATE_OP",
+                        "kernel %s: unknown/unverified instruction in expression "
+                        "idx %d (%s)" % (kernel, idx, _fmt_word(w)), kernel=kernel)
+            if _decode_word(w)["op"] in TILEIR_V1_CTRL_OPS:
+                report.hard("TEMPLATE_CONTROL",
+                            "kernel %s: control-flow inside expression idx %d"
+                            % (kernel, idx), kernel=kernel)
+            continue
+        if f is None:
+            continue
+        if kind == "load":
+            in_b4s.add(f["b4"])
+            t_seen.add((f["low"] >> 12) & 0xF)
+        elif kind == "cvt758":
+            cvts758.append((idx, f["b4"]))
+        elif kind == "vec602":
+            vec602_b4s.append(f["b4"])
+        elif kind == "vec600":
+            vec600_present = True
+    if len(in_b4s) > 1:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: loads mix input b4 values %s"
+                    % (kernel, sorted(hex(x) for x in in_b4s)), kernel=kernel)
+    in_b4 = next(iter(in_b4s)) if in_b4s else None
+    if in_b4 is not None:
+        if ea != TILEIR_V1_B4_ELEM[in_b4]:
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: input offset scale ea=%d does not match "
+                        "load b4=%#x element size %d"
+                        % (kernel, ea, in_b4, TILEIR_V1_B4_ELEM[in_b4]),
+                        kernel=kernel)
+    if ec != TILEIR_V1_B4_ELEM[out_b4]:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: output offset scale ec=%d does not match a20 "
+                    "b4=%#x element size %d"
+                    % (kernel, ec, out_b4, TILEIR_V1_B4_ELEM[out_b4]),
+                    kernel=kernel)
+    if t_seen != (({8} if uses_a else set()) | ({9} if uses_b else set())):
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: offset setup uses_a=%s/uses_b=%s disagrees with "
+                    "load T set %s" % (kernel, uses_a, uses_b, sorted(t_seen)),
+                    kernel=kernel)
+    # CVT/dtype consistency (f16/u8/i8 -> f32; f32 -> f16 epilogue).
+    if has_744 and out_b4 != 0x50:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: epilogue 744 f32->f16 CVT requires a20 b4=0x50 "
+                    "(got %#x)" % (kernel, out_b4), kernel=kernel)
+    if in_b4 == 0x00 and cvts758:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: f32 input (a00 b4=0x00) cannot use 758 CVT at %s"
+                    % (kernel, [i for i, _ in cvts758]), kernel=kernel)
+    cvt_b4s = {b for _, b in cvts758}
+    if in_b4 == 0x50 and cvt_b4s - {0x02}:
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: f16 input requires 758 b4=0x02 CVT (got %s)"
+                    % (kernel, sorted(hex(x) for x in cvt_b4s)), kernel=kernel)
+    if in_b4 == 0x30 and (cvt_b4s - {0x08, 0x09} or len(cvt_b4s) > 1):
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: integer input CVT must be uniformly 758 b4=08 "
+                    "(u8) or 09 (i8); got %s"
+                    % (kernel, sorted(hex(x) for x in cvt_b4s)), kernel=kernel)
+    vec602_any = bool(vec602_b4s)
+    if vec600_present:
+        if vec602_any:
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: expression mixes f16 ALU (op 0x600) with "
+                        "other vector ALU (op 0x602)" % kernel, kernel=kernel)
+        if in_b4 is not None and (in_b4 != 0x50 or out_b4 != 0x50):
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: f16 ALU (op 0x600) requires f16 input/output "
+                        "(a00/a20 b4=0x50, got %s -> %#x)"
+                        % (kernel, "none" if in_b4 is None else hex(in_b4),
+                           out_b4), kernel=kernel)
+    # The v1 emitter converts the input only when compute dtype != input dtype:
+    # f16 -> f32 needs 758 b4=02; u8/i8 -> f32 needs 758 b4=08/09 (uniform);
+    # pure f16/int compute and f32 input use no 758.  A removed CVT must not
+    # silently pass as a "same dtype" kernel.
+    need_in_cvt = False
+    if in_b4 == 0x50:
+        need_in_cvt = vec602_any or has_744 or out_b4 != 0x50
+        if need_in_cvt and not cvts758:
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: f16 input with f32 compute/output requires "
+                        "758 b4=0x02 CVT after sync4" % kernel, kernel=kernel)
+        if not need_in_cvt and cvts758:
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: f16 compute without an f32 path must not "
+                        "emit 758 CVT" % kernel, kernel=kernel)
+    elif in_b4 == 0x30:
+        need_in_cvt = (out_b4 != 0x30 or has_744
+                       or any(b in (0x00, 0x01) for b in vec602_b4s)
+                       or bool(cvts758))
+        if need_in_cvt and not cvts758:
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: integer input with f32 compute/output "
+                        "requires 758 b4=08/09 CVT after sync4" % kernel,
+                        kernel=kernel)
+    # f32 (or any non-f16 path) written to an f16 output needs the trailing
+    # 744 f32->f16 CVT, except a pure f16 compute kernel.
+    if out_b4 == 0x50:
+        needs_744 = (in_b4 is None or in_b4 != 0x50 or vec602_any
+                     or bool(cvts758))
+        if needs_744 and not has_744:
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: a20 b4=0x50 with f32/non-f16 compute "
+                        "requires tail 744 b4=0x0c CVT" % kernel, kernel=kernel)
+    if has_744 and any(_decode_word(w)["op"] == 0x600 for w in expr):
+        report.hard("TEMPLATE_BODY",
+                    "kernel %s: epilogue f32->f16 744 CVT conflicts with f16 "
+                    "(op 0x600) expression ALU" % kernel, kernel=kernel)
+
+    # Sync protocol / dataflow: an a00 load group must be followed by sync4
+    # before any ALU consumes a loaded register; CVTs immediately follow sync4
+    # and must be followed by a canonical sync; at expression end no load may
+    # remain pending and no CVT may await its canonical sync.
+    pending: List[int] = []
+    flushed: List[int] = []
+    converted: Set[int] = set()
+    awaiting_cvt = False
+    awaiting_sync_after_cvt = False
+    for j, w in enumerate(expr):
+        idx = expr_start + j
+        kind = _tileir_v1_expr_classify(w)
+        f = _decode_word(w)
+        if kind == "sync":
+            if w == TILEIR_V1_SYNC4:
+                if awaiting_sync_after_cvt:
+                    report.hard("TEMPLATE_SYNC",
+                                "kernel %s: sync4 at body idx %d while a canonical "
+                                "sync is required after CVT" % (kernel, idx),
+                                kernel=kernel)
+                elif not pending:
+                    report.hard("TEMPLATE_SYNC",
+                                "kernel %s: sync4 at body idx %d with no pending "
+                                "a00 load group" % (kernel, idx), kernel=kernel)
+                flushed = list(pending)
+                pending = []
+                converted = set()
+                awaiting_cvt = True
+                awaiting_sync_after_cvt = False
+            elif w == TILEIR_V1_SYNC_CANON:
+                if not awaiting_sync_after_cvt:
+                    report.hard("TEMPLATE_SYNC",
+                                "kernel %s: canonical sync at body idx %d has no "
+                                "preceding CVT flush to terminate" % (kernel, idx),
+                                kernel=kernel)
+                if need_in_cvt and flushed and converted != set(flushed):
+                    report.hard("TEMPLATE_SYNC",
+                                "kernel %s: flushed load vregs %s lack required "
+                                "758 CVT before canonical sync at body idx %d "
+                                "(converted=%s)"
+                                % (kernel, sorted(flushed), idx,
+                                   sorted(converted)), kernel=kernel)
+                awaiting_sync_after_cvt = False
+                awaiting_cvt = False
+                flushed = []
+                converted = set()
+            else:
+                report.hard("TEMPLATE_SYNC",
+                            "kernel %s: sync7/sync3 at body idx %d is only allowed "
+                            "in the epilogue tail" % (kernel, idx), kernel=kernel)
+            continue
+        if awaiting_sync_after_cvt and kind != "cvt758":
+            report.hard("TEMPLATE_SYNC",
+                        "kernel %s: body idx %d follows CVT without the required "
+                        "canonical sync (d60/01 b5l=1)" % (kernel, idx),
+                        kernel=kernel)
+            awaiting_sync_after_cvt = False
+        if kind == "cvt758":
+            if not awaiting_cvt or not flushed:
+                report.hard("TEMPLATE_SYNC",
+                            "kernel %s: 758 CVT at body idx %d must immediately "
+                            "follow sync4 over a pending load group" % (kernel, idx),
+                            kernel=kernel)
+            elif f["reg"] not in flushed:
+                report.hard("TEMPLATE_SYNC",
+                            "kernel %s: 758 CVT at body idx %d targets v%u which is "
+                            "not in the flushed load group %s"
+                            % (kernel, idx, f["reg"], flushed), kernel=kernel)
+            awaiting_sync_after_cvt = True
+            awaiting_cvt = True
+            converted.add(f["reg"])
+            continue
+        if awaiting_cvt and kind != "cvt758":
+            if need_in_cvt and flushed and converted != set(flushed):
+                report.hard("TEMPLATE_SYNC",
+                            "kernel %s: flushed load vregs %s lack required "
+                            "758 CVT before body idx %d (converted=%s)"
+                            % (kernel, sorted(flushed), idx,
+                               sorted(converted)), kernel=kernel)
+            awaiting_cvt = False
+            flushed = []
+            converted = set()
+        if kind == "load":
+            pending.append(f["reg"])
+        elif kind in ("vec602", "vec600", "movi_v"):
+            if kind == "movi_v":
+                dst = f["reg"]
+                if dst in pending:
+                    report.hard("TEMPLATE_SYNC",
+                                "kernel %s: movi_v writes pending-loaded v%u at "
+                                "body idx %d before sync4" % (kernel, dst, idx),
+                                kernel=kernel)
+            else:
+                a = f["low"] & 0xF
+                b = (f["low"] >> 12) & 0xF
+                dst = f["reg"]
+                hit = sorted({r for r in (a, b, dst) if r in pending})
+                if hit:
+                    report.hard("TEMPLATE_SYNC",
+                                "kernel %s: ALU at body idx %d touches pending-"
+                                "loaded vreg %s before sync4" % (kernel, idx, hit),
+                                kernel=kernel)
+        elif kind == "cvt744":
+            report.hard("TEMPLATE_BODY",
+                        "kernel %s: 744 CVT not allowed in expression at idx %d"
+                        % (kernel, idx), kernel=kernel)
+    if pending:
+        report.hard("TEMPLATE_SYNC",
+                    "kernel %s: a00 load(s) %s never flushed by sync4/CVT before "
+                    "epilogue" % (kernel, pending), kernel=kernel)
+    if (awaiting_cvt and need_in_cvt and flushed
+            and converted != set(flushed)):
+        report.hard("TEMPLATE_SYNC",
+                    "kernel %s: flushed load vregs %s lack required 758 CVT "
+                    "before epilogue (converted=%s)"
+                    % (kernel, sorted(flushed), sorted(converted)), kernel=kernel)
+    if awaiting_sync_after_cvt:
+        report.hard("TEMPLATE_SYNC",
+                    "kernel %s: CVT flush not terminated by canonical sync before "
+                    "epilogue" % kernel, kernel=kernel)
+
+
+def _tileir_v1_check_kernel(kernel: str, words: Sequence[int],
+                            raw: Optional[Dict[str, Any]],
+                            report: Report, require_meta: bool = True) -> None:
+    """Run exact metadata + layout/control/body checks for one kernel."""
+    if require_meta:
+        if raw is None:
+            report.hard("TEMPLATE_META",
+                        "kernel %s: missing kernel metadata sections for TileIR v1"
+                        % kernel, kernel=kernel)
+        else:
+            for key, expected, label in (
+                    ("abi", TILEIR_V1_ABI, ".k_abi"),
+                    ("info", TILEIR_V1_INFO, ".k_info"),
+                    ("arg", TILEIR_V1_ARG, ".k_arg")):
+                got = raw.get(key) or b""
+                if bytes(got) != expected:
+                    report.hard("TEMPLATE_META",
+                                "kernel %s: %s mismatch (expected %s, got %s)"
+                                % (kernel, label, expected.hex(),
+                                   bytes(got).hex() or "<missing>"),
+                                kernel=kernel)
+    ws = [int(w) & 0xFFFFFFFFFFFFFFFF for w in words]
+    ps, suf, mode = _tileir_v1_check_layout(kernel, ws, report)
+    _tileir_v1_check_control(kernel, ws, ps, suf, report)
+    if ps is None or suf is None or mode == "broken":
+        return
+    body_start = ps + 55
+    if suf < body_start:
+        return
+    body = ws[body_start:suf]
+    n_vreg = 16
+    # ABI has been checked exact above; in template-word mode derive vreg
+    # from metadata if supplied, otherwise keep the documented 16.
+    if raw is not None and bytes(raw.get("abi") or b"") == TILEIR_V1_ABI:
+        n_vreg = 16
+    _tileir_v1_check_body(kernel, body, report, n_vreg=n_vreg)
+
+
+def validate_template_policy_elf(path: str, strict: bool = True,
+                                 waiver: bool = True,
+                                 contract: Optional[str] = None,
+                                 kernel: Optional[str] = None) -> Report:
+    """Alias for the opt-in TileIR structural policy over an ELF."""
+    if contract not in (None, "tileir_pointwise_v1"):
+        rep = Report(path, "template", strict)
+        rep.hard("TEMPLATE_CONTRACT_UNKNOWN",
+                 "unknown template-policy contract %r (known: tileir_pointwise_v1)"
+                 % (contract,))
+        return rep
+    if kernel is not None:
+        rep = Report(path, "template", strict)
+        rep.hard("TEMPLATE_NAME",
+                 "per-kernel filtering is not supported by "
+                 "validate_template_policy_elf(kernel=%r); the whole ELF is "
+                 "validated" % (kernel,), kernel=kernel)
+        return rep
+    rep = validate_elf(path, strict=strict, waiver=waiver, template_policy=True)
+    rep.kind = "template"
+    return rep
+
+
+def _tp_check_vector_regs(words: Sequence[int], n_vreg: Optional[int],
+                          report: Report, kernel: str, label: str) -> None:
+    if n_vreg is None:
+        return
+    if n_vreg <= 0:
+        report.add("ERROR", "TEMPLATE_REG",
+                   "kernel %s (%s): ABI declares vreg=%d (invalid)"
+                   % (kernel, label, n_vreg), kernel=kernel)
+        return
+    for i, w in enumerate(words):
+        f = _decode_word(w)
+        op, b4, reg = f["op"], f["b4"], f["reg"]
+        is_vec = False
+        if op in (0x700, 0x800, 0x820, 0xA00, 0xA20, 0x758, 0x744):
+            is_vec = True
+        elif op == 0x702 and b4 in (0x01, 0x02):
+            is_vec = True
+        elif op == 0x602 and b4 in TEMPLATE_602_VECTOR_B4:
+            is_vec = True
+        elif op == 0x600 and b4 in (0x00, 0x01, 0x02, 0x03, 0x14, 0x15):
+            is_vec = True
+        if is_vec and reg >= n_vreg:
+            report.add("ERROR", "TEMPLATE_REG",
+                       "kernel %s (%s): idx %d %s uses vector reg %d >= declared "
+                       "vreg=%d" % (kernel, label, i, _fmt_word(w), reg, n_vreg),
+                       kernel=kernel)
+
+
+def _tp_parse_tma_meta(raws: Optional[Dict[str, Any]], report: Report,
+                       kernel: str, require_meta: bool,
+                       counted: bool) -> Optional[int]:
+    """Check .k_abi/.k_info/.k_arg; return declared vreg for TMA or None."""
+    if not require_meta:
+        return None
+    if raws is None:
+        return None
+    abi = raws.get("abi")
+    info = raws.get("info")
+    arg = raws.get("arg")
+    if abi is None or info is None or arg is None:
+        report.add("ERROR", "TEMPLATE_META",
+                   "kernel %s: missing .k_abi/.k_info/.k_arg metadata "
+                   "(abi=%r info=%r arg=%r)"
+                   % (kernel, abi is not None, info is not None, arg is not None),
+                   kernel=kernel)
+        return None
+    if counted:
+        if (abi, info, arg) != (TEMPLATE_COUNTED_ABI, TEMPLATE_COUNTED_INFO,
+                                TEMPLATE_COUNTED_ARG):
+            report.add("ERROR", "TEMPLATE_META",
+                       "kernel %s: counted_loop_v1 requires stock copy metadata "
+                       "abi=%s info=%s arg=%s (got abi=%s info=%s arg=%s)"
+                       % (kernel, TEMPLATE_COUNTED_ABI.hex(),
+                          TEMPLATE_COUNTED_INFO.hex(), TEMPLATE_COUNTED_ARG.hex(),
+                          abi.hex(), info.hex(), arg.hex()),
+                       kernel=kernel)
+        w0 = struct.unpack_from("<I", abi, 0)[0] if len(abi) >= 4 else 0
+        return w0
+    if (abi, info, arg) not in TEMPLATE_TMA_ALLOWED_META:
+        report.add("ERROR", "TEMPLATE_META",
+                   "kernel %s: tma_pointwise_v1 requires verified stock metadata "
+                   "(abi/info/arg in allowed set); got abi=%s info=%s arg=%s"
+                   % (kernel, abi.hex(), info.hex(), arg.hex()),
+                   kernel=kernel)
+    w0 = struct.unpack_from("<I", abi, 0)[0] if len(abi) >= 4 else 0
+    return (w0 >> 8) & 0x1FF
+
+
+def _tp_check_counted_loop(kernel: str, words: Sequence[int],
+                           raws: Optional[Dict[str, Any]], report: Report,
+                           require_meta: bool) -> None:
+    n = len(words)
+    vreg = None
+    if require_meta:
+        _tp_parse_tma_meta(raws, report, kernel, True, counted=True)
+        vreg = 2
+    if n < 32 or n % 16 != 0:
+        report.add("ERROR", "TEMPLATE_LAYOUT",
+                   "kernel %s: counted_loop_v1 text must be >=32 words and a "
+                   "multiple of 16 words (got %d words, %d bytes)"
+                   % (kernel, n, n * 8), kernel=kernel)
+    if tuple(words[:15]) != TEMPLATE_COPY_PREFIX15:
+        report.add("ERROR", "TEMPLATE_SKELETON",
+                   "kernel %s: counted_loop_v1 prefix words[0:15] differ from the "
+                   "stock verified copyKernel prologue" % kernel, kernel=kernel)
+    if n < 22:
+        return
+    f15 = _decode_word(words[15])
+    if not (f15["op"] == 0xD44 and f15["b4"] == 0x02
+            and f15["reg"] == 0xF7 and f15["b5l"] == 0xF):
+        report.add("ERROR", "TEMPLATE_SKELETON",
+                   "kernel %s: word[15] must be d44/02 reg=0xf7 early-exit branch "
+                   "to epilogue (got %s)" % (kernel, _fmt_word(words[15])),
+                   kernel=kernel)
+        return
+    ep = 15 + _signed20(f15["low"])
+    if ep < 21 or ep + 1 >= n:
+        report.add("ERROR", "TEMPLATE_SKELETON",
+                   "kernel %s: early-exit branch target epilogue=%d out of range"
+                   % (kernel, ep), kernel=kernel)
+        return
+    if words[ep] != TEMPLATE_EPILOGUE_WORD:
+        report.add("ERROR", "TEMPLATE_SKELETON",
+                   "kernel %s: idx %d is not the stock epilogue word (%s)"
+                   % (kernel, ep, _fmt_word(words[ep])), kernel=kernel)
+    if words[ep + 1] != TEMPLATE_EXIT_WORD:
+        report.add("ERROR", "TEMPLATE_SKELETON",
+                   "kernel %s: idx %d is not EXIT (got %s)"
+                   % (kernel, ep + 1, _fmt_word(words[ep + 1])), kernel=kernel)
+    for j in range(ep + 2, n):
+        if words[j] != TEMPLATE_NOP_WORD:
+            report.add("ERROR", "TEMPLATE_LAYOUT",
+                       "kernel %s: non-NOP word after EXIT at idx %d (%s)"
+                       % (kernel, j, _fmt_word(words[j])), kernel=kernel)
+            break
+    tail_start = ep - 8
+    if tail_start < 17:
+        report.add("ERROR", "TEMPLATE_SKELETON",
+                   "kernel %s: epilogue %d leaves no room for loop tail"
+                   % (kernel, ep), kernel=kernel)
+        return
+    if tuple(words[tail_start:ep - 1]) != TEMPLATE_LOOP_TAIL7:
+        report.add("ERROR", "TEMPLATE_SKELETON",
+                   "kernel %s: loop tail words[%d:%d] differ from the verified "
+                   "stock advance/loop block" % (kernel, tail_start, ep - 1),
+                   kernel=kernel)
+    fb = _decode_word(words[ep - 1])
+    if not (fb["op"] == 0xD4C and fb["b4"] == 0x02 and fb["reg"] == 0xFA
+            and fb["b5l"] == 0xF and (ep - 1 + _signed20(fb["low"])) == 17):
+        report.add("ERROR", "TEMPLATE_SKELETON",
+                   "kernel %s: word[%d] must be d4c/02 (s250) looping back to "
+                   "body idx 17 (got %s target=%s)"
+                   % (kernel, ep - 1, _fmt_word(words[ep - 1]),
+                      (ep - 1 + _signed20(fb["low"])) if fb["op"] == 0xD4C else "n/a"),
+                   kernel=kernel)
+    body = list(words[17:tail_start])
+    elem: Optional[int] = None
+    f16w = _decode_word(words[16])
+    if not (f16w["op"] == 0xD20 and f16w["b4"] == 0x01 and f16w["reg"] == 6
+            and f16w["b5l"] == 0xF):
+        report.add("ERROR", "TEMPLATE_SKELETON",
+                   "kernel %s: word[16] must be movi_s(s6, stride) (got %s)"
+                   % (kernel, _fmt_word(words[16])), kernel=kernel)
+
+    def _check_vmem(widx: int, w: int, want_op: int,
+                    want_low_tail: int, label: str) -> Optional[int]:
+        f = _decode_word(w)
+        if f["op"] != want_op or f["reg"] != 0 or f["b4"] not in TEMPLATE_B4_ELEM:
+            report.add("ERROR", "TEMPLATE_BODY",
+                       "kernel %s: %s at idx %d is not a verified VMEM %s form (%s)"
+                       % (kernel, label, widx, label, _fmt_word(w)),
+                       kernel=kernel)
+            return None
+        eb = TEMPLATE_B4_ELEM[f["b4"]]
+        want_low = (eb << 24) | 0x0800 | want_low_tail
+        if f["low"] != want_low:
+            report.add("ERROR", "TEMPLATE_BODY",
+                       "kernel %s: %s at idx %d low=0x%x expected 0x%x "
+                       "(elem=%d, sreg=%d)" % (kernel, label, widx, f["low"],
+                                               want_low, eb, want_low_tail),
+                       kernel=kernel)
+        return eb
+
+    if len(body) == 3:
+        elem = _check_vmem(17, body[0], 0x800, 2, "load")
+        if body[1] != TEMPLATE_SYNC_CANON:
+            report.add("ERROR", "TEMPLATE_SYNC",
+                       "kernel %s: copy body idx 18 must be canonical sync "
+                       "(0xd600010100000000), got 0x%016x"
+                       % (kernel, body[1]), kernel=kernel)
+        elem2 = _check_vmem(19, body[2], 0x820, 0, "store")
+        if elem is not None and elem2 is not None and elem != elem2:
+            report.add("ERROR", "TEMPLATE_BODY",
+                       "kernel %s: load elem=%d != store elem=%d"
+                       % (kernel, elem, elem2), kernel=kernel)
+        if elem is None:
+            elem = elem2
+    elif len(body) == 5:
+        if body[0] != TEMPLATE_NOP_WORD:
+            report.add("ERROR", "TEMPLATE_BODY",
+                       "kernel %s: fill body idx 17 must be NOP, got %s"
+                       % (kernel, _fmt_word(body[0])), kernel=kernel)
+        if body[1] != TEMPLATE_SYNC_CANON:
+            report.add("ERROR", "TEMPLATE_SYNC",
+                       "kernel %s: fill body idx 18 must be canonical sync, got "
+                       "0x%016x" % (kernel, body[1]), kernel=kernel)
+        fm = _decode_word(body[2])
+        if not (fm["op"] == 0x702 and fm["b4"] == 0x02 and fm["reg"] == 0
+                and fm["b5l"] == 0xF):
+            report.add("ERROR", "TEMPLATE_BODY",
+                       "kernel %s: fill body idx 19 must be movi_v(v0, imm) "
+                       "(702/02), got %s" % (kernel, _fmt_word(body[2])),
+                       kernel=kernel)
+        if body[3] != TEMPLATE_SYNC_CANON:
+            report.add("ERROR", "TEMPLATE_SYNC",
+                       "kernel %s: fill body idx 20 must be canonical sync after "
+                       "movi_v, got 0x%016x" % (kernel, body[3]), kernel=kernel)
+        elem = _check_vmem(21, body[4], 0x820, 0, "store")
+    else:
+        report.add("ERROR", "TEMPLATE_BODY",
+                   "kernel %s: counted_loop_v1 body must be copy (3 words: load,"
+                   "sync,store) or fill (5 words: nop,sync,movi_v,sync,store); "
+                   "got %d words" % (kernel, len(body)), kernel=kernel)
+    if elem is not None:
+        if not (f16w["op"] == 0xD20 and f16w["b4"] == 0x01
+                and f16w["reg"] == 6 and f16w["low"] == elem):
+            report.add("ERROR", "TEMPLATE_BODY",
+                       "kernel %s: stride word[16]=0x%x must equal elem_bytes=%d "
+                       "(contiguous typed copy/fill; non-contiguous stride is not "
+                       "in counted_loop_v1)" % (kernel, f16w["low"], elem),
+                       kernel=kernel)
+    # Global sync/control restrictions (exact skeleton should already imply).
+    forms = _tp_branch_forms(words)
+    for i in forms["sync"]:
+        if words[i] != TEMPLATE_SYNC_CANON:
+            report.add("ERROR", "TEMPLATE_SYNC",
+                       "kernel %s: sync at idx %d=%s is not the canonical "
+                       "verified form (d60/01 reg=0 low=0 b5l=1)"
+                       % (kernel, i, _fmt_word(words[i])), kernel=kernel)
+    allowed_d44 = {15}
+    allowed_d4c2 = {ep - 1}
+    if set(forms["d44"]) != allowed_d44:
+        report.add("ERROR", "TEMPLATE_CONTROL",
+                   "kernel %s: counted_loop_v1 allows exactly one d44/02 at idx 15"
+                   " (got %s)" % (kernel, forms["d44"]), kernel=kernel)
+    if set(forms["d4c2"]) != allowed_d4c2:
+        report.add("ERROR", "TEMPLATE_CONTROL",
+                   "kernel %s: counted_loop_v1 allows exactly one d4c/02 at idx %d"
+                   " (got %s)" % (kernel, ep - 1, forms["d4c2"]), kernel=kernel)
+    for key, label in (("d54", "d54/02 unconditional"), ("d4c06", "d4c/06"),
+                       ("d4404", "d44/04")):
+        if forms[key]:
+            report.add("ERROR", "TEMPLATE_CONTROL",
+                       "kernel %s: counted_loop_v1 forbids %s (at %s)"
+                       % (kernel, label, forms[key]), kernel=kernel)
+    # Unknown/unverified op forms must not hide inside a counted loop template.
+    for i, w in enumerate(words):
+        f = _decode_word(w)
+        op, b4 = f["op"], f["b4"]
+        if op in (0xD40, 0xD44, 0xD4C, 0xD54, 0xD60):
+            continue
+        if not _b4_known(op, b4):
+            report.add("ERROR", "TEMPLATE_OP",
+                       "kernel %s: idx %d unknown/unverified op/b4 %s"
+                       % (kernel, i, _fmt_word(w)), kernel=kernel)
+    _tp_check_vector_regs(words, vreg, report, kernel, "counted_loop_v1")
+    _tp_cfg_check(words, report, kernel)
+
+
+def _tp_check_tma_pointwise(kernel: str, words: Sequence[int],
+                           raws: Optional[Dict[str, Any]], report: Report,
+                           require_meta: bool) -> None:
+    n = len(words)
+    vreg = None
+    if require_meta:
+        vreg = _tp_parse_tma_meta(raws, report, kernel, True, counted=False)
+    if n < 32 or n % 16 != 0:
+        report.add("ERROR", "TEMPLATE_LAYOUT",
+                   "kernel %s: tma_pointwise_v1 text must be >=32 words and a "
+                   "multiple of 16 words (got %d words)" % (kernel, n),
+                   kernel=kernel)
+    if n > 4096:
+        report.add("ERROR", "TEMPLATE_LAYOUT",
+                   "kernel %s: tma_pointwise_v1 text too large (%d words; max "
+                   "4096)" % (kernel, n), kernel=kernel)
+    forms = _tp_branch_forms(words)
+    pending: List[Tuple[int, int]] = []
+    waited: List[Tuple[int, int]] = []
+    n_load = 0
+    n_store = 0
+    for i, w in enumerate(words):
+        f = _decode_word(w)
+        op, b4, reg, low = f["op"], f["b4"], f["reg"], f["low"]
+        if op == 0xD60:
+            if reg != 0 or low != 0 or (b4, f["b5l"]) not in TEMPLATE_TMA_SYNC_RECIPES:
+                report.add("ERROR", "TEMPLATE_SYNC",
+                           "kernel %s: idx %d sync %s is outside the TMA recipe "
+                           "set (reg=0 low=0, (b4,b5l) in %s)"
+                           % (kernel, i, _fmt_word(w),
+                              sorted(TEMPLATE_TMA_SYNC_RECIPES)),
+                           kernel=kernel)
+            if (b4, f["b5l"]) == (0x01, 0x04):
+                if not pending:
+                    report.add("ERROR", "TEMPLATE_SYNC",
+                               "kernel %s: idx %d TMA wait (sync b4=1 b5l=4) has "
+                               "no pending TMA load" % (kernel, i), kernel=kernel)
+                waited.extend(pending)
+                pending.clear()
+        elif op == 0xD44 and b4 == 0x02:
+            if reg != 0xF7 or f["b5l"] != 0xF:
+                report.add("ERROR", "TEMPLATE_CONTROL",
+                           "kernel %s: idx %d d44/02 has non-stock fields (%s)"
+                           % (kernel, i, _fmt_word(w)), kernel=kernel)
+            tgt = i + _signed20(low)
+            if tgt <= i or tgt >= n:
+                report.add("ERROR", "TEMPLATE_CONTROL",
+                           "kernel %s: idx %d d44/02 must be a forward branch "
+                           "inside text (target=%d, n=%d)"
+                           % (kernel, i, tgt, n), kernel=kernel)
+        elif op == 0xD4C and b4 == 0x06:
+            if w != 0xD4C00F0600000000:
+                report.add("ERROR", "TEMPLATE_CONTROL",
+                           "kernel %s: idx %d d4c/06 must be exact word "
+                           "0xD4C00F0600000000 (got 0x%016x)"
+                           % (kernel, i, w), kernel=kernel)
+            prev = _decode_word(words[i - 1]) if i > 0 else None
+            if (prev is None or prev["op"] != 0xD60 or prev["reg"] != 0
+                    or prev["low"] != 0
+                    or (prev["b4"], prev["b5l"]) not in TEMPLATE_TMA_SYNC7_PAIR):
+                report.add("ERROR", "TEMPLATE_CONTROL",
+                           "kernel %s: idx %d d4c/06 must be immediately preceded "
+                           "by SYNC7 (b5l=7) or SYNC3 (b4=2,b5l=3)"
+                           % (kernel, i), kernel=kernel)
+        elif op == 0xD4C and b4 == 0x02:
+            report.add("ERROR", "TEMPLATE_CONTROL",
+                       "kernel %s: idx %d d4c/02 loop branch is forbidden in "
+                       "tma_pointwise_v1 (single-tile points; use counted_loop_v1 "
+                       "or host grid)" % (kernel, i), kernel=kernel)
+        elif op == 0xD54 and b4 == 0x02:
+            report.add("ERROR", "TEMPLATE_CONTROL",
+                       "kernel %s: idx %d d54/02 unconditional jump is forbidden "
+                       "in tma_pointwise_v1 (gap G-01/G-02)" % (kernel, i),
+                       kernel=kernel)
+        elif op == 0xD44 and b4 == 0x04:
+            report.add("ERROR", "TEMPLATE_CONTROL",
+                       "kernel %s: idx %d d44/04 marker is forbidden in "
+                       "tma_pointwise_v1" % (kernel, i), kernel=kernel)
+        elif op in (0x800, 0x820):
+            report.add("ERROR", "TEMPLATE_TMA",
+                       "kernel %s: idx %d generic VMEM op %s is not part of the "
+                       "TMA pointwise template (use TMA a00/a20)" % (kernel, i, _fmt_word(w)),
+                       kernel=kernel)
+        elif op == 0xA00:
+            n_load += 1
+            eb = TEMPLATE_B4_ELEM.get(b4)
+            if b4 not in (0x00, 0x50) or eb is None:
+                report.add("ERROR", "TEMPLATE_TMA",
+                           "kernel %s: idx %d TMA load b4=0x%x not in {0x00(f32),"
+                           "0x50(f16)}" % (kernel, i, b4), kernel=kernel)
+            elif not _tp_tma_low_ok(low, eb):
+                report.add("ERROR", "TEMPLATE_TMA",
+                           "kernel %s: idx %d TMA load descriptor low=0x%x does "
+                           "not match verified pattern 0x%08x (elem=%d, offset "
+                           "in low16)" % (kernel, i, low, (eb << 24) | 0x00100000, eb),
+                           kernel=kernel)
+            pending.append((i, b4))
+        elif op == 0xA20:
+            n_store += 1
+            eb = TEMPLATE_B4_ELEM.get(b4)
+            if b4 not in (0x00, 0x50) or eb is None:
+                report.add("ERROR", "TEMPLATE_TMA",
+                           "kernel %s: idx %d TMA store b4=0x%x not in {0x00,0x50}"
+                           % (kernel, i, b4), kernel=kernel)
+            elif not _tp_tma_low_ok(low, eb):
+                report.add("ERROR", "TEMPLATE_TMA",
+                           "kernel %s: idx %d TMA store descriptor low=0x%x does "
+                           "not match verified pattern 0x%08x (elem=%d, offset "
+                           "in low16)" % (kernel, i, low, (eb << 24) | 0x00100000, eb),
+                           kernel=kernel)
+            if not waited:
+                report.add("ERROR", "TEMPLATE_TMA",
+                           "kernel %s: idx %d TMA store has no waited TMA load "
+                           "(missing load -> sync b4=1 b5l=4 -> compute -> store)"
+                           % (kernel, i), kernel=kernel)
+            elif any(lb != b4 for _, lb in waited):
+                report.add("ERROR", "TEMPLATE_TMA",
+                           "kernel %s: idx %d TMA store b4=0x%x does not match "
+                           "waited load b4 set %s"
+                           % (kernel, i, b4, sorted({lb for _, lb in waited})),
+                           kernel=kernel)
+            if i + 2 >= n or words[i + 1] != TEMPLATE_SYNC7_WORD \
+                    or words[i + 2] != TEMPLATE_SYNC3_WORD:
+                report.add("ERROR", "TEMPLATE_TMA",
+                           "kernel %s: idx %d TMA store must be followed immediately "
+                           "by SYNC7 (0xd600070100000000) then SYNC3 "
+                           "(0xd600030200000000)" % (kernel, i), kernel=kernel)
+            waited.clear()
+    if n_load == 0 or n_store == 0:
+        report.add("ERROR", "TEMPLATE_TMA",
+                   "kernel %s: tma_pointwise_v1 requires at least one TMA load "
+                   "(a00) and one TMA store (a20) (loads=%d stores=%d)"
+                   % (kernel, n_load, n_store), kernel=kernel)
+    if pending:
+        report.add("ERROR", "TEMPLATE_TMA",
+                   "kernel %s: TMA load(s) at %s were never waited with sync "
+                   "(b4=1,b5l=4) before store/end"
+                   % (kernel, [i for i, _ in pending]), kernel=kernel)
+    if waited:
+        report.add("ERROR", "TEMPLATE_TMA",
+                   "kernel %s: waited TMA load(s) at %s were never consumed by a "
+                   "TMA store" % (kernel, [i for i, _ in waited]), kernel=kernel)
+    if len(forms["d44"]) == 0:
+        report.add("ERROR", "TEMPLATE_CONTROL",
+                   "kernel %s: tma_pointwise_v1 requires at least one d44/02 "
+                   "forward conditional branch (stock guards)" % kernel,
+                   kernel=kernel)
+    if len(forms["d4c06"]) != 2:
+        report.add("ERROR", "TEMPLATE_CONTROL",
+                   "kernel %s: tma_pointwise_v1 expects exactly 2 d4c/06 markers "
+                   "(stock skeleton; found %d at %s)"
+                   % (kernel, len(forms["d4c06"]), forms["d4c06"]), kernel=kernel)
+    for i, w in enumerate(words):
+        f = _decode_word(w)
+        op, b4 = f["op"], f["b4"]
+        if op in (0xD40, 0xD44, 0xD4C, 0xD54, 0xD60):
+            continue
+        if not _b4_known(op, b4):
+            report.add("ERROR", "TEMPLATE_OP",
+                       "kernel %s: idx %d unknown/unverified op/b4 %s"
+                       % (kernel, i, _fmt_word(w)), kernel=kernel)
+    _tp_check_vector_regs(words, vreg, report, kernel, "tma_pointwise_v1")
+    _tp_cfg_check(words, report, kernel)
+
+
+def _tp_run_contract(contract: str, kernel: str, words: Sequence[int],
+                     raws: Optional[Dict[str, Any]], report: Report,
+                     require_meta: bool = True) -> None:
+    if contract == "counted_loop_v1":
+        _tp_check_counted_loop(kernel, words, raws, report, require_meta)
+    elif contract == "tma_pointwise_v1":
+        _tp_check_tma_pointwise(kernel, words, raws, report, require_meta)
+    elif contract == "tileir_pointwise_v1":
+        _tileir_v1_check_kernel(kernel, words,
+                                raws if require_meta else None,
+                                report, require_meta=require_meta)
+    else:
+        report.add("ERROR", "TEMPLATE_CONTRACT_UNKNOWN",
+                   "kernel %s: unknown template contract %r (known: %s)"
+                   % (kernel, contract, sorted(TEMPLATE_CONTRACTS)),
+                   kernel=kernel)
+
+
+def validate_template_words(words: Sequence[int], contract: str, *,
+                            name: str = "kernel",
+                            abi_raw: Optional[bytes] = None,
+                            info_raw: Optional[bytes] = None,
+                            arg_raw: Optional[bytes] = None) -> Report:
+    """Validate instruction words against a safe codegen template contract.
+
+    Host-only, no ELF/device.  ``require_meta`` is enabled when ``abi_raw`` is
+    supplied; callers normally pass the kernel's .k_abi/.k_info/.k_arg bytes.
+    """
+    rep = Report(name, "template", True)
+    if contract not in TEMPLATE_CONTRACTS:
+        rep.hard("TEMPLATE_CONTRACT_UNKNOWN",
+                 "unknown template contract %r (known: %s)"
+                 % (contract, sorted(TEMPLATE_CONTRACTS)))
+        return rep
+    require_meta = abi_raw is not None or info_raw is not None or arg_raw is not None
+    raws = None
+    if require_meta:
+        raws = {"abi": abi_raw, "info": info_raw, "arg": arg_raw}
+    ws = [int(w) & 0xFFFFFFFFFFFFFFFF for w in words]
+    _tp_run_contract(contract, name, ws, raws, rep, require_meta=require_meta)
+    return rep
+
+
+def validate_template_elf(path: str, contract: Optional[str] = None,
+                          kernel: Optional[str] = None,
+                          strict: bool = True, waiver: bool = True) -> Report:
+    """Validate an ELF with base guard checks + a safe template contract.
+
+    ``contract=None`` looks up the exact ELF sha256 in TEMPLATE_ELF_CONTRACTS.
+    Base guard policy findings still follow strict/waiver; template structural
+    violations (TEMPLATE_*) are always ERROR and never waived.
+    """
+    if contract == "tileir_pointwise_v1":
+        base = validate_elf(path, strict=strict, waiver=waiver,
+                            template_policy=True)
+        base.kind = "template"
+        if os.path.isfile(path):
+            raws = _extract_kernel_raws(os.path.abspath(path))
+            if kernel is not None and kernel not in raws:
+                base.hard("TEMPLATE_NAME",
+                          "kernel %r not found in ELF (have: %s)"
+                          % (kernel, sorted(raws)), kernel=kernel)
+            selected = ({kernel: raws[kernel]} if kernel is not None
+                        and kernel in raws else raws if kernel is None else {})
+            for kn in sorted(selected):
+                text = (selected[kn] or {}).get("text") or b""
+                if len(text) % 8:
+                    continue  # policy/base layout already report the length
+                count = len(text) // 8
+                words = list(struct.unpack("<%dQ" % count, text)) if count else []
+                if not _tileir_v1_candidate_words(words):
+                    base.hard(
+                        "TEMPLATE_SKELETON",
+                        "kernel %s: not a TileIR v1 pointwise skeleton "
+                        "(need stock 55-word prefix at presave 0/7/9 and "
+                        "movi_v(1,0)+RAMP body head)" % kn, kernel=kn)
+        return base
+    base = validate_elf(path, strict=strict, waiver=waiver)
+    base.kind = "template"
+    if not os.path.isfile(path):
+        return base
+    sha = base.sha256 or ""
+    if contract is None:
+        contract = TEMPLATE_ELF_CONTRACTS.get(sha)
+        if contract is None:
+            base.hard("TEMPLATE_SHA_UNKNOWN",
+                      "no registered template contract for sha256=%s; pass "
+                      "contract explicitly (registered shas: %s)"
+                      % (sha or "?", ", ".join(sorted(TEMPLATE_ELF_CONTRACTS))))
+            return base
+    if contract not in TEMPLATE_CONTRACTS:
+        base.hard("TEMPLATE_CONTRACT_UNKNOWN",
+                  "unknown template contract %r (known: %s)"
+                  % (contract, sorted(TEMPLATE_CONTRACTS)))
+        return base
+    abs_path = os.path.abspath(path)
+    raws = _extract_kernel_raws(abs_path)
+    if kernel is not None:
+        if kernel not in raws:
+            base.hard("TEMPLATE_NAME",
+                      "kernel %r not found in ELF (have: %s)"
+                      % (kernel, sorted(raws)), kernel=kernel)
+            return base
+        selected = {kernel: raws[kernel]}
+    else:
+        selected = raws
+    if not selected:
+        base.hard("TEMPLATE_LAYOUT", "ELF contains no kernel text to validate")
+        return base
+    for kn in sorted(selected):
+        raw = selected[kn] or {}
+        text = raw.get("text") or b""
+        if len(text) % 8 != 0:
+            base.hard("TEMPLATE_LAYOUT",
+                      "kernel %s: text length %d is not a multiple of 8 bytes"
+                      % (kn, len(text)), kernel=kn)
+            continue
+        count = len(text) // 8
+        words = list(struct.unpack("<%dQ" % count, text)) if count else []
+        _tp_run_contract(contract, kn, words, raw, base, require_meta=True)
+    return base
 
 
 # ---------------------------------------------------------------------------
@@ -2185,10 +5045,13 @@ def _common_prefix_len(a: str, b: str) -> int:
 
 def _resolve_elf_for_node(elf_tok: str, kernel: str, plan_path: str,
                           elf_root: Optional[str],
-                          report: Report) -> Tuple[Optional[str], Optional[str]]:
+                          report: Report,
+                          elf_aliases: Optional[Dict[str, str]] = None
+                          ) -> Tuple[Optional[str], Optional[str]]:
     """Return (resolved_elf_path, failure) where failure in {None,'not_found','kernel_missing'}."""
     plan_dir = os.path.dirname(os.path.abspath(plan_path))
-    key = (elf_tok, kernel, os.path.abspath(plan_dir), elf_root or "")
+    key = (elf_tok, kernel, os.path.abspath(plan_dir), elf_root or "",
+           tuple(sorted(elf_aliases.items())) if elf_aliases else ())
     if key in _RESOLVE_CACHE:
         path, failure, _msg = _RESOLVE_CACHE[key]
         return path, failure
@@ -2207,6 +5070,15 @@ def _resolve_elf_for_node(elf_tok: str, kernel: str, plan_path: str,
         direct = os.path.join(elf_root, elf_tok)
     idx = _get_artifact_index(elf_root)
     cands: List[str] = []
+    if elf_aliases:
+        alias_target = elf_aliases.get(elf_tok) or elf_aliases.get(
+            os.path.basename(elf_tok))
+        if alias_target:
+            ap = alias_target if os.path.isabs(alias_target) else os.path.join(
+                ROOT, alias_target)
+            ap = os.path.abspath(ap)
+            if os.path.isfile(ap) and not (direct and os.path.abspath(direct) == ap):
+                cands.append(ap)
     if direct:
         cands.append(direct)
     for p in idx.get(os.path.basename(elf_tok), []):
@@ -2279,9 +5151,213 @@ def _merge_elf_report(plan_report: Report, elf_report: Report, elf_path: str,
                             count=f.count)
 
 
+def _vecpoint_plan_node_check(nd: PlanNode,
+                              parsed: Sequence[Optional[PlanArg]],
+                              bufs: Dict[str, int],
+                              report: Report) -> None:
+    """Task-76 fixed tile_pointwise_f32.elf plan/TMA/launch/buffer contract.
+
+    Called only after the resolved ELF's SHA-256 matched VECPOINT_ELF_SHA256.
+    Every violation is a hard (non-waivable) ERROR: this kernel is a fixed
+    template whose loader/TMA layout assumptions are part of its reviewed ABI.
+    """
+    def fail(code: str, msg: str, key: str) -> None:
+        report.hard(
+            code,
+            "node %s: vecpoint fixed-ELF plan contract: %s" % (nd.id, msg),
+            line=nd.line, kernel=nd.kernel, key=(key, nd.id))
+
+    if len(nd.args) != 6:
+        fail("PLAN_VECPOINT_ARGS",
+             "kernel %s expects exactly 6 args (3 TMA + 3 u32), got %d"
+             % (nd.kernel, len(nd.args)), "args")
+
+    tma_problems: List[str] = []
+    rows_problems: List[str] = []
+    rvals: List[int] = []
+    if len(parsed) < 3:
+        tma_problems.append("fewer than 3 TMA arguments")
+    for i in range(min(3, len(parsed))):
+        pa = parsed[i]
+        if pa is None:
+            tma_problems.append("arg[%d] failed to parse" % i)
+            continue
+        if pa.kind != 6 or not pa.tma:
+            tma_problems.append("arg[%d] %r is not a TMA descriptor (kind=6)"
+                                % (i, pa.spec))
+            continue
+        tm = pa.tma
+        if tm.get("fmt") != 3:
+            tma_problems.append("arg[%d] TMA fmt=%r != 3 (f32)"
+                                % (i, tm.get("fmt")))
+        if tm.get("gid") != i:
+            tma_problems.append("arg[%d] TMA gid=%r != %d"
+                                % (i, tm.get("gid"), i))
+        p1, p2, p3 = tm.get("p1"), tm.get("p2"), tm.get("p3")
+        if not (isinstance(p1, list) and len(p1) == 3
+                and isinstance(p2, list) and len(p2) == 4
+                and isinstance(p3, list) and len(p3) == 4):
+            tma_problems.append("arg[%d] P1/P2/P3 shape malformed" % i)
+            continue
+        if p3 != [VECPOINT_WIDTH, 1, 1, 1]:
+            tma_problems.append("arg[%d] P3=%r != [512,1,1,1]" % (i, p3))
+        if p1[0] != VECPOINT_WIDTH or p1[2] != 1:
+            tma_problems.append("arg[%d] P1=%r != [512,R,1]" % (i, p1))
+        if p2[0] != VECPOINT_WIDTH or p2[2] != 1 or p2[3] != 1:
+            tma_problems.append("arg[%d] P2=%r != [512,R,1,1]" % (i, p2))
+        if p1[1] != p2[1]:
+            tma_problems.append("arg[%d] P1 R=%d != P2 R=%d"
+                                % (i, p1[1], p2[1]))
+        rvals.extend((p1[1], p2[1]))
+
+    if (len(parsed) >= 2 and parsed[0] is not None and parsed[1] is not None
+            and parsed[0].kind == 6 and parsed[1].kind == 6
+            and parsed[0].name and parsed[1].name
+            and parsed[0].name != parsed[1].name):
+        tma_problems.append(
+            "arg[0] buffer %r != arg[1] dummy buffer %r (gid1 must reuse a)"
+            % (parsed[0].name, parsed[1].name))
+    if tma_problems:
+        fail("PLAN_VECPOINT_TMA", "; ".join(tma_problems), "tma")
+
+    rows: Optional[int] = None
+    rows_valid = False
+    if rvals:
+        uniq = sorted(set(rvals))
+        if len(uniq) != 1:
+            rows_problems.append("TMA descriptors use inconsistent R values %r"
+                                 % uniq)
+        else:
+            rows = uniq[0]
+            if rows < 1 or rows > VECPOINT_MAX_ROWS:
+                rows_problems.append("R=%d outside 1..%d"
+                                     % (rows, VECPOINT_MAX_ROWS))
+            else:
+                rows_valid = True
+    elif not tma_problems:
+        rows_problems.append("no TMA R value found")
+    if rows_problems:
+        fail("PLAN_VECPOINT_ROWS", "; ".join(rows_problems), "rows")
+
+    if rows_valid and rows is not None:
+        need = rows * VECPOINT_WIDTH * 4
+        refs: List[Tuple[str, str]] = []
+        for i in range(min(3, len(parsed))):
+            pa = parsed[i]
+            if pa is None or pa.kind != 6 or not pa.name:
+                continue
+            if i == 1 and parsed[0] is not None and \
+                    parsed[0].name == pa.name:
+                continue
+            refs.append(("arg[%d]" % i, pa.name))
+        buf_problems: List[str] = []
+        for label, name in refs:
+            if name not in bufs:
+                buf_problems.append(
+                    "%s buffer %r is not declared (required %d bytes = "
+                    "R*512*4)" % (label, name, need))
+            elif bufs[name] < need:
+                buf_problems.append(
+                    "%s buffer %r size=%d < required %d (=%d*512*4)"
+                    % (label, name, bufs[name], need, rows))
+        if buf_problems:
+            fail("PLAN_VECPOINT_BUFFER", "; ".join(buf_problems), "buffer")
+
+    arg_problems: List[str] = []
+    for i in (3, 4, 5):
+        if i >= len(parsed):
+            continue
+        pa = parsed[i]
+        if pa is None:
+            continue
+        if pa.kind != 1 or pa.ptype != 0 or pa.size != 4:
+            arg_problems.append("arg[%d] %r is not a u32 arg "
+                                "(kind=u32,size=4,ptype=0)"
+                                % (i, pa.spec))
+    if arg_problems:
+        fail("PLAN_VECPOINT_ARGS", "; ".join(arg_problems), "args_u32")
+
+    launch_problems: List[str] = []
+    if nd.block != (VECPOINT_WIDTH, 1, 1):
+        launch_problems.append("block=%s != [512,1,1]"
+                               % (list(nd.block),))
+    if nd.traversal != 0:
+        launch_problems.append("traversal=%d != 0" % nd.traversal)
+    if nd.shared != VECPOINT_SHARED:
+        launch_problems.append("shared=%#x != %#x"
+                               % (nd.shared, VECPOINT_SHARED))
+    if rows_valid and rows is not None and nd.dispatch != (rows, 1, 1):
+        launch_problems.append("dispatch=%s != [R,1,1]=[%d,1,1]"
+                               % (list(nd.dispatch), rows))
+    if launch_problems:
+        fail("PLAN_VECPOINT_LAUNCH", "; ".join(launch_problems), "launch")
+
+
+def _is_gather_tma_kernel(kernel: str) -> bool:
+    """True for the stock TMA gather kernel family (gather*TmaSt)."""
+    return kernel.startswith("gather") and kernel.endswith("TmaSt")
+
+
+def _gather_tma_limit_reasons(kernel: str, args: Sequence[str],
+                              block: Sequence[int]) -> List[str]:
+    """Return fail-closed safety violations for a gather*TmaSt launch.
+
+    task-71.  The stock gather*TmaSt kernels (gatherHalfTmaSt / gatherFloatTmaSt
+    / gatherInt8TmaSt / gatherUint8TmaSt) have a runtime hard limit K<=64 and
+    block={32,K,1}; K>64 fails on device (notes/xmnpu-mvs-probe.md §2.1), and
+    lowering larger K to a smaller block_y still fails because the kernel has
+    no K-block loop.  Reject the whole unverified envelope:
+
+    * block threads bx*by*bz > 2048 (stock K>64 gives 32*K > 2048 threads);
+    * block_y > 64;
+    * either K u32 argument slot (u32 index 2 or 5 of the 8-scalar gather ABI)
+      > 64;
+    * fewer than 6 u32 args (cannot prove K<=64; malformed launch).
+    """
+    reasons: List[str] = []
+    bx, by, bz = (int(block[0]), int(block[1]), int(block[2]))
+    threads = bx * by * bz
+    if threads > GATHER_TMA_MAX_BLOCK_THREADS:
+        reasons.append("block %d*%d*%d=%d threads > %d"
+                       % (bx, by, bz, threads, GATHER_TMA_MAX_BLOCK_THREADS))
+    if by > GATHER_TMA_MAX_BLOCK_Y:
+        reasons.append("block_y=%d > %d" % (by, GATHER_TMA_MAX_BLOCK_Y))
+    u32_vals: List[int] = []
+    bad_u32: List[str] = []
+    for spec in args:
+        if not spec.startswith("u32:"):
+            continue
+        parts = spec.split(":")
+        if len(parts) < 2:
+            bad_u32.append(spec)
+            continue
+        v = _parse_u64_cpp(parts[1])
+        if v is None:
+            bad_u32.append(spec)
+        else:
+            u32_vals.append(v & 0xFFFFFFFF)
+    if bad_u32:
+        reasons.append("cannot parse u32 args %r to prove K<=%d"
+                       % (bad_u32[:3], GATHER_TMA_MAX_K))
+    elif len(u32_vals) < 6:
+        reasons.append("expected 8 u32 scalar args (outer,inner,K,D,inner,K,"
+                       "1,1), got %d -> cannot prove K<=%d"
+                       % (len(u32_vals), GATHER_TMA_MAX_K))
+    else:
+        for slot in GATHER_TMA_K_U32_SLOTS:
+            if u32_vals[slot] > GATHER_TMA_MAX_K:
+                reasons.append("u32 arg[%d] K=%d > %d"
+                               % (slot, u32_vals[slot], GATHER_TMA_MAX_K))
+    if reasons and not kernel:
+        reasons.insert(0, "unknown kernel")
+    return reasons
+
+
 def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                   elf_root: Optional[str] = None,
-                  extra_waivers: Optional[Dict[str, str]] = None) -> Report:
+                  extra_waivers: Optional[Dict[str, str]] = None,
+                  elf_aliases: Optional[Dict[str, str]] = None,
+                  template_policy: bool = False) -> Report:
     """Validate one xkg/plan graph file plus referenced kernels/ELF ABIs.
 
     Resolves ELF tokens by path or by basename against ``elf_root`` (default:
@@ -2289,6 +5365,9 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
     validate_elf with the same strict/waiver flags), validates plan syntax,
     buffers/subbuffers, node ids/deps/edges/cycles, dims/flags, TMA/TMA-buffer
     rules, parameter pairing (.k_arg vs plan args), and resource quotas.
+    ``elf_aliases`` optionally maps an ELF token basename to a repository-
+    relative or absolute path (e.g. convSplitHW.elf -> conv_raw image); the
+    resolved file is validated like any other ELF (not waived by the alias).
     """
     t0 = time.time()
     report = Report(path, "plan", strict)
@@ -2492,6 +5571,41 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
             continue
         add_hard("PLAN_PARSE", "unknown plan directive %r (runner dies)" % kw, ln)
 
+    # ---- task-70: large-plan capacity advisory (non-blocking) -------------
+    # libxnumd's single midaGraphInstantiate has an empirical size limit
+    # (~7081 nodes / 1,622,452 arg-bytes observed OK; 7082 / 1,622,560 failed)
+    # and xmnpu_e2e_model.py auto-adds --split-nodes 3000 --no-inspect when
+    # compiled nodes > 4096.  Large plans remain legal when segmented, so this
+    # is a WARN (never a hard error); it is intentionally non-waivable so a
+    # baseline SHA cannot hide it.  See notes/xmnpu-fsr402-fast.md §9.1 and
+    # notes/xmnpu-guard.md §9.24.1.
+    if len(nodes) > PLAN_LARGE_INSTANTIATE_THRESHOLD:
+        if len(nodes) > PLAN_SINGLE_INSTANTIATE_OBSERVED_MAX_NODES:
+            lim = (
+                "exceeds observed libxnumd single-instantiate limit "
+                "(max observed OK: %d nodes / %d arg-bytes; %d nodes / "
+                "1,622,560 arg-bytes failed) -> a single midaGraphInstantiate "
+                "will fail" % (
+                    PLAN_SINGLE_INSTANTIATE_OBSERVED_MAX_NODES,
+                    PLAN_SINGLE_INSTANTIATE_OBSERVED_MAX_ARGBYTES,
+                    PLAN_SINGLE_INSTANTIATE_OBSERVED_MAX_NODES + 1))
+        else:
+            lim = (
+                "above the 4096-node auto-split threshold and near the "
+                "libxnumd single-instantiate limit (observed OK: %d nodes / "
+                "%d arg-bytes; %d nodes / 1,622,560 arg-bytes failed)" % (
+                    PLAN_SINGLE_INSTANTIATE_OBSERVED_MAX_NODES,
+                    PLAN_SINGLE_INSTANTIATE_OBSERVED_MAX_ARGBYTES,
+                    PLAN_SINGLE_INSTANTIATE_OBSERVED_MAX_NODES + 1))
+        report.add(
+            "WARN", "PLAN_LARGE_INSTANTIATE",
+            "plan has %d kernel nodes > %d: %s; runner must segment it "
+            "(xmnpu_e2e_model.py adds --split-nodes 3000 --no-inspect for "
+            ">4096 nodes; notes/xmnpu-fsr402-fast.md §9.1). Non-blocking "
+            "advisory (only --fail-on-warn fails on WARN)."
+            % (len(nodes), PLAN_LARGE_INSTANTIATE_THRESHOLD, lim),
+            key=("large_plan", len(nodes)))
+
     # ---- duplicate node ids ---------------------------------------------
     id2idx: Dict[str, int] = {}
     for i, nd in enumerate(nodes):
@@ -2565,8 +5679,65 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
     seen_elfs: Set[str] = set()
     seen_elf_errs: Set[Tuple[str, str]] = set()
     for nd in nodes:
+        # ---- task-71: stock gather*TmaSt thread/K hard guard ---------------
+        # Runs before ELF resolution so a failing gather node cannot slip
+        # through when its ELF alias is missing/waived.  K>64 is an observed
+        # device failure/hang (notes/xmnpu-mvs-probe.md §2.1); the ABI is
+        # fail-closed when u32 args cannot prove K<=64.
+        if _is_gather_tma_kernel(nd.kernel):
+            reasons = _gather_tma_limit_reasons(nd.kernel, nd.args, nd.block)
+            if reasons:
+                report.hard(
+                    "E_GATHER_THREADS",
+                    "node %s: %s launch outside verified envelope: %s "
+                    "(safe: block={32,K,1} with K<=%d, <=%d threads; "
+                    "notes/xmnpu-mvs-probe.md §2.1, notes/xmnpu-guard.md §9.25)"
+                    % (nd.id, nd.kernel, "; ".join(reasons),
+                       GATHER_TMA_MAX_K, GATHER_TMA_MAX_BLOCK_THREADS),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("gather_threads", nd.id))
+
+        # ---- task-57: stock convSplitHW unsafe-geometry hard guard ------
+        # This runs before ELF resolution so a plan referencing the stock
+        # convSplitHW kernel cannot slip through just because its ELF alias
+        # is missing/waived.  Geometry comes from descriptor bytes s0/s1/s2/
+        # s3 and the fifteen u32 scalars p5..p19; malformed or inconsistent
+        # args are also rejected (fail closed).
+        if nd.kernel == "convSplitHW":
+            cg, cgerr = conv_geometry.parse_conv_split_node_args(nd.args)
+            if cgerr is not None:
+                report.hard(
+                    "E_CONV_GEOMETRY",
+                    "node %s: cannot safely reconstruct convSplitHW geometry: "
+                    "%s (refusing unvalidated stock conv node)"
+                    % (nd.id, cgerr),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("conv_geom_parse", nd.id))
+            else:
+                assert cg is not None
+                safe, reason, suggestion = conv_geometry.check_convsplit_geometry(
+                    cg["dtype"], cg["H"], cg["W"], cg["C"], cg["OC"],
+                    cg["KH"], cg["KW"], pad=cg["pad"], stride=cg["stride"],
+                    dilation=cg.get("dilation", 1),
+                    group=cg.get("group", 1))
+                if not safe:
+                    msg = (
+                        "node %s: convSplitHW geometry safety guard: %s; "
+                        "shape H=%d W=%d C=%d OC=%d K=%dx%d pad=%d stride=%d "
+                        "-> OH=%d OW=%d Hp=%d Wp=%d smem p5+p6+p7=%d (0x%x, "
+                        "limit 0x80000)"
+                        % (nd.id, reason, cg["H"], cg["W"], cg["C"], cg["OC"],
+                           cg["KH"], cg["KW"], cg["pad"], cg["stride"],
+                           cg["OH"], cg["OW"], cg["Hp"], cg["Wp"],
+                           cg["smem"], cg["smem"]))
+                    if suggestion:
+                        msg += "; suggestion: " + suggestion
+                    report.hard(
+                        "E_CONV_GEOMETRY", msg, line=nd.line,
+                        kernel=nd.kernel, key=("conv_geom", nd.id))
+
         resolved, failure = _resolve_elf_for_node(
-            nd.elf, nd.kernel, path, elf_root, report)
+            nd.elf, nd.kernel, path, elf_root, report, elf_aliases=elf_aliases)
         if failure == "not_found":
             msg = ("node %s: ELF %r for kernel %s not found (basename lookup; "
                    "'missing' ELFs in baseline plans are waived only for baseline "
@@ -2585,7 +5756,8 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
         # Validate each referenced ELF once per plan.
         if resolved not in seen_elfs:
             seen_elfs.add(resolved)
-            erep = validate_elf(resolved, strict=strict, waiver=waiver)
+            erep = validate_elf(resolved, strict=strict, waiver=waiver,
+                                template_policy=template_policy)
             _merge_elf_report(report, erep, resolved, seen_elfs, seen_elf_errs)
         kraw = _extract_kernel_raws(resolved)
         kr = kraw.get(nd.kernel)
@@ -2772,8 +5944,263 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                        MAX_WARPS_VREG, list(b)),
                     line=nd.line, kernel=nd.kernel, key=("quota_pu1", nd.kernel))
 
+        # ---- task-76: fixed task-74 vecpoint ELF plan contract -----------
+        # Bind to the exact reviewed ELF digest; a tampered/copied ELF with the
+        # same kernel names is rejected by validate_elf before this point.
+        if (nd.kernel in VECPOINT_KERNELS
+                and _cached_sha(resolved) == VECPOINT_ELF_SHA256):
+            _vecpoint_plan_node_check(nd, parsed, bufs, report)
+
     report.elapsed_s = time.time() - t0
     return report
+
+
+def _host_plan_nodes(path: str) -> Tuple[List[Dict[str, Any]],
+                                         List[Dict[str, Any]]]:
+    """Extract node dims for host constraints without full plan validation."""
+    nodes: List[Dict[str, Any]] = []
+    bad: List[Dict[str, Any]] = []
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError as exc:
+        bad.append({"line": 0, "code": "HOST_IO_ERROR",
+                    "message": "cannot read plan: %s" % exc})
+        return nodes, bad
+    for ln, rawline in enumerate(text.splitlines(), 1):
+        s = rawline.split("#", 1)[0].strip()
+        if not s:
+            continue
+        toks = s.split()
+        if toks[0] != "node":
+            continue
+        if len(toks) < 4:
+            bad.append({"line": ln, "code": "HOST_PLAN_PARSE",
+                        "message": "node line requires: node ID ELF KERNEL [ARGS...]"})
+            continue
+        nid, elf_tok, kern = toks[1], toks[2], toks[3]
+        defs: Dict[str, Any] = {}
+        args: List[str] = []
+        broken = False
+        for t in toks[4:]:
+            if t.startswith("arg="):
+                args.append(t[4:])
+                continue
+            if "=" not in t:
+                continue
+            k, v = t.split("=", 1)
+            if k in ("block", "dispatch", "grid"):
+                dims, _issues = _parse_dims_token(v)
+                if dims is None:
+                    bad.append({"line": ln, "code": "HOST_PLAN_PARSE",
+                                "message": "node %s: bad %s=%r" % (nid, k, v)})
+                    broken = True
+                    break
+                defs[k] = dims
+        if broken:
+            continue
+        nodes.append({"line": ln, "id": nid, "elf": elf_tok,
+                      "kernel": kern, "defs": defs, "args": args,
+                      "block": defs.get("block", DEFAULT_BLOCK),
+                      "dispatch": defs.get("dispatch", DEFAULT_DISPATCH),
+                      "grid": defs.get("grid", DEFAULT_GRID)})
+    return nodes, bad
+
+
+def host_constraints(path: str, *, kind: Optional[str] = None,
+                     elf_root: Optional[str] = None,
+                     elf_aliases: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Host-side launch/layout constraints independent of device policy waivers.
+
+    This is the hard-bounded companion to :func:`validate_elf` /
+    :func:`validate_plan`: it never touches a device and reports only
+    constraints with static loader/IB evidence (notes/xmnpu-loader.md,
+    notes/xmnpu-isa-ctrl-sync.md, notes/xmnpu-guard.md §8):
+
+    * ELF text running layout: each ``.k_text.*`` must start at a 128B-aligned
+      running offset (Load rc=8 otherwise), aligned size <= 0x800000 (IB blocks
+      field), non-empty kernel, and raw non-128 sizes are warnings;
+     * plan node dims: block dims must fit the 12-bit packed IB word10 field
+       (1..4095); dispatch/grid must be 1..0xffffffff; zero dims are errors;
+       block product not divisible by 32 (loader warps=prod>>5 truncates) or
+       <32 (warps=0, quota vacuous) are warnings; product > 32-bit wraps;
+     * gather*TmaSt launch envelope (task-71): block threads must be <= 2048,
+       block_y <= 64 and the K u32 argument slots <= 64, otherwise a hard
+       HOST_GATHER_THREADS violation (same rule as E_GATHER_THREADS in
+       ``validate_plan``);
+     * resolved ELF/text layout and loader register quota using the node's
+      block product: sreg/vreg*warps over general 8192/2048 is an error, and
+      over the PU1 thresholds 4096/1024 is a warning (device pu mode unknown);
+    * unresolved ELF/kernel references are left to ``validate_plan`` (not
+      host-constraint errors), so plans without artifacts still give useful
+      dim/layout results.
+
+    Returns a JSON-serializable dict::
+
+        {"tool": "xmnpu_host_constraints", "version": VERSION,
+         "path": path, "kind": "elf"|"plan", "ok": bool,
+         "violations": [{"line"/"kernel", "code", "message"}],
+         "warnings": [...], "text_layout": {...}, "nodes": [...]}
+
+    ``ok`` is True iff ``violations`` is empty.  No policy waivers apply.
+    """
+    if kind is None:
+        kind = _classify_file(path)
+    out: Dict[str, Any] = {
+        "tool": "xmnpu_host_constraints", "version": VERSION,
+        "path": path, "kind": kind, "ok": False,
+        "violations": [], "warnings": [],
+    }
+
+    def vio(code: str, message: str, **kw: Any) -> None:
+        d = {"severity": "ERROR", "code": code, "message": message}
+        d.update(kw)
+        out["violations"].append(d)
+
+    def warn(code: str, message: str, **kw: Any) -> None:
+        d = {"severity": "WARN", "code": code, "message": message}
+        d.update(kw)
+        out["warnings"].append(d)
+
+    if kind == "elf":
+        if not os.path.isfile(path):
+            vio("HOST_IO_ERROR", "ELF file not found: %s" % path)
+            return out
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read()
+        except OSError as exc:
+            vio("HOST_IO_ERROR", "cannot read ELF: %s" % exc)
+            return out
+        out["sha256"] = hashlib.sha256(data).hexdigest()
+        try:
+            raw = _parse_elf_raw(data, os.path.abspath(path))
+        except ElfError as exc:
+            vio(exc.code, "%s: %s" % (os.path.basename(path), exc.message))
+            return out
+        layout = _host_elf_layout(raw)
+        out["text_layout"] = {"total_text": layout["total_text"],
+                              "entries": layout["entries"]}
+        for e in layout["errors"]:
+            vio(e["code"], e["message"], kernel=e.get("kernel"))
+        for w in layout["warnings"]:
+            warn(w["code"], w["message"], kernel=w.get("kernel"))
+        out["ok"] = not out["violations"]
+        return out
+
+    # ---- plan ----------------------------------------------------------
+    nodes, bad = _host_plan_nodes(path)
+    for b in bad:
+        vio(b["code"], b["message"], line=b["line"])
+    out["nodes"] = []
+    host_elf_cache: Dict[str, Dict[str, Any]] = {}
+    for nd in nodes:
+        nid = nd["id"]
+        b = nd["block"]
+        info: Dict[str, Any] = {"id": nid, "line": nd["line"],
+                                "elf": nd["elf"], "kernel": nd["kernel"],
+                                "block": list(b), "dispatch": list(nd["dispatch"]),
+                                "grid": list(nd["grid"])}
+        for label, dims in (("block", b), ("dispatch", nd["dispatch"]),
+                            ("grid", nd["grid"])):
+            if any(d <= 0 for d in dims):
+                vio("HOST_DIM_ZERO",
+                    "node %s: %s=%s has a zero dimension"
+                    % (nid, label, list(dims)), line=nd["line"], node=nid)
+        if any(d > 0xFFF for d in b):
+            vio("HOST_BLOCK_DIM_RANGE",
+                "node %s: block=%s exceeds 12-bit packed thdblkDim field "
+                "(max 4095 per dim; IB word10 packing)"
+                % (nid, list(b)), line=nd["line"], node=nid)
+        full_prod = b[0] * b[1] * b[2]
+        prod = full_prod & 0xFFFFFFFF
+        warps = prod >> 5
+        info["warps"] = warps
+        if full_prod < 32:
+            warn("HOST_BLOCK_WARP_ZERO",
+                 "node %s: block product %d < 32 => loader warps=0 (quota "
+                 "check vacuous; spawn configuration unverified)"
+                 % (nid, full_prod), line=nd["line"], node=nid)
+        if full_prod & 31:
+            warn("HOST_BLOCK_WARP_TRUNC",
+                 "node %s: block product %d not a multiple of 32; loader "
+                 "warps=%d truncates the remainder"
+                 % (nid, full_prod, warps), line=nd["line"], node=nid)
+        if full_prod > 0xFFFFFFFF:
+            warn("HOST_BLOCK_PRODUCT_WRAP",
+                 "node %s: block product %d exceeds 32-bit; loader computes "
+                 "warps on the low 32 bits" % (nid, full_prod),
+                 line=nd["line"], node=nid)
+        if _is_gather_tma_kernel(nd["kernel"]):
+            reasons = _gather_tma_limit_reasons(
+                nd["kernel"], nd.get("args", []), b)
+            if reasons:
+                vio("HOST_GATHER_THREADS",
+                    "node %s: %s launch outside verified envelope: %s "
+                    "(safe: block={32,K,1} with K<=%d, <=%d threads; "
+                    "notes/xmnpu-mvs-probe.md §2.1, notes/xmnpu-guard.md §9.25)"
+                    % (nid, nd["kernel"], "; ".join(reasons),
+                       GATHER_TMA_MAX_K, GATHER_TMA_MAX_BLOCK_THREADS),
+                    line=nd["line"], node=nid)
+
+        # Resolve ELF (best effort) for quota + text-layout checks.
+        dummy = Report(path, "plan", False)
+        rp, failure = _resolve_elf_for_node(
+            nd["elf"], nd["kernel"], path, elf_root, dummy,
+            elf_aliases=elf_aliases)
+        if rp is None:
+            info["elf_resolved"] = False
+        else:
+            info["elf_resolved"] = True
+            info["elf_path"] = rp
+            if rp not in host_elf_cache:
+                try:
+                    with open(rp, "rb") as fh:
+                        edata = fh.read()
+                    eraw = _parse_elf_raw(edata, os.path.abspath(rp))
+                    elayout = _host_elf_layout(eraw)
+                    ekraw = _extract_kernel_raws(rp)
+                except (OSError, ElfError) as exc:
+                    elayout = {"errors": [{"code": "HOST_ELF_PARSE",
+                                           "message": str(exc), "kernel": None}],
+                               "warnings": [], "entries": [], "total_text": 0}
+                    ekraw = {}
+                host_elf_cache[rp] = {"layout": elayout, "raws": ekraw}
+            hc = host_elf_cache[rp]
+            for e in hc["layout"]["errors"]:
+                vio(e["code"], "node %s: %s" % (nid, e["message"]),
+                    line=nd["line"], node=nid, kernel=e.get("kernel"))
+            for w in hc["layout"]["warnings"]:
+                warn(w["code"], "node %s: %s" % (nid, w["message"]),
+                     line=nd["line"], node=nid, kernel=w.get("kernel"))
+            kr = hc["raws"].get(nd["kernel"])
+            if kr and kr.get("abi") is not None and len(kr["abi"]) >= 12:
+                w0 = struct.unpack_from("<I", kr["abi"], 0)[0]
+                sreg = w0 & 0xFF
+                vreg = (w0 >> 8) & 0x1FF
+                info.update({"sreg": sreg, "vreg": vreg,
+                             "sreg_warps": sreg * warps,
+                             "vreg_warps": vreg * warps})
+                if (sreg * warps > MAX_WARPS_SREG
+                        or vreg * warps > MAX_WARPS_VREG):
+                    vio("HOST_QUOTA_EXCEEDED",
+                        "node %s: sreg=%d*warps=%d / vreg=%d*warps=%d exceeds "
+                        "loader quota %d/%d unconditionally (block=%s)"
+                        % (nid, sreg, sreg * warps, vreg, vreg * warps,
+                           MAX_WARPS_SREG, MAX_WARPS_VREG, list(b)),
+                        line=nd["line"], node=nid)
+                elif (sreg * warps > MAX_WARPS_PU1_SREG
+                      or vreg * warps > MAX_WARPS_PU1_VREG):
+                    warn("HOST_QUOTA_PU1",
+                         "node %s: sreg=%d*warps=%d / vreg=%d*warps=%d exceeds "
+                         "PU1 quota %d/%d but within general quota; depends on "
+                         "device pu mode (block=%s)"
+                         % (nid, sreg, sreg * warps, vreg, vreg * warps,
+                            MAX_WARPS_PU1_SREG, MAX_WARPS_PU1_VREG, list(b)),
+                         line=nd["line"], node=nid)
+        out["nodes"].append(info)
+    out["ok"] = not out["violations"]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -2836,37 +6263,120 @@ def _build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--elf-root", default=None,
                         help="directory used to resolve plan ELF basenames "
                              "(default: <repo>/artifacts)")
+        sp.add_argument("--template-policy", action="store_true",
+                        help="opt-in TileIR v1 pointwise structural contract "
+                             "(task-55): validate TileIR v1 ELFs structurally "
+                             "instead of relying on per-SHA enrollment; "
+                             "other ELFs keep existing policy")
 
     sp_elf = sub.add_parser("elf", help="validate .mida ELF file(s)")
     common(sp_elf, True)
     sp_plan = sub.add_parser("plan", help="validate plan/xkg file(s)")
     common(sp_plan, True)
+    sp_tpl = sub.add_parser(
+        "template", help="validate ELF(s) against a safe codegen template "
+                         "contract (task-51; stock copy/fill loop or TMA pointwise)")
+    common(sp_tpl, True)
+    sp_tpl.add_argument("--contract", default=None,
+                        choices=sorted(TEMPLATE_CONTRACTS),
+                        help="template contract (default: lookup exact ELF sha256 "
+                             "in TEMPLATE_ELF_CONTRACTS)")
+    sp_tpl.add_argument("--kernel", default=None,
+                        help="validate only this kernel name")
     sp_scan = sub.add_parser("scan", help="scan files/dirs (default artifacts/)")
     common(sp_scan, False)
+    sp_host = sub.add_parser(
+        "host", help="host-side constraints only (ELF text running layout, "
+                     "plan block/dispatch/grid dims, loader warp quota); "
+                     "no policy waivers")
+    sp_host.add_argument("paths", nargs="+", help="ELF / plan file(s)")
+    sp_host.add_argument("--kind", choices=("elf", "plan"), default=None,
+                         help="override file kind detection")
+    sp_host.add_argument("--elf-root", default=None,
+                         help="directory used to resolve plan ELF basenames "
+                              "(default: <repo>/artifacts)")
+    sp_host.add_argument("--json", action="store_true", help="emit JSON")
+    sp_host.add_argument("--summary", action="store_true",
+                         help="one summary line per target (omit details)")
     return p
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
+    if args.cmd == "host":
+        targets: List[Tuple[str, Optional[str]]] = []
+        for pth in args.paths:
+            if os.path.isdir(pth) and args.kind is None:
+                targets.extend(_collect_scan_files([pth]))
+            else:
+                targets.append((pth, args.kind))
+        results = [host_constraints(pth, kind=kind,
+                                    elf_root=args.elf_root,
+                                    elf_aliases=KNOWN_ELF_ALIASES)
+                   for pth, kind in targets]
+        ok = all(bool(r["ok"]) for r in results)
+        if args.json:
+            print(json.dumps({
+                "tool": "xmnpu_guard", "version": VERSION, "cmd": "host",
+                "ok": ok, "n_targets": len(results),
+                "n_violations": sum(len(r["violations"]) for r in results),
+                "n_warnings": sum(len(r["warnings"]) for r in results),
+                "results": results}, indent=2, ensure_ascii=False))
+        else:
+            for r in results:
+                print("HOST %s [%s]: %s (%d violation(s), %d warning(s))" % (
+                    r["path"], r["kind"], "PASS" if r["ok"] else "FAIL",
+                    len(r["violations"]), len(r["warnings"])))
+                if not args.summary:
+                    for v in r["violations"]:
+                        print("  ERROR [%s]%s %s" % (
+                            v["code"],
+                            " (line %d)" % v["line"] if "line" in v else "",
+                            v["message"]))
+                    for w in r["warnings"]:
+                        print("  WARN  [%s]%s %s" % (
+                            w["code"],
+                            " (line %d)" % w["line"] if "line" in w else "",
+                            w["message"]))
+            if len(results) > 1:
+                print("HOST TOTAL: %d targets, %d violation(s), %d warning(s) -> %s" % (
+                    len(results),
+                    sum(len(r["violations"]) for r in results),
+                    sum(len(r["warnings"]) for r in results),
+                    "PASS" if ok else "FAIL"))
+        return 0 if ok else 1
     strict = not args.lax
     waiver = not args.no_waiver
     reports: List[Report] = []
-    if args.cmd in ("elf", "plan"):
+    if args.cmd in ("elf", "plan", "template"):
         kind = args.cmd
         for pth in args.paths:
             if kind == "elf":
-                reports.append(validate_elf(pth, strict=strict, waiver=waiver))
-            else:
+                reports.append(validate_elf(
+                    pth, strict=strict, waiver=waiver,
+                    template_policy=getattr(args, "template_policy", False)))
+            elif kind == "plan":
                 reports.append(validate_plan(pth, strict=strict, waiver=waiver,
-                                             elf_root=args.elf_root))
+                                             elf_root=args.elf_root,
+                                             template_policy=getattr(
+                                                 args, "template_policy", False)))
+            else:
+                reports.append(validate_template_elf(
+                    pth, contract=getattr(args, "contract", None),
+                    kernel=getattr(args, "kernel", None),
+                    strict=strict, waiver=waiver))
     else:
         files = _collect_scan_files(args.paths)
         for pth, kind in files:
             if kind == "elf":
-                reports.append(validate_elf(pth, strict=strict, waiver=waiver))
+                reports.append(validate_elf(
+                    pth, strict=strict, waiver=waiver,
+                    template_policy=getattr(args, "template_policy", False)))
             else:
                 reports.append(validate_plan(pth, strict=strict, waiver=waiver,
-                                             elf_root=args.elf_root))
+                                             elf_root=args.elf_root,
+                                             template_policy=getattr(
+                                                 args, "template_policy", False)))
     ok = all(r.ok for r in reports)
     if args.json:
         obj = {
