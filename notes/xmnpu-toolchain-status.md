@@ -353,3 +353,25 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 
 ### 16.4 任务终态
 - tree-ac58dd6671a9e29b（玄戒 O3 通用内核编译器逆向）：`kc-fsr402-port`、`kc-conv-general`、`kc-gather` 及各子任务（kc-isa/loader/elf/asm/tiler/isa2/cvt/tile/multiblock/kgraph/mix/onnx/conv/convraw/convraw2/dwconv/fp8/fsr402-p0/p36/ct2d/body/exact-e2e/exact-ct2d/full/fast/scale/review/e2e-demo/e2e-fast/qa/960-540/fp8-device/fsr410/fsr411 等）均 **done**；本文件和 SDK 为终稿。
+
+---
+
+## 17. P0 完成与 P1 启动（2026-12-21）
+
+设备安全约束已固化进 `AGENTS.md`：**BL 锁定、仅 KernelSU 软件 root、重启后 root 消失、禁止修改任何系统分区、禁止未验证内核/图导致崩溃重启、真机操作持 `.devlock` 串行并带 timeout**；写操作仅 `/data/local/tmp/fsr4_npu` 与 `/tmp`。
+
+### 17.1 P0 成果（全部本地通过，已提交）
+- 规格/模型库：`notes/xmnpu-v1-spec.md`、`models/`（18 模型 prepare、ORT golden、`tools/xmnpu_model_lib.py` 7/7）；3 个模型按预期限制（mobilenetv2_int8 QLinearAdd、shufflenetv2_int8 u8 MaxPool、tinyyolov3 控制流）。
+- Graph IR v2 / importer v2：`tools/xmnpu_ir.py`、`tools/xmnpu_onnx_importer.py`（71 ops，29/29 测试；15/18 真实模型可导入，3 个结构化诊断 `E_*`）；`to_legacy_ir` 目前仅 15 个 P0 可降级算子。
+- CLI：`tools/xmnpu_compile.py`（17/17）：`compile_model()` / `--onnx`，输出 IR v2/plan/compile_report；P0 限制：仅 f16 权重/输入与旧 conv 约束，f32 模型需 P1 lowering（f32→f16 + 通用 Conv/结构算子）。
+- 静态守卫：`tools/xmnpu_guard.py`（39/39；`scan` 328 targets 0 ERROR；豁免按文件 SHA-256 精确匹配；hard 错误永不豁免）；缺口表 `notes/xmnpu-isa-gaps.md`（16 项）。
+- 回归：`artifacts/xmnpu/qa/run_local_tests.py` 本地 26/26。
+
+### 17.2 P1 任务分派（M1 目标：mnist / super_resolution / mobilenetv2 / squeezenet11 / resnet18_v2）
+- `p1-frontend`（kc-ir，task-38）：`tools/xmnpu_lowering.py` 通用 lowering（IR v2→xkg、f32→f16、结构消除、NCHW/NHWC 布局跟踪、广播逐点/Clip/LeakyRelu、Gemm/MatMul/Conv/GAP 融合接入）。
+- `p1-conv`（kc-conv，task-40）：`tools/xmnpu_convgen.py` 通用 f16 Conv 辅助（C/OC pad、group/depthwise 零权重展开、p5+p6<0x80000 行块切分 + halo、MatMul/Gemm→conv、GAP+分类头全窗 conv、权重 hex）。
+- `p1-layout`（kc-elem，task-41）：NHWC 通道 pad/slice、Concat/Split、Transpose、zero Pad 原语（graph compiler 节点 + interpret + 测试）。
+- `p1-elem`（kc-asm，task-39）：f16 池化内核（MaxPool 2x2s2/pad0、MaxPool 3x3s2/pad1、AvgPool/GAP）与图编译器池化节点，本地仿真后真机最小验证。
+- `p1-smoke`（kc-model，task-42）：`tools/xmnpu_e2e_model.py` M1 端到端框架（golden 比较 f16 容差、guard、持锁真机）+ 5 模型验收。
+- `p1-guard`（kc-guard，task-43）：`tools/xmnpu_preflight.py` 设备前严格校验（plan+ELF）与流程集成。
+- P1 设备纪律：先本地 `interpret/--local-only` 与 guard 0 ERROR，再真机持 `.devlock`、`timeout`、最小规模；任何异常先停并离线分析。
