@@ -1,0 +1,138 @@
+{
+  "schema": "xmnpu-p3-bench-io-v1",
+  "task": "task-96",
+  "generated": "2026-12-22T16:08:21+0800",
+  "status": "offline measurements + previously device-verified FSR4 baselines; IO/batch optimizations not yet device A/B",
+  "fsr4_device_baselines": {
+    "960x544": {
+      "status": "pass",
+      "date": "2026-12-22",
+      "plan_sha_unpacked": "7918597084612c9183006a28e1561826a34ed21124dd582a75c0482970da1b29",
+      "plan_bytes_unpacked": 22010377,
+      "plan_sha_packed": "1952a35bec95834b67c5e926e50bc2d2d923226018c3c3b895a5a0eb6a5fe3df",
+      "plan_bytes_packed": 22262534,
+      "segments": 12,
+      "instantiate_ms": 8501.9,
+      "launch_ms": 2371.1,
+      "device_s": 88.9,
+      "outputs_mismatch": 0,
+      "outputs_total": 14,
+      "report": "artifacts/xmnpu/fsr402_full/results.json['960x544']"
+    },
+    "1920x1080": {
+      "status": "pass",
+      "date": "2026-12-22",
+      "plan_sha_unpacked": "d446249a0f81e809f08cd78baaedee05b78c76c353c0f96a99eb7d4aa9ba8a1b",
+      "plan_bytes_unpacked": 117161980,
+      "plan_sha_packed": "c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc",
+      "plan_bytes_packed": 118404990,
+      "segments": 62,
+      "instantiate_ms": 25082.5,
+      "launch_ms": 10991.1,
+      "device_s": 167.9,
+      "outputs_mismatch": 0,
+      "outputs_total": 14,
+      "report": "models/reports/p3_fsr4_1080p_device_3.json",
+      "evidence_dir": "models/reports/evidence/p3_fsr4_1080p_20261222_141654/"
+    }
+  },
+  "io_dedup": {
+    "1920x1080": {
+      "in_files": 63110,
+      "in_total_bytes": 1722677712,
+      "unique_files": 446,
+      "unique_bytes": 72749544,
+      "duplicate_files": 62664,
+      "duplicate_bytes": 1649928168,
+      "dedup_ratio_files": 141.5,
+      "dedup_ratio_bytes": 23.68,
+      "build_s": 5.73,
+      "compile_s": 4.76,
+      "arena_s": 17.19,
+      "dedup_sha_s": 5.93,
+      "plan_bytes_arena": 117161980
+    },
+    "960x544": {
+      "in_files": 12871,
+      "in_total_bytes": 420908832,
+      "unique_files": 412,
+      "unique_bytes": 59543872,
+      "duplicate_files": 12459,
+      "duplicate_bytes": 361364960,
+      "dedup_ratio_files": 31.24,
+      "dedup_ratio_bytes": 7.07,
+      "build_s": 1.35,
+      "compile_s": 1.12,
+      "arena_s": 1.28,
+      "dedup_sha_s": 1.41,
+      "plan_bytes_arena": 22010377
+    }
+  },
+  "pack_in": {
+    "1920x1080": {
+      "in_bufs_before": 63110,
+      "pools": 55,
+      "pool_bytes": 1841414144,
+      "plan_bytes_unpacked": 117161980,
+      "plan_bytes_packed": 118404990,
+      "stage_only_hex_files": 55,
+      "stage_only_in_list_entries": 55,
+      "pool_bytes_verified": true,
+      "device_access": false
+    },
+    "960x544": {
+      "in_bufs_before": 12871,
+      "pools": 14,
+      "pool_bytes": 442671104,
+      "plan_bytes_unpacked": 22010377,
+      "plan_bytes_packed": 22262534
+    },
+    "64x40_smoke": {
+      "packed_bufs": 855,
+      "in_bufs": 855,
+      "pools": 1,
+      "top_bufs_before": 871,
+      "top_bufs_after": 17,
+      "subbufs_before": 2640,
+      "subbufs_after": 3495,
+      "plan_bytes_before": 1304957,
+      "plan_bytes_after": 1320350
+    }
+  },
+  "io_flags": {
+    "--pool-in-files": {
+      "status": "offline stage-only verified; device A/B pending"
+    },
+    "--io-cache": {
+      "status": "offline helpers tested; device A/B pending",
+      "cache_dir": "/data/local/tmp/fsr4_npu/io_cache"
+    },
+    "--pull-tar": {
+      "status": "offline helpers tested; device A/B pending"
+    },
+    "--batch": {
+      "status": "runner built (aarch64 179896B); device smoke/A-B pending"
+    }
+  },
+  "tests": {
+    "qa": "26/26 (41.1s)",
+    "guard": "157/157",
+    "preflight": "47/47",
+    "compile": "28/28",
+    "passes": "24/24",
+    "memplan": "36/36 (42.29s)",
+    "p3_compare": "16/16 (43.85s)",
+    "p3_compat": "5/5",
+    "ir": "34/34",
+    "lowering": "99/99",
+    "autosplit": "16/16",
+    "conv_guard": "11/11",
+    "fsr402_chunks": "5/5 (--full 6/6)"
+  },
+  "notes": [
+    "All IO/batch optimizations are opt-in; default commands/plan sha/outputs unchanged",
+    "io-cache dedup: 1080p 63110 files/1.72GB -> 446 unique/72.7MB (141.5x files, 23.68x bytes); 960x544 12871/420.9MB -> 412/59.5MB (31.24x/7.07x)",
+    "device A/B plan: 960x544 and 1080p legacy vs --pool-in-files --io-cache --pull-tar, new report files p3_fsr4_*_bench*.json, serial with kc-asm/kc-conv2, lead approval required",
+    "see notes/xmnpu-p3-bench.md and notes/xmnpu-p3-memory.md for design/limits/repro"
+  ]
+}

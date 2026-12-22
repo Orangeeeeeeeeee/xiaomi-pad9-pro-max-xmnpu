@@ -746,7 +746,15 @@ def test_repo_models_artifacts():
                 check(os.path.exists(rp), rp)
                 rep = json.load(open(rp, encoding="utf-8"))
                 check(rep["oracle"]["self_check"]["bitwise_exact"] is True, mid)
-                check(rep["seed"] == 0 and rep["oracle"]["provider"] == "CPUExecutionProvider", mid)
+                if mid in ("mobilenetv2_int8", "shufflenetv2_int8"):
+                    check(rep["oracle"]["provider"] == "ReferenceEvaluator", mid)
+                    check(rep["oracle"]["self_check"]["max_abs"] == 0.0, mid)
+                    check(rep.get("golden_source") == ML.REFERENCE_GOLDEN_SOURCE, mid)
+                    check(rep["oracle"]["golden"]["golden_source"] == ML.REFERENCE_GOLDEN_SOURCE, mid)
+                    diff = rep.get("legacy_ort_diff") or {}
+                    check(diff.get("outputs") and diff.get("total_diff_count", 0) > 0, mid)
+                else:
+                    check(rep["seed"] == 0 and rep["oracle"]["provider"] == "CPUExecutionProvider", mid)
     # 真实已下载模型 oracle 可直接运行（不经 temp copy）
     real_mnist = os.path.join(ROOT, "models", "onnx", "mnist.onnx")
     if os.path.exists(real_mnist):
@@ -765,6 +773,68 @@ def test_repo_models_artifacts():
             check(orc["self_check"]["bitwise_exact"] and outs["Plus214_Output_0"].shape == (1, 10))
         finally:
             shutil.rmtree(tmpd, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- tests: quant reference golden
+@test
+def test_quant_reference_golden():
+    """int8 模型 golden 改用 ReferenceEvaluator/规范口径；保留旧 ORT golden 并记录差异。"""
+    check(ML.uses_reference_golden({"op_counts": {"QLinearConv": 1}}) is True)
+    check(ML.uses_reference_golden({"op_counts": {"QuantizeLinear": 1}}) is True)
+    check(ML.uses_reference_golden({"op_counts": {"Conv": 2}}) is False)
+    cases = {
+        "mobilenetv2_int8": {"diff": 915, "max_abs": 2.2420241832733154},
+        "shufflenetv2_int8": {"diff": 774, "max_abs": 1.2068002223968506},
+    }
+    doc_path = os.path.join(ROOT, "models", "models.json")
+    doc = json.load(open(doc_path, encoding="utf-8")) if os.path.exists(doc_path) else {}
+    for mid, exp in cases.items():
+        ps = ML.golden_paths_for_model(mid)
+        check(ps["reference"].endswith(mid + ".ref.npz") and ps["alias"].endswith(mid + ".npz")
+              and ps["legacy_ort"].endswith(mid + ".ort.npz"), ps)
+        for p in ps.values():
+            check(os.path.exists(p), p)
+        g_ref = ML.load_golden_npz(ps["reference"])
+        g_alias = ML.load_golden_npz(ps["alias"])
+        g_ort = ML.load_golden_npz(ps["legacy_ort"])
+        check(np.array_equal(g_ref["outputs"]["output"], g_alias["outputs"]["output"]), mid)
+        check(g_ref["meta"].get("golden_source") == ML.REFERENCE_GOLDEN_SOURCE, mid)
+        check(g_ref["meta"].get("provider") == "ReferenceEvaluator", mid)
+        check(g_ref["meta"].get("reference_backend") == ML.REFERENCE_BACKEND, mid)
+        check(g_ref["meta"].get("onnx_version") == onnx.__version__, mid)
+        # 旧 ORT golden 保真（原 CPUExecutionProvider 产物）
+        check(g_ort["meta"].get("provider") == "CPUExecutionProvider", mid)
+        check(g_ort["meta"].get("golden_source") is None, mid)
+        # 保存的解释器 golden 与当前 ReferenceEvaluator 重跑逐位一致
+        orc = ML.run_reference_oracle(ML.prepared_path_for(mid) if hasattr(ML, "prepared_path_for")
+                                      else os.path.join(ROOT, "models", "prepared", mid + ".onnx"),
+                                      g_ref["inputs"], repeat=1)
+        outs = orc.pop("_outputs")
+        check(orc["self_check"]["bitwise_exact"] and orc["self_check"]["max_abs"] == 0.0, mid)
+        check(outs["output"].tobytes() == g_ref["outputs"]["output"].tobytes(), mid)
+        check(orc["golden_source"] == ML.REFERENCE_GOLDEN_SOURCE, mid)
+        # 报告、models.json 与 legacy diff 字段
+        rep = json.load(open(os.path.join(ROOT, "models", "reports", mid + ".json"), encoding="utf-8"))
+        check(rep["status"] == "ok" and rep["oracle"]["provider"] == "ReferenceEvaluator", mid)
+        check(rep["golden_source"] == ML.REFERENCE_GOLDEN_SOURCE, mid)
+        diff = rep["legacy_ort_diff"]
+        out_diff = diff["outputs"]["output"]
+        check(out_diff["diff_count"] == exp["diff"], (mid, out_diff["diff_count"]))
+        check(abs(out_diff["max_abs"] - exp["max_abs"]) < 1e-6, (mid, out_diff["max_abs"]))
+        check(out_diff["n_elements"] == 1000 and out_diff["equal"] is False, mid)
+        old_hist = os.path.join(ROOT, "models", "reports", mid + "_ort_oracle_history.json")
+        check(os.path.exists(old_hist), old_hist)
+        e = (doc.get("models") or {}).get(mid, {})
+        if e:
+            check(e.get("golden_source") == ML.REFERENCE_GOLDEN_SOURCE, mid)
+            check(e["golden"]["path"].endswith(mid + ".ref.npz"), e["golden"])
+            check(e["golden"].get("legacy_ort", "").endswith(mid + ".ort.npz"), e["golden"])
+            check((e.get("oracle") or {}).get("provider") == "ReferenceEvaluator", mid)
+        rows = {r["id"]: r for r in ML.verify_golden(only=[mid], seed=0)}
+        r = rows[mid]
+        check(r["status"] == "ok" and r["pass"] and r["max_abs"] == 0.0 and r["max_ulp"] == 0.0, r)
+        check(r.get("golden_source") == ML.REFERENCE_GOLDEN_SOURCE, r)
+        check(r["golden_path"].endswith(mid + ".ref.npz"), r)
 
 
 # ---------------------------------------------------------------- runner

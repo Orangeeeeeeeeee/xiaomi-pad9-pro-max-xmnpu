@@ -380,15 +380,20 @@ def test_ir_topo_sort_deterministic() -> None:
 
 @case
 def test_op_registry_and_coverage() -> None:
-    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 71
+    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 75
     assert set(IR.REQUIRED_OPS) <= set(IR.IR_OPS)
     assert set(IR.REQUIRED_OPS) <= set(IM.IMPLEMENTED_OPS)
     assert set(IM.IMPLEMENTED_OPS) == set(IR.IR_OPS)
-    assert len(IM.IMPLEMENTED_OPS) == 71
+    assert len(IM.IMPLEMENTED_OPS) == 75
     assert sorted(IM.IMPLEMENTED_OPS) == IM.implemented_ops()
     for op in IR.P0_LOWERABLE_OPS:
         assert IR.op_is_lowerable(op) is True and IR.IR_OPS[op]["lowerable"] is True
     assert IR.op_is_lowerable("Softmax") is False and IR.op_is_lowerable("NotAnOp") is False
+    # int8 quantization ops and the IR-internal fused op are registered but not
+    # part of the P0 lowerable set (lowering owns them).
+    for op in ("QLinearMatMul", "QLinearAdd", "QLinearGlobalAveragePool", "FusedPointwise"):
+        assert op in IR.IR_OPS and IR.op_is_lowerable(op) is False
+        assert op not in IR.P0_LOWERABLE_OPS
     assert len(IR.P0_LOWERABLE_OPS) == 15
     for op in ("Conv", "QLinearConv", "Add", "Relu", "Slice", "Gather", "QuantizeLinear",
                "DequantizeLinear", "Upsample", "Resize", "Dropout"):
@@ -1157,7 +1162,7 @@ def test_shape_table_pooling_norm_depth() -> None:
         "E_ATTR_VALUE", contains="Indices")
     expect_error(lambda: IM.import_onnx(model_bytes(mk_model(
         [helper.make_node("MaxPool", ["x"], ["y"], kernel_shape=[2, 2])],
-        [vi("x", "u8", [1, 2, 4, 4])], [vi("y", "u8", [1, 2, 2, 2])]))),
+        [vi("x", "i32", [1, 2, 4, 4])], [vi("y", "i32", [1, 2, 2, 2])]))),
         "E_DTYPE", contains="MaxPool")
     expect_error(lambda: IM.import_onnx(model_bytes(mk_model(
         [helper.make_node("AveragePool", ["x"], ["y"], kernel_shape=[2, 2], dilations=[1, 1])],
@@ -1804,12 +1809,50 @@ def test_import_diagnostics_control_flow_and_opsets() -> None:
         [helper.make_node("FooBar", ["x"], ["y"], name="fb")], [vi("x", "f32", [2])],
         [vi("y", "f32", [2])]))), "E_UNSUPPORTED_OP", contains="FooBar")
     assert e.node == "fb"
-    # custom domain op (e.g. com.microsoft QLinearAdd in mobilenetv2_int8)
-    m = mk_model([helper.make_node("QLinearAdd", ["x"], ["y"], domain="com.microsoft", name="qa")],
-                 [vi("x", "u8", [2])], [vi("y", "u8", [2])])
-    m.opset_import.extend([helper.make_opsetid("com.microsoft", 1)])
-    e = expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_UNSUPPORTED_OP", contains="domain")
-    assert "com.microsoft" in str(e)
+    # IR-internal fused op must never be imported from ONNX
+    m = mk_model([helper.make_node("FusedPointwise", ["x"], ["y"], name="fp")],
+                 [vi("x", "f32", [2])], [vi("y", "f32", [2])])
+    e = expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_UNSUPPORTED_OP", contains="IR-internal")
+    # com.microsoft-domain ops: require the custom opset_import to be declared
+    def _qladd_model(ms_ver: Optional[int]) -> Any:
+        mm = mk_model(
+            [helper.make_node("QLinearAdd",
+                              ["x", "xs", "xz", "b", "bs", "bz", "cs", "cz"],
+                              ["y"], domain="com.microsoft", name="qa")],
+            [vi("x", "u8", [2, 3])], [vi("y", "u8", [2, 3])],
+            [init("xs", np.array([0.5], dtype=np.float32)),
+             init("xz", np.array([128], dtype=np.uint8)),
+             init("b", np.array([1, 2, 3], dtype=np.uint8)),
+             init("bs", np.array([0.25], dtype=np.float32)),
+             init("bz", np.array([128], dtype=np.uint8)),
+             init("cs", np.array([1.0], dtype=np.float32)),
+             init("cz", np.array([128], dtype=np.uint8))], opset=13)
+        if ms_ver is not None:
+            mm.opset_import.extend([helper.make_opsetid("com.microsoft", ms_ver)])
+        return mm
+    expect_error(lambda: IM.import_onnx(model_bytes(_qladd_model(None))),
+                 "E_UNSUPPORTED_OPSET", contains="com.microsoft")
+    g_qa = IM.import_onnx(model_bytes(_qladd_model(1)))
+    assert g_qa.verify() == [] and g_qa.nodes[0].domain == "com.microsoft"
+    assert g_qa.nodes[0].op == "QLinearAdd" and g_qa.nodes[0].outputs == ["y"]
+    assert g_qa.value("y").dtype == "u8"
+    # whitelist: other ops in com.microsoft (even with the declared opset) are rejected
+    m_ms = mk_model([helper.make_node("QLinearSigmoid", ["x"], ["y"],
+                                      domain="com.microsoft", name="qs")],
+                    [vi("x", "u8", [2])], [vi("y", "u8", [2])], opset=13)
+    m_ms.opset_import.extend([helper.make_opsetid("com.microsoft", 1)])
+    expect_error(lambda: IM.import_onnx(model_bytes(m_ms)), "E_UNSUPPORTED_OP",
+                 contains="com.microsoft")
+    # QLinearAdd in the default domain is not a standard ONNX op
+    m_std = mk_model([helper.make_node("QLinearAdd", ["x"], ["y"], name="qa_std")],
+                     [vi("x", "u8", [2])], [vi("y", "u8", [2])], opset=13)
+    expect_error(lambda: IM.import_onnx(model_bytes(m_std)), "E_UNSUPPORTED_OP")
+    # unknown custom domain
+    m_foo = mk_model([helper.make_node("FooAdd", ["x"], ["y"], domain="com.example", name="fa")],
+                     [vi("x", "f32", [2])], [vi("y", "f32", [2])], opset=13)
+    m_foo.opset_import.extend([helper.make_opsetid("com.example", 1)])
+    expect_error(lambda: IM.import_onnx(model_bytes(m_foo)), "E_UNSUPPORTED_OP",
+                 contains="domain")
 
     # opset gates
     for opset in (12, 11, 7, 18, 19):
@@ -2065,11 +2108,399 @@ def test_import_metadata_json_determinism() -> None:
 
 
 # ===========================================================================
+# 9b. int8 quantization ops and the com.microsoft domain
+# ===========================================================================
+def _ms_model(nodes: Sequence[Any], inputs: Sequence[Any], outputs: Sequence[Any],
+              initializers: Sequence[Any] = (), opset: int = 13, ms_opset: int = 1) -> Any:
+    m = mk_model(nodes, inputs, outputs, initializers, opset=opset)
+    m.opset_import.extend([helper.make_opsetid("com.microsoft", ms_opset)])
+    return m
+
+
+def _ref_eval(model: Any, feeds: Optional[Dict[str, np.ndarray]] = None) -> List[np.ndarray]:
+    from onnx.reference import ReferenceEvaluator
+    return ReferenceEvaluator(model).run(None, feeds or {})
+
+
+def _set_init(model: Any, name: str, tensor: Any) -> None:
+    names = [t.name for t in model.graph.initializer]
+    idx = names.index(name)
+    del model.graph.initializer[idx]
+    model.graph.initializer.insert(idx, tensor)
+
+
+def _qlm_model(a: np.ndarray, b: np.ndarray, a_dt: str, b_dt: str, y_dt: str,
+               a_sc: Any, a_zp: Any, b_sc: Any, b_zp: Any,
+               y_sc: Any = 0.05, y_zp: Any = 128, out_shape: Any = None,
+               inputs: bool = False) -> Any:
+    npa = IR.numpy_dtype(a_dt)
+    npb = IR.numpy_dtype(b_dt)
+    npy = IR.numpy_dtype(y_dt)
+    inits = [
+        init("a_s", np.asarray(a_sc, dtype=np.float32)),
+        init("a_z", np.asarray(a_zp, dtype=npa)),
+        init("b_s", np.asarray(b_sc, dtype=np.float32)),
+        init("b_z", np.asarray(b_zp, dtype=npb)),
+        init("y_s", np.asarray(y_sc, dtype=np.float32)),
+        init("y_z", np.asarray(y_zp, dtype=npy)),
+    ]
+    graph_inputs: List[Any] = []
+    if inputs:
+        graph_inputs = [vi("A", a_dt, list(a.shape)), vi("B", b_dt, list(b.shape))]
+    else:
+        inits = [init("A", a.astype(npa)), init("B", b.astype(npb))] + inits
+    if out_shape is None:
+        batch = np.broadcast_shapes(a.shape[:-2] if a.ndim > 2 else (),
+                                    b.shape[:-2] if b.ndim > 2 else ())
+        dims = list(batch)
+        if a.ndim != 1:
+            dims.append(int(a.shape[-2]))
+        if b.ndim != 1:
+            dims.append(int(b.shape[-1]))
+        out_shape = tuple(dims) if dims else (1,)
+    node = helper.make_node("QLinearMatMul",
+                            ["A", "a_s", "a_z", "B", "b_s", "b_z", "y_s", "y_z"],
+                            ["Y"], name="qlm")
+    return mk_model([node], graph_inputs, [vi("Y", y_dt, list(out_shape))], inits, opset=13)
+
+
+@case
+def test_import_qlinear_matmul_semantics() -> None:
+    rng = np.random.default_rng(1101)
+    a_u8 = rng.integers(0, 256, size=(2, 3), dtype=np.uint8)
+    b_u8 = rng.integers(0, 256, size=(3, 4), dtype=np.uint8)
+
+    # scalar scales/zero-points: fold == ONNX ReferenceEvaluator
+    m = _qlm_model(a_u8, b_u8, "u8", "u8", "u8", 0.04, 128, 0.06, 127)
+    g = IM.import_onnx(model_bytes(m))
+    assert g.verify() == []
+    ref = _ref_eval(m)[0]
+    out = val_array(g, "Y")
+    assert out.dtype == np.uint8 and out.shape == (2, 4)
+    np.testing.assert_array_equal(out, ref)
+    # the folded node must be gone (single constant output)
+    assert g.nodes == []
+
+    # per-row a (M,1) and per-column b (1,N) quantization parameters
+    m2 = _qlm_model(a_u8, b_u8, "u8", "u8", "u8",
+                    np.array([[0.04], [0.07]], dtype=np.float32), np.array([[128], [120]], dtype=np.uint8),
+                    np.array([[0.05, 0.06, 0.04, 0.08]], dtype=np.float32),
+                    np.array([[127, 125, 130, 128]], dtype=np.uint8), y_sc=0.05, y_zp=128)
+    g2 = IM.import_onnx(model_bytes(m2))
+    assert g2.verify() == []
+    np.testing.assert_array_equal(val_array(g2, "Y"), _ref_eval(m2)[0])
+
+    # int8 signed path + 1-D vector inputs (A [K], B [K,N])
+    a_i8 = rng.integers(-128, 128, size=(3,), dtype=np.int8)
+    b_i8 = rng.integers(-128, 128, size=(3, 4), dtype=np.int8)
+    m3b = _qlm_model(a_i8, b_i8, "i8", "i8", "i8", 0.03, -5, 0.05, 7, y_sc=0.04, y_zp=-9,
+                     out_shape=None)
+    g3 = IM.import_onnx(model_bytes(m3b))
+    assert g3.verify() == []
+    assert g3.metadata["outputs"][0]["shape"] == [4]
+    np.testing.assert_array_equal(val_array(g3, "Y"), _ref_eval(m3b)[0])
+
+    # mismatch between a_scale and a_zero_point shapes
+    m_bad = _qlm_model(a_u8, b_u8, "u8", "u8", "u8",
+                       np.array([[0.04], [0.07]], dtype=np.float32), 128,
+                       np.array([[0.05, 0.06, 0.04, 0.08]], dtype=np.float32),
+                       np.array([[127, 125, 130, 128]], dtype=np.uint8))
+    expect_error(lambda: IM.import_onnx(model_bytes(m_bad)), "E_SHAPE_INFER", contains="a_scale shape")
+
+
+@case
+def test_import_qlinear_matmul_diagnostics() -> None:
+    a = np.arange(6, dtype=np.uint8).reshape(2, 3)
+    b = np.arange(12, dtype=np.uint8).reshape(3, 4)
+    # A not int8/uint8
+    node = helper.make_node("QLinearMatMul",
+                            ["A", "a_s", "a_z", "B", "b_s", "b_z", "y_s", "y_z"], ["Y"], name="qlm")
+    mm = mk_model([node], [vi("A", "f32", [2, 3])], [vi("Y", "u8", [2, 4])],
+                  [init("a_s", np.array(0.04, np.float32)), init("a_z", np.array(128, np.uint8)),
+                   init("B", b), init("b_s", np.array(0.06, np.float32)),
+                   init("b_z", np.array(127, np.uint8)), init("y_s", np.array(0.05, np.float32)),
+                   init("y_z", np.array(128, np.uint8))], opset=13)
+    expect_error(lambda: IM.import_onnx(model_bytes(mm)), "E_DTYPE", contains="A")
+    # scale must be float32
+    m = _qlm_model(a, b, "u8", "u8", "u8", 0.04, 128, 0.06, 127)
+    _set_init(m, "a_s", numpy_helper.from_array(np.array([0.04], dtype=np.float16), "a_s"))
+    expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_DTYPE", contains="a_scale")
+    # zero point dtype must match A/B dtype
+    m = _qlm_model(a, b, "u8", "u8", "u8", 0.04, 128, 0.06, 127)
+    _set_init(m, "a_z", numpy_helper.from_array(np.array([-1], dtype=np.int8), "a_z"))
+    expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_DTYPE", contains="a_zero_point")
+    # non-constant scale -> E_DYNAMIC_SHAPE
+    m = _qlm_model(a, b, "u8", "u8", "u8", 0.04, 128, 0.06, 127, inputs=True)
+    idx = [t.name for t in m.graph.initializer].index("a_s")
+    del m.graph.initializer[idx]
+    m.graph.input.append(vi("a_s_dyn", "f32", [1]))
+    m.graph.node[0].input[1] = "a_s_dyn"
+    expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_DYNAMIC_SHAPE", contains="a_scale")
+    # y_scale must be scalar or 1-element tensor
+    m = _qlm_model(a, b, "u8", "u8", "u8", 0.04, 128, 0.06, 127)
+    _set_init(m, "y_s", numpy_helper.from_array(np.array([[0.05, 0.05]], dtype=np.float32), "y_s"))
+    expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_SHAPE_INFER", contains="y_scale")
+    # inner dimension mismatch
+    m = _qlm_model(a, np.arange(8, dtype=np.uint8).reshape(2, 4), "u8", "u8", "u8",
+                   0.04, 128, 0.06, 127)
+    expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_SHAPE_INFER", contains="inner")
+    # declared output dtype/shape mismatch is caught by graph output validation
+    m = _qlm_model(a, b, "u8", "u8", "u8", 0.04, 128, 0.06, 127)
+    m.graph.output[0].type.tensor_type.elem_type = onnx.TensorProto.INT8
+    expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_DTYPE")
+    # non-positive scale
+    m = _qlm_model(a, b, "u8", "u8", "u8", 0.0, 128, 0.06, 127)
+    expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_ATTR_VALUE", contains="a_scale")
+
+
+@case
+def test_import_qlinear_add_semantics() -> None:
+    a = np.array([[1, 3, 200, 10], [255, 0, 128, 7]], dtype=np.uint8)
+    b = np.array([[10, 15, 100, 20]], dtype=np.uint8)  # broadcast over rows
+    inits = [
+        init("A", a), init("A_s", np.array(0.02, np.float32)),
+        init("A_z", np.array(128, np.uint8)),
+        init("B", b), init("B_s", np.array(0.02, np.float32)),
+        init("B_z", np.array(120, np.uint8)),
+        init("C_s", np.array(0.02, np.float32)),
+        init("C_z", np.array(128, np.uint8)),
+    ]
+    node = helper.make_node("QLinearAdd", ["A", "A_s", "A_z", "B", "B_s", "B_z", "C_s", "C_z"],
+                            ["Y"], domain="com.microsoft", name="qa")
+    m = _ms_model([node], [], [vi("Y", "u8", [2, 4])], inits)
+    g = IM.import_onnx(model_bytes(m))
+    assert g.verify() == [] and g.nodes == []
+    out = val_array(g, "Y")
+    ref = ort_run(m)["Y"]
+    np.testing.assert_array_equal(out, ref)
+    # expected values from the ORT 1.32 probe: rounding includes C_zero_point
+    np.testing.assert_array_equal(out, np.array([[0, 0, 180, 0], [145, 0, 108, 0]], dtype=np.uint8))
+
+    # tie rounding case (0.5 rounds to even) matches ORT
+    a2 = np.array([[1, 2, 3, 4]], dtype=np.uint8)
+    b2 = np.array([[0, 0, 0, 0]], dtype=np.uint8)
+    inits2 = [
+        init("A", a2), init("A_s", np.array(0.5, np.float32)),
+        init("A_z", np.array(0, np.uint8)),
+        init("B", b2), init("B_s", np.array(0.5, np.float32)),
+        init("B_z", np.array(0, np.uint8)),
+        init("C_s", np.array(1.0, np.float32)),
+        init("C_z", np.array(128, np.uint8)),
+    ]
+    # A_q = [0.5, 1, 1.5, 2], B_q = 0 -> rint([0.5, 1, 1.5, 2]) = [0, 1, 2, 2] (ties to even)
+    m2 = _ms_model([helper.make_node("QLinearAdd",
+                                     ["A", "A_s", "A_z", "B", "B_s", "B_z", "C_s", "C_z"],
+                                     ["Y"], domain="com.microsoft", name="qa2")],
+                   [], [vi("Y", "u8", [1, 4])], inits2)
+    g2 = IM.import_onnx(model_bytes(m2))
+    np.testing.assert_array_equal(val_array(g2, "Y"), ort_run(m2)["Y"])
+
+    # non-folded path keeps the node, domain, and broadcast shape
+    m3 = _ms_model([helper.make_node("QLinearAdd",
+                                     ["A", "A_s", "A_z", "B", "B_s", "B_z", "C_s", "C_z"],
+                                     ["Y"], domain="com.microsoft", name="qa3")],
+                   [vi("A", "u8", [2, 4])], [vi("Y", "u8", [2, 4])], inits)
+    g3 = IM.import_onnx(model_bytes(m3), fold_constants=False)
+    assert g3.verify() == [] and len(g3.nodes) == 1
+    assert g3.nodes[0].domain == "com.microsoft" and g3.nodes[0].op == "QLinearAdd"
+    assert g3.value("Y").shape == (2, 4) and g3.value("Y").dtype == "u8"
+
+
+@case
+def test_import_qlinear_add_and_gap_diagnostics() -> None:
+    a = np.zeros((2, 4), dtype=np.uint8)
+    b = np.zeros((1, 4), dtype=np.uint8)
+    base = [
+        init("A", a), init("A_s", np.array(0.02, np.float32)),
+        init("A_z", np.array(128, np.uint8)),
+        init("B", b), init("B_s", np.array(0.02, np.float32)),
+        init("B_z", np.array(128, np.uint8)),
+        init("C_s", np.array(0.02, np.float32)),
+        init("C_z", np.array(128, np.uint8)),
+    ]
+    names = ["A", "A_s", "A_z", "B", "B_s", "B_z", "C_s", "C_z"]
+
+    def ql_add(initializers: Any = None, out_shape: Any = (2, 4), out_dtype: str = "u8",
+               domain: str = "com.microsoft", extra: Any = None) -> Any:
+        node = helper.make_node("QLinearAdd", names, ["Y"], domain=domain, name="qa")
+        inits = base if initializers is None else initializers
+        outs = [vi("Y", out_dtype, list(out_shape))]
+        if extra:
+            inits = inits + extra
+        return _ms_model([node], [], outs, inits)
+
+    # incompatible broadcast shapes
+    bad_b = [init("B", np.zeros((3, 4), dtype=np.uint8))] + base[4:]
+    expect_error(lambda: IM.import_onnx(model_bytes(
+        ql_add(base[:3] + bad_b))), "E_SHAPE_INFER", contains="broadcast")
+    # scale must be float32 and > 0
+    inits = list(base)
+    inits[1] = init("A_s", np.array(0.02, np.float16))
+    expect_error(lambda: IM.import_onnx(model_bytes(ql_add(inits))), "E_DTYPE", contains="A_scale")
+    inits = list(base)
+    inits[6] = init("C_s", np.array(-1.0, np.float32))
+    expect_error(lambda: IM.import_onnx(model_bytes(ql_add(inits))), "E_ATTR_VALUE")
+    # zero point must be int8/uint8 and match the operand dtype
+    inits = list(base)
+    inits[2] = init("A_z", np.array(1, np.int8))
+    expect_error(lambda: IM.import_onnx(model_bytes(ql_add(inits))), "E_DTYPE", contains="A_zero_point")
+    inits = list(base)
+    inits[7] = init("C_z", np.array(128, np.float32))
+    expect_error(lambda: IM.import_onnx(model_bytes(ql_add(inits))), "E_DTYPE", contains="C_zero_point")
+    # non-constant C_scale
+    node = helper.make_node("QLinearAdd",
+                            ["A", "A_s", "A_z", "B", "B_s", "B_z", "C_s_dyn", "C_z"], ["Y"],
+                            domain="com.microsoft", name="qa")
+    m = _ms_model([node], [vi("C_s_dyn", "f32", [])], [vi("Y", "u8", [2, 4])],
+                  [t for t in base if t.name != "C_s"])
+    expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_DYNAMIC_SHAPE", contains="C_scale")
+
+    # ---- QLinearGlobalAveragePool ----
+    x = np.random.default_rng(11).integers(0, 256, size=(2, 3, 4, 4), dtype=np.uint8)
+    u8 = np.uint8
+    good_aux = [init("xs", np.array(0.02, np.float32)), init("xz", np.array(128, u8)),
+                init("ys", np.array(0.05, np.float32)), init("yz", np.array(100, u8))]
+
+    def qgap(x_arr: Any, cl: int = 0, x_dt: str = "u8", y_dt: str = "u8",
+             x_init: bool = False, aux: Any = None, out_shape: Any = None,
+             in_shape: Any = None) -> Any:
+        node = helper.make_node("QLinearGlobalAveragePool", ["X", "xs", "xz", "ys", "yz"],
+                                ["Y"], domain="com.microsoft", name="qg", channels_last=cl)
+        ins = [] if x_init else [vi("X", x_dt, list(in_shape if in_shape is not None else x_arr.shape))]
+        inits = ([init("X", x_arr)] if x_init else []) + (good_aux if aux is None else aux)
+        if out_shape is None:
+            if cl == 0:
+                sh = in_shape if in_shape is not None else x_arr.shape
+                out_shape = list(sh[:2]) + [1] * (len(sh) - 2)
+            else:
+                out_shape = [x_arr.shape[0], 1, 1, x_arr.shape[3]]
+        return _ms_model([node], ins, [vi("Y", y_dt, list(out_shape))], inits)
+
+    m_qg = qgap(x)
+    g0 = IM.import_onnx(model_bytes(m_qg), fold_constants=False)
+    assert g0.verify() == [] and g0.nodes[0].domain == "com.microsoft"
+    assert g0.nodes[0].attrs == {"channels_last": 0}
+    assert g0.value("Y").shape == (2, 3, 1, 1) and g0.value("Y").dtype == "u8"
+
+    m_fold = qgap(x, x_init=True)
+    g_fold = IM.import_onnx(model_bytes(m_fold))
+    assert g_fold.verify() == [] and g_fold.nodes == []
+    np.testing.assert_array_equal(val_array(g_fold, "Y"), ort_run(m_fold)["Y"])
+
+    # channels_last=1 (rank-4 NHWC)
+    x_nhwc = np.random.default_rng(13).integers(0, 256, size=(2, 4, 4, 3), dtype=np.uint8)
+    m_cl = qgap(x_nhwc, cl=1, x_init=True)
+    g_cl = IM.import_onnx(model_bytes(m_cl))
+    assert g_cl.verify() == []
+    np.testing.assert_array_equal(val_array(g_cl, "Y"), ort_run(m_cl)["Y"])
+
+    # diagnostics
+    x3 = np.zeros((1, 2, 3), dtype=np.uint8)
+    expect_error(lambda: IM.import_onnx(model_bytes(qgap(x3, cl=1, out_shape=[1, 1, 3]))),
+                 "E_UNSUPPORTED_OP",
+                 contains="channels_last")
+    aux_bad = [init("xs", np.array(0.02, np.float32)), init("xz", np.array(128, u8)),
+               init("ys", np.array(0.05, np.float32)),
+               init("yz", np.array([100, 101, 102], u8))]
+    expect_error(lambda: IM.import_onnx(model_bytes(qgap(x, aux=aux_bad))),
+                 "E_SHAPE_INFER", contains="y_zero_point")
+    aux_bad = [init("xs", np.array(0.02, np.float32)), init("xz", np.array(128, np.int32)),
+               init("ys", np.array(0.05, np.float32)), init("yz", np.array(100, u8))]
+    expect_error(lambda: IM.import_onnx(model_bytes(qgap(x, aux=aux_bad))),
+                 "E_DTYPE", contains="x_zero_point")
+    aux_bad = [init("xs", np.array(0.02, np.float32)), init("xz", np.array(128, u8)),
+               init("ys", np.array([0.05, 0.06, 0.07], np.float32)),
+               init("yz", np.array(100, u8))]
+    expect_error(lambda: IM.import_onnx(model_bytes(qgap(x, aux=aux_bad))),
+                 "E_SHAPE_INFER", contains="y_scale")
+    expect_error(lambda: IM.import_onnx(model_bytes(qgap(x.astype(np.float32), x_dt="f32"))),
+                 "E_DTYPE", contains="X")
+    # rank-2 and rank-6 inputs are rejected
+    x2 = np.zeros((3, 4), dtype=np.uint8)
+    expect_error(lambda: IM.import_onnx(model_bytes(qgap(x2, out_shape=[3, 4]))),
+                 "E_UNSUPPORTED_OP", contains="rank")
+    x6 = np.zeros((1, 2, 2, 2, 2, 2), dtype=np.uint8)
+    expect_error(lambda: IM.import_onnx(model_bytes(qgap(x6, out_shape=[1, 2, 1, 1, 1, 1]))),
+                 "E_UNSUPPORTED_OP", contains="rank")
+
+
+@case
+def test_import_maxpool_int8_and_ir_domain_verify() -> None:
+    # MaxPool preserves int8/uint8 dtype and folds constants value-wise
+    x = np.arange(16, dtype=np.uint8).reshape(1, 1, 4, 4)
+    node = helper.make_node("MaxPool", ["X"], ["Y"], kernel_shape=[2, 2], strides=[2, 2])
+    m = mk_model([node], [], [vi("Y", "u8", [1, 1, 2, 2])], [init("X", x)], opset=13)
+    g = IM.import_onnx(model_bytes(m))
+    assert g.verify() == []
+    assert g.value("Y").dtype == "u8" and g.value("Y").shape == (1, 1, 2, 2)
+    np.testing.assert_array_equal(val_array(g, "Y"),
+                                  np.array([[[[5, 7], [13, 15]]]], dtype=np.uint8))
+    # AveragePool is still float-only
+    node = helper.make_node("AveragePool", ["X"], ["Y"], kernel_shape=[2, 2])
+    m = mk_model([node], [vi("X", "u8", [1, 1, 4, 4])], [vi("Y", "u8", [1, 1, 3, 3])], opset=13)
+    expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_DTYPE", contains="AveragePool")
+
+    # IR-level domain validation: Node.domain + Graph.verify()
+    g = IR.Graph(name="domain_manual")
+    g.add_input("a", "u8", (2,))
+    for nm, dt, sh, val in (("a_s", "f32", (1,), np.array([0.5], np.float32)),
+                            ("a_z", "u8", (1,), np.array([128], np.uint8)),
+                            ("b", "u8", (2,), None), ("b_s", "f32", (1,), np.array([0.5], np.float32)),
+                            ("b_z", "u8", (1,), np.array([128], np.uint8)),
+                            ("c_s", "f32", (1,), np.array([1.0], np.float32)),
+                            ("c_z", "u8", (1,), np.array([128], np.uint8))):
+        if val is None:
+            g.add_input(nm, dt, sh)
+        else:
+            g.add_const(nm, dt, sh, val)
+    g.add_value("y", "u8", (2,))
+    nd = g.add_node("QLinearAdd", ["a", "a_s", "a_z", "b", "b_s", "b_z", "c_s", "c_z"],
+                    ["y"], name="qa", domain=IR.COM_MICROSOFT_DOMAIN)
+    g.add_output("y")
+    assert g.verify() == [] and nd.domain == IR.COM_MICROSOFT_DOMAIN
+    # QLinearAdd is only legal in the com.microsoft domain
+    nd.domain = ""
+    assert [d.code for d in g.verify()] == ["E_UNSUPPORTED_OP"]
+    nd.domain = "com.example"
+    assert [d.code for d in g.verify()] == ["E_UNSUPPORTED_OP"]
+    nd.domain = IR.COM_MICROSOFT_DOMAIN
+    assert g.verify() == []
+    # QLinearGlobalAveragePool allowed; other ops in com.microsoft are not
+    g2 = IR.Graph(name="domain_manual2")
+    g2.add_input("x", "u8", (2, 2, 2, 2))
+    for nm, dt, val in (("xs", "f32", np.array(0.5, np.float32)),
+                        ("xz", "u8", np.array(128, np.uint8)),
+                        ("ys", "f32", np.array(0.5, np.float32)),
+                        ("yz", "u8", np.array(128, np.uint8))):
+        g2.add_const(nm, dt, (), val)
+    g2.add_value("y", "u8", (2, 2, 1, 1))
+    g2.add_node("QLinearGlobalAveragePool", ["x", "xs", "xz", "ys", "yz"], ["y"],
+                name="qg", domain=IR.COM_MICROSOFT_DOMAIN)
+    g2.add_output("y")
+    assert g2.verify() == []
+    g2.nodes[0].op = "Relu"
+    assert [d.code for d in g2.verify()] == ["E_UNSUPPORTED_OP"]
+    # FusedPointwise is IR-internal and must not be lowered in P0
+    g3 = IR.Graph(name="fused")
+    g3.add_input("x", "f32", (2,))
+    g3.add_value("y", "f32", (2,))
+    g3.add_node("FusedPointwise", ["x"], ["y"])
+    g3.add_output("y")
+    assert g3.verify() == []
+    assert "FusedPointwise" in IR.IR_OPS and IR.op_is_lowerable("FusedPointwise") is False
+    expect_error(lambda: IM.import_onnx(model_bytes(mk_model(
+        [helper.make_node("FusedPointwise", ["x"], ["y"], name="fp")],
+        [vi("x", "f32", [2])], [vi("y", "f32", [2])]))),
+        "E_UNSUPPORTED_OP", contains="IR-internal")
+
+
+# ===========================================================================
 # 10. Real models in models/prepared
 # ===========================================================================
 PREPARED_EXPECT_OK = [
     "candy", "densenet121", "efficientnet_lite4", "emotion_ferplus", "googlenet",
-    "inceptionv1", "mnist", "mobilenetv2", "resnet18_v2", "shufflenetv2",
+    "inceptionv1", "mnist", "mobilenetv2", "mobilenetv2_int8", "resnet18_v2", "shufflenetv2",
+    "shufflenetv2_int8",
     "squeezenet11", "super_resolution", "tinyyolov2", "ultraface_rfb320",
 ]
 
@@ -2102,13 +2533,30 @@ def test_real_models_prepared() -> None:
     assert not missing, (f"expected to import: {missing}; failures: "
                          f"{ {k: (v.code, str(v).splitlines()[0]) for k, v in fails.items()} }")
     # known-v1 limitations: must fail with a clear diagnostic, not crash
-    for name, code in (("mobilenetv2_int8", "E_UNSUPPORTED_OP"),
-                       ("shufflenetv2_int8", "E_DTYPE"),
-                       ("tinyyolov3", "E_ATTR_VALUE")):
+    for name, code in (("tinyyolov3", "E_ATTR_VALUE"),):
         if name in fails:
             assert fails[name].code == code, f"{name}: expected {code}, got {fails[name].code}: {fails[name]}"
         else:
             assert name in ok, f"{name} neither imported nor failed"
+    # int8 QDQ models now import cleanly: QLinearConv/MatMul stay default-domain,
+    # QLinearAdd/QLinearGlobalAveragePool carry the com.microsoft domain.
+    m8 = ok["mobilenetv2_int8"]
+    assert len(m8.nodes) == 69
+    assert {n.domain for n in m8.nodes} == {"ai.onnx", "com.microsoft"}
+    assert sum(1 for n in m8.nodes if n.op == "QLinearAdd") == 11
+    assert sum(1 for n in m8.nodes if n.op == "QLinearGlobalAveragePool") == 1
+    assert sum(1 for n in m8.nodes if n.op == "QLinearMatMul") == 1
+    assert sum(1 for n in m8.nodes if n.op == "QLinearConv") == 52
+    qgap = next(n for n in m8.nodes if n.op == "QLinearGlobalAveragePool")
+    assert qgap.attrs.get("channels_last") == 0 and qgap.domain == "com.microsoft"
+    qadd = next(n for n in m8.nodes if n.op == "QLinearAdd")
+    assert qadd.domain == "com.microsoft" and len(qadd.inputs) == 8
+    s8 = ok["shufflenetv2_int8"]
+    assert len(s8.nodes) == 189
+    assert sum(1 for n in s8.nodes if n.op == "MaxPool") == 1
+    assert sum(1 for n in s8.nodes if n.op == "QLinearAdd") == 1
+    mp = next(n for n in s8.nodes if n.op == "MaxPool")
+    assert s8.value(mp.inputs[0]).dtype == "u8" and s8.value(mp.outputs[0]).dtype == "u8"
     # shape/metadata spot checks
     assert ok["resnet18_v2"].metadata["outputs"][0]["shape"] == [1, 1000]
     assert ok["squeezenet11"].metadata["outputs"][0]["shape"] == [1, 1000]

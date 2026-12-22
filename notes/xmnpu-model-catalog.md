@@ -1,6 +1,8 @@
 # xmnpu 真实模型目录、能力状态矩阵与 15 模型真机路线
 
-> 更新时间：2026-12-22 04:16（kc-model，最终验收状态 + densenet121 Phase1 复验）。数据源：`models/models.json`（含权威 `e2e`/`e2e_summary`）、`models/reports/m1_<id>.json`（最终主报告）、`models/reports/m1_*_history_*.json`（保留历史证据）、`notes/xmnpu-m1-report.md` §23、`notes/xmnpu-m1-smoke.md` §14。本文面向 P4 验收“≥15 个真实模型真机通过”的路线和交接；**最终队列 0301 已完成：15/18 设备 PASS（15 个 v1 f16 目标全过），M1 gate 5/5；剩余 3 个为非 v1/P1 二期 local fail；当前无未解决 device fail。** kc-asm task-74 Phase1 已完成并登记（kc-guard 04:02 登记 `tile_pointwise_f32.elf`），**04:11 densenet121 新 plan `0ab231787ced5737` 单次真机复验 PASS**（in-list 671/3 段；旧 `1972129a` 保留 history）；当前设备空闲，P2 探针（kc-elem task-75）/后续窗口等 lead 统一安排。
+> 更新时间：2026-12-22 10:37（kc-model，P4 base-15 真机队列完成）。数据源：`models/models.json`（10:30 同步；权威 `e2e`/`e2e_summary`）、`models/reports/m1_<id>.json`、`models/reports/p4_device_20261222_100852.json` + `p4_device_bench_20261222_100852.json`（15/15 PASS，10:08:52–10:18:29；475 文件快照 `e27e5145cd6ecac0`；32 次检查不变）、`models/reports/m1_*_history_*.json`。
+> **最新最终状态**：**15 个 v1 f16 目标全部真机 PASS（15/18），M1 gate 5/5；无未解决 device fail。** `googlenet` tileir `b89729e8766096dc…`（3,071,933B, 5283/3000, tile_elf `tile_c28ec5ad19bc.elf` sha `7bbb9027…`, device .00049862/ULP6/0, 11.81s）；`densenet121` tileir `74a6edaf405d79e0…`（4,357,751B, 8042/3000, tile_elf `tile_861b64d7bd92.elf` sha `ceb5e531…`, device .02354527/ULP1372/0, 26.27s）；其余 13 模型 off（见 §4 表，旧 `0ab23178`/`0fd768a7`/Phase1 历史保留）。**两 int8** = `P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)`（2/2 bitwise 0/1000；不是 M1 真机 PASS、不是 e2e local PASS）；`tinyyolov3` = v1 非目标 local fail。`models.json e2e_summary` 计数：device_pass 15 / p1d_semantic_local_pass_compile_pending 2 / local_fail 1 / blocked 0。
+> **P4 追加**：18 模型来源/许可/prepared/golden 完整目录见 `notes/xmnpu-p4-model-catalog.md`；离线准备基准 `models/reports/p4_bench.json`（`notes/xmnpu-p4-bench.md` §1–§6）+ 真机 base-15 基准 `models/reports/p4_device_bench_20261222_100852.json`（`notes/xmnpu-p4-bench.md` §7）；负例诊断矩阵 23/23 见 `notes/xmnpu-p4-robustness.md`；P4 队列执行/失败现场见 `notes/xmnpu-p4-device-queue.md` §7。设备空闲（base 真机完成）；P3 优化对照队列 task-88 与 kc-p3 对齐准备，设备窗口等 lead 统一安排。
 
 ## 0. 口径与一页结论
 
@@ -50,9 +52,15 @@
 
 | 模型 id | 来源 path（ONNX Zoo） | opset | 输入 → 输出 | 节点 / prepared sha12 | 当前状态（主报告） | 归类 / 路线 |
 |---|---|---|---|---|---|---|
-| `mobilenetv2_int8` | `validated/vision/classification/mobilenet/model/mobilenetv2-12-int8.onnx` | 12+ms domains→13 | [1,3,224,224] → [1,1000] | 74 / `6c0cb71feaad` | fail `E_COMPILE_ERROR`：`com.microsoft::QLinearAdd`/自定义域/量化域不在 v1 支持子集 | P1 第二阶段（精确逐位路线）；`v1_diagnostic_only=true, m1_gate=false` |
-| `shufflenetv2_int8` | `validated/vision/classification/shufflenet/model/shufflenet-v2-12-int8.onnx` | 12+ms domains→13 | [1,3,224,224] → [1,1000] | 202 / `dafdc10d6ed2` | fail `E_COMPILE_ERROR`：MaxPool 输入 u8 不在 IR v2 支持 dtype | 同上 |
+| `mobilenetv2_int8` | `validated/vision/classification/mobilenet/model/mobilenetv2-12-int8.onnx` | 12+ms domains→13 | [1,3,224,224] → [1,1000] | 74 / `6c0cb71feaad` | 主报告保留 local/fail（历史 QLinearAdd/自定义域）；07:09 本地复跑当前为 blocked `E_LOWERING_UNSUPPORTED QuantizeLinear×1`；**尚无 plan、未真机**；golden=`models/golden/mobilenetv2_int8.ref.npz`（ReferenceEvaluator/int32，旧 ORT `.ort.npz` 保留） | P1 第二阶段（精确逐位路线）；`v1_diagnostic_only=true, m1_gate=false` |
+| `shufflenetv2_int8` | `validated/vision/classification/shufflenet/model/shufflenet-v2-12-int8.onnx` | 12+ms domains→13 | [1,3,224,224] → [1,1000] | 202 / `dafdc10d6ed2` | 主报告保留 local/fail（历史 u8 MaxPool 不支持）；07:09 本地复跑当前为 blocked `E_LOWERING_UNSUPPORTED QuantizeLinear×1`；**尚无 plan、未真机**；golden=`models/golden/shufflenetv2_int8.ref.npz`（ReferenceEvaluator/int32，旧 ORT `.ort.npz` 保留） | 同上 |
 | `tinyyolov3` | `validated/vision/object_detection_segmentation/tiny-yolov3/model/tinyyolov3-11.onnx` | 11→13 | [1,3,416,416]+[1,2] → [1,None,4]、[1,80,None]、int32[1,unk,3] | 321 / `bfc37d94eec0` | fail `E_COMPILE_ERROR`：`Loop` 控制流不在 v1；NMS 非目标 | 非 v1 诊断；`replacement=tinyyolov2`；`m1_gate=false` |
+
+> **2026-12-22 07:10 task-80 golden 标注**：两 int8 的 golden 已迁移为 ReferenceEvaluator/int32 规范参考
+> （`.ref.npz` canonical + `.npz` alias；旧 ORT golden 保留 `.ort.npz`；legacy diff 915/1000 max 2.242、
+> 774/1000 max 1.207），e2e 报告 `golden`/`checks.golden` 与 `models.json` 已写入 golden_source；但两模型
+> **当前尚未编译、无 plan、未真机**（不计入 15/18 device PASS）。主报告 status/blockers 保留历史编译失败
+> 快照，`latest_local_only_recheck_0709` 记当前 blocked（QuantizeLinear）——v1 15/15 gate 不受影响。
 
 ## 2. 达到 P4 “≥15 真实模型真机 PASS”的路线
 
@@ -142,3 +150,9 @@ PYTHONHASHSEED=0 tools/mlvenv/bin/python tools/xmnpu_e2e_model.py --models all -
 - **后续**：Phase1 已完成：04:11 densenet121 新 plan `0ab231787ced5737` fresh local+preflight `--allow-waiver` + 单次真机 PASS（573 文件快照不变、guard errors0/waived674、in-list 671、3 段 split 3000；device max_abs .023545/ULP10554/fail0；`models/models.json.e2e_summary.phase1_status.status=complete_device_pass`）。当前设备空闲；P2 探针（kc-elem task-75）/后续设备窗口等 lead 通知，本代理不自行触设备、不改生产 tools、无 git 提交。
 
 - **2026-12-22 04:16 补充**：kc-conv2 03:42 Phase1 trial 报告已归档为 `m1_densenet121_history_local_phase1_guard_unregistered_0342_0ab231787ced.json`；04:02 kc-guard 登记 `tile_pointwise_f32.elf`（sha `192de77f…`）后，**04:11 densenet121 新 plan `0ab231787ced5737` 复验真机 PASS**（主报告更新，573 文件快照不变，输出与旧 plan 一致；sidecar `/tmp/xmnpu_m1_queue_0408/densenet121/device_summary_20261222_041038.json`）。旧 `1972129a` 作为 history 保存；当前设备空闲、待 lead 排 P2/后续窗口。
+
+## 5. P4 base-15 真机队列完成与最终口径（2026-12-22 10:37，覆盖 §4 表中旧 tileir/Phase1 行）
+
+- **P4 队列 15/15 PASS**：`p4_device`（10:08:52–10:18:29，exit 0；`p4_device_bench` 同时间戳）；`googlenet`/`densenet121` 为 **tileir** 新计划（上），其余 13 off（见 `notes/xmnpu-p4-device-queue.md` §7 表；`models/models.json e2e` 已同步）。32 次快照检查 475 文件未变、health OK/boot_id 连续、0 fail/timeout/fault、Sync 全 0；`m1_*` 主报告未覆盖。§4 表中 `googlenet 0fd768a7`、`densenet121 0ab231787ced` 为历史主报告快照（旧 plan/history 证据保留）；最终请以 `models.json e2e`、P4 报告与本 §5 为准。
+- **int8 状态（lead 裁决）**：`mobilenetv2_int8`/`shufflenetv2_int8` = **P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)**；`tools/xmnpu_onnx_int8.py` + `tools/xmnpu_int8_ops.py` + GC/compile hook 落盘后：`test_xmnpu_onnx_int8.py` 2/2 PASS（mobile 69 nodes / 13.5 / 434.4ms；shuffle 189 / 9.0 / 185.8ms；ReferenceEvaluator/int32 `.ref.npz`、0/1000、max_abs=0）；e2e `--local-only`/`--dry-run` 均 `E_COMPILE_ERROR: [E_INT8_COMPILE_NOTIMPL] op=quant_u8_f32`（无假 plan）；非真机/e2e PASS。报告 `m1_*_int8.json` 写入 `p1d_semantic_local`/`status_text`，保留旧 fail+blockers 更新为 E_INT8_COMPILE_NOTIMPL 与 golden migration 历史。
+- **证据/验证**：`models/reports/p4_device_20261222_100852.json`、`p4_device_bench_20261222_100852.json`、`m1_*_int8.json`、`models/models.json`；tests `bench 6/6`、`p4_queue 13/13`、`robustness 23/23`、`model_lib 8/8`、`int8 2/2`、`e2e 27/27`。P4 gate 缺项（SDK/README/最终交付）由 lead 统筹；P3 对照队列 task-88 准备中，当前不触设备、无 git 提交。

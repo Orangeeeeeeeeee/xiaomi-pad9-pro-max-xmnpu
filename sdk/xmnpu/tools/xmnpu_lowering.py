@@ -1,0 +1,3513 @@
+"""xmnpu_lowering.py — P1 generic lowering: Graph IR v2 -> legacy xkg graph IR.
+
+The ONNX importer (``xmnpu_onnx_importer``) produces Graph IR v2 whose logical
+tensors are always **NCHW** (rank-4) or **NC** (rank-2) float tensors with a
+logical dtype (f32/f16/f64).  The legacy device graph compiler
+(``xmnpu_graph_compiler``) knows a small set of primitive nodes (conv, gather,
+tile_*, copy2d, ...) and expects tensors in **NHWC** with the channel dimension
+padded to a multiple of 16 (``Cp = align16(C)``), f16 little-endian bytes.
+
+This module bridges the two:
+
+* ``lower_graph(graph, precision="f16") -> LoweringResult`` lowers every op of
+  the five P1 models (mnist, super_resolution, mobilenetv2, squeezenet11,
+  resnet18_v2) into a legacy IR dict accepted by
+  ``xmnpu_graph_compiler.compile_graph`` / ``interpret``.
+* Graph input tensors become physical ``[N,H,W,Cp]`` f16 buffers (declared
+  ``init="in"``); the *host* is responsible for the NCHW f32 <-> NHWC f16
+  boundary conversion (see ``io_layout`` in the result / ``xmnpu_compile``).
+* Rank-2 tensors (e.g. MatMul/MatAdd outputs ``[N,C]``) use physical layout
+  ``[N,Cp]`` (row stride Cp) = the same memory as ``[N,1,1,Cp]``.
+
+Lowering strategies (all deterministic):
+
+* ``BatchNormalization`` is folded into its neighbouring ``Conv`` weights
+  (post-conv BN: scale/shift output channels; pre-conv BN: scale input channels
+  and add ``sum(W*shift)`` to the conv bias).  A standalone BN is lowered with
+  tile_mul/tile_add broadcasts.
+* Constant operands are broadcast with small hex constants + ``copy2d`` row
+  replication (never full-size hex for bias/scalar broadcasts).
+* ``Add/Sub/Mul/Relu/Clip/LeakyRelu`` map to ``tile_*_f16`` ops, length =
+  physical element count.
+* ``Conv`` uses stock ``conv`` nodes when the stock kernel's smem limit
+  ``p5+p6+p7 < 512 KiB`` is respected, else a row-band split fallback (halo
+  rows copied via copy2d), else one ``xmnpu_convgen.lower_conv`` call when
+  available (convgen transparently emits OC chunks / row bands / stride /
+  dilation / group kernels; lowering does not chunk OC itself).
+* ``MatMul``/``Gemm`` (2-D) with a flatten view of a conv/pool feature map is
+  fused into a full-window conv (1x1 output) with transposed/reordered weights;
+  after a GlobalAveragePool it becomes the fallback GAP pool followed by a
+  1x1 conv; oversized weights fall back to one ``xmnpu_convgen.lower_gemm``
+  call (full N, transparent chunking).
+* ``MaxPool``/``AveragePool``/``GlobalAveragePool`` use ``xmnpu_asm_pool``
+  nodes when that module is present, otherwise a gather + tile_max/tile_add
+  fallback (AvgPool accumulates in f16; documented limitation).
+* ``Reshape/Flatten/Squeeze/Unsqueeze`` create symbolic views: flattening to
+  GEMM is handled at the GEMM; NCHW->6D reshape + transpose [0,1,4,2,5,3] +
+  reshape to ``[N,C_out,H*r,W*r]`` is recognised as pixel shuffle and lowered
+  via ``xmnpu_layout_ops.pixel_shuffle_nhwc`` when available, else a gather +
+  copy2d fallback.  Other transposes raise ``E_LOWERING``.
+* ``Concat`` (channel axis) uses ``xmnpu_layout_ops.layout_channel_concat``
+  when available, else copy2d channel segments (dst zero-init).
+
+Introspection: ``LOWERING_OPS`` / ``lowering_ops()`` describe every op handled
+by this module, and ``probe_lowering(graph)`` dry-runs the P1 path and returns
+a machine-readable feasibility report (supported / ir_ops / legacy_op_counts /
+error+diagnostics) without touching the legacy graph compiler or device.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from xmnpu_ir import (
+    Diagnostic,
+    Graph,
+    Node,
+    Value,
+    XmnpuError,
+    bytes_to_array,
+    numel_of,
+    numpy_dtype,
+)
+
+try:  # optional P1 collaborators
+    import xmnpu_convgen as CGEN  # type: ignore
+except Exception:  # pragma: no cover - optional dependency
+    CGEN = None
+try:
+    import xmnpu_layout_ops as LO  # type: ignore
+except Exception:  # pragma: no cover - optional dependency
+    LO = None
+try:
+    import xmnpu_kernels_pool as POOL  # type: ignore
+except Exception:  # pragma: no cover - optional dependency
+    POOL = None
+try:
+    import xmnpu_ops as XOPS  # type: ignore
+except Exception:  # pragma: no cover - optional dependency
+    XOPS = None
+
+PAD_ALIGN = 16
+# stock gatherHalfTmaSt functional hard limit is K <= 64 (block=[32,K,1],
+# 32*K <= 2048 threads): K=16/32/64 device PASS, K=65/128 FAIL with rc=8
+# StreamSync=10 (notes/xmnpu-fsr402-port.md:23, notes/xmnpu-gather-raw.md,
+# notes/xmnpu-stride2-ct2d-design.md:169) and xmnpu_kernels_pool.MAX_GATHER_K
+# is 64.  The ABI resource quota (32*K <= 4096, 9*K <= 1024 -> K <= 113) is
+# necessary but NOT sufficient; an earlier K=112 here made tinyyolov2's large
+# MaxPool fallback emit 1928 gather nodes with block=32,112,1 and hang
+# (tinyyolov2 25dc0034 device segment0 StreamSync=10 / rc=8).  Keep K <= 64
+# so every fallback gather stays inside the verified stock envelope.
+_POOL_GATHER_K_MAX = 64
+F16 = np.float16
+STRUCTURAL = {
+    "Reshape", "Flatten", "Squeeze", "Unsqueeze", "Identity", "Dropout",
+    "Constant", "Shape",
+}
+ELEMENTWISE = {"Add": "add", "Sub": "sub", "Mul": "mul"}
+
+#: op -> P1 lowering strategy/category description (for diagnostics, reports
+#: and coverage gap audits).  Kept in sync with ``Lowerer.lower``.
+LOWERING_OPS: Dict[str, Dict[str, str]] = {
+    "Identity": {"category": "structural", "strategy": "alias (no node emitted)"},
+    "Dropout": {"category": "structural", "strategy": "alias (inference: identity; optional mask = all ones)"},
+    "Reshape": {"category": "structural", "strategy": "symbolic view (may fuse with GEMM/transpose/pixel-shuffle)"},
+    "Flatten": {"category": "structural", "strategy": "symbolic view (may fuse with GEMM)"},
+    "Squeeze": {"category": "structural", "strategy": "symbolic view"},
+    "Unsqueeze": {"category": "structural", "strategy": "symbolic view"},
+    "Constant": {"category": "structural", "strategy": "folded by importer; materialized only if kept"},
+    "Shape": {"category": "structural", "strategy": "folded by importer into int constants"},
+    "Concat": {"category": "layout", "strategy": "xmnpu_layout_ops.layout_channel_concat (NHWC channel axis) or copy2d segments"},
+    "Softmax": {"category": "elementwise", "strategy": "xmnpu_ops.softmax_f16 (rank2/rank3 last axis; f32 max/exp/sum, f16 out)"},
+    "Exp": {"category": "elementwise", "strategy": "xmnpu_ops.tile_exp_f16 (f32 range-reduced Taylor exp, f16 out)"},
+    "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (global mean; keepdims 0/1)"},
+    "InstanceNormalization": {"category": "normalization", "strategy": "xmnpu_ops.instance_norm_f16 (f32 mean/var over H*W, constant f16 scale/bias, f16 out; epsilon>0)"},
+    "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
+    "Split": {"category": "layout", "strategy": "channel-axis copy2d split (rank4 axis=1 / rank2 axis=1)"},
+    "Slice": {"category": "layout", "strategy": "single-axis copy2d slice (channel / row / batch axes; step=1)"},
+    "Pad": {"category": "layout", "strategy": "xmnpu_ops.pad_reflect (reflect) / copy2d into zero-initialized buffer (constant 0)"},
+    "Resize": {"category": "layout", "strategy": "xmnpu_ops.resize_nearest (nearest, asymmetric, floor)"},
+    "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 channel axis=1, rank3 NLC axis=1 rows / axis=2 channels, rank2 NC axis=1"},
+    "Transpose": {"category": "layout", "strategy": "NHWC<->NCHW [0,2,3,1]/[0,3,1,2] zero-copy view; pixel-shuffle pattern via xmnpu_layout_ops.pixel_shuffle_nhwc else gather+copy2d; other permutations E_LOWERING"},
+    "Reshape": {"category": "structural", "strategy": "symbolic view (rank3 NLC<->rank2, NHWC4<->NLC, GEMM flatten, pixel-shuffle)"},
+    "Flatten": {"category": "structural", "strategy": "symbolic view (rank3 NLC -> rank2 rows, GEMM flatten)"},
+    "BatchNormalization": {"category": "fold", "strategy": "folded into adjacent Conv weights/bias (post- or pre-conv); standalone tile_mul/tile_add"},
+    "Add": {"category": "elementwise", "strategy": "tile_add_f16 (broadcast via hex/copy2d materialization)"},
+    "Sub": {"category": "elementwise", "strategy": "tile_sub_f16"},
+    "Mul": {"category": "elementwise", "strategy": "tile_mul_f16"},
+    "Div": {"category": "elementwise", "strategy": "constant denominator only: dense_f16_f32 + tile_mul_f32(1/c broadcast) + dense_f32_f16"},
+    "Relu": {"category": "elementwise", "strategy": "tile_max_f16(a, 0)"},
+    "LeakyRelu": {"category": "elementwise", "strategy": "tile_max_f16 + tile_mul/tile_add (alpha)"},
+    "Clip": {"category": "elementwise", "strategy": "tile_max/tile_min_f16 with min/max bounds"},
+    "MaxPool": {"category": "pool", "strategy": "xmnpu_asm_pool max kernels (NHWC, kernel/stride/pads/ceil_mode validated)"},
+    "AveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool avg kernels (count_include_pad=0)"},
+    "GlobalAveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool global avg kernel"},
+    "Conv": {"category": "conv", "strategy": "stock conv (p5+p6+p7<0x80000) -> row-band split copy2d+conv -> xmnpu_convgen.lower_conv (stride/dilation/group/OC chunks transparent)"},
+    "MatMul": {"category": "gemm", "strategy": "xmnpu_convgen.lower_gemm or fused flatten full-window conv / GAP+1x1 conv; 2-D only"},
+    "Gemm": {"category": "gemm", "strategy": "same as MatMul (alpha/beta/bias/transB supported; flatten view fusion)"},
+}
+
+
+def lowering_ops() -> Dict[str, Dict[str, str]]:
+    """Return a copy of the P1 lowering op coverage table."""
+    return {op: dict(info) for op, info in LOWERING_OPS.items()}
+
+
+def lowering_supported_ops() -> List[str]:
+    """Sorted list of ONNX op names that P1 lowering handles."""
+    return sorted(LOWERING_OPS)
+
+
+def _align(n: int, a: int = PAD_ALIGN) -> int:
+    return (n + a - 1) // a * a
+
+
+def _err(code: str, msg: str, node: Optional[str] = None,
+         op: Optional[str] = None, hint: Optional[str] = None) -> XmnpuError:
+    d = Diagnostic(code, msg, node=node, op=op, hint=hint)
+    return XmnpuError(code, msg, node=node, op=op, hint=hint, diagnostics=[d])
+
+
+def _sanitize(name: str) -> str:
+    s = re.sub(r"[^A-Za-z0-9_]", "_", str(name))
+    return s[:40] if s else "x"
+
+
+@dataclass
+class LoweringResult:
+    """Result of lowering a Graph IR v2 graph to the legacy xkg IR."""
+
+    legacy_ir: Dict[str, Any]
+    io_layout: Dict[str, Any]
+    stats: Dict[str, Any] = field(default_factory=dict)
+    notes: List[str] = field(default_factory=list)
+    diagnostics: List[Any] = field(default_factory=list)
+    tile_backend: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        legacy_nodes = self.legacy_ir.get("nodes", []) or []
+        op_counts: Dict[str, int] = {}
+        for n in legacy_nodes:
+            op = str(n.get("op", "?"))
+            op_counts[op] = op_counts.get(op, 0) + 1
+        out = {
+            "io_layout": self.io_layout,
+            "stats": self.stats,
+            "notes": list(self.notes),
+            "diagnostics": [d.to_dict() if hasattr(d, "to_dict") else d for d in self.diagnostics],
+            "legacy_ir": {
+                "inputs": self.legacy_ir.get("inputs", []),
+                "outputs": self.legacy_ir.get("outputs", []),
+                "node_count": len(legacy_nodes),
+                "op_counts": dict(sorted(op_counts.items())),
+            },
+        }
+        if self.tile_backend is not None:
+            out["tile_backend"] = self.tile_backend
+        return out
+
+
+class _NeedConvGen(Exception):
+    """Internal signal: stock conv path cannot handle this conv."""
+
+
+class Lowerer:
+    def __init__(self, graph: Graph, precision: str = "f16", tile_backend: Any = None):
+        if not isinstance(graph, Graph):
+            raise _err("E_LOWERING", "lower_graph expects a Graph IR v2 instance")
+        p = (precision or "f16").lower()
+        if p in ("f16", "fp16", "half"):
+            p = "f16"
+        elif p not in ("f32",):
+            raise _err("E_LOWERING", "unsupported lowering precision %r" % (precision,),
+                       hint="P1 lowering supports precision='f16' (f32 is legacy-only)")
+        self.graph = graph
+        self.precision = p
+        self.tile_backend = self._make_tile_backend(tile_backend)
+        self.nodes: List[Dict[str, Any]] = []
+        self.ir_inputs: List[Dict[str, Any]] = []
+        self.outputs_order: List[str] = []
+        self.used_bufs: set = set()
+        self.ready: Dict[str, Dict[str, Any]] = {}
+        self.views: Dict[str, Dict[str, Any]] = {}
+        self.value_alias: Dict[str, str] = {}
+        self.skip_nodes: set = set()
+        self.conv_pre_bn: Dict[int, Dict[str, Any]] = {}
+        self.conv_post_bn: Dict[int, Dict[str, Any]] = {}
+        self.bn_standalone: Dict[int, Dict[str, Any]] = {}
+        self.const_cache: Dict[str, str] = {}
+        self.bcast_cache: Dict[Tuple[str, int, int, int, int], str] = {}
+        self.nhwc_inputs: set = set()
+        self.stats: Dict[str, int] = {
+            "ir_nodes": len(graph.nodes), "emitted_nodes": 0, "skipped_nodes": 0,
+            "folded_bn": 0, "conv_stock": 0, "conv_row_split": 0,
+            "conv_convgen": 0, "conv_width_pad": 0, "gemm_fused_conv": 0, "pool_node": 0,
+            "pool_fallback": 0, "layout_ops": 0, "tile_ops": 0,
+            "copy2d_nodes": 0, "gather_nodes": 0, "const_buffers": 0,
+            "softmax_ops": 0, "exp_ops": 0, "reduce_ops": 0, "split_ops": 0,
+            "slice_ops": 0, "resize_ops": 0, "pad_ops": 0, "nhwc_inputs": 0,
+            "channel_shuffle": 0, "instance_norm_ops": 0, "lrn_ops": 0,
+            "tileir_ops": 0, "tileir_nodes": 0, "tileir_fallback": 0,
+        }
+        self.notes: List[str] = []
+        self.producer: Dict[str, int] = {}
+        self.consumers: Dict[str, List[Tuple[int, int]]] = {}
+        self._zero_cache: Dict[int, str] = {}
+        self._init_state()
+
+    # ------------------------------------------------------------ tile backend
+    def _make_tile_backend(self, spec: Any) -> Any:
+        """Resolve ``tile_backend``: None/off (legacy default) or TileIR backend.
+
+        Default ``None`` keeps the legacy lowering path byte-identical; P2
+        integration is explicitly opt-in (``tile_backend="tileir"`` or a backend
+        object exposing ``lower_binary/lower_relu/lower_clip/lower_exp``).
+        """
+        if spec is None or spec is False:
+            return None
+        if isinstance(spec, str):
+            key = spec.strip().lower()
+            if key in ("", "off", "none", "0", "false", "disabled"):
+                return None
+            if key in ("tileir", "auto", "1", "true", "on"):
+                try:
+                    import xmnpu_tilegen as _TG
+                except Exception as exc:  # pragma: no cover - missing module
+                    raise _err("E_LOWERING",
+                               "tile_backend='tileir' requested but xmnpu_tilegen is unavailable: %s" % exc)
+                return _TG.TileBackend()
+            raise _err("E_LOWERING", "unsupported tile_backend %r" % (spec,),
+                       hint="use None/'off' (legacy) or 'tileir'")
+        if hasattr(spec, "lower_binary"):
+            return spec
+        raise _err("E_LOWERING", "tile_backend must be None/'tileir'/backend object, got %r"
+                   % (type(spec).__name__,))
+
+    def _tile_nodes(self, kind: str, *args: Any, **kwargs: Any) -> Optional[List[Dict[str, Any]]]:
+        """Ask the tile backend for nodes; any failure falls back cleanly to legacy."""
+        if not self.tile_backend:
+            return None
+        fn = getattr(self.tile_backend, "lower_" + kind, None)
+        if fn is None:
+            self.stats["tileir_fallback"] += 1
+            return None
+        try:
+            got = fn(*args, **kwargs)
+        except Exception as exc:
+            self.stats["tileir_fallback"] += 1
+            self.notes.append("tileir fallback %s: %s" % (kind, exc))
+            return None
+        if not got:
+            self.stats["tileir_fallback"] += 1
+            return None
+        return [dict(nd) for nd in got]
+
+    def _emit_tile_nodes(self, nodes: Sequence[Dict[str, Any]]) -> None:
+        """Emit TileIR backend nodes (legacy tile op -> 1 node, so callers do
+        not add an extra tile_ops increment; ``tile_ops`` counts lowered ops)."""
+        for nd in nodes:
+            self.nodes.append(dict(nd))
+            self.stats["emitted_nodes"] += 1
+            self.stats["tileir_nodes"] += 1
+        self.stats["tileir_ops"] += 1
+        self.stats["tile_ops"] += 1
+
+    # ------------------------------------------------------------------ setup
+    def _init_state(self) -> None:
+        g = self.graph
+        self.opset = g.opset
+        for idx, nd in enumerate(g.nodes):
+            for slot, vin in enumerate(nd.inputs):
+                if vin:
+                    self.consumers.setdefault(vin, []).append((idx, slot))
+            for vout in nd.outputs:
+                if vout:
+                    self.producer[vout] = idx
+        for name in g.inputs:
+            v = g.values[name]
+            shape = tuple(int(d) for d in v.shape)
+            buf = self._unique("in_" + _sanitize(name))
+            if len(shape) == 4:
+                N, D1, D2, D3 = shape
+                nhwc_in = False
+                for nd in g.nodes:
+                    if nd.op == "Transpose" and nd.inputs and nd.inputs[0] == name:
+                        if list(nd.attrs.get("perm", [])) == [0, 3, 1, 2]:
+                            nhwc_in = True
+                            break
+                    if nd.op == "Conv" and nd.inputs and nd.inputs[0] == name and len(nd.inputs) > 1:
+                        wv = g.values.get(nd.inputs[1])
+                        if wv is not None and wv.const is not None and len(wv.shape) == 4:
+                            if int(wv.shape[1]) == D3 and D3 != D1:
+                                nhwc_in = True
+                                break
+                if nhwc_in:
+                    # Logical NHWC input (e.g. TF efficientnet stem [N,H,W,C],
+                    # immediately transposed to NCHW): physical buffer is
+                    # already NHWC with padded channels.
+                    N, H, W, C = shape
+                    Cp = _align(C)
+                    self.ir_inputs.append({"name": buf, "bytes": int(N * H * W * Cp * 2), "init": "in"})
+                    self.ready[name] = {"buf": buf, "rank": 4, "N": N, "H": H, "W": W,
+                                        "C": C, "Cp": Cp, "logical_shape": shape,
+                                        "nhwc": True}
+                    self.nhwc_inputs.add(name)
+                    self.stats["nhwc_inputs"] += 1
+                    continue
+                N, C, H, W = shape
+                Cp = _align(C)
+                self.ir_inputs.append({"name": buf, "bytes": int(N * H * W * Cp * 2), "init": "in"})
+                self.ready[name] = {"buf": buf, "rank": 4, "N": N, "H": H, "W": W,
+                                    "C": C, "Cp": Cp, "logical_shape": shape}
+            elif len(shape) == 2:
+                N, C = shape
+                Cp = _align(C)
+                self.ir_inputs.append({"name": buf, "bytes": int(N * Cp * 2), "init": "in"})
+                self.ready[name] = {"buf": buf, "rank": 2, "N": N, "H": 1, "W": 1,
+                                    "C": C, "Cp": Cp, "logical_shape": shape}
+            else:
+                raise _err("E_LOWERING",
+                           "graph input %r has unsupported rank %d (%r); P1 lowering handles rank-4 NCHW and rank-2 NC"
+                           % (name, len(shape), list(shape)), node=name, hint="reshape/export the model input to [N,C,H,W]")
+        self._analyze_bn()
+
+    def _unique(self, base: str) -> str:
+        name = base
+        k = 2
+        while name in self.used_bufs:
+            name = "%s_%d" % (base, k)
+            k += 1
+        self.used_bufs.add(name)
+        return name
+
+    def _out_buf(self, value_name: str) -> str:
+        return self._unique("v_" + _sanitize(value_name))
+
+    # --------------------------------------------------------------- BN fold
+    def _is_const(self, name: str) -> bool:
+        if not name:
+            return False
+        v = self.views.get(name)
+        if v is not None and v.get("kind") == "const_alias":
+            return self._is_const(v["src"])
+        return name in self.graph.values and self.graph.values[name].const is not None
+
+    def _const_array(self, name: str) -> np.ndarray:
+        v_ = self.views.get(name)
+        if v_ is not None and v_.get("kind") == "const_alias":
+            arr = self._const_array(v_["src"])
+            return np.asarray(arr).reshape(tuple(int(d) for d in v_["logical_shape"]))
+        v = self.graph.values[name]
+        if v.const is None:
+            raise _err("E_LOWERING", "value %r is not a constant" % (name,), node=name)
+        arr = bytes_to_array(v.const, v.dtype, tuple(int(d) for d in v.shape))
+        return np.asarray(arr)
+
+    def _analyze_bn(self) -> None:
+        g = self.graph
+        for i, nd in enumerate(g.nodes):
+            if nd.op != "BatchNormalization":
+                continue
+            label = nd.name or ("BatchNormalization_%d" % i)
+            ins = nd.inputs
+            if len(ins) < 5 or any(not self._is_const(x) for x in ins[1:5]):
+                raise _err("E_LOWERING",
+                           "BatchNormalization %r: scale/bias/mean/var must be constants for fusion"
+                           % label, node=label, op=nd.op)
+            if int(nd.attrs.get("training_mode", 0)) != 0:
+                raise _err("E_LOWERING",
+                           "BatchNormalization %r has training_mode=%r (inference only)"
+                           % (label, nd.attrs.get("training_mode")), node=label, op=nd.op)
+            scale = self._const_array(ins[1]).astype(np.float32).reshape(-1)
+            bias = self._const_array(ins[2]).astype(np.float32).reshape(-1)
+            mean = self._const_array(ins[3]).astype(np.float32).reshape(-1)
+            var = self._const_array(ins[4]).astype(np.float32).reshape(-1)
+            eps = float(nd.attrs.get("epsilon", 1e-5))
+            if int(nd.attrs.get("spatial", 1)) != 1:
+                raise _err("E_LOWERING", "BatchNormalization %r: spatial=%r unsupported"
+                           % (label, nd.attrs.get("spatial")), node=label, op=nd.op)
+            inv = 1.0 / np.sqrt(var + eps)
+            sc = (scale * inv).astype(np.float32)
+            sh = (bias - mean * sc).astype(np.float32)
+            x = self._resolve(ins[0])
+            out = nd.outputs[0]
+            prod_idx = self.producer.get(x)
+            prod = g.nodes[prod_idx] if prod_idx is not None else None
+            # (A) post-conv BN: conv -> BN (only consumer of conv output)
+            if (prod is not None and prod.op == "Conv" and prod_idx not in self.skip_nodes
+                    and len(self.consumers.get(x, [])) == 1
+                    and self.consumers[x][0][0] == i):
+                if prod_idx in self.conv_post_bn or prod_idx in self.conv_pre_bn:
+                    # already folded a BN into this conv: leave standalone
+                    self.bn_standalone[i] = {"scale": sc, "shift": sh}
+                    continue
+                self.conv_post_bn[prod_idx] = {"scale": sc, "shift": sh}
+                self.skip_nodes.add(i)
+                self.value_alias[out] = x
+                self.stats["folded_bn"] += 1
+                continue
+            # (B) pre-conv BN: BN output consumed only by one Conv input slot 0
+            cons = self.consumers.get(out, [])
+            if (len(cons) == 1 and cons[0][0] != i and cons[0][1] == 0
+                    and g.nodes[cons[0][0]].op == "Conv" and out not in g.outputs
+                    and not (prod is not None and prod.op == "Conv")):
+                conv_i = cons[0][0]
+                # A pre-conv BN can only be folded into the conv weights+bias when
+                # the conv has no zero padding (or BN maps 0 -> 0): with nonzero
+                # padding, ONNX pads *after* BN (zeros), so the constant shift
+                # does not contribute at border taps.
+                conv_nd = g.nodes[conv_i]
+                pads_p = list(conv_nd.attrs.get("pads", [0, 0, 0, 0]))
+                if len(pads_p) == 2:
+                    pads_p = [pads_p[0], pads_p[1], pads_p[0], pads_p[1]]
+                padded = any(int(p) != 0 for p in pads_p)
+                if (conv_i not in self.conv_pre_bn and conv_i not in self.conv_post_bn
+                        and not (padded and bool(np.any(sh != 0)))):
+                    self.conv_pre_bn[conv_i] = {"scale": sc, "shift": sh,
+                                                "input": ins[0], "bn_out": out}
+                    self.skip_nodes.add(i)
+                    self.stats["folded_bn"] += 1
+                    continue
+            # (C) standalone BN -> tile_mul / tile_add at runtime
+            self.bn_standalone[i] = {"scale": sc, "shift": sh}
+
+    def _resolve(self, name: str) -> str:
+        seen = set()
+        while name in self.value_alias:
+            if name in seen:
+                raise _err("E_LOWERING", "alias cycle at value %r" % (name,), node=name)
+            seen.add(name)
+            name = self.value_alias[name]
+        return name
+
+    def _shape_of(self, name: str) -> Tuple[int, ...]:
+        return tuple(int(d) for d in self.graph.values[name].shape)
+
+    # ------------------------------------------------------- buffers & consts
+    def _add_input(self, name: str, nbytes: int, init: str) -> None:
+        self.ir_inputs.append({"name": name, "bytes": int(nbytes), "init": init})
+
+    def _const_f16_buf(self, arr16: np.ndarray) -> str:
+        flat = np.ascontiguousarray(arr16.astype("<f2").reshape(-1))
+        raw = flat.tobytes()
+        key = raw.hex()
+        if key in self.const_cache:
+            return self.const_cache[key]
+        buf = self._unique("c_" + key[:8])
+        self._add_input(buf, len(raw), "hex:" + key)
+        self.const_cache[key] = buf
+        self.stats["const_buffers"] += 1
+        return buf
+
+    def _hex_buf(self, raw: bytes, tag: str = "c") -> str:
+        key = raw.hex()
+        if key in self.const_cache:
+            return self.const_cache[key]
+        buf = self._unique("%s_%s" % (tag, key[:8]))
+        self._add_input(buf, len(raw), "hex:" + key)
+        self.const_cache[key] = buf
+        self.stats["const_buffers"] += 1
+        self.stats["hex_bytes"] = int(self.stats.get("hex_bytes", 0)) + len(raw)
+        return buf
+
+    def _zero_buf(self, nbytes: int) -> str:
+        """Zero-initialised constant buffer (no plan payload; GC emits init zero)."""
+        key = ("zero", int(nbytes))
+        if key in self.const_cache:
+            return self.const_cache[key]
+        buf = self._unique("z0_%d" % int(nbytes))
+        self._add_input(buf, int(nbytes), "zero")
+        self.const_cache[key] = buf
+        self.stats["const_buffers"] += 1
+        return buf
+
+    def _emit(self, op: str, ins: Sequence[str], out: str, **kw: Any) -> None:
+        d = {"op": op, "in": list(ins), "out": out}
+        d.update(kw)
+        self.nodes.append(d)
+        self.stats["emitted_nodes"] += 1
+
+    def _copy2d(self, src: str, out: str, rows: int, copy: int, src_row: int,
+                dst_row: int, src_off: int = 0, dst_off: int = 0) -> None:
+        self._emit("copy2d", [src], out, dtype="f16", rows=int(rows), copy=int(copy),
+                   src_row=int(src_row), dst_row=int(dst_row),
+                   src_off=int(src_off), dst_off=int(dst_off))
+        self.stats["copy2d_nodes"] += 1
+
+    def _scratch(self, tag: str) -> str:
+        return self._unique("s_" + _sanitize(tag))
+
+    def _materialize_scalar(self, val: float, n_el: int) -> str:
+        """Full f16 constant buffer of n_el copies of val.
+
+        P1 safety: never uses zero-stride copy2d TMA (src_row=0) — the guard
+        rejects TMA W/R=0 as unverified and stride-0 broadcast is not proven on
+        device.  val == (+/-)0 uses a zero-init buffer (free in plan); other
+        values are materialised as a full hex constant (cached by value+len).
+        """
+        v16 = np.float16(val)
+        key = ("scalar_full", v16.tobytes().hex(), int(n_el))
+        if key in self.bcast_cache:
+            return self.bcast_cache[key]
+        n = int(n_el)
+        if n <= 0:
+            raise _err("E_LOWERING", "cannot materialise scalar %r over %d elements" % (val, n))
+        if float(v16) == 0.0:
+            out = self._zero_buf(2 * n)
+        else:
+            out = self._hex_buf(np.full(n, v16, dtype=F16).tobytes(), "zs")
+        self.bcast_cache[key] = out
+        return out
+
+    def _materialize_vector_repeat(self, vec16: np.ndarray, rows: int,
+                                   tag: str = "bcast") -> str:
+        """Full f16 buffer [rows, vec] (row-major) without stride-0 TMA."""
+        v = np.ascontiguousarray(vec16, dtype=F16).reshape(-1)
+        rows = int(rows)
+        key = ("vecrep_full", v.tobytes().hex(), rows)
+        if key in self.bcast_cache:
+            return self.bcast_cache[key]
+        if v.size == 0 or rows <= 0:
+            raise _err("E_LOWERING", "cannot repeat vector of %d elements over %d rows"
+                       % (v.size, rows))
+        if not np.any(v):
+            out = self._zero_buf(2 * v.size * rows)
+        else:
+            out = self._hex_buf(np.tile(v, rows).tobytes(), tag)
+        self.bcast_cache[key] = out
+        return out
+
+    def _full_from_const_array(self, arr: np.ndarray, logical_shape: Tuple[int, ...],
+                               n_el: int, Cp: int, tag: str) -> str:
+        """Expand a constant operand array (already broadcast-checked) to a
+        full physical f16 buffer."""
+        a = np.asarray(arr, dtype=np.float32)
+        if a.size == 1:
+            return self._materialize_scalar(float(a.reshape(-1)[0]), n_el)
+        try:
+            if len(logical_shape) == 4:
+                N, C, H, W = logical_shape
+                full = np.broadcast_to(a, (N, C, H, W))
+                if not np.any(full):
+                    return self._zero_buf(2 * n_el)
+                phys = np.zeros((N, H, W, Cp), dtype=np.float16)
+                phys[..., :C] = full.transpose(0, 2, 3, 1).astype(np.float16)
+                return self._hex_buf(phys.tobytes(), tag)
+            if len(logical_shape) == 2:
+                N, C = logical_shape
+                full = np.broadcast_to(a, (N, C))
+                if not np.any(full):
+                    return self._zero_buf(2 * n_el)
+                phys = np.zeros((N, Cp), dtype=np.float16)
+                phys[:, :C] = full.astype(np.float16)
+                return self._hex_buf(phys.tobytes(), tag)
+            if len(logical_shape) == 3:
+                N, L, C = logical_shape
+                full = np.broadcast_to(a, (N, L, C))
+                if not np.any(full):
+                    return self._zero_buf(2 * n_el)
+                phys = np.zeros((N * L, Cp), dtype=np.float16)
+                phys[:, :C] = full.reshape(N * L, C).astype(np.float16)
+                return self._hex_buf(phys.tobytes(), tag)
+        except ValueError:
+            pass
+        raise _err("E_LOWERING",
+                   "constant operand shape %r cannot be broadcast to output shape %r in P1 lowering"
+                   % (tuple(a.shape), list(logical_shape)),
+                   hint="supported: any numpy-broadcastable operand for rank-2/rank-4 outputs; "
+                        "P1 materialises full hex buffers (no stride-0 TMA)")
+
+    # --------------------------------------------------------------- views
+    @staticmethod
+    def _canon_ready(r: Dict[str, Any], shape: Tuple[int, ...], buf: Optional[str] = None) -> Dict[str, Any]:
+        """Re-express an existing physical buffer with a new logical shape."""
+        b = buf or r["buf"]
+        if len(shape) == 4:
+            N, C, H, W = shape
+            if r["rank"] == 4:
+                if (N, H, W, C) != (r["N"], r["H"], r["W"], r["C"]):
+                    raise ValueError("shape mismatch")
+                Cp = r["Cp"]
+            else:  # rank2 [N,Cp] -> [N,C,1,1]
+                if H != 1 or W != 1 or N != r["N"] or C != r["C"]:
+                    raise ValueError("shape mismatch")
+                Cp = r["Cp"]
+            return {"buf": b, "rank": 4, "N": N, "H": H, "W": W, "C": C, "Cp": Cp,
+                    "logical_shape": tuple(shape)}
+        if len(shape) == 2:
+            N, C = shape
+            if r["rank"] == 4:
+                if not (r["H"] == 1 and r["W"] == 1 and r["N"] == N and r["C"] == C):
+                    raise ValueError("shape mismatch")
+            else:
+                if N != r["N"] or C != r["C"]:
+                    raise ValueError("shape mismatch")
+            return {"buf": b, "rank": 2, "N": N, "H": 1, "W": 1, "C": C, "Cp": r["Cp"],
+                    "logical_shape": tuple(shape)}
+        raise ValueError("unsupported rank")
+
+    def _ensure_ready(self, name: str, align: bool = True) -> Dict[str, Any]:
+        orig = name
+        name = self._resolve(name)
+        if name in self.ready:
+            return self.ready[name]
+        v = self.views.get(name)
+        if v is None:
+            if self._is_const(name):
+                arr = self._const_array(name)
+                shape = self._shape_of(name)
+                # materialize a constant as a ready buffer (rare path)
+                if len(shape) == 4:
+                    N, C, H, W = shape
+                    Cp = _align(C)
+                    phys = np.zeros((N, H, W, Cp), dtype=np.float16)
+                    phys[..., :C] = arr.transpose(0, 2, 3, 1).astype(np.float16)
+                    buf = self._hex_buf(phys.tobytes(), "k")
+                    r = {"buf": buf, "rank": 4, "N": N, "H": H, "W": W, "C": C, "Cp": Cp,
+                         "logical_shape": shape}
+                elif len(shape) == 2:
+                    N, C = shape
+                    Cp = _align(C)
+                    phys = np.zeros((N, Cp), dtype=np.float16)
+                    phys[:, :C] = arr.astype(np.float16)
+                    buf = self._hex_buf(phys.tobytes(), "k")
+                    r = {"buf": buf, "rank": 2, "N": N, "H": 1, "W": 1, "C": C, "Cp": Cp,
+                         "logical_shape": shape}
+                else:
+                    raise _err("E_LOWERING", "cannot materialize constant %r of rank %d" % (name, len(shape)))
+                self.ready[name] = r
+                return r
+            raise _err("E_LOWERING",
+                       "value %r is not materialized (no lowering rule produced a buffer)"
+                       % (orig,), node=orig)
+        kind = v["kind"]
+        if kind == "gap":
+            self._materialize_gap(name, v)
+            return self.ready[name]
+        if kind == "pixel_shuffle":
+            self._materialize_pixel_shuffle(name, v, align=align)
+            return self.ready[name]
+        if kind == "flatten":
+            raise _err("E_LOWERING",
+                       "flattened view %r can only feed MatMul/Gemm in P1 lowering" % (orig,),
+                       node=v.get("node", orig), op=v.get("op"),
+                       hint="materializing flat NHWC->NC reorder is not implemented")
+        if kind == "chain":
+            ops = " -> ".join("%s%r" % (o[0], o[1]) for o in v["ops"])
+            raise _err("E_LOWERING",
+                       "symbolic view %r (%s) is only supported by pixel-shuffle detection and "
+                       "MatMul/Gemm flatten fusion; generic materialization is not implemented"
+                       % (orig, ops), node=v.get("node", orig), op=v.get("op"),
+                       hint="byte-level transpose/strided permutation requires xmnpu_layout_ops support")
+        raise _err("E_LOWERING", "unknown view kind %r for value %r" % (kind, orig), node=orig)
+
+    def _register_ready(self, name: str, r: Dict[str, Any]) -> None:
+        self.ready[name] = r
+
+    # ------------------------------------------------------- structural ops
+    def _lower_reshape(self, inp_name: str, out_name: str, out_shape: Tuple[int, ...]) -> None:
+        inp = self._resolve(inp_name)
+        v = self.views.get(inp)
+        if v is not None:
+            kind = v["kind"]
+            if kind == "flatten":
+                if out_shape == v["logical_shape"]:
+                    self.views[out_name] = v
+                else:
+                    self.views[out_name] = {"kind": "flatten", "parent": v["parent"],
+                                            "dims": v["dims"], "logical_shape": out_shape}
+                return
+            if kind == "gap":
+                if (len(out_shape) == 4 and out_shape[2] == 1 and out_shape[3] == 1) or \
+                        (len(out_shape) == 2 and out_shape[0] == v["N"] and out_shape[1] == v["C"]):
+                    nv = dict(v)
+                    nv["logical_shape"] = out_shape
+                    nv["out_rank"] = len(out_shape)
+                    self.views[out_name] = nv
+                    return
+                raise _err("E_LOWERING", "cannot reshape GlobalAveragePool view %r to %r"
+                           % (inp_name, list(out_shape)), node=out_name)
+            if kind == "pixel_shuffle":
+                if out_shape == v["logical_shape"]:
+                    self.views[out_name] = v
+                    return
+                raise _err("E_LOWERING", "cannot reshape pixel-shuffle view %r to %r"
+                           % (inp_name, list(out_shape)), node=out_name)
+            if kind == "chain":
+                ops = list(v["ops"]) + [("reshape", list(out_shape))]
+                if self._try_pixel_shuffle(inp, v["base"], ops, out_name, out_shape):
+                    return
+                self.views[out_name] = {"kind": "chain", "base": v["base"], "ops": ops,
+                                        "logical_shape": out_shape,
+                                        "op": "Reshape", "node": out_name}
+                return
+            if kind == "alias":
+                raise _err("E_LOWERING", "internal alias view hit reshape %r" % (out_name,))
+        if inp in self.ready:
+            r = self.ready[inp]
+            in_shape = tuple(r["logical_shape"])
+            # NHWC rank-4 physical buffer [N,H,W,Cp] == flat [N,H*W,Cp]
+            if r.get("nhwc") and r["rank"] == 4:
+                if len(out_shape) == 4 and tuple(out_shape) == (r["N"], r["H"], r["W"], r["C"]):
+                    nr = dict(r)
+                    nr["logical_shape"] = tuple(out_shape)
+                    self.ready[out_name] = nr
+                    return
+                if len(out_shape) == 3 and out_shape[0] == r["N"] and int(out_shape[2]) > 0 and \
+                        r["C"] % int(out_shape[2]) == 0 and \
+                        int(out_shape[1]) == r["H"] * r["W"] * (r["C"] // int(out_shape[2])):
+                    C2 = int(out_shape[2])
+                    g = r["C"] // C2
+                    rows = int(r["H"] * r["W"])
+                    Cp2 = _align(C2)
+                    if g == 1:
+                        ob = r["buf"]
+                    else:
+                        # Re-group logical channels [C1] -> [g, C2] while
+                        # splitting each NHWC row into g rows of C2 channels
+                        # (interleaved spatial-major).  g copy2d nodes.
+                        ob = self._out_buf(out_name)
+                        for gi in range(g):
+                            self._copy2d(r["buf"], ob, rows=rows, copy=C2,
+                                         src_row=r["Cp"], dst_row=g * Cp2,
+                                         src_off=gi * C2, dst_off=gi * Cp2)
+                    self.ready[out_name] = {"buf": ob, "rank": 3, "N": r["N"],
+                                            "L": int(out_shape[1]), "C": C2, "Cp": Cp2,
+                                            "logical_shape": tuple(out_shape)}
+                    return
+                raise _err("E_LOWERING",
+                           "reshape %r: NHWC view %r cannot be reshaped to %r"
+                           % (out_name, list(in_shape), list(out_shape)), node=out_name, op="Reshape")
+            if r["rank"] == 3:
+                N3, L3, C3, Cp3 = r["N"], r["L"], r["C"], r["Cp"]
+                if len(out_shape) == 2 and out_shape == (N3 * L3, C3):
+                    self.ready[out_name] = {"buf": r["buf"], "rank": 2, "N": N3 * L3,
+                                            "H": 1, "W": 1, "C": C3, "Cp": Cp3,
+                                            "logical_shape": tuple(out_shape)}
+                    return
+                if len(out_shape) == 3 and out_shape == (N3, L3, C3):
+                    nr = dict(r)
+                    nr["logical_shape"] = tuple(out_shape)
+                    self.ready[out_name] = nr
+                    return
+                if len(out_shape) == 4 and out_shape[0] == N3 and out_shape[1] == C3 and \
+                        out_shape[2] * out_shape[3] == L3:
+                    self.ready[out_name] = {"buf": r["buf"], "rank": 4, "N": N3,
+                                            "H": int(out_shape[2]), "W": int(out_shape[3]),
+                                            "C": C3, "Cp": Cp3, "logical_shape": tuple(out_shape)}
+                    return
+                raise _err("E_LOWERING",
+                           "reshape %r: NLC view %r cannot be reshaped to %r"
+                           % (out_name, list(in_shape), list(out_shape)), node=out_name, op="Reshape")
+            if r["rank"] == 2 and len(out_shape) == 3 and out_shape[2] == r["C"] and \
+                    out_shape[0] * out_shape[1] == r["N"]:
+                self.ready[out_name] = {"buf": r["buf"], "rank": 3, "N": int(out_shape[0]),
+                                        "L": int(out_shape[1]), "C": r["C"], "Cp": r["Cp"],
+                                        "logical_shape": tuple(out_shape)}
+                return
+            # Channel-group split view: [N,C,H,W] -> [N,g,m,H,W] (ShuffleNet
+            # channel shuffle prologue; same NHWC physical buffer).
+            if r["rank"] == 4 and len(out_shape) == 5 and out_shape[0] == r["N"] and \
+                    int(out_shape[3]) == r["H"] and int(out_shape[4]) == r["W"] and \
+                    int(out_shape[1]) > 0 and int(out_shape[2]) > 0 and \
+                    int(out_shape[1]) * int(out_shape[2]) == r["C"]:
+                nr = dict(r)
+                nr.update({"rank": 5, "g": int(out_shape[1]), "m": int(out_shape[2]),
+                           "logical_shape": tuple(out_shape)})
+                self.ready[out_name] = nr
+                return
+            # Shuffle epilogue: [N,m,g,H,W] -> [N,C,H,W] (view of shuffled buffer).
+            if r["rank"] == 5 and len(out_shape) == 4 and out_shape[0] == r["N"] and \
+                    out_shape[1] == r["C"] and out_shape[2] == r["H"] and out_shape[3] == r["W"]:
+                self.ready[out_name] = {"buf": r["buf"], "rank": 4, "N": r["N"],
+                                        "H": r["H"], "W": r["W"], "C": r["C"], "Cp": r["Cp"],
+                                        "logical_shape": tuple(out_shape)}
+                return
+            try:
+                self.ready[out_name] = self._canon_ready(r, out_shape)
+                return
+            except ValueError:
+                pass
+            if r["rank"] == 4 and len(out_shape) == 2 and out_shape[0] == r["N"] \
+                    and out_shape[1] == r["C"] * r["H"] * r["W"]:
+                self.views[out_name] = {"kind": "flatten", "parent": inp,
+                                        "dims": {"N": r["N"], "H": r["H"], "W": r["W"],
+                                                 "C": r["C"], "Cp": r["Cp"]},
+                                        "logical_shape": tuple(out_shape)}
+                return
+            # new symbolic chain from a materialized rank-4 buffer
+            if r["rank"] == 4:
+                ops = [("reshape", list(out_shape))]
+                if self._try_pixel_shuffle(out_name, inp, ops, out_name, out_shape):
+                    return
+                self.views[out_name] = {"kind": "chain", "base": inp, "ops": ops,
+                                        "logical_shape": out_shape,
+                                        "op": "Reshape", "node": out_name}
+                return
+            raise _err("E_SHAPE_INFER",
+                       "reshape %r: cannot map rank-%d buffer shape %r to %r"
+                       % (out_name, r["rank"], list(in_shape), list(out_shape)),
+                       node=out_name)
+        if self._is_const(inp):
+            arr = self._const_array(inp)
+            if tuple(arr.shape) == out_shape or int(arr.size) == int(np.prod(out_shape)):
+                self.views[out_name] = {"kind": "const_alias", "src": inp, "logical_shape": out_shape}
+                return
+        raise _err("E_LOWERING", "reshape %r: operand %r has no ready buffer or supported view"
+                   % (out_name, inp_name), node=out_name, op="Reshape")
+
+    def _try_pixel_shuffle(self, inp_name: str, base: str, ops: List[Tuple[str, Any]],
+                           out_name: str, out_shape: Tuple[int, ...]) -> bool:
+        """Recognise reshape[N,Cout,r,r,H,W] -> transpose[0,1,4,2,5,3] -> reshape[N,Cout,H*r,W*r]."""
+        if len(ops) != 3 or ops[0][0] != "reshape" or ops[1][0] != "transpose" or ops[2][0] != "reshape":
+            return False
+        r6 = list(ops[0][1])
+        perm = list(ops[1][1])
+        rout = list(ops[2][1])
+        if base not in self.ready or self.ready[base]["rank"] != 4:
+            return False
+        br = self.ready[base]
+        if perm != [0, 1, 4, 2, 5, 3] or len(r6) != 6 or len(rout) != 4:
+            return False
+        bshape = tuple(self.graph.values[base].shape)
+        if len(bshape) != 4:
+            return False
+        N, Cin, H, W = bshape
+        if r6[0] != N or r6[4] != H or r6[5] != W:
+            return False
+        if r6[2] != r6[3] or r6[2] <= 0:
+            return False
+        r = r6[2]
+        c_out = r6[1]
+        if c_out * r * r != Cin:
+            return False
+        if rout != [N, c_out, H * r, W * r] or tuple(out_shape) != (N, c_out, H * r, W * r):
+            return False
+        self.views[out_name] = {"kind": "pixel_shuffle", "src": base, "r": r,
+                                "c_out": c_out, "N": N, "H": H, "W": W,
+                                "logical_shape": tuple(out_shape)}
+        self.notes.append("pixel_shuffle: reshape+transpose+reshape recognised for %r (r=%d, C_out=%d)"
+                          % (out_name, r, c_out))
+        return True
+
+    def _lower_transpose(self, inp_name: str, out_name: str, perm: Sequence[int],
+                         out_shape: Tuple[int, ...],
+                         node_label: Optional[str] = None) -> None:
+        inp = self._resolve(inp_name)
+        if list(perm) == list(range(len(perm))):
+            r = self._ensure_ready(inp) if inp in self.ready or inp in self.views else None
+            if r is not None:
+                self.ready[out_name] = self._canon_ready(r, out_shape)
+                return
+        if inp in self.views and self.views[inp]["kind"] == "chain":
+            v = self.views[inp]
+            ops = list(v["ops"]) + [("transpose", list(perm))]
+            self.views[out_name] = {"kind": "chain", "base": v["base"], "ops": ops,
+                                    "logical_shape": out_shape,
+                                    "op": "Transpose", "node": node_label or out_name}
+            return
+        if inp in self.ready and self.ready[inp]["rank"] == 4:
+            r = self.ready[inp]
+            if r.get("nhwc") and list(perm) == [0, 3, 1, 2] and \
+                    tuple(out_shape) == (r["N"], r["C"], r["H"], r["W"]):
+                # NHWC logical view -> NCHW logical view (same NHWC physical buffer)
+                nr = dict(r)
+                nr["nhwc"] = False
+                nr["logical_shape"] = tuple(out_shape)
+                self.ready[out_name] = nr
+                return
+            if not r.get("nhwc") and list(perm) == [0, 2, 3, 1] and \
+                    tuple(out_shape) == (r["N"], r["H"], r["W"], r["C"]):
+                # NCHW logical buffer -> NHWC logical view (zero-copy view)
+                nr = dict(r)
+                nr["nhwc"] = True
+                nr["logical_shape"] = tuple(out_shape)
+                self.ready[out_name] = nr
+                return
+            self.views[out_name] = {"kind": "chain", "base": inp,
+                                    "ops": [("transpose", list(perm))],
+                                    "logical_shape": out_shape,
+                                    "op": "Transpose", "node": node_label or out_name}
+            return
+        if inp in self.ready and self.ready[inp]["rank"] == 5:
+            r = self.ready[inp]
+            g, m = int(r.get("g", 0)), int(r.get("m", 0))
+            if g > 0 and m > 0 and g * m == r["C"] and \
+                    list(perm) == [0, 2, 1, 3, 4] and \
+                    tuple(out_shape) == (r["N"], m, g, r["H"], r["W"]):
+                # ShuffleNet channel shuffle: output channel co = (mi, gi)
+                # (co = mi*g+gi) reads input channel cin = gi*m+mi
+                # ((co % g)*m + co // g).  One copy2d per output channel
+                # across all N*H*W pixels; padded channels stay zero.
+                N, H, W, C, Cp = r["N"], r["H"], r["W"], r["C"], r["Cp"]
+                rows = N * H * W
+                ob = self._out_buf(out_name) if out_name else self._scratch("shuffle")
+                for co in range(C):
+                    cin = (co % g) * m + co // g
+                    self._copy2d(r["buf"], ob, rows=rows, copy=1,
+                                 src_row=Cp, dst_row=Cp, src_off=cin, dst_off=co)
+                nr = dict(r)
+                nr.update({"buf": ob, "shuffled": True, "logical_shape": tuple(out_shape)})
+                self.ready[out_name] = nr
+                self.stats["channel_shuffle"] += 1
+                self.stats["layout_ops"] += 1
+                self.notes.append("channel shuffle %r: [N,%d,%d,H,W] -> perm[0,2,1,3,4] "
+                                  "(C=%d, %d copy2d nodes)" % (out_name, g, m, C, C))
+                return
+            raise _err("E_LOWERING",
+                       "5-D Transpose %r perm=%r is not supported by P1 lowering (only ShuffleNet "
+                       "channel shuffle [N,g,m,H,W] perm=[0,2,1,3,4])"
+                       % (out_name, list(perm)), node=out_name, op="Transpose")
+        raise _err("E_LOWERING",
+                   "Transpose %r perm=%r is not supported by P1 lowering (only pixel-shuffle pattern "
+                   "reshape->transpose[0,1,4,2,5,3]->reshape and GEMM flatten views)"
+                   % (out_name, list(perm)), node=out_name, op="Transpose",
+                   hint="wait for xmnpu_layout_ops generic transpose or rewrite the graph")
+
+    # ------------------------------------------------------ materialization
+    def _materialize_gap(self, name: str, v: Dict[str, Any]) -> None:
+        r = v["ready"]
+        N, H, W, C, Cp = r["N"], r["H"], r["W"], r["C"], r["Cp"]
+        out_shape = tuple(v["logical_shape"])
+        out = self._out_buf(name)
+        self._emit_gap_pool(r, out, name)
+        Cp_o = _align(C)
+        if Cp_o != Cp:
+            # impossible: GAP keeps channel count
+            Cp_o = Cp
+        if len(out_shape) == 2:
+            rr = {"buf": out, "rank": 2, "N": N, "H": 1, "W": 1, "C": C, "Cp": Cp,
+                  "logical_shape": out_shape}
+        else:
+            rr = {"buf": out, "rank": 4, "N": N, "H": 1, "W": 1, "C": C, "Cp": Cp,
+                  "logical_shape": out_shape}
+        self.ready[name] = rr
+
+    def _materialize_pixel_shuffle(self, name: str, v: Dict[str, Any], align: bool = True) -> None:
+        base = v["src"]
+        br = self._ensure_ready(base)
+        N, H, W, Cp = br["N"], br["H"], br["W"], br["Cp"]
+        r, c_out = int(v["r"]), int(v["c_out"])
+        out_shape = tuple(v["logical_shape"])
+        # final graph outputs may stay unpadded (Cp_out = c_out) so the host
+        # boundary conversion handles the channel count from io_layout.
+        Cp_out = _align(c_out) if align else int(c_out)
+        Hr, Wr = H * r, W * r
+        out = self._out_buf(name)
+        lo = getattr(LO, "pixel_shuffle_nhwc", None) if LO is not None else None
+        if callable(lo):
+            # kc-elem layout op: outputs packed c_out channels [N,Hr,Wr,c_out]
+            tmp = self._scratch("px_%s" % _sanitize(name))
+            lo(self, br["buf"], tmp, N, H, W, c_out, r, dtype="f16", src_c=Cp)
+            lpad = getattr(LO, "layout_channel_pad", None)
+            if Cp_out == c_out:
+                # move/copy to declared out buffer name is unnecessary: use tmp as out
+                out = tmp
+            elif callable(lpad):
+                lpad(self, tmp, out, N, Hr, Wr, c_out, Cp_out, dtype="f16")
+                self.stats["layout_ops"] += 1
+            else:
+                self._copy2d(tmp, out, rows=N * Hr * Wr, copy=c_out, src_row=c_out,
+                             dst_row=Cp_out)
+            self.stats["layout_ops"] += 1
+            self.notes.append("pixel_shuffle %r lowered via xmnpu_layout_ops.pixel_shuffle_nhwc" % name)
+        else:
+            self._pixel_shuffle_fallback(br, v, out, out_shape)
+            self.notes.append("pixel_shuffle %r lowered via gather+copy2d fallback" % name)
+        self.ready[name] = {"buf": out, "rank": 4, "N": N, "H": Hr, "W": Wr,
+                            "C": c_out, "Cp": Cp_out, "logical_shape": out_shape}
+
+    def _pixel_shuffle_fallback(self, br: Dict[str, Any], v: Dict[str, Any], out: str,
+                                out_shape: Tuple[int, ...]) -> None:
+        N, H, W, Cp = br["N"], br["H"], br["W"], br["Cp"]
+        r, c_out = int(v["r"]), int(v["c_out"])
+        Cp_out = _align(c_out)
+        Hr, Wr = H * r, W * r
+        K = N * Hr * Wr * c_out
+        # index array: output flat order n, oh, ow, co -> source flat element index
+        n_idx = np.arange(N, dtype=np.int64).reshape(N, 1, 1, 1)
+        oh = np.arange(Hr, dtype=np.int64).reshape(1, Hr, 1, 1)
+        ow = np.arange(Wr, dtype=np.int64).reshape(1, 1, Wr, 1)
+        co = np.arange(c_out, dtype=np.int64).reshape(1, 1, 1, c_out)
+        src = (((n_idx * H + oh // r) * W + ow // r) * Cp
+               + co * (r * r) + (oh % r) * r + (ow % r))
+        idx = src.astype("<i4").reshape(-1)
+        D = N * H * W * Cp
+        packed = self._scratch("pxpk_%s" % _sanitize(out))
+        self._emit("gather", [br["buf"]], packed, dtype="f16",
+                   dims=[D], axis=0, K=int(K), idx_hex=idx.tobytes().hex())
+        self.stats["gather_nodes"] += 1
+        if Cp_out == c_out:
+            # gather output buffer becomes the result (cannot rename); copy into out
+            # to keep the declared output name (cheap memory copy via copy2d)
+            self._copy2d(packed, out, rows=1, copy=int(K), src_row=int(K), dst_row=int(K))
+        else:
+            rows = N * Hr * Wr
+            # packed rows [rows, c_out] -> out rows [rows, Cp_out] zero-init by copy2d
+            self._copy2d(packed, out, rows=rows, copy=c_out, src_row=c_out,
+                         dst_row=Cp_out)
+
+    # ----------------------------------------------------------- gap pool
+    def _emit_gap_pool(self, r: Dict[str, Any], out: str, label: str) -> None:
+        """Global average pool over HxW for a rank-4 NHWC buffer -> [N,Cp]."""
+        N, H, W, C, Cp = r["N"], r["H"], r["W"], r["C"], r["Cp"]
+        k = H * W
+        n_el = N * Cp
+        if (POOL is not None and k <= 1024
+                and self._try_emit_pool_node("gap_f16", r["buf"], out, N, H, W, C, Cp,
+                                             H, W, 1, 1, 0, 0, 0, 0, 0)):
+            self.notes.append("GlobalAveragePool %r lowered via xmnpu_kernels_pool gap_f16 "
+                              "(f32 accumulation)" % label)
+            return
+        # slice gather per kernel offset, then tile_add tree, then scale 1/(H*W)
+        slices: List[str] = []
+        dims = [N, H * W, Cp]
+        for h in range(H):
+            for w in range(W):
+                idx = np.array([h * W + w], dtype="<i4")
+                b = self._scratch("gap_%s_%d_%d" % (_sanitize(label), h, w))
+                self._emit("gather", [r["buf"]], b, dtype="f16", dims=dims, axis=1,
+                           K=1, idx_hex=idx.tobytes().hex())
+                self.stats["gather_nodes"] += 1
+                slices.append(b)
+        cur = self._tree_reduce("tile_add_f16", slices, n_el, "gap_%s_sum" % _sanitize(label))
+        scale = self._materialize_scalar(1.0 / float(H * W), n_el)
+        self._emit("tile_mul_f16", [cur, scale], out, len=int(n_el))
+        self.stats["tile_ops"] += 1
+        self.stats["pool_fallback"] += 1
+        self.notes.append("GlobalAveragePool %r lowered via gather+tile_add fallback (f16 accumulation)" % label)
+
+    def _tree_reduce(self, op: str, bufs: List[str], n_el: int, tag: str) -> str:
+        cur = list(bufs)
+        while len(cur) > 1:
+            nxt = []
+            for j in range(0, len(cur), 2):
+                if j + 1 < len(cur):
+                    b = self._scratch("%s_r%d_%d" % (_sanitize(tag), len(cur), j))
+                    self._emit(op, [cur[j], cur[j + 1]], b, len=int(n_el))
+                    self.stats["tile_ops"] += 1
+                    nxt.append(b)
+                else:
+                    nxt.append(cur[j])
+            cur = nxt
+        if not cur:
+            raise _err("E_LOWERING", "empty reduce set for %r" % (tag,))
+        return cur[0]
+
+    # ------------------------------------------------------------- emitters
+    def _bias_broadcast(self, x_buf: str, bias_f32: np.ndarray, rows: int, Cp: int,
+                        out_buf: str, tag: str) -> str:
+        """Add per-channel bias (length Cp, f16-rounded) to x [rows, Cp]."""
+        b16 = np.asarray(bias_f32, dtype=np.float32).reshape(-1)
+        if b16.size < Cp:
+            b16 = np.concatenate([b16, np.zeros(Cp - b16.size, dtype=np.float32)])
+        b16 = b16[:Cp].astype(F16)
+        if not np.any(b16):
+            # still need a buffer with this name for the output value
+            n = int(rows * Cp)
+            self._copy2d(x_buf, out_buf, rows=1, copy=n, src_row=n, dst_row=n)
+            return out_buf
+        bfull = self._materialize_vector_repeat(b16, rows, tag="bias_" + tag)
+        self._emit("tile_add_f16", [x_buf, bfull], out_buf, len=int(rows * Cp))
+        self.stats["tile_ops"] += 1
+        return out_buf
+
+    def _lower_elementwise(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        a_name, b_name = node.inputs[0], node.inputs[1]
+        if len(out_shape) == 4:
+            N, C, H, W = out_shape
+            L = 1
+            Cp = _align(C)
+            n_el = N * H * W * Cp
+        elif len(out_shape) == 3:
+            N, L, C = out_shape
+            H = W = 1
+            Cp = _align(C)
+            n_el = N * L * Cp
+        elif len(out_shape) == 2:
+            N, C = out_shape
+            L = 1
+            H = W = 1
+            Cp = _align(C)
+            n_el = N * Cp
+        else:
+            raise _err("E_LOWERING", "elementwise %s output %r rank=%d unsupported"
+                       % (node.op, out, len(out_shape)), node=node.name or out, op=node.op)
+        bufs = []
+        for operand in (a_name, b_name):
+            if self._is_const(operand) and self._resolve(operand) not in self.ready and self._resolve(operand) not in self.views:
+                arr = self._const_array(operand)
+                try:
+                    np.broadcast_shapes(tuple(arr.shape), out_shape)
+                except Exception:
+                    raise _err("E_SHAPE_INFER", "elementwise %s: operand %r shape %r not broadcastable to %r"
+                               % (node.op, operand, list(arr.shape), list(out_shape)),
+                               node=node.name or out, op=node.op)
+                buf = self._full_from_const_array(arr, out_shape, n_el, Cp, "bc_" + _sanitize(out))
+            else:
+                r = self._ensure_ready(operand)
+                in_shape = self._shape_of(self._resolve(operand))
+                if len(out_shape) == 4:
+                    if r["rank"] != 4 or r["N"] != N or r["H"] != H or r["W"] != W or r["Cp"] != Cp or in_shape != out_shape:
+                        raise _err("E_LOWERING",
+                                   "elementwise %s: non-constant operand %r shape %r (phys H=%r W=%r Cp=%r) "
+                                   "does not match output shape %r"
+                                   % (node.op, operand, list(in_shape), r["H"], r["W"], r["Cp"], list(out_shape)),
+                                   node=node.name or out, op=node.op,
+                                   hint="non-constant broadcast operands are not yet supported; only constants broadcast")
+                elif len(out_shape) == 3:
+                    if r["rank"] != 3 or r["N"] != N or r["L"] != L or r["Cp"] != Cp or in_shape != out_shape:
+                        raise _err("E_LOWERING",
+                                   "elementwise %s: non-constant operand %r shape %r (phys L=%r Cp=%r) "
+                                   "does not match output shape %r"
+                                   % (node.op, operand, list(in_shape), r.get("L"), r["Cp"], list(out_shape)),
+                                   node=node.name or out, op=node.op,
+                                   hint="non-constant broadcast operands are not yet supported; only constants broadcast")
+                else:
+                    if r["rank"] != 2 or r["N"] != N or r["Cp"] != Cp or in_shape != out_shape:
+                        raise _err("E_LOWERING",
+                                   "elementwise %s: non-constant operand %r shape %r does not match output %r"
+                                   % (node.op, operand, list(in_shape), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                buf = r["buf"]
+            bufs.append(buf)
+        out_buf = self._out_buf(out)
+        op_name = ELEMENTWISE[node.op]
+        tns = self._tile_nodes("binary", op_name, bufs[0], bufs[1], out_buf,
+                               int(n_el), "f16")
+        if tns is not None:
+            self._emit_tile_nodes(tns)
+        else:
+            op = "tile_%s_f16" % op_name
+            self._emit(op, [bufs[0], bufs[1]], out_buf, len=int(n_el))
+            self.stats["tile_ops"] += 1
+        self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        if len(out_shape) == 3:
+            self.ready[out]["L"] = L
+
+    def _operand_ready_same(self, node: Node, operand: str, out_shape: Tuple[int, ...],
+                            Cp: int) -> Dict[str, Any]:
+        r = self._ensure_ready(operand)
+        in_shape = self._shape_of(self._resolve(operand))
+        if len(out_shape) == 4:
+            N, C, H, W = out_shape
+            if r["rank"] != 4 or (r["N"], r["H"], r["W"], r["Cp"]) != (N, H, W, Cp) or in_shape != out_shape:
+                raise _err("E_LOWERING",
+                           "%s %r: operand %r phys [N=%d,H=%d,W=%d,Cp=%d] logical %r does not match output %r"
+                           % (node.op, node.name or node.outputs[0], operand, r["N"], r["H"], r["W"],
+                              r["Cp"], list(in_shape), list(out_shape)),
+                           node=node.name or node.outputs[0], op=node.op)
+        elif len(out_shape) == 3:
+            N, L, C = out_shape
+            if r["rank"] != 3 or (r["N"], r.get("L"), r["Cp"]) != (N, L, Cp) or in_shape != out_shape:
+                raise _err("E_LOWERING",
+                           "%s %r: operand %r phys [N=%d,L=%r,Cp=%d] logical %r does not match output %r"
+                           % (node.op, node.name or node.outputs[0], operand, r["N"],
+                              r.get("L"), r["Cp"], list(in_shape), list(out_shape)),
+                           node=node.name or node.outputs[0], op=node.op)
+        else:
+            N, C = out_shape
+            if r["rank"] != 2 or (r["N"], r["Cp"]) != (N, Cp) or in_shape != out_shape:
+                raise _err("E_LOWERING",
+                           "%s %r: operand %r phys [N=%d,Cp=%d] logical %r does not match output %r"
+                           % (node.op, node.name or node.outputs[0], operand, r["N"], r["Cp"],
+                              list(in_shape), list(out_shape)),
+                           node=node.name or node.outputs[0], op=node.op)
+        return r
+
+    def _lower_div(self, idx: int, node: Node) -> None:
+        """``Div`` by a constant operand: x / c computed in f32 (dense f16->f32,
+        tile_mul_f32 with the reciprocal broadcast, dense f32->f16)."""
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) == 4:
+            N, C, H, W = out_shape
+            L = 1
+            Cp = _align(C)
+            n_el = N * H * W * Cp
+        elif len(out_shape) == 3:
+            N, L, C = out_shape
+            H = W = 1
+            Cp = _align(C)
+            n_el = N * L * Cp
+        elif len(out_shape) == 2:
+            N, C = out_shape
+            L = 1
+            H = W = 1
+            Cp = _align(C)
+            n_el = N * Cp
+        else:
+            raise _err("E_LOWERING", "Div %r: rank-%d output unsupported (rank-4/rank-2 only)"
+                       % (node.name or out, len(out_shape)), node=node.name or out, op=node.op)
+        a_name, b_name = node.inputs[0], node.inputs[1]
+        if self._is_const(a_name) or not self._is_const(b_name):
+            raise _err("E_LOWERING", "Div %r: only constant-denominator division is supported in P1"
+                       % (node.name or out), node=node.name or out, op=node.op,
+                       hint="export x / scalar or x / per-channel constant; dynamic division needs a kernel")
+        r = self._operand_ready_same(node, a_name, out_shape, Cp)
+        arr = self._const_array(b_name).astype(np.float32)
+        try:
+            full = np.broadcast_to(arr, out_shape)
+        except Exception:
+            raise _err("E_SHAPE_INFER", "Div %r: constant denominator shape %r not broadcastable to %r"
+                       % (node.name or out, list(arr.shape), list(out_shape)),
+                       node=node.name or out, op=node.op)
+        rec = 1.0 / full
+        if len(out_shape) == 4:
+            phys = np.zeros((N, H, W, Cp), dtype="<f4")
+            phys[..., :C] = np.transpose(rec, (0, 2, 3, 1)).astype("<f4")
+        elif len(out_shape) == 3:
+            phys = np.zeros((N * L, Cp), dtype="<f4")
+            phys[:, :C] = rec.reshape(N * L, C).astype("<f4")
+        else:
+            phys = np.zeros((N, Cp), dtype="<f4")
+            phys[:, :C] = rec.astype("<f4")
+        bfull = self._hex_buf(phys.tobytes(), "divrec_" + _sanitize(out))
+        x32 = self._scratch("divx32_%s" % _sanitize(out))
+        self._emit("dense_f16_f32", [r["buf"]], x32, len=int(n_el))
+        m = self._scratch("divm_%s" % _sanitize(out))
+        self._emit("tile_mul_f32", [x32, bfull], m, len=int(n_el))
+        out_buf = self._out_buf(out)
+        self._emit("dense_f32_f16", [m], out_buf, len=int(n_el))
+        self.stats["dense_cvt"] = self.stats.get("dense_cvt", 0) + 2
+        self.stats["tile_ops"] += 1
+        self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        if len(out_shape) == 3:
+            self.ready[out]["L"] = L
+
+    def _lower_relu(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) == 4:
+            N, C, H, W = out_shape
+            Cp = _align(C)
+            n_el = N * H * W * Cp
+        elif len(out_shape) == 2:
+            N, C = out_shape
+            H = W = 1
+            Cp = _align(C)
+            n_el = N * Cp
+        else:
+            raise _err("E_LOWERING", "Relu output %r rank=%d unsupported" % (out, len(out_shape)),
+                       node=node.name or out, op=node.op)
+        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        out_buf = self._out_buf(out)
+        tns = self._tile_nodes("relu", r["buf"], out_buf, int(n_el), "f16")
+        if tns is not None:
+            self._emit_tile_nodes(tns)
+        else:
+            z = self._materialize_scalar(0.0, n_el)
+            self._emit("tile_max_f16", [r["buf"], z], out_buf, len=int(n_el))
+            self.stats["tile_ops"] += 1
+        self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+
+    def _scalar_attr_or_input(self, node: Node, attr: str, slot: int) -> Optional[float]:
+        a = node.attrs
+        if attr in a and a[attr] is not None:
+            return float(a[attr])
+        if len(node.inputs) > slot and node.inputs[slot] and self._is_const(node.inputs[slot]):
+            arr = self._const_array(node.inputs[slot]).reshape(-1)
+            if arr.size == 1:
+                return float(arr[0])
+        return None
+
+    def _lower_clip(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) == 4:
+            N, C, H, W = out_shape
+            Cp = _align(C)
+            n_el = N * H * W * Cp
+        elif len(out_shape) == 2:
+            N, C = out_shape
+            H = W = 1
+            Cp = _align(C)
+            n_el = N * Cp
+        else:
+            raise _err("E_LOWERING", "Clip output %r rank=%d unsupported" % (out, len(out_shape)),
+                       node=node.name or out, op=node.op)
+        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        lo = self._scalar_attr_or_input(node, "min", 1)
+        hi = self._scalar_attr_or_input(node, "max", 2)
+        if lo is None and hi is None:
+            self.ready[out] = dict(r, logical_shape=out_shape)
+            return
+        cur = r["buf"]
+        out_buf = self._out_buf(out)
+        tns = self._tile_nodes("clip", r["buf"], out_buf, int(n_el), lo, hi, "f16")
+        if tns is not None:
+            self._emit_tile_nodes(tns)
+            self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H,
+                               "W": W, "C": C, "Cp": Cp, "logical_shape": out_shape}
+            return
+        if lo is not None and hi is not None and float(np.float16(lo)) >= float(np.float16(hi)):
+            # clamp to constant hi (min wins if min > max in ONNX Clip? spec: min(max(x,min),max))
+            pass
+        tmp = None
+        if lo is not None:
+            lb = self._materialize_scalar(lo, n_el)
+            nxt = out_buf if hi is None else self._scratch("clip_min_%s" % _sanitize(out))
+            self._emit("tile_max_f16", [cur, lb], nxt, len=int(n_el))
+            self.stats["tile_ops"] += 1
+            cur = nxt
+        if hi is not None:
+            hb = self._materialize_scalar(hi, n_el)
+            self._emit("tile_min_f16", [cur, hb], out_buf, len=int(n_el))
+            self.stats["tile_ops"] += 1
+            cur = out_buf
+        self.ready[out] = {"buf": cur, "rank": len(out_shape), "N": N, "H": H, "W": W,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+
+    def _lower_leakyrelu(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) != 4:
+            raise _err("E_LOWERING", "LeakyRelu output %r rank=%d unsupported" % (out, len(out_shape)),
+                       node=node.name or out, op=node.op)
+        N, C, H, W = out_shape
+        Cp = _align(C)
+        n_el = N * H * W * Cp
+        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        alpha = float(node.attrs.get("alpha", 0.01))
+        out_buf = self._out_buf(out)
+        z = self._materialize_scalar(0.0, n_el)
+        pos = self._scratch("lrelu_pos_%s" % _sanitize(out))
+        neg = self._scratch("lrelu_neg_%s" % _sanitize(out))
+        self._emit("tile_max_f16", [r["buf"], z], pos, len=int(n_el))
+        self._emit("tile_min_f16", [r["buf"], z], neg, len=int(n_el))
+        a = self._materialize_scalar(alpha, n_el)
+        negs = self._scratch("lrelu_negsc_%s" % _sanitize(out))
+        self._emit("tile_mul_f16", [neg, a], negs, len=int(n_el))
+        self._emit("tile_add_f16", [pos, negs], out_buf, len=int(n_el))
+        self.stats["tile_ops"] += 4
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+
+    def _lower_standalone_bn(self, idx: int, node: Node) -> None:
+        info = self.bn_standalone[idx]
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) != 4:
+            raise _err("E_LOWERING", "BatchNormalization %r output rank=%d unsupported"
+                       % (node.name or out, len(out_shape)), node=node.name or out, op=node.op)
+        N, C, H, W = out_shape
+        Cp = _align(C)
+        n_el = N * H * W * Cp
+        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        sc, sh = info["scale"], info["shift"]
+        if sc.size != C or sh.size != C:
+            raise _err("E_SHAPE_INFER", "BatchNormalization %r: scale/shift length %d/%d != C=%d"
+                       % (node.name or out, sc.size, sh.size, C), node=node.name or out, op=node.op)
+        scp = np.zeros(Cp, dtype=np.float32); scp[:C] = sc
+        shp = np.zeros(Cp, dtype=np.float32); shp[:C] = sh
+        # Standalone BN computes y = scale*x + shift in f32 (dense f16->f32,
+        # f32 tile mul/add with a full f32 broadcast vector, dense f32->f16)
+        # so only the final store rounds to f16.  The previous f16 tile path
+        # rounded both the scaled value and the shifted value (two f16
+        # roundings on every channel), which pushed deep DenseNet-style
+        # graphs beyond the f16 tolerance (densenet121: max_abs 0.0715 ->
+        # 0.0196, 70 -> 0 failing outputs vs the ORT golden).
+        x32 = self._scratch("bnx32_%s" % _sanitize(out))
+        self._emit("dense_f16_f32", [r["buf"]], x32, len=int(n_el))
+        self.stats["dense_cvt"] = self.stats.get("dense_cvt", 0) + 1
+
+        def full32(vec: np.ndarray, tag: str) -> str:
+            if not np.any(vec):
+                return self._zero_buf(4 * n_el)
+            return self._hex_buf(np.tile(vec.astype("<f4"), N * H * W).tobytes(), tag)
+
+        bfull = full32(scp, "bnsc32_" + _sanitize(out))
+        cur = self._scratch("bnmul_%s" % _sanitize(out))
+        self._emit("tile_mul_f32", [x32, bfull], cur, len=int(n_el))
+        self.stats["tile_ops"] += 1
+        if np.any(shp):
+            hfull = full32(shp, "bnsh32_" + _sanitize(out))
+            add_out = self._scratch("bnadd_%s" % _sanitize(out))
+            self._emit("tile_add_f32", [cur, hfull], add_out, len=int(n_el))
+            self.stats["tile_ops"] += 1
+            cur = add_out
+        out_buf = self._out_buf(out)
+        self._emit("dense_f32_f16", [cur], out_buf, len=int(n_el))
+        self.stats["dense_cvt"] += 1
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+
+    # -------------------------------------------------------------- concat
+    # ------------------------------------------- kc-asm missing-op nodes
+    def _require_xops(self, node: Node, what: str):
+        if XOPS is None:
+            raise _err("E_LOWERING", "%s %r requires xmnpu_ops (missing-op kernels) which is unavailable"
+                       % (what, node.name or (node.outputs[0] if node.outputs else "")),
+                       node=node.name, op=node.op,
+                       hint="provide tools/xmnpu_ops.py from kc-asm")
+        return XOPS
+
+    def _lower_softmax(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        rank = len(out_shape)
+        axis = int(node.attrs.get("axis", -1))
+        if axis < 0:
+            axis += rank
+        xops = self._require_xops(node, "Softmax")
+        if rank == 2:
+            N, C = out_shape
+            if axis != 1:
+                raise _err("E_LOWERING", "Softmax %r: rank-2 axis=%d unsupported (last axis only)"
+                           % (node.name or out, axis), node=node.name or out, op=node.op)
+            rows, cols = int(N), int(C)
+        elif rank == 3:
+            N, L, C = out_shape
+            if axis != 2:
+                raise _err("E_LOWERING", "Softmax %r: rank-3 (NLC) supports last axis=2 only, got axis=%d"
+                           % (node.name or out, axis), node=node.name or out, op=node.op)
+            rows, cols = int(N * L), int(C)
+        else:
+            raise _err("E_LOWERING",
+                       "Softmax %r: rank-%d output unsupported (rank-2 NC / rank-3 NLC last axis only)"
+                       % (node.name or out, rank), node=node.name or out, op=node.op)
+        if rows > 60000:
+            raise _err("E_LOWERING", "Softmax %r: rows=%d exceeds kernel row limit 60000"
+                       % (node.name or out, rows), node=node.name or out, op=node.op)
+        cp = _align(cols)
+        r = self._operand_ready_same(node, node.inputs[0], out_shape, cp)
+        out_buf = self._out_buf(out)
+        xops.softmax_f16(self, r["buf"], out_buf, rows=rows, cols=cols, cp=cp, dtype="f16")
+        self.stats["softmax_ops"] = self.stats.get("softmax_ops", 0) + 1
+        rr = {"buf": out_buf, "rank": rank, "N": int(r["N"]), "H": 1, "W": 1,
+              "C": cols, "Cp": cp, "logical_shape": out_shape}
+        if rank == 3:
+            rr["L"] = int(r["L"])
+        self.ready[out] = rr
+
+    def _lower_exp(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        rank = len(out_shape)
+        if rank == 4:
+            N, C, H, W = out_shape
+            rows, cols = N * H * W, C
+            L = 1
+        elif rank == 3:
+            N, L, C = out_shape
+            rows, cols, H, W = N * L, C, 1, 1
+        elif rank == 2:
+            N, C = out_shape
+            rows, cols, L, H, W = N, C, 1, 1, 1
+        else:
+            raise _err("E_LOWERING", "Exp %r: rank-%d output unsupported" % (node.name or out, rank),
+                       node=node.name or out, op=node.op)
+        cp = _align(cols)
+        n_el = int(rows) * cp
+        r = self._operand_ready_same(node, node.inputs[0], out_shape, cp)
+        tmp = self._scratch("exp_%s" % _sanitize(out))
+        tns = self._tile_nodes("exp", r["buf"], tmp, n_el, "f16")
+        if tns is not None:
+            for nd in tns:
+                self.nodes.append(dict(nd))
+                self.stats["emitted_nodes"] += 1
+                self.stats["tileir_nodes"] += 1
+            self.stats["tileir_ops"] += 1
+        else:
+            xops = self._require_xops(node, "Exp")
+            xops.tile_exp_f16(self, r["buf"], tmp, n_el, dtype="f16")
+        out_buf = self._out_buf(out)
+        # copy valid channels only, keeping padded columns of the output zero
+        self._copy2d(tmp, out_buf, rows=int(rows), copy=int(cols),
+                     src_row=cp, dst_row=cp)
+        self.stats["exp_ops"] = self.stats.get("exp_ops", 0) + 1
+        self.stats["tile_ops"] = self.stats.get("tile_ops", 0) + 1
+        rr = {"buf": out_buf, "rank": rank, "N": int(N), "H": int(H), "W": int(W),
+              "C": int(cols), "Cp": cp, "logical_shape": out_shape}
+        if rank == 3:
+            rr["L"] = int(L)
+        self.ready[out] = rr
+
+    def _lower_reduce_mean(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        xops = self._require_xops(node, "ReduceMean")
+        axes_raw = node.attrs.get("axes", [2, 3])
+        axes = [int(a) for a in (axes_raw if isinstance(axes_raw, (list, tuple)) else [axes_raw])]
+        xin = node.inputs[0]
+        in_shape = self._shape_of(xin)
+        if len(in_shape) != 4:
+            raise _err("E_LOWERING", "ReduceMean %r: only rank-4 input spatial mean supported, got %r"
+                       % (node.name or out, list(in_shape)), node=node.name or out, op=node.op)
+        r = self._ensure_ready(xin)
+        if r.get("nhwc"):
+            raise _err("E_LOWERING", "ReduceMean %r: NHWC logical input view is not supported"
+                       % (node.name or out,), node=node.name or out, op=node.op)
+        N, C, H, W = in_shape
+        na = set(a + 4 if a < 0 else a for a in axes)
+        if na != {2, 3}:
+            raise _err("E_LOWERING", "ReduceMean %r: only spatial axes [2,3] supported, got %r"
+                       % (node.name or out, axes), node=node.name or out, op=node.op)
+        keep = int(node.attrs.get("keepdims", 1))
+        exp_shape = (N, C, 1, 1) if keep else (N, C)
+        if tuple(out_shape) != exp_shape:
+            raise _err("E_SHAPE_INFER", "ReduceMean %r: keepdims=%d output shape %r != expected %r"
+                       % (node.name or out, keep, list(out_shape), list(exp_shape)),
+                       node=node.name or out, op=node.op)
+        Cp = _align(C)
+        if r["rank"] != 4 or (r["N"], r["H"], r["W"], r["C"], r["Cp"]) != (N, H, W, C, Cp):
+            raise _err("E_LOWERING", "ReduceMean %r: input buffer layout mismatch" % (node.name or out,),
+                       node=node.name or out, op=node.op)
+        out_buf = self._out_buf(out)
+        xops.reduce(self, r["buf"], out_buf, "mean", int(N), int(H * W), int(Cp), dtype="f16")
+        self.stats["reduce_ops"] = self.stats.get("reduce_ops", 0) + 1
+        if keep:
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": 1,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+        else:
+            self.ready[out] = {"buf": out_buf, "rank": 2, "N": N, "H": 1, "W": 1,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+
+    def _lower_instance_norm(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        xin = node.inputs[0]
+        in_shape = self._shape_of(xin)
+        if len(in_shape) != 4 or len(out_shape) != 4 or tuple(out_shape) != tuple(in_shape):
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: rank-4 NCHW input with unchanged output shape required "
+                       "(got %r -> %r)" % (node.name or out, list(in_shape), list(out_shape)),
+                       node=node.name or out, op=node.op)
+        N, C, H, W = (int(d) for d in in_shape)
+        Cp = _align(C)
+        r = self._ensure_ready(xin)
+        if (r["rank"] != 4 or r.get("nhwc")
+                or (r["N"], r["H"], r["W"], r["C"], r["Cp"]) != (N, H, W, C, Cp)):
+            raise _err("E_LOWERING", "InstanceNormalization %r: input layout mismatch"
+                       % (node.name or out,), node=node.name or out, op=node.op)
+        eps = float(node.attrs.get("epsilon", 1e-5))
+        if not np.isfinite(eps) or eps <= 0.0:
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: epsilon=%r must be finite and > 0 for xmnpu_ops.instance_norm_f16"
+                       % (node.name or out, eps), node=node.name or out, op=node.op)
+
+        def channel_const(role: str, slot: int) -> str:
+            nm = node.inputs[slot] if len(node.inputs) > slot else ""
+            if not nm:
+                raise _err("E_LOWERING",
+                           "InstanceNormalization %r: missing %s input" % (node.name or out, role),
+                           node=node.name or out, op=node.op)
+            if not self._is_const(nm):
+                raise _err("E_LOWERING",
+                           "InstanceNormalization %r: %s %r must be a constant initializer "
+                           "(runtime 1-D scale/bias inputs are not staged by P1 lowering)"
+                           % (node.name or out, role, nm), node=node.name or out, op=node.op)
+            arr = self._const_array(nm)
+            if tuple(int(d) for d in arr.shape) != (C,):
+                raise _err("E_SHAPE_INFER",
+                           "InstanceNormalization %r: %s shape %r != [%d]"
+                           % (node.name or out, role, list(arr.shape), C),
+                           node=node.name or out, op=node.op)
+            full = np.zeros(Cp, dtype=np.float16)
+            full[:C] = np.asarray(arr, dtype=np.float32).astype(np.float16)
+            return self._hex_buf(full.tobytes(), "in_" + role)
+
+        scale_buf = channel_const("scale", 1)
+        bias_buf = channel_const("B", 2)
+        xops = self._require_xops(node, "InstanceNormalization")
+        out_buf = self._out_buf(out)
+        try:
+            xops.instance_norm_f16(self, r["buf"], out_buf, N, C, H, W, epsilon=eps,
+                                   scale=scale_buf, bias=bias_buf, cp=Cp, dtype="f16")
+        except SystemExit as exc:
+            raise _err("E_LOWERING", "InstanceNormalization %r: %s" % (node.name or out, exc),
+                       node=node.name or out, op=node.op)
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        self.stats["instance_norm_ops"] = self.stats.get("instance_norm_ops", 0) + 1
+        self.notes.append("InstanceNormalization %r xmnpu_ops.instance_norm_f16 N=%d C=%d "
+                          "H=%d W=%d eps=%g Cp=%d" % (out, N, C, H, W, eps, Cp))
+
+    def _lower_lrn(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        xin = node.inputs[0]
+        in_shape = self._shape_of(xin)
+        if len(in_shape) != 4 or len(out_shape) != 4 or tuple(out_shape) != tuple(in_shape):
+            raise _err("E_LOWERING",
+                       "LRN %r: rank-4 NCHW input with unchanged output shape required "
+                       "(got %r -> %r)" % (node.name or out, list(in_shape), list(out_shape)),
+                       node=node.name or out, op=node.op)
+        N, C, H, W = (int(d) for d in in_shape)
+        Cp = _align(C)
+        r = self._ensure_ready(xin)
+        if (r["rank"] != 4 or r.get("nhwc")
+                or (r["N"], r["H"], r["W"], r["C"], r["Cp"]) != (N, H, W, C, Cp)):
+            raise _err("E_LOWERING", "LRN %r: input layout mismatch" % (node.name or out,),
+                       node=node.name or out, op=node.op)
+        size = int(node.attrs.get("size", 5))
+        alpha = float(node.attrs.get("alpha", 1e-4))
+        beta = float(node.attrs.get("beta", 0.75))
+        bias = float(node.attrs.get("bias", 1.0))
+        if size < 1 or size % 2 == 0:
+            raise _err("E_ATTR_VALUE", "LRN %r: size=%d must be a positive odd integer"
+                       % (node.name or out, size), node=node.name or out, op=node.op)
+        if not np.isfinite(alpha) or alpha < 0.0:
+            raise _err("E_ATTR_VALUE", "LRN %r: alpha=%r must be finite and >= 0"
+                       % (node.name or out, alpha), node=node.name or out, op=node.op)
+        if not np.isfinite(bias) or bias <= 0.0:
+            raise _err("E_ATTR_VALUE", "LRN %r: bias=%r must be finite and > 0"
+                       % (node.name or out, bias), node=node.name or out, op=node.op)
+        if beta not in (0.5, 0.75, 1.0, 1.5, 2.0):
+            raise _err("E_LOWERING",
+                       "LRN %r: beta=%r unsupported by xmnpu_ops.lrn_f16 "
+                       "(supported: 0.5, 0.75, 1.0, 1.5, 2.0)" % (node.name or out, beta),
+                       node=node.name or out, op=node.op)
+        xops = self._require_xops(node, "LRN")
+        out_buf = self._out_buf(out)
+        try:
+            xops.lrn_f16(self, r["buf"], out_buf, N, C, H, W, size,
+                         alpha=alpha, beta=beta, bias=bias, cp=Cp, dtype="f16")
+        except SystemExit as exc:
+            raise _err("E_LOWERING", "LRN %r: %s" % (node.name or out, exc),
+                       node=node.name or out, op=node.op)
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        self.stats["lrn_ops"] = self.stats.get("lrn_ops", 0) + 1
+        self.notes.append("LRN %r xmnpu_ops.lrn_f16 N=%d C=%d H=%d W=%d size=%d alpha=%g beta=%g bias=%g Cp=%d"
+                          % (out, N, C, H, W, size, alpha, beta, bias, Cp))
+
+    def _lower_split(self, idx: int, node: Node) -> None:
+        outs = [o for o in node.outputs if o]
+        if not outs:
+            raise _err("E_LOWERING", "Split %r: no outputs" % (node.name,), node=node.name, op=node.op)
+        xin = node.inputs[0]
+        in_shape = self._shape_of(xin)
+        rank = len(in_shape)
+        axis = int(node.attrs.get("axis", 0))
+        if axis < 0:
+            axis += rank
+        r = self._ensure_ready(xin)
+        split = node.attrs.get("split")
+        if split is None:
+            split = [int(in_shape[axis]) // len(outs)] * len(outs)
+        split = [int(s) for s in split]
+        if len(split) != len(outs):
+            raise _err("E_LOWERING", "Split %r: %d split sizes for %d outputs"
+                       % (node.name or outs[0], len(split), len(outs)), node=node.name or outs[0], op=node.op)
+        chunks = []  # (out_name, out_buf, out_shape, out_cp)
+        if rank == 4 and axis == 1:
+            N, C, H, W = in_shape
+            if r["rank"] != 4 or r.get("nhwc") or r["Cp"] != _align(C):
+                raise _err("E_LOWERING", "Split %r: input layout mismatch" % (node.name or outs[0],),
+                           node=node.name or outs[0], op=node.op)
+            if sum(split) != C:
+                raise _err("E_SHAPE_INFER", "Split %r: split sum %d != C=%d"
+                           % (node.name or outs[0], sum(split), C), node=node.name or outs[0], op=node.op)
+            rows = N * H * W
+            off = 0
+            for oname, part in zip(outs, split):
+                if part <= 0:
+                    raise _err("E_LOWERING", "Split %r: zero-size split parts unsupported"
+                               % (node.name or outs[0],), node=node.name or outs[0], op=node.op)
+                Cp_o = _align(part)
+                ob = self._out_buf(oname)
+                self._copy2d(r["buf"], ob, rows=int(rows), copy=int(part),
+                             src_row=r["Cp"], dst_row=Cp_o, src_off=off, dst_off=0)
+                chunks.append((oname, ob, (N, part, H, W), Cp_o))
+                off += part
+        elif rank == 3 and axis == 2:
+            N, L, C = in_shape
+            if r["rank"] != 3 or r.get("nhwc") or r["Cp"] != _align(C):
+                raise _err("E_LOWERING", "Split %r: input layout mismatch" % (node.name or outs[0],),
+                           node=node.name or outs[0], op=node.op)
+            if sum(split) != C:
+                raise _err("E_SHAPE_INFER", "Split %r: split sum %d != C=%d"
+                           % (node.name or outs[0], sum(split), C), node=node.name or outs[0], op=node.op)
+            rows = N * L
+            off = 0
+            for oname, part in zip(outs, split):
+                if part <= 0:
+                    raise _err("E_LOWERING", "Split %r: zero-size split parts unsupported"
+                               % (node.name or outs[0],), node=node.name or outs[0], op=node.op)
+                Cp_o = _align(part)
+                ob = self._out_buf(oname)
+                self._copy2d(r["buf"], ob, rows=int(rows), copy=int(part),
+                             src_row=r["Cp"], dst_row=Cp_o, src_off=off, dst_off=0)
+                chunks.append((oname, ob, (N, L, part), Cp_o))
+                off += part
+        elif rank == 2 and axis == 1:
+            N, C = in_shape
+            if r["rank"] != 2 or r["Cp"] != _align(C):
+                raise _err("E_LOWERING", "Split %r: input layout mismatch" % (node.name or outs[0],),
+                           node=node.name or outs[0], op=node.op)
+            if sum(split) != C:
+                raise _err("E_SHAPE_INFER", "Split %r: split sum %d != C=%d"
+                           % (node.name or outs[0], sum(split), C), node=node.name or outs[0], op=node.op)
+            off = 0
+            for oname, part in zip(outs, split):
+                if part <= 0:
+                    raise _err("E_LOWERING", "Split %r: zero-size split parts unsupported"
+                               % (node.name or outs[0],), node=node.name or outs[0], op=node.op)
+                Cp_o = _align(part)
+                ob = self._out_buf(oname)
+                self._copy2d(r["buf"], ob, rows=int(N), copy=int(part),
+                             src_row=r["Cp"], dst_row=Cp_o, src_off=off, dst_off=0)
+                chunks.append((oname, ob, (N, part), Cp_o))
+                off += part
+        else:
+            raise _err("E_LOWERING",
+                       "Split %r: rank=%d axis=%d unsupported (rank-4 channel axis=1 / rank-3 axis=2 / rank-2 axis=1)"
+                       % (node.name or outs[0], rank, axis), node=node.name or outs[0], op=node.op)
+        for oname, ob, oshp, Cp_o in chunks:
+            if len(oshp) == 4:
+                N, C_o, H, W = oshp
+                self.ready[oname] = {"buf": ob, "rank": 4, "N": N, "H": H, "W": W,
+                                     "C": C_o, "Cp": Cp_o, "logical_shape": tuple(oshp)}
+            elif len(oshp) == 3:
+                N, L_o, C_o = oshp
+                self.ready[oname] = {"buf": ob, "rank": 3, "N": N, "L": L_o, "H": 1, "W": 1,
+                                     "C": C_o, "Cp": Cp_o, "logical_shape": tuple(oshp)}
+            else:
+                N, C_o = oshp
+                self.ready[oname] = {"buf": ob, "rank": 2, "N": N, "H": 1, "W": 1,
+                                     "C": C_o, "Cp": Cp_o, "logical_shape": tuple(oshp)}
+        self.stats["split_ops"] = self.stats.get("split_ops", 0) + 1
+
+    def _lower_slice(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        xin = node.inputs[0]
+        in_shape = self._shape_of(xin)
+        rank = len(in_shape)
+        axes = node.attrs.get("axes")
+        starts = node.attrs.get("starts")
+        ends = node.attrs.get("ends")
+        steps = node.attrs.get("steps")
+        if axes is None or starts is None or ends is None:
+            raise _err("E_LOWERING", "Slice %r: missing folded axes/starts/ends attributes"
+                       % (node.name or out,), node=node.name or out, op=node.op)
+        axes = [int(a) for a in axes]
+        starts = [int(s) for s in starts]
+        ends = [int(e) for e in ends]
+        steps = [int(s) for s in steps] if steps is not None else [1] * len(axes)
+        if len(axes) != 1 or len(starts) != 1 or len(ends) != 1 or len(steps) != 1:
+            raise _err("E_LOWERING", "Slice %r: multi-axis slice unsupported (axes=%r)"
+                       % (node.name or out, axes), node=node.name or out, op=node.op)
+        if steps[0] != 1:
+            raise _err("E_LOWERING", "Slice %r: steps=%r unsupported (only step=1)"
+                       % (node.name or out, steps), node=node.name or out, op=node.op)
+        axis = axes[0] + rank if axes[0] < 0 else axes[0]
+        dim = int(in_shape[axis])
+        st, en = starts[0], ends[0]
+        if st < 0:
+            st += dim
+        if en < 0:
+            en += dim
+        st = max(0, min(dim, st))
+        en = max(0, min(dim, en))
+        length = en - st
+        if length <= 0:
+            raise _err("E_LOWERING", "Slice %r: empty slice (start=%d end=%d dim=%d) unsupported"
+                       % (node.name or out, st, en, dim), node=node.name or out, op=node.op)
+        r = self._ensure_ready(xin)
+        if r.get("nhwc") or r["rank"] != rank:
+            raise _err("E_LOWERING", "Slice %r: NHWC view or rank mismatch unsupported" % (node.name or out,),
+                       node=node.name or out, op=node.op)
+        out_buf = self._out_buf(out)
+        if rank == 4:
+            N, C, H, W = in_shape
+            Cp = r["Cp"]
+            if axis == 1:
+                if Cp != _align(C):
+                    raise _err("E_LOWERING", "Slice %r: input channel layout mismatch" % (node.name or out,))
+                Cpl = _align(length)
+                self._copy2d(r["buf"], out_buf, rows=N * H * W, copy=length,
+                             src_row=Cp, dst_row=Cpl, src_off=st, dst_off=0)
+            elif axis == 0:
+                rows = length * H * W
+                if rows > 65535:
+                    raise _err("E_LOWERING", "Slice %r: batch slice rows=%d > 65535"
+                               % (node.name or out, rows), node=node.name or out, op=node.op)
+                self._copy2d(r["buf"], out_buf, rows=rows, copy=Cp, src_row=Cp, dst_row=Cp,
+                             src_off=st * H * W * Cp, dst_off=0)
+            elif axis == 2:
+                rows = length * W
+                if rows > 65535:
+                    raise _err("E_LOWERING", "Slice %r: H slice rows=%d > 65535"
+                               % (node.name or out, rows), node=node.name or out, op=node.op)
+                for n in range(N):
+                    self._copy2d(r["buf"], out_buf, rows=rows, copy=Cp, src_row=Cp, dst_row=Cp,
+                                 src_off=((n * H) + st) * W * Cp, dst_off=n * length * W * Cp)
+            elif axis == 3:
+                for n in range(N):
+                    self._copy2d(r["buf"], out_buf, rows=H, copy=length,
+                                 src_row=W * Cp, dst_row=length * Cp,
+                                 src_off=(n * H * W + st) * Cp, dst_off=n * H * length * Cp)
+            else:
+                raise _err("E_LOWERING", "Slice %r: rank-4 axis=%d unsupported"
+                           % (node.name or out, axis), node=node.name or out, op=node.op)
+            Cpl = _align(out_shape[1])
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": int(out_shape[0]),
+                               "H": int(out_shape[2]), "W": int(out_shape[3]),
+                               "C": int(out_shape[1]), "Cp": Cpl, "logical_shape": tuple(out_shape)}
+        elif rank == 3:
+            N, L, C = in_shape
+            Cp = r["Cp"]
+            if axis == 2:
+                if Cp != _align(C):
+                    raise _err("E_LOWERING", "Slice %r: input channel layout mismatch" % (node.name or out,))
+                Cpl = _align(length)
+                self._copy2d(r["buf"], out_buf, rows=N * L, copy=length,
+                             src_row=Cp, dst_row=Cpl, src_off=st, dst_off=0)
+            elif axis == 1:
+                for n in range(N):
+                    self._copy2d(r["buf"], out_buf, rows=length, copy=Cp, src_row=Cp, dst_row=Cp,
+                                 src_off=(n * L + st) * Cp, dst_off=n * length * Cp)
+                Cpl = Cp
+            elif axis == 0:
+                rows = length * L
+                if rows > 65535:
+                    raise _err("E_LOWERING", "Slice %r: batch slice rows=%d > 65535"
+                               % (node.name or out, rows), node=node.name or out, op=node.op)
+                self._copy2d(r["buf"], out_buf, rows=rows, copy=Cp, src_row=Cp, dst_row=Cp,
+                             src_off=st * L * Cp, dst_off=0)
+                Cpl = Cp
+            else:
+                raise _err("E_LOWERING", "Slice %r: rank-3 axis=%d unsupported"
+                           % (node.name or out, axis), node=node.name or out, op=node.op)
+            self.ready[out] = {"buf": out_buf, "rank": 3, "N": int(out_shape[0]),
+                               "L": int(out_shape[1]), "H": 1, "W": 1,
+                               "C": int(out_shape[2]), "Cp": Cpl, "logical_shape": tuple(out_shape)}
+        elif rank == 2:
+            N, C = in_shape
+            Cp = r["Cp"]
+            if axis == 1:
+                if Cp != _align(C):
+                    raise _err("E_LOWERING", "Slice %r: input channel layout mismatch" % (node.name or out,))
+                Cpl = _align(length)
+                self._copy2d(r["buf"], out_buf, rows=N, copy=length, src_row=Cp,
+                             dst_row=Cpl, src_off=st, dst_off=0)
+            elif axis == 0:
+                self._copy2d(r["buf"], out_buf, rows=length, copy=Cp, src_row=Cp, dst_row=Cp,
+                             src_off=st * Cp, dst_off=0)
+                Cpl = Cp
+            else:
+                raise _err("E_LOWERING", "Slice %r: rank-2 axis=%d unsupported"
+                           % (node.name or out, axis), node=node.name or out, op=node.op)
+            self.ready[out] = {"buf": out_buf, "rank": 2, "N": int(out_shape[0]),
+                               "H": 1, "W": 1, "C": int(out_shape[1]), "Cp": Cpl,
+                               "logical_shape": tuple(out_shape)}
+        else:
+            raise _err("E_LOWERING", "Slice %r: rank-%d unsupported" % (node.name or out, rank),
+                       node=node.name or out, op=node.op)
+        self.stats["slice_ops"] = self.stats.get("slice_ops", 0) + 1
+
+    def _lower_pad(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        xin = node.inputs[0]
+        in_shape = self._shape_of(xin)
+        rank = len(in_shape)
+        if rank != 4 or len(out_shape) != 4:
+            raise _err("E_LOWERING", "Pad %r: rank-%d input unsupported (P1 Pad handles rank-4 NCHW)"
+                       % (node.name or out, rank), node=node.name or out, op=node.op)
+        mode = str(node.attrs.get("mode", "constant")).lower()
+        pads = node.attrs.get("pads")
+        if pads is None:
+            raise _err("E_LOWERING", "Pad %r: missing pads attribute" % (node.name or out,),
+                       node=node.name or out, op=node.op)
+        plist = [int(p) for p in pads]
+        if len(plist) == 8:
+            b, e = plist[:4], plist[4:]
+            if b[0] or b[1] or e[0] or e[1]:
+                raise _err("E_LOWERING",
+                           "Pad %r: only spatial H/W pads supported (pads=%r)"
+                           % (node.name or out, plist), node=node.name or out, op=node.op,
+                           hint="pad batch/channel dims is not needed by the model library")
+            pt, pl, pb, pr = b[2], b[3], e[2], e[3]
+        elif len(plist) == 4:
+            pt, pl, pb, pr = plist
+        else:
+            raise _err("E_LOWERING", "Pad %r: pads=%r length unsupported"
+                       % (node.name or out, plist), node=node.name or out, op=node.op)
+        if min(pt, pl, pb, pr) < 0:
+            raise _err("E_LOWERING", "Pad %r: negative pads %r unsupported"
+                       % (node.name or out, [pt, pl, pb, pr]), node=node.name or out, op=node.op)
+        N, C, H, W = in_shape
+        ON, OC, OH, OW = out_shape
+        exp = (N, C, H + pt + pb, W + pl + pr)
+        if tuple(out_shape) != exp:
+            raise _err("E_SHAPE_INFER", "Pad %r: output shape %r != expected %r"
+                       % (node.name or out, list(out_shape), list(exp)),
+                       node=node.name or out, op=node.op)
+        if (ON, OC) != (N, C):
+            raise _err("E_SHAPE_INFER", "Pad %r: N/C changed (%r -> %r)"
+                       % (node.name or out, list(in_shape), list(out_shape)),
+                       node=node.name or out, op=node.op)
+        r = self._ensure_ready(xin)
+        Cp = int(r["Cp"])
+        if r["rank"] != 4 or r.get("nhwc") or r["Cp"] != _align(C) or (r["N"], r["H"], r["W"], r["C"]) != (N, H, W, C):
+            raise _err("E_LOWERING", "Pad %r: input layout mismatch" % (node.name or out,),
+                       node=node.name or out, op=node.op)
+        out_buf = self._out_buf(out)
+        if pt or pl or pb or pr:
+            if mode == "reflect":
+                if XOPS is None or not hasattr(XOPS, "pad_reflect"):
+                    raise _err("E_LOWERING", "Pad %r: reflect requires xmnpu_ops.pad_reflect (unavailable)"
+                               % (node.name or out,), node=node.name or out, op=node.op)
+                try:
+                    XOPS.pad_reflect(self, r["buf"], out_buf, int(N), int(H), int(W), Cp,
+                                     pt=pt, pl=pl, pb=pb, pr=pr, dtype="f16")
+                except SystemExit as exc:
+                    raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
+                               node=node.name or out, op=node.op)
+            elif mode == "constant":
+                cv = node.attrs.get("constant_value", 0.0)
+                try:
+                    cvf = float(cv)
+                except Exception:
+                    raise _err("E_LOWERING", "Pad %r: constant_value %r is not numeric"
+                               % (node.name or out, cv), node=node.name or out, op=node.op)
+                if cvf != 0.0:
+                    raise _err("E_LOWERING", "Pad %r: constant_value=%r != 0 unsupported"
+                               % (node.name or out, cv), node=node.name or out, op=node.op,
+                               hint="only zero/reflect pad are lowered in P1")
+                # output buffer is zero-initialized by GC; copy the valid region
+                for n in range(int(N)):
+                    self._copy2d(r["buf"], out_buf, rows=int(H), copy=int(W) * Cp,
+                                 src_row=int(W) * Cp, dst_row=int(OW) * Cp,
+                                 src_off=n * H * W * Cp,
+                                 dst_off=((n * OH + pt) * OW + pl) * Cp)
+            else:
+                raise _err("E_LOWERING", "Pad %r: mode %r unsupported (constant 0/reflect only)"
+                           % (node.name or out, mode), node=node.name or out, op=node.op,
+                           hint="edge pad has no P1 kernel yet")
+        else:
+            self._copy2d(r["buf"], out_buf, rows=int(N) * int(H), copy=int(W) * Cp,
+                         src_row=int(W) * Cp, dst_row=int(W) * Cp)
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": int(N), "H": int(OH),
+                           "W": int(OW), "C": int(C), "Cp": Cp, "logical_shape": out_shape}
+        self.stats["pad_ops"] = self.stats.get("pad_ops", 0) + 1
+        self.notes.append("Pad %r mode=%s pads=[T%d,L%d,B%d,R%d] (NHWC phys Cp=%d)"
+                          % (out, mode, pt, pl, pb, pr, Cp))
+
+    def _lower_resize(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        xin = node.inputs[0]
+        in_shape = self._shape_of(xin)
+        if len(in_shape) != 4 or len(out_shape) != 4:
+            raise _err("E_LOWERING", "Resize %r: rank-%d->%d unsupported (rank-4 NCHW only)"
+                       % (node.name or out, len(in_shape), len(out_shape)),
+                       node=node.name or out, op=node.op)
+        mode = str(node.attrs.get("mode", "nearest")).lower()
+        ctm = str(node.attrs.get("coordinate_transformation_mode", "half_pixel")).lower()
+        nm = str(node.attrs.get("nearest_mode", "round_prefer_floor")).lower()
+        if mode != "nearest" or ctm != "asymmetric" or nm not in ("floor", "nearest"):
+            raise _err("E_LOWERING",
+                       "Resize %r: only mode=nearest, coordinate_transformation_mode=asymmetric, "
+                       "nearest_mode=floor are supported (got mode=%s ctm=%s nearest_mode=%s)"
+                       % (node.name or out, mode, ctm, nm), node=node.name or out, op=node.op,
+                       hint="half_pixel/linear/cubic resize needs a dedicated kernel")
+        N, C, H, W = in_shape
+        ON, OC, OH, OW = out_shape
+        if (ON, OC) != (N, C):
+            raise _err("E_SHAPE_INFER", "Resize %r: N/C changed (%r -> %r)"
+                       % (node.name or out, list(in_shape), list(out_shape)),
+                       node=node.name or out, op=node.op)
+        r = self._ensure_ready(xin)
+        Cp = int(r["Cp"])
+        if r["rank"] != 4 or r.get("nhwc") or r["Cp"] != _align(C) or (r["N"], r["H"], r["W"], r["C"]) != (N, H, W, C):
+            raise _err("E_LOWERING", "Resize %r: input layout mismatch" % (node.name or out,),
+                       node=node.name or out, op=node.op)
+        if XOPS is None or not hasattr(XOPS, "resize_nearest"):
+            raise _err("E_LOWERING", "Resize %r: requires xmnpu_ops.resize_nearest (unavailable)"
+                       % (node.name or out,), node=node.name or out, op=node.op)
+        scales = node.attrs.get("scales")
+        if scales is not None and len(scales) == 4:
+            sh, sw = float(scales[2]), float(scales[3])
+        else:
+            sh, sw = float(OH) / float(H), float(OW) / float(W)
+        out_buf = self._out_buf(out)
+        try:
+            XOPS.resize_nearest(self, r["buf"], out_buf, int(N), int(H), int(W), Cp,
+                                int(OH), int(OW), scale_h=sh, scale_w=sw, dtype="f16")
+        except SystemExit as exc:
+            raise _err("E_LOWERING", "Resize %r: %s" % (node.name or out, exc),
+                       node=node.name or out, op=node.op)
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": int(N), "H": int(OH),
+                           "W": int(OW), "C": int(C), "Cp": Cp, "logical_shape": out_shape}
+        self.stats["resize_ops"] = self.stats.get("resize_ops", 0) + 1
+        self.notes.append("Resize %r nearest asymmetric/floor %dx%d->%dx%d (scale %.3f,%.3f)"
+                          % (out, W, H, OW, OH, sw, sh))
+
+    def _lower_concat(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        rank = len(out_shape)
+        axis = int(node.attrs.get("axis", 0))
+        if axis < 0:
+            axis += rank
+        if rank not in (2, 3, 4):
+            raise _err("E_LOWERING", "Concat %r: rank-%d output unsupported" % (node.name or out, rank),
+                       node=node.name or out, op=node.op)
+        out_buf = self._out_buf(out)
+        if rank == 4:
+            if axis != 1:
+                raise _err("E_LOWERING",
+                           "Concat %r: rank-4 Concat supports channel axis=1 only, got axis=%d shape=%r"
+                           % (node.name or out, axis, list(out_shape)), node=node.name or out, op=node.op)
+            N, C, H, W = out_shape
+            Cp = _align(C)
+            off = 0
+            total = 0
+            for src in node.inputs:
+                sr = self._ensure_ready(src)
+                shp = self._shape_of(self._resolve(src))
+                if sr["rank"] != 4 or len(shp) != 4 or (sr["N"], sr["H"], sr["W"]) != (N, H, W):
+                    raise _err("E_SHAPE_INFER",
+                               "Concat %r: input %r shape %r incompatible with output %r"
+                               % (node.name or out, src, list(shp), list(out_shape)),
+                               node=node.name or out, op=node.op)
+                ci = int(shp[1])
+                if sr["Cp"] != _align(ci):
+                    raise _err("E_LOWERING", "Concat input %r channel layout mismatch" % (src,))
+                total += ci
+                self._copy2d(sr["buf"], out_buf, rows=N * H * W, copy=ci,
+                             src_row=sr["Cp"], dst_row=Cp, src_off=0, dst_off=off)
+                off += ci
+            if total != C:
+                raise _err("E_SHAPE_INFER", "Concat %r: sum C=%d != output C=%d"
+                           % (node.name or out, total, C), node=node.name or out, op=node.op)
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            return
+        if rank == 3:
+            N, L, C = out_shape
+            if axis == 1:
+                # concat along L (rows of the NLC layout), keep channel width Cp
+                Cp = _align(C)
+                off = 0
+                total = 0
+                for src in node.inputs:
+                    sr = self._ensure_ready(src)
+                    shp = self._shape_of(self._resolve(src))
+                    if sr["rank"] != 3 or len(shp) != 3 or sr["N"] != N or int(shp[2]) != C:
+                        raise _err("E_SHAPE_INFER",
+                                   "Concat %r (axis=1): input %r shape %r incompatible with output %r"
+                                   % (node.name or out, src, list(shp), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                    li = int(shp[1])
+                    for n in range(N):
+                        self._copy2d(sr["buf"], out_buf, rows=li, copy=sr["Cp"],
+                                     src_row=sr["Cp"], dst_row=sr["Cp"],
+                                     src_off=(n * li) * sr["Cp"],
+                                     dst_off=(n * L + off) * Cp)
+                    off += li
+                    total += li
+                if total != L:
+                    raise _err("E_SHAPE_INFER", "Concat %r: sum L=%d != output L=%d"
+                               % (node.name or out, total, L), node=node.name or out, op=node.op)
+                self.ready[out] = {"buf": out_buf, "rank": 3, "N": N, "L": L, "H": 1, "W": 1,
+                                   "C": C, "Cp": Cp, "logical_shape": out_shape}
+                return
+            if axis == 2:
+                # channel concat of rank-3 NLC tensors
+                Cp = _align(C)
+                off = 0
+                total = 0
+                for src in node.inputs:
+                    sr = self._ensure_ready(src)
+                    shp = self._shape_of(self._resolve(src))
+                    if sr["rank"] != 3 or len(shp) != 3 or sr["N"] != N or int(shp[1]) != L:
+                        raise _err("E_SHAPE_INFER",
+                                   "Concat %r (axis=2): input %r shape %r incompatible with output %r"
+                                   % (node.name or out, src, list(shp), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                    ci = int(shp[2])
+                    if sr["Cp"] != _align(ci):
+                        raise _err("E_LOWERING", "Concat input %r channel layout mismatch" % (src,))
+                    self._copy2d(sr["buf"], out_buf, rows=N * L, copy=ci,
+                                 src_row=sr["Cp"], dst_row=Cp, src_off=0, dst_off=off)
+                    off += ci
+                    total += ci
+                if total != C:
+                    raise _err("E_SHAPE_INFER", "Concat %r: sum C=%d != output C=%d"
+                               % (node.name or out, total, C), node=node.name or out, op=node.op)
+                self.ready[out] = {"buf": out_buf, "rank": 3, "N": N, "L": L, "H": 1, "W": 1,
+                                   "C": C, "Cp": Cp, "logical_shape": out_shape}
+                return
+            raise _err("E_LOWERING", "Concat %r: rank-3 axis=%d unsupported (axes 1/2)"
+                       % (node.name or out, axis), node=node.name or out, op=node.op)
+        # rank 2
+        N, C = out_shape
+        Cp = _align(C)
+        if axis == 1:
+            off = 0
+            total = 0
+            for src in node.inputs:
+                sr = self._ensure_ready(src)
+                shp = self._shape_of(self._resolve(src))
+                if sr["rank"] != 2 or len(shp) != 2 or sr["N"] != N:
+                    raise _err("E_SHAPE_INFER",
+                               "Concat %r: input %r shape %r incompatible with output %r"
+                               % (node.name or out, src, list(shp), list(out_shape)),
+                               node=node.name or out, op=node.op)
+                ci = int(shp[1])
+                if sr["Cp"] != _align(ci):
+                    raise _err("E_LOWERING", "Concat input %r channel layout mismatch" % (src,))
+                self._copy2d(sr["buf"], out_buf, rows=N, copy=ci, src_row=sr["Cp"],
+                             dst_row=Cp, src_off=0, dst_off=off)
+                off += ci
+                total += ci
+            if total != C:
+                raise _err("E_SHAPE_INFER", "Concat %r: sum C=%d != output C=%d"
+                           % (node.name or out, total, C), node=node.name or out, op=node.op)
+            self.ready[out] = {"buf": out_buf, "rank": 2, "N": N, "H": 1, "W": 1,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            return
+        if axis == 0:
+            off = 0
+            total = 0
+            for src in node.inputs:
+                sr = self._ensure_ready(src)
+                shp = self._shape_of(self._resolve(src))
+                if sr["rank"] != 2 or len(shp) != 2 or int(shp[1]) != C or sr["Cp"] != Cp:
+                    raise _err("E_SHAPE_INFER",
+                               "Concat %r (axis=0): input %r shape %r incompatible with output %r"
+                               % (node.name or out, src, list(shp), list(out_shape)),
+                               node=node.name or out, op=node.op)
+                ni = int(shp[0])
+                self._copy2d(sr["buf"], out_buf, rows=ni, copy=Cp, src_row=Cp, dst_row=Cp,
+                             src_off=0, dst_off=off * Cp)
+                off += ni
+                total += ni
+            if total != N:
+                raise _err("E_SHAPE_INFER", "Concat %r: sum N=%d != output N=%d"
+                           % (node.name or out, total, N), node=node.name or out, op=node.op)
+            self.ready[out] = {"buf": out_buf, "rank": 2, "N": N, "H": 1, "W": 1,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            return
+        raise _err("E_LOWERING", "Concat %r: rank-2 axis=%d unsupported (axes 0/1)"
+                   % (node.name or out, axis), node=node.name or out, op=node.op)
+
+    # -------------------------------------------------------------- pooling
+    def _pool_common(self, idx: int, node: Node):
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) != 4:
+            raise _err("E_LOWERING", "%s %r: output rank %d unsupported"
+                       % (node.op, node.name or out, len(out_shape)), node=node.name or out, op=node.op)
+        N, C, OH, OW = out_shape
+        Cp = _align(C)
+        r = self._operand_ready_same(node, node.inputs[0], (N, C, r_H(node), r_W(node)), Cp) if False else None
+        xr = self._ensure_ready(node.inputs[0])
+        xin_shape = self._shape_of(self._resolve(node.inputs[0]))
+        if len(xin_shape) != 4 or xr["rank"] != 4 or xr["N"] != N or xr["C"] != C or xr["Cp"] != Cp:
+            raise _err("E_SHAPE_INFER",
+                       "%s %r: input %r shape %r does not match output %r"
+                       % (node.op, node.name or out, node.inputs[0], list(xin_shape), list(out_shape)),
+                       node=node.name or out, op=node.op)
+        a = node.attrs
+        K = list(a.get("kernel_shape", []))
+        if len(K) != 2:
+            raise _err("E_LOWERING", "%s %r: kernel_shape must be 2-D" % (node.op, node.name or out),
+                       node=node.name or out, op=node.op)
+        KH, KW = int(K[0]), int(K[1])
+        S = list(a.get("strides", [1, 1]))
+        SH, SW = (int(S[0]), int(S[1])) if len(S) == 2 else (1, 1)
+        P = list(a.get("pads", [0, 0, 0, 0]))
+        if len(P) == 4:
+            pt, pl, pb, pr = [int(x) for x in P]
+        else:
+            pt = pl = pb = pr = int(a.get("pad", 0)) if len(P) <= 1 else 0
+        D = list(a.get("dilations", [1, 1]))
+        if len(D) != 2 or int(D[0]) != 1 or int(D[1]) != 1:
+            raise _err("E_LOWERING", "%s %r: dilations %r unsupported" % (node.op, node.name or out, D),
+                       node=node.name or out, op=node.op)
+        if int(a.get("ceil_mode", 0)) != 0:
+            raise _err("E_LOWERING", "%s %r: ceil_mode=1 unsupported" % (node.op, node.name or out),
+                       node=node.name or out, op=node.op)
+        ap = str(a.get("auto_pad", "NOTSET"))
+        if ap not in ("NOTSET", ""):
+            raise _err("E_LOWERING", "%s %r: auto_pad=%r unsupported" % (node.op, node.name or out, ap),
+                       node=node.name or out, op=node.op)
+        if int(a.get("storage_order", 0)) != 0:
+            raise _err("E_LOWERING", "%s %r: storage_order unsupported" % (node.op, node.name or out),
+                       node=node.name or out, op=node.op)
+        H, W = int(xin_shape[2]), int(xin_shape[3])
+        oh = (H + pt + pb - KH) // SH + 1
+        ow = (W + pl + pr - KW) // SW + 1
+        if (oh, ow) != (OH, OW):
+            raise _err("E_SHAPE_INFER",
+                       "%s %r: inferred output spatial (%d,%d) != output shape (%d,%d)"
+                       % (node.op, node.name or out, oh, ow, OH, OW),
+                       node=node.name or out, op=node.op)
+        return xr, out, out_shape, (N, C, OH, OW, Cp, H, W, KH, KW, SH, SW, pt, pl, pb, pr)
+
+    def _try_emit_pool_node(self, op_name: str, x_buf: str, out_buf: str, N: int, H: int,
+                            W: int, C: int, Cp: int, KH: int, KW: int, SH: int, SW: int,
+                            pt: int, pl: int, pb: int, pr: int, cip: int = 0) -> bool:
+        """Emit a kc-asm pool node if xmnpu_kernels_pool supports this geometry.
+
+        Validation mirrors xmnpu_kernels_pool.parse_pool + expansion limits so
+        that unsupported shapes fall back to the legacy gather path *before*
+        any node is appended (expansion happens later in compile_graph /
+        interpret and must not raise).
+        """
+        if POOL is None:
+            return False
+        nd = {"op": op_name, "in": [x_buf], "out": out_buf, "dtype": "f16",
+              "N": int(N), "H": int(H), "W": int(W), "C": int(C), "Cp": int(Cp),
+              "KH": int(KH), "KW": int(KW), "sh": int(SH), "sw": int(SW),
+              "pt": int(pt), "pl": int(pl), "pb": int(pb), "pr": int(pr),
+              "count_include_pad": int(cip)}
+        try:
+            p = POOL.parse_pool(nd)
+            bpp = 4 if p["kind"] == "avg" else 2
+            row_bytes = int(p["OW"]) * int(p["Cp"]) * bpp
+            if row_bytes > POOL.MAX_BOX_BYTES:
+                return False
+            chunk = min(int(p["OH"]), POOL.MAX_GATHER_K,
+                        max(1, POOL.MAX_BOX_BYTES // max(1, row_bytes)))
+            POOL._check_gather_limits(p, bpp, ow=int(p["OW"]), row_chunk=chunk)
+            if p["kind"] == "avg":
+                # f16 -> f32 dense conversion buffer uses len = N*H*W*Cp
+                pass
+        except Exception:
+            return False
+        self.nodes.append(nd)
+        self.stats["pool_node"] += 1
+        return True
+
+    def _lower_pool(self, idx: int, node: Node) -> None:
+        xr, out, out_shape, g = self._pool_common(idx, node)
+        N, C, OH, OW, Cp, H, W, KH, KW, SH, SW, pt, pl, pb, pr = g
+        out_buf = self._out_buf(out)
+        # optional kc-asm pool node (preferred when available)
+        emitted = False
+        cip = int(node.attrs.get("count_include_pad", 0))
+        op_name = "maxpool_f16" if node.op == "MaxPool" else "avgpool_f16"
+        if self._try_emit_pool_node(op_name, xr["buf"], out_buf, N, H, W, C, Cp,
+                                    KH, KW, SH, SW, pt, pl, pb, pr, cip):
+            emitted = True
+            self.notes.append("%s %r lowered via xmnpu_kernels_pool %s"
+                              % (node.op, node.name or out, op_name))
+        if not emitted:
+            if node.op == "MaxPool":
+                self._pool_fallback(xr, out_buf, N, H, W, Cp, OH, OW, KH, KW, SH, SW,
+                                    pt, pl, pb, pr, "max")
+            else:
+                cip = int(node.attrs.get("count_include_pad", 0))
+                avg_scale_pos = None
+                if (pt or pl or pb or pr) and cip == 0:
+                    rows = (np.arange(OH, dtype=np.int64)[:, None] * SH - pt
+                            + np.arange(KH, dtype=np.int64)[None, :])
+                    cols = (np.arange(OW, dtype=np.int64)[:, None] * SW - pl
+                            + np.arange(KW, dtype=np.int64)[None, :])
+                    ch = ((rows >= 0) & (rows < H)).sum(axis=1)
+                    cw = ((cols >= 0) & (cols < W)).sum(axis=1)
+                    valid = ch[:, None] * cw[None, :]  # [OH, OW]
+                    if np.any(valid == 0):
+                        raise _err("E_LOWERING",
+                                   "AveragePool %r has an output window with zero valid input "
+                                   "elements (pads/strides out of range)"
+                                   % (node.name or out), node=node.name or out, op=node.op)
+                    if not np.all(valid == KH * KW):
+                        avg_scale_pos = (1.0 / valid.astype(np.float64)).astype(
+                            np.float16).reshape(-1)
+                self._pool_fallback(xr, out_buf, N, H, W, Cp, OH, OW, KH, KW, SH, SW,
+                                    pt, pl, pb, pr, "avg", avg_scale_pos=avg_scale_pos)
+            self.notes.append("%s %r lowered via gather+tile_%s fallback"
+                              % (node.op, node.name or out, "max" if node.op == "MaxPool" else "add"))
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": OH, "W": OW,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+
+    def _lower_gap(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) != 4 or out_shape[2] != 1 or out_shape[3] != 1:
+            raise _err("E_SHAPE_INFER", "GlobalAveragePool %r: output shape %r not [N,C,1,1]"
+                       % (node.name or out, list(out_shape)), node=node.name or out, op=node.op)
+        xr = self._ensure_ready(node.inputs[0])
+        xin_shape = self._shape_of(self._resolve(node.inputs[0]))
+        N, C, H, W = xin_shape
+        if xr["rank"] != 4 or xr["N"] != N or xr["C"] != C:
+            raise _err("E_LOWERING", "GlobalAveragePool %r: input layout mismatch" % (node.name or out),
+                       node=node.name or out, op=node.op)
+        if out_shape[1] != C or out_shape[0] != N:
+            raise _err("E_SHAPE_INFER", "GlobalAveragePool %r: output shape %r != [%d,%d,1,1]"
+                       % (node.name or out, list(out_shape), N, C), node=node.name or out, op=node.op)
+        if C != xr["C"]:
+            raise _err("E_SHAPE_INFER", "GlobalAveragePool %r: channel mismatch" % (node.name or out,))
+        Cp = xr["Cp"]
+        self.views[out] = {"kind": "gap", "src": node.inputs[0], "ready": dict(xr),
+                           "N": N, "H": H, "W": W, "C": C, "Cp": Cp,
+                           "logical_shape": tuple(out_shape), "out_rank": 4,
+                           "name": node.name or out}
+
+    def _pool_fallback(self, xr: Dict[str, Any], out_buf: str, N: int, H: int, W: int,
+                       Cp: int, OH: int, OW: int, KH: int, KW: int, SH: int, SW: int,
+                       pt: int, pl: int, pb: int, pr: int, mode: str,
+                       avg_scale_pos: Optional[np.ndarray] = None) -> None:
+        padded = (pt or pl or pb or pr)
+        if padded:
+            Hp, Wp = H + pt + pb, W + pl + pr
+            padbuf = self._scratch("poolpad")
+            if mode == "max":
+                n_pad = N * Hp * Wp * Cp
+                neg = self._materialize_scalar(float("-inf"), n_pad)
+                self._copy2d(neg, padbuf, rows=1, copy=int(n_pad),
+                             src_row=int(n_pad), dst_row=int(n_pad))
+            # place the real input into the padded buffer (zero-init for avg)
+            for n in range(N):
+                self._copy2d(xr["buf"], padbuf, rows=H, copy=W * Cp,
+                             src_row=W * Cp, dst_row=Wp * Cp,
+                             src_off=n * H * W * Cp,
+                             dst_off=(n * Hp * Wp + pt * Wp + pl) * Cp)
+            data_buf = padbuf
+            dims = [N, Hp * Wp, Cp]
+            Dstride = Wp
+        else:
+            data_buf = xr["buf"]
+            dims = [N, H * W, Cp]
+            Dstride = W
+        oh_grid = np.arange(OH, dtype=np.int64).reshape(OH, 1)
+        ow_grid = np.arange(OW, dtype=np.int64).reshape(1, OW)
+        idx_base = (oh_grid * SH) * Dstride + (ow_grid * SW)  # [OH,OW]
+        flat_base = idx_base.reshape(-1)
+        K = OH * OW
+        k_max = _POOL_GATHER_K_MAX
+        # Chunk flattened (oh,ow) output positions into bands of <=256 so
+        # every gather stays inside the stock ABI quota (32*K <= 8192).
+        # Each band produces [N, kb, Cp]; copy2d scatters it into out_buf
+        # at spatial offset p0 for every batch (dst row stride = K*Cp).
+        for p0 in range(0, K, k_max):
+            kb = min(k_max, K - p0)
+            slices: List[str] = []
+            for kh in range(KH):
+                for kw in range(KW):
+                    idx = (flat_base[p0:p0 + kb] + kh * Dstride + kw).astype("<i4")
+                    b = self._scratch("pl_%s_%d_%d_%d" % (mode, p0, kh, kw))
+                    self._emit("gather", [data_buf], b, dtype="f16", dims=dims, axis=1,
+                               K=int(kb), idx_hex=idx.tobytes().hex())
+                    self.stats["gather_nodes"] += 1
+                    slices.append(b)
+            n_el = N * kb * Cp
+            rop = "tile_max_f16" if mode == "max" else "tile_add_f16"
+            cur = self._tree_reduce(rop, slices, n_el, "pool_%s_%d" % (mode, p0))
+            if N == 1 and K == kb and p0 == 0:
+                if mode == "avg":
+                    scale = self._pool_avg_scale_buf(avg_scale_pos, p0, kb, N, Cp, n_el,
+                                                     KH, KW)
+                    self._emit("tile_mul_f16", [cur, scale], out_buf, len=int(n_el))
+                    self.stats["tile_ops"] += 1
+                else:
+                    # final copy into the declared out buffer name
+                    self._copy2d(cur, out_buf, rows=1, copy=int(n_el),
+                                 src_row=int(n_el), dst_row=int(n_el))
+            else:
+                if mode == "avg":
+                    scale = self._pool_avg_scale_buf(avg_scale_pos, p0, kb, N, Cp, n_el,
+                                                     KH, KW)
+                    b_out = self._scratch("pl_avg_%d" % p0)
+                    self._emit("tile_mul_f16", [cur, scale], b_out, len=int(n_el))
+                    self.stats["tile_ops"] += 1
+                    cur = b_out
+                self._copy2d(cur, out_buf, rows=N, copy=kb * Cp, src_row=kb * Cp,
+                             dst_row=K * Cp, src_off=0, dst_off=p0 * Cp)
+        self.stats["pool_fallback"] += 1
+
+    def _pool_avg_scale_buf(self, avg_scale_pos: Optional[np.ndarray], p0: int, kb: int,
+                            N: int, Cp: int, n_el: int, KH: int,
+                            KW: int) -> str:
+        """f16 scale buffer [N, kb, Cp] for an avg-pool band.
+
+        ``avg_scale_pos`` (length OH*OW, f16, row-major over (oh, ow)) carries
+        per-position reciprocals of the valid window count for
+        count_include_pad=0 with non-zero pads; None means every window uses
+        the dense divisor 1/(KH*KW) (count_include_pad=1 or no padding).
+        """
+        if avg_scale_pos is None:
+            return self._materialize_scalar(1.0 / float(KH * KW), n_el)
+        sp16 = np.asarray(avg_scale_pos[p0:p0 + kb], dtype=np.float16).reshape(-1)
+        row = np.repeat(sp16, Cp)                 # [kb*Cp]
+        full = np.tile(row, N) if N > 1 else row  # [N, kb, Cp]
+        full = np.ascontiguousarray(full, dtype=F16)
+        if full.size != n_el:
+            raise _err("E_LOWERING", "avg-pool scale mask size %d != %d"
+                       % (full.size, n_el))
+        key = ("pool_avg_mask", full.tobytes().hex())
+        if key in self.bcast_cache:
+            return self.bcast_cache[key]
+        if not np.any(full):
+            out = self._zero_buf(2 * n_el)
+        else:
+            out = self._hex_buf(full.tobytes(), "pa")
+        self.bcast_cache[key] = out
+        return out
+
+    # ------------------------------------------------------------------ conv
+    @staticmethod
+    def _stock_conv_fits(H: int, W: int, C: int, OC: int, KH: int, KW: int, pad: int) -> bool:
+        if H + 2 * pad - KH + 1 <= 0 or W + 2 * pad - KW + 1 <= 0:
+            return False
+        OH = H + 2 * pad - KH + 1
+        OW = W + 2 * pad - KW + 1
+        p5 = (H + 2 * pad) * C * _align(W + 2 * pad, 16) * 2
+        p6 = OH * _align(OW * OC * 2, 512)
+        # kc-model device probes 2026-12-21 (notes/xmnpu-m1-report.md §8.1):
+        # stock convSplitHW needs p5+p6+p7 < 0x80000 where p7 = weight buffer
+        # OC*K'*2 (K'=KH*KW*C for f16 C/OC%16==0, else align(KH*KW*C,32)).
+        # p5+p6 alone < 0x80000 still corrupted valid rows 0..1 of an H=13 band.
+        kprime = KH * KW * C if (C % 16 == 0 and OC % 16 == 0) else _align(KH * KW * C, 32)
+        p7 = OC * kprime * 2
+        return p5 + p6 + p7 < 0x80000
+
+    @staticmethod
+    def _conv_width_pad_delta(OW: int, KH: int, KW: int) -> int:
+        """Right-pad width needed to avoid the stock convSplitHW geometry bug.
+
+        Device probes (notes/xmnpu-conv-geometry.md, task-54) and resnet18_v2
+        dump C (2026-12-21 22:30, stage2_conv2 K=1 stride2 C64->OC128 W=56):
+        f16 stock convSplitHW corrupts output tiles whenever OW>16 and
+        OW%16!=0; K==1 is affected too (earlier K==1 probes only had
+        OC<=64).  K==1 with small OW is also unsafe at large OC: resnet18_v2
+        stage4_conv2 (1x1, W=14, OC=512, dump D 2026-12-21 23:05) and
+        squeezenet11 conv25 (1x1, W=13, OC=1000); single-node probes show
+        W=14 H>=11 OC>=384 fails while W=16 aligned passes.  K>=2 small
+        widths are unsafe too: squeezenet11 conv21/conv24 (3x3 pad1,
+        H=13 W=13 C64 OC256, unpadded) dumped Inf/NaN on device (dump T
+        2026-12-22 00:09) and single-node probe G2 failed 36.2% while
+        width-padded G3/G4 passed exact; C48/OC192 (G1) and C64/OC64 (G5)
+        happened to pass, so the small-width exemption is not a safe
+        predicate.  So pad every square conv with OW%16!=0 to align16(OW)
+        and slice the logical OW columns back.  Right zero padding does not
+        change outputs 0..OW-1.  Only square stock convs (KH==KW) are
+        handled here; non-square goes through convgen.
+        """
+        if KH != KW or KH < 1:
+            return 0
+        if OW % 16 == 0:
+            return 0
+        return (-int(OW)) % 16
+
+    def _emit_stock_conv(self, x_buf: str, w16: np.ndarray, H: int, W: int, Cp: int,
+                         OCp: int, KH: int, KW: int, pad: int, out_buf: str) -> None:
+        if Cp % 16 or OCp % 16:
+            raise _NeedConvGen()
+        if not self._stock_conv_fits(H, W, Cp, OCp, KH, KW, pad):
+            raise _NeedConvGen()
+        # w_hex is the *logical* f16 row-major weight [OC,KH,KW,C]; the legacy
+        # compile_graph applies _conv_pack_weights to it.
+        w = np.ascontiguousarray(w16.astype(np.float16).reshape(OCp, KH, KW, Cp))
+        packed = w.tobytes()
+        self._emit("conv", [x_buf], out_buf, dtype="f16", H=int(H), W=int(W), C=int(Cp),
+                   OC=int(OCp), KH=int(KH), KW=int(KW), pad=int(pad),
+                   w_hex=packed.hex(), per_tensor=True)
+        self.stats["conv_stock"] += 1
+
+    def _conv_weights(self, idx: int):
+        """Return folded f32 dense weights [OC,KH,KW,Cin], bias [OC] and attrs."""
+        nd = self.graph.nodes[idx]
+        out = nd.outputs[0]
+        out_shape = self._shape_of(out)
+        OC = int(out_shape[1])
+        x_name = nd.inputs[0]
+        xs = self._shape_of(x_name)
+        if len(xs) != 4:
+            raise _err("E_LOWERING", "Conv %r: input %r is not rank-4 NCHW"
+                       % (nd.name or out, x_name), node=nd.name or out, op=nd.op)
+        Cin = int(xs[1])
+        a = nd.attrs
+        K = list(a.get("kernel_shape", []))
+        if not K:
+            wv = self.graph.values[nd.inputs[1]]
+            K = [int(wv.shape[2]), int(wv.shape[3])]
+        KH, KW = int(K[0]), int(K[1])
+        G = int(a.get("group", 1))
+        if G <= 0 or Cin % G or OC % G:
+            raise _err("E_SHAPE_INFER", "Conv %r: group=%d incompatible with C=%d OC=%d"
+                       % (nd.name or out, G, Cin, OC), node=nd.name or out, op=nd.op)
+        ICg = Cin // G
+        OCg = OC // G
+        if not self._is_const(nd.inputs[1]):
+            raise _err("E_LOWERING", "Conv %r: weights must be a constant initializer (dynamic weights unsupported)"
+                       % (nd.name or out,), node=nd.name or out, op=nd.op)
+        w_raw = self._const_array(nd.inputs[1]).astype(np.float32)
+        if w_raw.size != OC * ICg * KH * KW:
+            raise _err("E_SHAPE_INFER",
+                       "Conv %r: weight size %d != OC*IC/G*KH*KW=%d (shape %r)"
+                       % (nd.name or out, w_raw.size, OC * ICg * KH * KW, list(w_raw.shape)),
+                       node=nd.name or out, op=nd.op)
+        # ONNX weight is [OC, IC/G, KH, KW]
+        w = w_raw.reshape(OC, ICg, KH, KW)
+        if len(nd.inputs) > 2 and nd.inputs[2]:
+            if not self._is_const(nd.inputs[2]):
+                raise _err("E_LOWERING", "Conv %r: bias must be constant" % (nd.name or out,),
+                           node=nd.name or out, op=nd.op)
+            bias = self._const_array(nd.inputs[2]).astype(np.float32).reshape(-1)
+            if bias.size != OC:
+                raise _err("E_SHAPE_INFER", "Conv %r: bias length %d != OC=%d"
+                           % (nd.name or out, bias.size, OC), node=nd.name or out, op=nd.op)
+            bias = bias.copy()
+        else:
+            bias = np.zeros(OC, dtype=np.float32)
+        pre = self.conv_pre_bn.get(idx)
+        if pre is not None:
+            sc = pre["scale"].reshape(-1)
+            sh = pre["shift"].reshape(-1)
+            if sc.size != Cin or sh.size != Cin:
+                raise _err("E_SHAPE_INFER",
+                           "Conv %r pre-BN fold: BN scale/shift length %d/%d != conv input C=%d"
+                           % (nd.name or out, sc.size, sh.size, Cin), node=nd.name or out, op=nd.op)
+            # W'[oc,icg,kh,kw] = W * sc[g*ICg+icg]
+            sc_g = sc.reshape(G, ICg)
+            w5 = w.reshape(G, OCg, ICg, KH, KW)
+            w5 *= sc_g[:, None, :, None, None]
+            w = w5.reshape(OC, ICg, KH, KW)
+            # bias' = bias + sum_{icg,kh,kw} W_orig * sh[g*ICg+icg]
+            # use original W (before scaling) for the shift contribution
+            w_orig = w_raw.reshape(G, OCg, ICg, KH, KW)
+            sh_g = sh.reshape(G, ICg)
+            contrib = np.einsum("ogijk,oi->og", w_orig, sh_g).reshape(OC)
+            bias = bias + contrib
+        post = self.conv_post_bn.get(idx)
+        if post is not None:
+            scp = post["scale"].reshape(-1)
+            shp = post["shift"].reshape(-1)
+            if scp.size != OC or shp.size != OC:
+                raise _err("E_SHAPE_INFER",
+                           "Conv %r post-BN fold: BN scale/shift length %d/%d != conv OC=%d"
+                           % (nd.name or out, scp.size, shp.size, OC), node=nd.name or out, op=nd.op)
+            w = w * scp.reshape(OC, 1, 1, 1)
+            bias = bias * scp + shp
+        return w, bias, a, Cin, OC, KH, KW, G, ICg
+
+    def _dense_conv_weights(self, w: np.ndarray, bias: np.ndarray, Cin: int, OC: int,
+                            KH: int, KW: int, G: int, ICg: int):
+        Cp = _align(Cin)
+        OCp = _align(OC)
+        Wd = np.zeros((OCp, KH, KW, Cp), dtype=np.float32)
+        bp = np.zeros(OCp, dtype=np.float32)
+        bp[:OC] = bias
+        if G == 1:
+            Wd[:OC, :, :, :Cin] = w.transpose(0, 2, 3, 1)
+        else:
+            OCg = OC // G
+            wg = w.reshape(G, OCg, ICg, KH, KW)
+            for g in range(G):
+                o0 = g * OCg
+                c0 = g * ICg
+                Wd[o0:o0 + OCg, :, :, c0:c0 + ICg] = wg[g].transpose(0, 2, 3, 1)
+        return Wd, bp, Cp, OCp
+
+    def _lower_conv(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) != 4:
+            raise _err("E_LOWERING", "Conv %r: output rank=%d unsupported" % (node.name or out, len(out_shape)),
+                       node=node.name or out, op=node.op)
+        N, OC, OH, OW = out_shape
+        if N != 1:
+            raise _err("E_LOWERING",
+                       "Conv %r: batch N=%d not supported by single-image conv lowering (P1 models use N=1)"
+                       % (node.name or out, N), node=node.name or out, op=node.op)
+        pre = self.conv_pre_bn.get(idx)
+        x_val = pre["input"] if pre is not None else node.inputs[0]
+        xr = self._ensure_ready(x_val)
+        xin = self._shape_of(self._resolve(x_val))
+        if xr["rank"] != 4 or xr["N"] != 1:
+            raise _err("E_LOWERING", "Conv %r: input %r must be rank-4 with N=1" % (node.name or out, x_val),
+                       node=node.name or out, op=node.op)
+        H, W = int(xin[2]), int(xin[3])
+        Cin = int(xin[1])
+        if xr["H"] != H or xr["W"] != W or xr["C"] != Cin:
+            raise _err("E_SHAPE_INFER", "Conv %r: input buffer phys [%d,%d,%d] != logical [%d,%d,%d]"
+                       % (node.name or out, xr["N"], xr["H"], xr["W"], N, H, W), node=node.name or out, op=node.op)
+        w, bias, a, Cin2, OC2, KH, KW, G, ICg = self._conv_weights(idx)
+        if Cin2 != Cin or OC2 != OC:
+            raise _err("E_SHAPE_INFER", "Conv %r: folded dims mismatch" % (node.name or out,),
+                       node=node.name or out, op=node.op)
+        ap = str(a.get("auto_pad", "NOTSET"))
+        if ap not in ("NOTSET", ""):
+            raise _err("E_LOWERING", "Conv %r: auto_pad=%r unsupported" % (node.name or out, ap),
+                       node=node.name or out, op=node.op)
+        pads = list(a.get("pads", [0, 0, 0, 0]))
+        if len(pads) == 2:
+            pads = [pads[0], pads[1], pads[0], pads[1]]
+        if len(pads) != 4:
+            raise _err("E_LOWERING", "Conv %r: pads=%r must have 4 entries" % (node.name or out, pads),
+                       node=node.name or out, op=node.op)
+        pt, pl, pb, pr = [int(x) for x in pads]
+        S = list(a.get("strides", [1, 1]))
+        SH, SW = (int(S[0]), int(S[1])) if len(S) == 2 else (1, 1)
+        Dl = list(a.get("dilations", [1, 1]))
+        DH, DW = (int(Dl[0]), int(Dl[1])) if len(Dl) == 2 else (1, 1)
+        if pt == pb and pl == pr:
+            pad = pt
+            sym_pad = True
+        else:
+            pad = 0
+            sym_pad = False
+        # verify inferred output spatial dims
+        eff_kh = DH * (KH - 1) + 1
+        eff_kw = DW * (KW - 1) + 1
+        oh = (H + pt + pb - eff_kh) // SH + 1
+        ow = (W + pl + pr - eff_kw) // SW + 1
+        if (oh, ow) != (OH, OW):
+            raise _err("E_SHAPE_INFER",
+                       "Conv %r: inferred output spatial (%d,%d) != output shape (%d,%d)"
+                       % (node.name or out, oh, ow, OH, OW), node=node.name or out, op=node.op)
+        Wd, bp, Cp, OCp = self._dense_conv_weights(w, bias, Cin, OC, KH, KW, G, ICg)
+        if Cp != xr["Cp"]:
+            # input physical channel width must match padded weights
+            raise _err("E_LOWERING", "Conv %r: input physical Cp=%d != weight Cp=%d"
+                       % (node.name or out, xr["Cp"], Cp), node=node.name or out, op=node.op)
+        out_buf = self._out_buf(out)
+        conv_out = out_buf
+        bias_any = bool(np.any(bp.astype(F16)))
+        if bias_any:
+            conv_out = self._scratch("conv_%s" % _sanitize(out))
+        w16 = Wd.astype(F16)
+        mode = None
+        if SH == 1 and SW == 1 and DH == 1 and DW == 1 and sym_pad:
+            # task-54 workaround: stock convSplitHW miscomputes f16 convs
+            # whose output width is not 16-aligned (K>=1; squeezenet11
+            # conv21/24 K=3 H13 W13 OC256 probe G2 failed unpadded, while
+            # K1 and >16 widths failed earlier).  Pad the
+            # input on the right to make OW'=align16(OW), run the stock kernel
+            # on the physical width, then slice logical columns into conv_out.
+            delta = (self._conv_width_pad_delta(OW, KH, KW)
+                     if (Cp % 16 == 0 and OCp % 16 == 0) else 0)
+            if delta:
+                W2 = W + delta
+                OW2 = OW + delta
+                can_direct = self._stock_conv_fits(H, W2, Cp, OCp, KH, KW, pad)
+                can_row = False
+                if not can_direct and OH > 1:
+                    for r in range(OH, 0, -1):
+                        B = r + 2 * pad if KH == 2 * pad + 1 else r + KH - 1
+                        if self._stock_conv_fits(B, W2, Cp, OCp, KH, KW, pad):
+                            n_bands = (OH + r - 1) // r
+                            # mirror _row_split_conv's re-embedded weight volume guard
+                            can_row = (n_bands * w16.size * 2 * 2 <= 40 * 1024 * 1024)
+                            break
+                if can_direct or can_row:
+                    pad_x = self._scratch("cwidth_%s" % _sanitize(out))
+                    # right delta*Cp elements per row stay zero (buffer init zero)
+                    self._copy2d(xr["buf"], pad_x, rows=H, copy=W * Cp,
+                                 src_row=W * Cp, dst_row=W2 * Cp)
+                    phys_out = self._scratch("convphys_%s" % _sanitize(out))
+                    if can_direct:
+                        self._emit_stock_conv(pad_x, w16, H, W2, Cp, OCp, KH, KW, pad, phys_out)
+                        mode = "stock"
+                    else:
+                        out_rows = self._row_split_conv({"buf": pad_x}, w16, H, W2, Cp, OCp,
+                                                        KH, KW, pad, OH, OW2, phys_out)
+                        if out_rows:
+                            mode = "row_split"
+                    if mode is not None:
+                        self._copy2d(phys_out, conv_out, rows=OH, copy=OW * OCp,
+                                     src_row=OW2 * OCp, dst_row=OW * OCp)
+                        self.stats["conv_width_pad"] += 1
+                        self.notes.append(
+                            "Conv %r: width-padded W=%d->%d (OW=%d->%d) and sliced to logical OW "
+                            "to avoid stock convSplitHW geometry bug" %
+                            (node.name or out, W, W2, OW, OW2))
+                # if neither padded geometry fits smem, fall through to convgen
+                # (never run stock on the known-unsafe unpadded geometry)
+            else:
+                try:
+                    self._emit_stock_conv(xr["buf"], w16, H, W, Cp, OCp, KH, KW, pad, conv_out)
+                    mode = "stock"
+                except _NeedConvGen:
+                    mode = None
+                if mode is None and OH > 1:
+                    out_rows = self._row_split_conv(xr, w16, H, W, Cp, OCp, KH, KW, pad, OH, OW, conv_out)
+                    if out_rows:
+                        mode = "row_split"
+        if mode is None:
+            cgen = getattr(CGEN, "lower_conv", None) if CGEN is not None else None
+            if callable(cgen):
+                # kc-conv API: logical C/OC + physical NHWC padded layouts
+                # C_pad/OC_pad; w_np is the folded logical ONNX weight
+                # [OC,IC/G,KH,KW] (convgen pads channels/zero-fills itself).
+                # OC chunking / row bands for oversized weights are internal to
+                # xmnpu_convgen (transparent single call with full OC); bias is
+                # added below via _bias_broadcast (emit_bias=False).
+                try:
+                    cgen(self, out=conv_out, x=xr["buf"], w_np=np.ascontiguousarray(w),
+                         bias_f16=None, H=H, W=W, C=Cin, OC=OC, KH=KH, KW=KW,
+                         strides=(SH, SW), dilations=(DH, DW), pads=(pt, pl, pb, pr),
+                         group=G, dtype="f16", C_pad=Cp, OC_pad=OCp, emit_bias=False)
+                except XmnpuError:
+                    raise
+                except Exception as exc:
+                    dw_chunk_ok = (
+                        CGEN is not None
+                        and G == Cin == OC
+                        and Cin % 16 == 0
+                        and KH == KW
+                        and Cp == Cin and OCp == OC
+                        and isinstance(exc, getattr(CGEN, "ConvGenError", ()))
+                    )
+                    if not dw_chunk_ok:
+                        raise _err("E_LOWERING", "Conv %r: xmnpu_convgen failed: %s" % (node.name or out, exc),
+                                   node=node.name or out, op=node.op,
+                                   hint="see tools/xmnpu_convgen.py (geometry/guard limits)")
+                    # efficientnet_lite4 A plan: full-C dense block-diagonal
+                    # expansion of a large depthwise conv exceeds 0x80000
+                    # smem at even the smallest OC chunk (e.g. C=672 K5 ->
+                    # p7=22.6MB).  Emit 16-channel diagonal chunks instead.
+                    self._depthwise_conv_fallback(
+                        xr["buf"], conv_out, w, H, W, Cin, KH, KW,
+                        (SH, SW), (DH, DW), (pt, pl, pb, pr), Cp, OCp,
+                        node.name or out)
+                    self.notes.append(
+                        "Conv %r: depthwise 16-channel chunk fallback (convgen ConvGenError: %s)"
+                        % (node.name or out, exc))
+                mode = "convgen"
+                self.stats["conv_convgen"] += 1
+                self.notes.append("Conv %r lowered via xmnpu_convgen" % (node.name or out))
+            else:
+                raise _err("E_LOWERING",
+                           "Conv %r [N=%d,C=%d,OC=%d,H=%d,W=%d,KH=%d,KW=%d,stride=(%d,%d),dilation=(%d,%d),"
+                           "pads=(%d,%d,%d,%d),group=%d] cannot be lowered with stock conv nodes: "
+                           "requires xmnpu_convgen (stride/dilation/group/asymmetric pads/oversized f16 smem)"
+                           % (node.name or out, N, Cin, OC, H, W, KH, KW, SH, SW, DH, DW,
+                              pt, pl, pb, pr, G),
+                           node=node.name or out, op=node.op,
+                           hint="provide tools/xmnpu_convgen.py lower_conv(ctx, ...) or split the layer")
+        if bias_any:
+            self._bias_broadcast(conv_out, bp, OH * OW, OCp, out_buf, _sanitize(out))
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": OH, "W": OW,
+                           "C": OC, "Cp": OCp, "logical_shape": out_shape}
+
+    def _depthwise_conv_fallback(self, x_buf: str, out_buf: str, w: np.ndarray,
+                                 H: int, W: int, C: int, KH: int, KW: int,
+                                 strides: Tuple[int, int], dilations: Tuple[int, int],
+                                 pads: Tuple[int, int, int, int], Cp: int, OCp: int,
+                                 label: str) -> None:
+        """Depthwise 16-channel chunk fallback when convgen raises ConvGenError.
+
+        Splits a depthwise f16 conv (group==C==OC, C%16==0, KH==KW) into
+        16-channel diagonal blocks: each block is a tiny 16x16 dense conv
+        emitted with convgen ``conv_f16`` (width-pad / stride / dilation /
+        row-split handled internally), then the 16-channel output slices are
+        stitched per pixel into ``out_buf``.  Bias is applied by the caller.
+        """
+        sh, sw = int(strides[0]), int(strides[1])
+        dh, dw = int(dilations[0]), int(dilations[1])
+        pt, pl, pb, pr = (int(v) for v in pads)
+        Cc = 16
+        npix = H * W
+        kh_eff = (KH - 1) * dh + 1
+        kw_eff = (KW - 1) * dw + 1
+        n_out = ((H + pt + pb - kh_eff) // sh + 1) * ((W + pl + pr - kw_eff) // sw + 1)
+        conv_f16 = getattr(CGEN, "conv_f16", None)
+        ctx_emit = getattr(CGEN, "_ctx_emit", None)
+        if not callable(conv_f16) or not callable(ctx_emit):
+            raise _err("E_LOWERING", "Conv %r: depthwise chunk fallback requires "
+                       "xmnpu_convgen.conv_f16/_ctx_emit" % label,
+                       node=label, op="Conv",
+                       hint="provide tools/xmnpu_convgen.py conv_f16(ctx) or split the layer")
+        for c0 in range(0, C, Cc):
+            xch = self._scratch("dw_x_%s_%d" % (_sanitize(label), c0))
+            ck = self._scratch("dw_o_%s_%d" % (_sanitize(label), c0))
+            for p0 in range(0, npix, 60000):
+                nr = min(60000, npix - p0)
+                self._copy2d(x_buf, xch, rows=nr, copy=Cc, src_row=Cp, dst_row=Cc,
+                             src_off=p0 * Cp + c0, dst_off=p0 * Cc)
+            wc = np.ascontiguousarray(w[c0:c0 + Cc])
+            frag = conv_f16(xch, ck, H, W, Cc, Cc, wc, KH=KH, KW=KW, bias=None,
+                            stride=(sh, sw), dilation=(dh, dw),
+                            pads=(pt, pl, pb, pr), group=Cc, dtype="f16",
+                            weight_layout="oihw", C_pad=Cc, OC_pad=Cc,
+                            emit_bias=False)
+            ctx_emit(self, frag)
+            for p0 in range(0, n_out, 60000):
+                nr = min(60000, n_out - p0)
+                self._copy2d(ck, out_buf, rows=nr, copy=Cc, src_row=Cc, dst_row=OCp,
+                             src_off=p0 * Cc, dst_off=p0 * OCp + c0)
+
+    def _row_split_conv(self, xr: Dict[str, Any], w16: np.ndarray, H: int, W: int, Cp: int,
+                        OCp: int, KH: int, KW: int, pad: int, OH: int, OW: int,
+                        out_buf: str) -> bool:
+        """Fallback for oversized stride-1 symmetric-pad convs: split output rows."""
+        if pad < 0 or KH != 2 * pad + 1 or KW != 2 * pad + 1:
+            # row split math also works for arbitrary KH/KW with p=pad, but keep general
+            pass
+        # find largest out_rows whose stock smem fits on a band patch
+        best = 0
+        for r in range(OH, 0, -1):
+            B = r + 2 * pad  # KB: patch rows = out_rows + (KH - 1); assume KH=2p+1
+            if KH != 2 * pad + 1:
+                B = r + KH - 1
+            if self._stock_conv_fits(B, W, Cp, OCp, KH, KW, pad):
+                best = r
+                break
+        if best <= 0:
+            return False
+        w16s = w16.astype(F16)
+        n_bands = (OH + best - 1) // best
+        # weight hex is re-embedded per band; guard plan volume
+        if n_bands * w16s.size * 2 * 2 > 40 * 1024 * 1024:
+            return False
+        # make sure final out buffer exists (zero-init via copy2d)
+        first_written = False
+        r0 = 0
+        while r0 < OH:
+            r1 = min(OH, r0 + best)
+            rows_out = r1 - r0
+            B = rows_out + KH - 1
+            band = self._scratch("cband_%d" % r0)
+            # copy input rows needed by outputs [r0, r1): [r0-pad, r1-1-pad+KH]
+            # (rows_out + KH - 1 rows; equals rows_out + 2*pad only when
+            #  KH == 2*pad + 1).  K=9 pad=0 needs 8 rows of trailing halo.
+            src_lo = max(0, r0 - pad)
+            src_hi = min(H, r1 - 1 - pad + KH)
+            if src_hi > src_lo:
+                s_off = src_lo - (r0 - pad)
+                self._copy2d(xr["buf"], band, rows=src_hi - src_lo, copy=W * Cp,
+                             src_row=W * Cp, dst_row=W * Cp,
+                             src_off=src_lo * W * Cp, dst_off=s_off * W * Cp)
+            else:
+                # all-zero band: create a zero buffer by a tiny copy2d from source
+                self._copy2d(xr["buf"], band, rows=1, copy=W * Cp, src_row=W * Cp, dst_row=W * Cp,
+                             src_off=0, dst_off=0)
+            chunk = self._scratch("cchunk_%d" % r0)
+            try:
+                self._emit_stock_conv(band, w16s, B, W, Cp, OCp, KH, KW, pad, chunk)
+            except _NeedConvGen:
+                return False
+            OHb = B + 2 * pad - KH + 1
+            # valid output rows are j = pad .. pad+rows_out-1 in conv output
+            if pad + rows_out > OHb:
+                return False
+            row_elems = OW * OCp
+            self._copy2d(chunk, out_buf, rows=rows_out, copy=row_elems,
+                         src_row=row_elems, dst_row=row_elems,
+                         src_off=pad * row_elems, dst_off=r0 * row_elems)
+            r0 = r1
+        self.stats["conv_row_split"] += 1
+        self.notes.append("Conv row-split into %d bands (max %d output rows/band) for stock smem limit"
+                          % (n_bands, best))
+        return True
+
+    # --------------------------------------------------------------- gemm
+    def _lower_gemm(self, idx: int, node: Node) -> None:
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) != 2:
+            raise _err("E_LOWERING", "%s %r: batched/rank-%d MatMul is not supported in P1 lowering"
+                       % (node.op, node.name or out, len(out_shape)), node=node.name or out, op=node.op)
+        M, N = int(out_shape[0]), int(out_shape[1])
+        a_name = node.inputs[0]
+        b_name = node.inputs[1]
+        a = self._resolve(a_name)
+        if not self._is_const(b_name):
+            raise _err("E_LOWERING", "%s %r: B operand must be a constant initializer (dynamic weights unsupported)"
+                       % (node.op, node.name or out), node=node.name or out, op=node.op)
+        attrs = node.attrs
+        alpha = float(attrs.get("alpha", 1.0))
+        beta = float(attrs.get("beta", 1.0))
+        transA = int(attrs.get("transA", 0))
+        transB = int(attrs.get("transB", 0))
+        if node.op == "MatMul":
+            alpha = beta = 1.0
+            transA = transB = 0
+        if transA:
+            raise _err("E_LOWERING", "%s %r: transA=1 unsupported" % (node.op, node.name or out),
+                       node=node.name or out, op=node.op)
+        B_raw = self._const_array(b_name).astype(np.float32)
+        b_shape = self._shape_of(b_name)
+        if node.op == "Gemm" and transB:
+            if len(b_shape) != 2 or b_shape[0] != N:
+                raise _err("E_SHAPE_INFER", "%s %r: transB weight shape %r incompatible with output %r"
+                           % (node.op, node.name or out, list(b_shape), list(out_shape)),
+                           node=node.name or out, op=node.op)
+            K = int(b_shape[1])
+            W_mat = B_raw.reshape(N, K).T  # [K,N]
+        else:
+            if len(b_shape) == 1:
+                K = int(b_shape[0]); N_g = 1
+                W_mat = B_raw.reshape(K, 1)
+                if N != 1 or N_g != N:
+                    raise _err("E_SHAPE_INFER", "%s %r: weight shape mismatch" % (node.op, node.name or out),
+                               node=node.name or out, op=node.op)
+            elif len(b_shape) == 2:
+                K, N_g = int(b_shape[0]), int(b_shape[1])
+                if N_g != N:
+                    raise _err("E_SHAPE_INFER", "%s %r: weight N=%d != output N=%d"
+                               % (node.op, node.name or out, N_g, N), node=node.name or out, op=node.op)
+                W_mat = B_raw.reshape(K, N)  # [K,N] (MatMul, or Gemm transB=0)
+            else:
+                raise _err("E_SHAPE_INFER", "%s %r: weight shape %r unsupported"
+                           % (node.op, node.name or out, list(b_shape)), node=node.name or out, op=node.op)
+        W_mat = W_mat * alpha
+        # bias (Gemm C) optional
+        bias = None
+        if node.op == "Gemm" and len(node.inputs) > 2 and node.inputs[2]:
+            c_name = node.inputs[2]
+            if not self._is_const(c_name):
+                raise _err("E_LOWERING", "Gemm %r: C operand must be constant or omitted" % (node.name or out,),
+                           node=node.name or out, op=node.op)
+            carr = self._const_array(c_name).astype(np.float32)
+            if carr.size == N:
+                bias = beta * carr.reshape(N)
+            elif carr.size == M * N:
+                bias = None
+            else:
+                raise _err("E_SHAPE_INFER", "Gemm %r: C shape %r unsupported" % (node.name or out, list(carr.shape)),
+                           node=node.name or out, op=node.op)
+        OCp = _align(N)
+        out_buf = self._out_buf(out)
+        conv_out = out_buf
+        if bias is not None and np.any(bias.astype(F16)):
+            conv_out = self._scratch("gemm_%s" % _sanitize(out))
+        # determine A source: flatten view of NHWC rank-4 buffer (full-window conv)
+        view = self.views.get(a)
+        if view is not None and view["kind"] == "flatten":
+            parent = view["parent"]
+            pr = self._ensure_ready(parent)
+            if pr["rank"] != 4 or pr["N"] != M:
+                raise _err("E_LOWERING", "%s %r: flatten operand %r phys [N=%d] != M=%d"
+                           % (node.op, node.name or out, parent, pr["N"], M),
+                           node=node.name or out, op=node.op)
+            if pr["N"] != 1:
+                raise _err("E_LOWERING", "%s %r: batch M=%d full-window conv fusion currently requires N=1"
+                           % (node.op, node.name or out, M), node=node.name or out, op=node.op)
+            pH, pW, pCp, pC = pr["H"], pr["W"], pr["Cp"], pr["C"]
+            if K != pC * pH * pW:
+                raise _err("E_SHAPE_INFER",
+                           "%s %r: flatten K=%d != C*H*W=%d (C logical=%d, H=%d, W=%d)"
+                           % (node.op, node.name or out, K, pC * pH * pW, pC, pH, pW),
+                           node=node.name or out, op=node.op)
+            # Wconv[oc,kh,kw,c] = W_mat[c*H*W+kh*W+kw, oc] for c < C logical
+            w4 = W_mat.reshape(pC, pH, pW, N).transpose(3, 1, 2, 0)  # [N,H,W,C]
+            Wconv = np.zeros((OCp, pH, pW, pCp), dtype=np.float32)
+            Wconv[:N, :, :, :pC] = w4
+            try:
+                self._emit_stock_conv(pr["buf"], Wconv.astype(F16), pH, pW, pCp, OCp,
+                                      pH, pW, 0, conv_out)
+            except _NeedConvGen:
+                # Oversized full-window GEMM: xmnpu_convgen.lower_gemm does the
+                # OC chunking/row bands transparently (full N, physical C_pad).
+                cgen = getattr(CGEN, "lower_gemm", None) if CGEN is not None else None
+                if callable(cgen):
+                    try:
+                        # lower_gemm vocabulary: w_np is [K,N] (MatMul layout)
+                        cgen(self, out=conv_out, x=pr["buf"], w_np=W_mat,
+                             bias_f16=None, M=M, K=K, N=N, dtype="f16",
+                             H=pH, W=pW, C_pad=pCp, trans_b=False)
+                    except XmnpuError:
+                        raise
+                    except Exception as exc:
+                        raise _err("E_LOWERING", "%s %r: xmnpu_convgen.lower_gemm failed: %s"
+                                   % (node.op, node.name or out, exc),
+                                   node=node.name or out, op=node.op)
+                    self.notes.append("%s %r lowered via xmnpu_convgen.lower_gemm" % (node.op, node.name or out))
+                else:
+                    raise _err("E_LOWERING",
+                               "%s %r: flatten GEMM [M=%d,K=%d,N=%d] with H=%d W=%d C=%d Cpad=%d exceeds "
+                               "stock conv smem and xmnpu_convgen is unavailable"
+                               % (node.op, node.name or out, M, K, N, pH, pW, pC, pCp),
+                               node=node.name or out, op=node.op,
+                               hint="weight-full-window conv needs K*N weights; provide xmnpu_convgen or materialize flatten")
+            self.stats["gemm_fused_conv"] += 1
+            self.notes.append("%s %r fused as full-window conv %dx%d on %r (K=%d, N=%d)"
+                              % (node.op, node.name or out, pH, pW, parent, K, N))
+        else:
+            # A must materialize to a rank-2 NC buffer with N == M (typically M == 1)
+            ar = self._ensure_ready(a_name)
+            a_shape = self._shape_of(a)
+            if ar["rank"] != 2 or ar["N"] != M or len(a_shape) != 2 or a_shape[1] != K:
+                raise _err("E_LOWERING",
+                           "%s %r: A operand %r (%r, phys rank %d N=%d Cp=%d) is not a supported "
+                           "flattened matmul operand (M=%d,K=%d)"
+                           % (node.op, node.name or out, a_name, list(a_shape), ar["rank"], ar["N"],
+                              ar["Cp"], M, K), node=node.name or out, op=node.op,
+                           hint="MatMul A must be a Reshape/Flatten of a rank-4 NHWC feature map or [1,C] pooled vector")
+            if ar["Cp"] != _align(ar["C"]):
+                raise _err("E_LOWERING", "%s %r: A buffer Cp mismatch" % (node.op, node.name or out),
+                           node=node.name or out, op=node.op)
+            if ar["C"] != K:
+                raise _err("E_SHAPE_INFER", "%s %r: A logical C=%d != K=%d"
+                           % (node.op, node.name or out, ar["C"], K), node=node.name or out, op=node.op)
+            if M != 1:
+                raise _err("E_LOWERING", "%s %r: A materialized rank-2 matmul with M=%d > 1 is unsupported "
+                           "by single-image conv lowering" % (node.op, node.name or out, M),
+                           node=node.name or out, op=node.op)
+            Wconv = np.zeros((OCp, 1, 1, ar["Cp"]), dtype=np.float32)
+            Wconv[:N, 0, 0, :K] = W_mat.T
+            try:
+                self._emit_stock_conv(ar["buf"], Wconv.astype(F16), 1, 1, ar["Cp"], OCp, 1, 1, 0, conv_out)
+            except _NeedConvGen:
+                cgen = getattr(CGEN, "lower_gemm", None) if CGEN is not None else None
+                if callable(cgen):
+                    try:
+                        # 1x1 GEMM on the materialized [1,Cp] vector: full-window
+                        # conv path of lower_gemm (C_pad -> physical Clog=K).
+                        cgen(self, out=conv_out, x=ar["buf"], w_np=W_mat,
+                             bias_f16=None, M=M, K=K, N=N, dtype="f16",
+                             H=1, W=1, C_pad=ar["Cp"], trans_b=False)
+                    except XmnpuError:
+                        raise
+                    except Exception as exc:
+                        raise _err("E_LOWERING", "%s %r: xmnpu_convgen.lower_gemm failed: %s"
+                                   % (node.op, node.name or out, exc),
+                                   node=node.name or out, op=node.op)
+                    self.notes.append("%s %r lowered via xmnpu_convgen.lower_gemm" % (node.op, node.name or out))
+                else:
+                    raise _err("E_LOWERING", "%s %r: 1x1 GEMM conv exceeds stock smem and xmnpu_convgen is unavailable"
+                               % (node.op, node.name or out), node=node.name or out, op=node.op)
+            self.stats["gemm_fused_conv"] += 1
+            self.notes.append("%s %r lowered as 1x1 conv on materialized A %r (K=%d, N=%d)"
+                              % (node.op, node.name or out, a_name, K, N))
+        if bias is not None and np.any(bias.astype(F16)):
+            bp = np.zeros(OCp, dtype=np.float32)
+            bp[:N] = bias
+            self._bias_broadcast(conv_out, bp, M, OCp, out_buf, _sanitize(out))
+        self.ready[out] = {"buf": out_buf, "rank": 2, "N": M, "H": 1, "W": 1,
+                           "C": N, "Cp": OCp, "logical_shape": out_shape}
+
+    # ------------------------------------------------------------- main loop
+    def lower(self) -> LoweringResult:
+        g = self.graph
+        for idx, node in enumerate(g.nodes):
+            if idx in self.skip_nodes:
+                continue
+            label = node.name or ("%s_%d" % (node.op, idx))
+            op = node.op
+            try:
+                if op in ("Identity", "Dropout"):
+                    if not node.outputs or not node.outputs[0]:
+                        continue
+                    out = node.outputs[0]
+                    inp = self._resolve(node.inputs[0])
+                    if not self._is_const(node.inputs[0]) and inp in self.views:
+                        self.views[out] = dict(self.views[inp])
+                    else:
+                        try:
+                            r = self._ensure_ready(node.inputs[0])
+                            self.ready[out] = self._canon_ready(r, self._shape_of(out))
+                        except Exception:
+                            self.views[out] = {"kind": "alias", "parent": node.inputs[0],
+                                               "logical_shape": self._shape_of(out)}
+                    continue
+                if op in ("Reshape", "Flatten", "Squeeze", "Unsqueeze"):
+                    out = node.outputs[0]
+                    self._lower_reshape(node.inputs[0], out, self._shape_of(out))
+                    continue
+                if op == "Transpose":
+                    out = node.outputs[0]
+                    self._lower_transpose(node.inputs[0], out, node.attrs.get("perm", list(range(len(self._shape_of(node.inputs[0]))))), self._shape_of(out), node_label=label)
+                    continue
+                if op == "Constant":
+                    out = node.outputs[0]
+                    if self.graph.values[out].const is not None:
+                        continue
+                    raise _err("E_LOWERING", "Constant node %r not folded to an IR const" % label,
+                               node=label, op=op)
+                if op == "Shape":
+                    raise _err("E_LOWERING", "Shape node %r survived importer constant folding" % label,
+                               node=label, op=op)
+                if op == "BatchNormalization":
+                    self._lower_standalone_bn(idx, node)
+                    continue
+                if op in ELEMENTWISE:
+                    self._lower_elementwise(idx, node)
+                    continue
+                if op == "Div":
+                    self._lower_div(idx, node)
+                    continue
+                if op == "Exp":
+                    self._lower_exp(idx, node)
+                    continue
+                if op == "Softmax":
+                    self._lower_softmax(idx, node)
+                    continue
+                if op == "ReduceMean":
+                    self._lower_reduce_mean(idx, node)
+                    continue
+                if op == "InstanceNormalization":
+                    self._lower_instance_norm(idx, node)
+                    continue
+                if op == "LRN":
+                    self._lower_lrn(idx, node)
+                    continue
+                if op == "Split":
+                    self._lower_split(idx, node)
+                    continue
+                if op == "Slice":
+                    self._lower_slice(idx, node)
+                    continue
+                if op == "Pad":
+                    self._lower_pad(idx, node)
+                    continue
+                if op == "Resize":
+                    self._lower_resize(idx, node)
+                    continue
+                if op == "Relu":
+                    self._lower_relu(idx, node)
+                    continue
+                if op == "Clip":
+                    self._lower_clip(idx, node)
+                    continue
+                if op == "LeakyRelu":
+                    self._lower_leakyrelu(idx, node)
+                    continue
+                if op == "Concat":
+                    self._lower_concat(idx, node)
+                    continue
+                if op in ("MaxPool", "AveragePool"):
+                    self._lower_pool(idx, node)
+                    continue
+                if op == "GlobalAveragePool":
+                    self._lower_gap(idx, node)
+                    continue
+                if op == "Conv":
+                    self._lower_conv(idx, node)
+                    continue
+                if op in ("MatMul", "Gemm"):
+                    self._lower_gemm(idx, node)
+                    continue
+                raise _err("E_LOWERING",
+                           "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
+                           node=label, op=op,
+                            hint="P1 lowering covers Conv, BatchNormalization(fused), Relu/Clip/LeakyRelu, "
+                                 "Add/Sub/Mul/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
+                                 "MaxPool/AveragePool/GlobalAveragePool, "
+                                 "ReduceMean(spatial), Concat/Split/Slice, Softmax, "
+                                 "Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Transpose(NHWC view/pixel-shuffle)")
+            except XmnpuError:
+                raise
+            except _NeedConvGen as exc:
+                raise _err("E_LOWERING", "lowering %s %r: %s" % (op, label, exc), node=label, op=op)
+        return self._finish()
+
+    def _finish(self) -> LoweringResult:
+        g = self.graph
+        io_out: Dict[str, Any] = {}
+        outputs: List[str] = []
+        for name in g.outputs:
+            resolved = self._resolve(name)
+            if resolved in self.ready:
+                r = self.ready[resolved]
+            else:
+                r = self._ensure_ready(name, align=False)
+            shape = tuple(int(d) for d in g.values[name].shape)
+            # The last copy2d writing a graph output may only cover the valid
+            # (non-padding) channel columns of the final row; tell GC the full
+            # padded buffer size so io staging / physical_shape agree.
+            try:
+                nb = 2
+                if len(shape) == 4:
+                    nb *= int(shape[0]) * int(shape[2]) * int(shape[3]) * int(r["Cp"])
+                elif len(shape) == 3:
+                    nb *= int(shape[0]) * int(shape[1]) * int(r["Cp"])
+                else:
+                    nb *= int(np.prod(shape)) if shape else 1
+                    if r.get("Cp") is not None and len(shape) == 2:
+                        nb = 2 * int(shape[0]) * int(r["Cp"])
+                for nd in reversed(self.nodes):
+                    if nd.get("out") == r["buf"] and nd.get("op") == "copy2d":
+                        nd["out_bytes"] = max(int(nd.get("out_bytes", 0)), int(nb))
+                        break
+            except Exception:
+                pass
+            entry = self._io_entry(name, r, shape, "output")
+            io_out[name] = entry
+            outputs.append(r["buf"])
+            self.stats.setdefault("output_rank_%d" % len(shape), 0)
+            self.stats["output_rank_%d" % len(shape)] += 1
+        io_in: Dict[str, Any] = {}
+        for name in g.inputs:
+            v = g.values[name]
+            r = self.ready[name]
+            shape = tuple(int(d) for d in v.shape)
+            entry = self._io_entry(name, r, shape, "input")
+            entry["dtype_in"] = str(v.dtype)
+            io_in[name] = entry
+        if not outputs:
+            raise _err("E_LOWERING", "graph has no outputs")
+        legacy = {
+            "inputs": self.ir_inputs,
+            "nodes": self.nodes,
+            "outputs": outputs,
+        }
+        stats = dict(self.stats)
+        stats["legacy_nodes"] = len(self.nodes)
+        stats["legacy_inputs"] = len(self.ir_inputs)
+        stats["note"] = "f16 compute; NHWC padded physical layout; f16 accumulation (op-dependent)"
+        io_layout = {"inputs": io_in, "outputs": io_out,
+                     "internal_layout": "NHWC", "internal_dtype": "f16",
+                     "channel_align": PAD_ALIGN,
+                     "logical_layout": ("NCHW/NC", "rank4: ONNX NCHW; rank2: NC"),
+                     "physical_layout": ("NHWC/NC", "rank4: [N,H,W,Cp]; rank2: [N,Cp]"),
+                     "precision": self.precision}
+        res = LoweringResult(legacy_ir=legacy, io_layout=io_layout, stats=stats,
+                             notes=list(dict.fromkeys(self.notes)), diagnostics=[],
+                             tile_backend=(self.tile_backend.name if self.tile_backend else None))
+        self.stats["emitted_nodes"] = len(self.nodes)
+        res.stats["emitted_nodes"] = len(self.nodes)
+        return res
+
+    def _io_entry(self, name: str, r: Dict[str, Any], shape: Tuple[int, ...],
+                  direction: str) -> Dict[str, Any]:
+        buf = r["buf"]
+        if len(shape) == 4:
+            if r.get("nhwc"):
+                N, H, W, C = shape
+                Cp = int(r["Cp"])
+                return {
+                    "buffer": buf, "dtype": "f16", "logical_name": name,
+                    "logical_shape": [int(N), int(H), int(W), int(C)],
+                    "logical_layout": "NHWC",
+                    "physical_shape": [int(N), int(H), int(W), Cp],
+                    "physical_layout": "NHWC",
+                    "channel_pad": Cp, "channel_logical": int(C),
+                    "direction": direction,
+                }
+            N, C, H, W = shape
+            Cp = int(r["Cp"])
+            return {
+                "buffer": buf, "dtype": "f16", "logical_name": name,
+                "logical_shape": [int(N), int(C), int(H), int(W)],
+                "logical_layout": "NCHW",
+                "physical_shape": [int(N), int(H), int(W), Cp],
+                "physical_layout": "NHWC",
+                "channel_pad": Cp, "channel_logical": int(C),
+                "direction": direction,
+            }
+        if len(shape) == 3:
+            N, L, C = shape
+            Cp = int(r["Cp"])
+            return {
+                "buffer": buf, "dtype": "f16", "logical_name": name,
+                "logical_shape": [int(N), int(L), int(C)],
+                "logical_layout": "linear",
+                "physical_shape": [int(N), int(L), Cp],
+                "physical_layout": "linear",
+                "channel_pad": Cp, "channel_logical": int(C),
+                "direction": direction,
+            }
+        if len(shape) == 2:
+            N, C = shape
+            Cp = int(r["Cp"])
+            return {
+                "buffer": buf, "dtype": "f16", "logical_name": name,
+                "logical_shape": [int(N), int(C)],
+                "logical_layout": "NC",
+                "physical_shape": [int(N), Cp],
+                "physical_layout": "NC",
+                "channel_pad": Cp, "channel_logical": int(C),
+                "direction": direction,
+            }
+        raise _err("E_LOWERING", "%s %r has rank %d; P1 io_layout supports rank-4 NCHW/NHWC, "
+                   "rank-3 linear NLC and rank-2 NC"
+                   % (direction, name, len(shape)), node=name)
+
+
+def r_H(node):  # pragma: no cover - retained for compatibility; unused
+    return 0
+
+
+def r_W(node):  # pragma: no cover
+    return 0
+
+
+_INT8_ROUTE_OPS = frozenset({
+    "QuantizeLinear", "DequantizeLinear", "QLinearConv", "QLinearAdd",
+    "QLinearGlobalAveragePool", "QLinearMatMul",
+})
+
+
+def needs_int8_lowering(graph: Graph, precision: str = "f32") -> bool:
+    """True when an f32-precision graph carries u8/i8 quantized ops.
+
+    Quantized models (task-79/task-83) are lowered by ``xmnpu_onnx_int8``
+    (legacy xkg IR + io_layout, f32 external boundary, quantized compute
+    inside).  This predicate only routes; it never inspects model files.
+    """
+    if str(precision).lower() != "f32":
+        return False
+    return any(getattr(nd, "op", None) in _INT8_ROUTE_OPS for nd in graph.nodes)
+
+
+def lower_graph(graph: Graph, *, precision: str = "f16", strict: bool = True,
+                tile_backend: Any = None) -> LoweringResult:
+    """Lower a Graph IR v2 graph into the legacy xkg IR (f16 / NHWC padded).
+
+    Graphs with ``precision="f32"`` and u8/i8 quantized ops (QDQ/QLinear*)
+    are dispatched to ``xmnpu_onnx_int8.lower_int8_graph``; everything else
+    keeps the P1 f16/NHWC path byte-for-byte unchanged.
+    """
+    if needs_int8_lowering(graph, precision):
+        try:
+            from xmnpu_onnx_int8 import lower_int8_graph  # late import (task-79)
+        except ImportError as exc:
+            raise _err("E_LOWERING",
+                       "quantized graph requires tools/xmnpu_onnx_int8.py "
+                       "(int8/f32 lowering route); module unavailable",
+                       hint=str(exc))
+        return lower_int8_graph(graph, strict=strict)
+    lo = Lowerer(graph, precision=precision, tile_backend=tile_backend)
+    return lo.lower()
+
+
+def probe_lowering(graph: Graph, *, precision: str = "f16",
+                   tile_backend: Any = None) -> Dict[str, Any]:
+    """Dry-run P1 lowering and return a machine-readable feasibility report.
+
+    Never raises for lowering failures: the result has ``supported: bool``,
+    ``ir_ops``/``ir_op_counts`` (input IR nodes), and either lowering stats /
+    ``legacy_op_counts`` (supported) or structured ``error`` + ``diagnostics``
+    + ``unsupported_ops`` / ``unsupported_nodes`` (unsupported).  No legacy
+    graph compilation or device work happens here.
+    """
+    if not isinstance(graph, Graph):
+        raise TypeError("probe_lowering expects a Graph IR v2 Graph")
+    ir_counts: Dict[str, int] = {}
+    for nd in graph.nodes:
+        ir_counts[nd.op] = ir_counts.get(nd.op, 0) + 1
+    base: Dict[str, Any] = {
+        "engine": "p1",
+        "precision": precision,
+        "ir_ops": sorted(ir_counts),
+        "ir_op_counts": dict(sorted(ir_counts.items())),
+        "supported_ops": sorted(LOWERING_OPS),
+    }
+    try:
+        res = lower_graph(graph, precision=precision, tile_backend=tile_backend)
+    except XmnpuError as exc:
+        docs = exc.to_dict()
+        diags = docs.get("diagnostics", [])
+        return {
+            **base,
+            "supported": False,
+            "error": docs.get("error", docs),
+            "diagnostics": diags,
+            "unsupported_ops": sorted({d.get("op") for d in diags if d.get("op")}),
+            "unsupported_nodes": [d.get("node") for d in diags if d.get("node")],
+        }
+    except Exception as exc:  # pragma: no cover - defensive
+        return {
+            **base,
+            "supported": False,
+            "error": {"code": "E_LOWERING", "message": "%s: %s" % (type(exc).__name__, exc),
+                      "node": None, "op": None, "hint": None},
+            "diagnostics": [],
+            "unsupported_ops": [],
+            "unsupported_nodes": [],
+        }
+    legacy = res.to_dict()["legacy_ir"]
+    return {
+        **base,
+        "supported": True,
+        "legacy_ir": legacy,
+        "legacy_ir_node_count": legacy["node_count"],
+        "legacy_op_counts": legacy["op_counts"],
+        "stats": res.stats,
+        "notes": list(res.notes),
+    }
+
+
+# --------------------------------------------------------------- boundary io
+def pack_input(io_entry: Dict[str, Any], arr: np.ndarray) -> np.ndarray:
+    """Host-side helper: logical NCHW/NC float array -> physical NHWC/NC f16 bytes array.
+
+    Returns a numpy uint8 1-D byte array of the physical buffer size (with
+    channels >= C zero padded), suitable for patching legacy interpret env.
+    """
+    a = np.asarray(arr, dtype=np.float32)
+    lshape = tuple(int(x) for x in io_entry["logical_shape"])
+    Cp = int(io_entry["channel_pad"])
+    if a.shape != lshape:
+        # allow f16 input with same logical shape
+        if a.shape == lshape:
+            pass
+        else:
+            raise ValueError("input shape %r != logical shape %r" % (a.shape, lshape))
+    if len(lshape) == 4:
+        if io_entry.get("logical_layout") == "NHWC":
+            N, H, W, C = lshape
+            phys = np.zeros((N, H, W, Cp), dtype=np.float16)
+            phys[..., :C] = a.astype(np.float16)
+        else:
+            N, C, H, W = lshape
+            phys = np.zeros((N, H, W, Cp), dtype=np.float16)
+            phys[..., :C] = np.transpose(a, (0, 2, 3, 1)).astype(np.float16)
+    elif len(lshape) == 2:
+        N, C = lshape
+        phys = np.zeros((N, Cp), dtype=np.float16)
+        phys[:, :C] = a.astype(np.float16)
+    else:
+        raise ValueError("unsupported rank")
+    return np.frombuffer(phys.astype("<f2").tobytes(), dtype=np.uint8).copy()
+
+
+def unpack_output(io_entry: Dict[str, Any], raw: np.ndarray) -> np.ndarray:
+    """Host-side helper: physical NHWC/NC f16 buffer bytes -> logical f32 NCHW/NC array."""
+    lshape = tuple(int(x) for x in io_entry["logical_shape"])
+    Cp = int(io_entry["channel_pad"])
+    if len(lshape) == 4:
+        N, C, H, W = lshape
+        phys = np.frombuffer(np.asarray(raw, dtype=np.uint8)[: N * H * W * Cp * 2].tobytes(),
+                             dtype="<f2").reshape(N, H, W, Cp)
+        if io_entry.get("logical_layout") == "NHWC":
+            out = phys[..., :C].astype(np.float32)
+        else:
+            out = np.transpose(phys[..., :C].astype(np.float32), (0, 3, 1, 2))
+        return np.ascontiguousarray(out)
+    if len(lshape) == 2:
+        N, C = lshape
+        phys = np.frombuffer(np.asarray(raw, dtype=np.uint8)[: N * Cp * 2].tobytes(),
+                             dtype="<f2").reshape(N, Cp)
+        return np.ascontiguousarray(phys[:, :C].astype(np.float32))
+    raise ValueError("unsupported rank")
+
+
+# --------------------------------------------------------------------- CLI
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    import xmnpu_onnx_importer as imp
+    ap = argparse.ArgumentParser(description="Lower an ONNX model / Graph IR v2 graph to legacy xkg IR (P1)")
+    ap.add_argument("model", help="ONNX model path")
+    ap.add_argument("--shape", action="append", default=[], help="input shape NAME=D0xD1...")
+    ap.add_argument("--default-batch", type=int, default=None)
+    ap.add_argument("--default-dims", action="append", default=[])
+    ap.add_argument("--out", default=None, help="write lowering JSON summary here")
+    args = ap.parse_args(argv)
+    try:
+        from xmnpu_onnx_importer import parse_shape_spec, parse_default_dims
+        shape = parse_shape_spec(args.shape) if args.shape else None
+        dims = parse_default_dims(args.default_dims) if args.default_dims else None
+        g = imp.import_onnx(args.model, shape=shape, default_batch=args.default_batch,
+                            default_dims=dims, fold_constants=True)
+        res = lower_graph(g, precision="f16")
+    except XmnpuError as exc:
+        print(exc.format(), file=sys.stderr)
+        return 2
+    doc = res.to_dict()
+    txt = json.dumps(doc, ensure_ascii=False, indent=2, default=str)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(txt + "\n")
+    else:
+        print(txt)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

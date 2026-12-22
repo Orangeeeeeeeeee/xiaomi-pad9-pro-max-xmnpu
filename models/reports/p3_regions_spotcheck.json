@@ -1,0 +1,292 @@
+{
+ "schema": "xmnpu.p3.regions_spotcheck.v1",
+ "run_ts": "20261222_162653",
+ "started_at": "2026-12-22T08:26:53Z",
+ "device_access": true,
+ "ok": false,
+ "status": "fail",
+ "abort_reason": "RuntimeError: regions device run failed: ok=False err=device output mismatch vs golden (precision=f16; nan_test=0 inf_test=0 nonfinite_mismatch=0 finite_count=1000 nonfinite_count=0)",
+ "models": [
+  {
+   "id": "mnist",
+   "tile_backend": "off",
+   "health": {
+    "before_base": {
+     "ok": true,
+     "issues": [],
+     "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+     "uptime_s": 390987.51,
+     "mem_available_kb": 9064856,
+     "data_free_kb": 182103740,
+     "root_uid0": null,
+     "other_runner_pids": []
+    },
+    "after_base": {
+     "ok": true,
+     "issues": [],
+     "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+     "uptime_s": 390989.33,
+     "mem_available_kb": 9031464,
+     "root_uid0": null
+    },
+    "before_regions": {
+     "ok": true,
+     "issues": [],
+     "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+     "uptime_s": 390989.54,
+     "mem_available_kb": 9019152,
+     "data_free_kb": 182103632,
+     "root_uid0": null,
+     "other_runner_pids": []
+    },
+    "after_regions": {
+     "ok": true,
+     "issues": [],
+     "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+     "uptime_s": 390991.33,
+     "mem_available_kb": 8984924,
+     "root_uid0": null
+    }
+   },
+   "base": {
+    "ok": true,
+    "status": "pass",
+    "mode": "device",
+    "tile_backend": "off",
+    "plan_sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4",
+    "plan_bytes": null,
+    "graph": null,
+    "compile_ok": true,
+    "local_ok": true,
+    "guard_ok": true,
+    "device_ran": true,
+    "device_ok": true,
+    "device_rc": 0,
+    "device_run_s": 0.127,
+    "push_steps": 19,
+    "push_total_s": 0.51,
+    "max_abs": 0.004852652549743652,
+    "max_ulp": 10.0,
+    "max_ulp_nonzero": 10.0,
+    "fail_count": 0,
+    "compare_pass": true,
+    "outputs": [
+     {
+      "name": "Plus214_Output_0",
+      "sha256": "0c602f4892aa0b1ae9a2cdea6f576eebc322cb9be197fcb8976e7752ac0fa13f",
+      "payload_bytes": 20,
+      "logical_shape": [
+       1,
+       10
+      ],
+      "dtype": "float16",
+      "pulled": true,
+      "bytes": 4096
+     }
+    ],
+    "blockers": [],
+    "work_dir": "/tmp/kc_p3_run/regions_dev/mnist_base",
+    "device_log": "/tmp/kc_p3_run/regions_dev/mnist_base/device/device.log",
+    "error": null
+   },
+   "regions": {
+    "ok": true,
+    "status": "pass",
+    "mode": "device",
+    "tile_backend": "off",
+    "plan_sha256": "b0f23b114b72619dcecac4cb4d37852bc26be453b6f97e2a8612ede8fbf079af",
+    "plan_bytes": null,
+    "graph": null,
+    "compile_ok": true,
+    "local_ok": true,
+    "guard_ok": true,
+    "device_ran": true,
+    "device_ok": true,
+    "device_rc": 0,
+    "device_run_s": 0.138,
+    "push_steps": 19,
+    "push_total_s": 0.57,
+    "max_abs": 0.004852652549743652,
+    "max_ulp": 10.0,
+    "max_ulp_nonzero": 10.0,
+    "fail_count": 0,
+    "compare_pass": true,
+    "outputs": [
+     {
+      "name": "Plus214_Output_0",
+      "sha256": "0c602f4892aa0b1ae9a2cdea6f576eebc322cb9be197fcb8976e7752ac0fa13f",
+      "payload_bytes": 20,
+      "logical_shape": [
+       1,
+       10
+      ],
+      "dtype": "float16",
+      "pulled": true,
+      "bytes": 4096
+     }
+    ],
+    "blockers": [],
+    "work_dir": "/tmp/kc_p3_run/regions_dev/mnist_regions",
+    "device_log": "/tmp/kc_p3_run/regions_dev/mnist_regions/device/device.log",
+    "error": null
+   },
+   "outputs_compared": 1,
+   "bitwise_equal": true,
+   "sha_mismatches": [],
+   "elapsed_s": 4.0,
+   "ok": true
+  },
+  {
+   "id": "mobilenetv2",
+   "tile_backend": "off",
+   "health": {
+    "before_base": {
+     "ok": true,
+     "issues": [],
+     "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+     "uptime_s": 390991.51,
+     "mem_available_kb": 8969816,
+     "data_free_kb": 182103248,
+     "root_uid0": null,
+     "other_runner_pids": []
+    },
+    "after_base": {
+     "ok": true,
+     "issues": [],
+     "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+     "uptime_s": 391018.55,
+     "mem_available_kb": 8977492,
+     "root_uid0": null
+    },
+    "before_regions": {
+     "ok": true,
+     "issues": [],
+     "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+     "uptime_s": 391018.76,
+     "mem_available_kb": 8971880,
+     "data_free_kb": 182104300,
+     "root_uid0": null,
+     "other_runner_pids": []
+    },
+    "after_regions": {
+     "ok": true,
+     "issues": [],
+     "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+     "uptime_s": 391043.49,
+     "mem_available_kb": 8921592,
+     "root_uid0": null
+    }
+   },
+   "base": {
+    "ok": true,
+    "status": "pass",
+    "mode": "device",
+    "tile_backend": "off",
+    "plan_sha256": "04a6102f86d88a1ba46113869675ca8d97157a1582e2c5566e4bd79f43185ce6",
+    "plan_bytes": null,
+    "graph": null,
+    "compile_ok": true,
+    "local_ok": true,
+    "guard_ok": true,
+    "device_ran": true,
+    "device_ok": true,
+    "device_rc": 0,
+    "device_run_s": 6.286,
+    "push_steps": 416,
+    "push_total_s": 13.17,
+    "max_abs": 0.04036998748779297,
+    "max_ulp": 15115.0,
+    "max_ulp_nonzero": 15115.0,
+    "fail_count": 0,
+    "compare_pass": true,
+    "outputs": [
+     {
+      "name": "output",
+      "sha256": "e16bfe491efe515e98ce160863a72a937419447645150863fd3b89156dcc2dda",
+      "payload_bytes": 2000,
+      "logical_shape": [
+       1,
+       1000
+      ],
+      "dtype": "float16",
+      "pulled": true,
+      "bytes": 4096
+     }
+    ],
+    "blockers": [],
+    "work_dir": "/tmp/kc_p3_run/regions_dev/mobilenetv2_base",
+    "device_log": "/tmp/kc_p3_run/regions_dev/mobilenetv2_base/device/device.log",
+    "error": null
+   },
+   "regions": {
+    "ok": false,
+    "status": "fail",
+    "mode": "device",
+    "tile_backend": "off",
+    "plan_sha256": "6e88642ad60ee129bdb13705718b93bae71413e496bf838ae86096ea78c34ea4",
+    "plan_bytes": null,
+    "graph": null,
+    "compile_ok": true,
+    "local_ok": true,
+    "guard_ok": true,
+    "device_ran": true,
+    "device_ok": false,
+    "device_rc": 0,
+    "device_run_s": 5.09,
+    "push_steps": 393,
+    "push_total_s": 12.07,
+    "max_abs": 0.37431836128234863,
+    "max_ulp": 23936.0,
+    "max_ulp_nonzero": 23936.0,
+    "fail_count": 431,
+    "compare_pass": false,
+    "outputs": [
+     {
+      "name": "output",
+      "sha256": "6e6e86bd790b4fba9b6548d8eed0183059f608cadcc1fde86c9d6bd914902ce2",
+      "payload_bytes": 2000,
+      "logical_shape": [
+       1,
+       1000
+      ],
+      "dtype": "float16",
+      "pulled": true,
+      "bytes": 4096
+     }
+    ],
+    "blockers": [
+     {
+      "stage": "device",
+      "code": "E_DEVICE_FAIL",
+      "message": "device output mismatch vs golden (precision=f16; nan_test=0 inf_test=0 nonfinite_mismatch=0 finite_count=1000 nonfinite_count=0)"
+     }
+    ],
+    "work_dir": "/tmp/kc_p3_run/regions_dev/mobilenetv2_regions",
+    "device_log": "/tmp/kc_p3_run/regions_dev/mobilenetv2_regions/device/device.log",
+    "error": "device output mismatch vs golden (precision=f16; nan_test=0 inf_test=0 nonfinite_mismatch=0 finite_count=1000 nonfinite_count=0)"
+   }
+  }
+ ],
+ "health_pre": {
+  "ok": true,
+  "issues": [],
+  "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+  "uptime_s": 390986.61,
+  "mem_available_kb": 9095388,
+  "data_free_kb": 182103976,
+  "root_uid0": null,
+  "other_runner_pids": []
+ },
+ "error": "RuntimeError: regions device run failed: ok=False err=device output mismatch vs golden (precision=f16; nan_test=0 inf_test=0 nonfinite_mismatch=0 finite_count=1000 nonfinite_count=0)",
+ "health_post": {
+  "ok": true,
+  "issues": [],
+  "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+  "uptime_s": 391043.67,
+  "mem_available_kb": 8915048,
+  "root_uid0": null
+ },
+ "finished_at": "2026-12-22T08:27:50Z",
+ "report_path": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/p3_regions_spotcheck.json",
+ "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_regions_20261222_162653"
+}

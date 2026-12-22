@@ -1,0 +1,241 @@
+{
+  "schema": "xmnpu.m1.e2e.v1",
+  "tool": "xmnpu_e2e_model",
+  "version": "1.0",
+  "id": "mobilenetv2_int8",
+  "mode": "local",
+  "precision": "f16",
+  "strict_ulp": false,
+  "tolerance": {
+    "schema": "xmnpu.m1.tolerance.v1",
+    "precision": "exact",
+    "model": "mobilenetv2_int8",
+    "basis": "bitwise_exact",
+    "gate": "bitwise_exact",
+    "atol": 0.0,
+    "rtol": 0.0,
+    "close_rule": "exact byte equality (bitwise); shape and dtype must match",
+    "strict_ulp": false,
+    "ulp_target": 0,
+    "ulp_domain_min_abs": 0.001,
+    "ulp_target_scope": "not applicable (bitwise exact gate)",
+    "near_zero_ulp_note": "output is declared bitwise-exact (spec §2); f16 ULP metrics are retained as diagnostics but are not the gate",
+    "f16_reference_note": "Quantized (QLinear int8/u8) model declaration (notes/xmnpu-v1-spec.md §2): quantized outputs must match the reference bit-for-bit, so the gate is exact bitwise equality rather than an f16 atol/rtol band. Note: the exported ONNX graph returns f32 (dequantized) tensors and golden is f32; kc-ir's quant lowering route must preserve exact reference semantics end-to-end. f16/ULP diagnostics are retained but are not the gate for this model.",
+    "declared": true,
+    "ruling": null,
+    "kc_ir_f16_reference": null,
+    "provisional": true,
+    "quantized": true,
+    "output_overrides": {},
+    "source": "notes/xmnpu-v1-spec.md §2 (quantized int8/u8 bitwise exact) + P1 18-model registration declaration 2026-12-21"
+  },
+  "suite": "extended",
+  "category": "classification_quant",
+  "model_spec": {
+    "id": "mobilenetv2_int8",
+    "suite": "extended",
+    "category": "classification_quant",
+    "inputs": [
+      {
+        "name": "input",
+        "shape": [
+          1,
+          3,
+          224,
+          224
+        ],
+        "dtype": "float32",
+        "layout": "NCHW"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output",
+        "shape": [
+          1,
+          1000
+        ],
+        "dtype": "float32",
+        "layout": "NC"
+      }
+    ],
+    "precision_route": "exact"
+  },
+  "generated_at": "2026-12-21T09:25:48Z",
+  "model": {
+    "path": "models/prepared/mobilenetv2_int8.onnx",
+    "sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd"
+  },
+  "golden": {
+    "path": "models/golden/mobilenetv2_int8.npz",
+    "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+    "model_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+    "meta": {
+      "id": "mobilenetv2_int8",
+      "seed": 0,
+      "created_at": "2026-12-21T04:09:35Z",
+      "ort_version": "1.32.0",
+      "provider": "CPUExecutionProvider",
+      "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+      "input_spec": [
+        {
+          "name": "input",
+          "shape": [
+            1,
+            3,
+            224,
+            224
+          ],
+          "dtype": "float32",
+          "rule": "uniform[-1,1]",
+          "seed": 0
+        }
+      ]
+    },
+    "input_names": [
+      "input"
+    ],
+    "output_names": [
+      "output"
+    ],
+    "sha_match": true,
+    "warnings": [],
+    "spec_id": "mobilenetv2_int8",
+    "spec_checked": true
+  },
+  "work_dir": "/tmp/xmnpu_ext_work/mobilenetv2_int8/mobilenetv2_int8",
+  "checks": {
+    "golden": {
+      "ran": true,
+      "ok": true,
+      "path": "models/golden/mobilenetv2_int8.npz",
+      "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+      "model_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+      "meta": {
+        "id": "mobilenetv2_int8",
+        "seed": 0,
+        "created_at": "2026-12-21T04:09:35Z",
+        "ort_version": "1.32.0",
+        "provider": "CPUExecutionProvider",
+        "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+        "input_spec": [
+          {
+            "name": "input",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "rule": "uniform[-1,1]",
+            "seed": 0
+          }
+        ]
+      },
+      "input_names": [
+        "input"
+      ],
+      "output_names": [
+        "output"
+      ],
+      "sha_match": true,
+      "warnings": [],
+      "spec_id": "mobilenetv2_int8",
+      "spec_checked": true
+    },
+    "compile": {
+      "ran": true,
+      "ok": false,
+      "precision": "f16",
+      "status": "error",
+      "error": {
+        "error": {
+          "code": "E_UNSUPPORTED_OP",
+          "message": "operator domain 'com.microsoft' is not supported (only the default domain ''/'ai.onnx' is supported in v1)",
+          "node": "Add_15_quant",
+          "op": "QLinearAdd",
+          "hint": "custom-domain / contrib / quantized-domain / training operators are outside v1 scope"
+        },
+        "diagnostics": [
+          {
+            "code": "E_UNSUPPORTED_OP",
+            "node": "Add_15_quant",
+            "op": "QLinearAdd",
+            "message": "operator domain 'com.microsoft' is not supported (only the default domain ''/'ai.onnx' is supported in v1)",
+            "hint": "custom-domain / contrib / quantized-domain / training operators are outside v1 scope"
+          }
+        ]
+      }
+    },
+    "io_contract": {
+      "ok": false
+    },
+    "local": {
+      "ran": false
+    },
+    "elfs": {
+      "ran": false
+    },
+    "guard": {
+      "ran": false
+    },
+    "staging": {
+      "ran": false
+    },
+    "device": {
+      "ran": false
+    }
+  },
+  "blockers": [
+    {
+      "stage": "compile",
+      "code": "E_COMPILE_ERROR",
+      "message": "XmnpuError: [E_UNSUPPORTED_OP] node='Add_15_quant' op=QLinearAdd operator domain 'com.microsoft' is not supported (only the default domain ''/'ai.onnx' is supported in v1) (hint: custom-domain / contrib / quantized-domain / training operators are outside v1 scope)"
+    }
+  ],
+  "status": "fail",
+  "ok": false,
+  "summary": {
+    "status": "fail",
+    "ok": false,
+    "mode": "local",
+    "precision": "f16",
+    "tolerance": {
+      "schema": "xmnpu.m1.tolerance.v1",
+      "model": "mobilenetv2_int8",
+      "precision": "exact",
+      "basis": "bitwise_exact",
+      "gate": "bitwise_exact",
+      "atol": 0.0,
+      "rtol": 0.0,
+      "strict_ulp": false,
+      "ulp_target": 0,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target_scope": "not applicable (bitwise exact gate)",
+      "f16_reference_note": "Quantized (QLinear int8/u8) model declaration (notes/xmnpu-v1-spec.md §2): quantized outputs must match the reference bit-for-bit, so the gate is exact bitwise equality rather than an f16 atol/rtol band. Note: the exported ONNX graph returns f32 (dequantized) tensors and golden is f32; kc-ir's quant lowering route must preserve exact reference semantics end-to-end. f16/ULP diagnostics are retained but are not the gate for this model.",
+      "declared": true,
+      "ruling": null,
+      "kc_ir_f16_reference": null,
+      "provisional": true,
+      "quantized": true,
+      "output_overrides": {}
+    },
+    "suite": "extended",
+    "category": "classification_quant",
+    "blocker_codes": [
+      "E_COMPILE_ERROR"
+    ],
+    "local_pass": null,
+    "guard_pass": null,
+    "device_pass": null,
+    "plan_sha256": null,
+    "compare": {},
+    "max_abs": null,
+    "max_ulp": null,
+    "max_ulp_all": null,
+    "max_ulp_nonzero": null,
+    "fail_count": null
+  },
+  "report_path": "models/reports/m1_mobilenetv2_int8.json"
+}

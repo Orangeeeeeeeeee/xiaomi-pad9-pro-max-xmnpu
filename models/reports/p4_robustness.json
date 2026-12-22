@@ -1,0 +1,621 @@
+{
+  "schema": "xmnpu.p4_robustness.v1",
+  "tool": "test_xmnpu_robustness",
+  "version": "1.0",
+  "kind": "subprocess_negative_diagnostics",
+  "device_access": false,
+  "cases_total": 23,
+  "cases_passed": 23,
+  "cases_failed": 0,
+  "ok": true,
+  "cases": [
+    {
+      "name": "missing_model",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/missing.onnx",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_MODEL_PARSE"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"model file not found: '/tmp/xmnpu_robust_y561n427/missing.onnx'\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": null\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_MODEL_PARSE\",\n      \"node\": null,\n      \"op\": null,\n      \"message\": \"model ",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "corrupt_onnx",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/bad.onnx",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_MODEL_PARSE"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "empty_onnx",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/empty.onnx",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_MODEL_PARSE"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"empty ONNX model (0 bytes)\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"the file may be truncated or not an ONNX model\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_MODEL_PARSE\",\n      \"node\": null,\n      \"op\": null,\n      \"message\": ",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "unsupported_opset_9",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/opset9.onnx",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_UNSUPPORTED_OPSET"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_UNSUPPORTED_OPSET\",\n    \"message\": \"ONNX opset 9 is not supported: importer v2 covers opset 13-17\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"re-export with opset 13-17 (e.g. onnx.version_converter.convert_version(model, 17))\"\n  },\n  \"diagnostics\": [\n    {\n      \"c",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "dynamic_shape",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_DYNAMIC_SHAPE"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_DYNAMIC_SHAPE\",\n    \"message\": \"graph input 'x' has unresolved dynamic dimension(s): axis 0 (symbol 'N')\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"bind them with --shape \\\"x=?x3x8x8\\\" or --default-dims \\\"symbol=1\\\" / --default-batch 1\"\n  },\n  \"diagnostics\": [\n   ",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "unsupported_op",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/fakeop.onnx",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_UNSUPPORTED_OP"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_UNSUPPORTED_OP\",\n    \"message\": \"ONNX op 'FakeOp' is not supported by importer v2 (opset 13-17 subset)\",\n    \"node\": \"FakeOp_0\",\n    \"op\": \"FakeOp\",\n    \"hint\": \"supported ops: Abs, Add, AveragePool, BatchNormalization, Cast, Ceil, Clip, Concat, Constant, ConstantOfShap",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "unsupported_lowering",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/sin.onnx",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "expected_rc": 3,
+      "expected_codes": [
+        "E_LOWERING"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true
+      },
+      "rc": 3,
+      "stdout_head": "{\n  \"tool\": \"xmnpu_compile\",\n  \"version\": \"0.2-p1\",\n  \"model\": \"/tmp/xmnpu_robust_y561n427/sin.onnx\",\n  \"precision\": \"f16\",\n  \"precision_note\": \"P0 阶段不做 dtype 转换；计算精度由 lowering/内核决定（现有 P0 lowering: f16/i8）\",\n  \"tile_backend\": \"off\",\n  \"graph\": {\n    \"name\": \"g\",\n    \"ir_version\": null,\n    \"opset\": ",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "conv_bad_weight_shape",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/badconv.onnx",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_SHAPE_INFER"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_SHAPE_INFER\",\n    \"message\": \"Conv kernel_shape attribute [3, 3] does not match weight spatial dims [2, 2]\",\n    \"node\": \"Conv_0\",\n    \"op\": \"Conv\",\n    \"hint\": null\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_SHAPE_INFER\",\n      \"node\": \"Conv_0\",\n      \"op\": \"Conv\",",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "undefined_tensor",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/ghost.onnx",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_SSA"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_SSA\",\n    \"message\": \"node 'Add_0' (Add) references undefined value 'ghost'\",\n    \"node\": \"Add_0\",\n    \"op\": \"Add\",\n    \"hint\": \"every node input must be a graph input, initializer, or a preceding node output\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_SSA\",\n      \"",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "malformed_shape",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--shape",
+        "x=abc",
+        "--precision",
+        "f16"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_SHAPE_INFER"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true
+      },
+      "rc": 2,
+      "stdout_head": "",
+      "stderr_head": "[E_SHAPE_INFER] cannot parse dimension 'abc' in shape['x'] (hint: use concrete non-negative integers, or '?' / '-1' for unbound dynamic dims)\n",
+      "ok": true
+    },
+    {
+      "name": "unknown_shape_key",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--shape",
+        "nope=1x3x8x8",
+        "--precision",
+        "f16"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_SHAPE_INFER"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true
+      },
+      "rc": 2,
+      "stdout_head": "",
+      "stderr_head": "[E_SHAPE_INFER] shape override names unknown graph input(s): 'nope' (hint: runtime graph inputs: x)\n",
+      "ok": true
+    },
+    {
+      "name": "duplicate_shape",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--shape",
+        "x=1x3x8x8",
+        "--shape",
+        "x=1x3x8x8",
+        "--precision",
+        "f16"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_SHAPE_INFER"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true
+      },
+      "rc": 2,
+      "stdout_head": "",
+      "stderr_head": "[E_SHAPE_INFER] duplicate --shape binding for 'x'\n",
+      "ok": true
+    },
+    {
+      "name": "malformed_default_dims",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--default-dims",
+        "N=x",
+        "--precision",
+        "f16"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_SHAPE_INFER"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true
+      },
+      "rc": 2,
+      "stdout_head": "",
+      "stderr_head": "[E_SHAPE_INFER] default_dims['N'] must be an integer, got 'x'\n",
+      "ok": true
+    },
+    {
+      "name": "invalid_precision_arg",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--precision",
+        "f64"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "usage:",
+        "invalid choice"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true
+      },
+      "rc": 2,
+      "stdout_head": "",
+      "stderr_head": "usage: xmnpu_compile [-h] [--shape NAME=DX...] [--default-batch DEFAULT_BATCH]\n                     [--default-dims SYM=INT]\n                     [--precision {auto,f32,f16,i8,u8}]\n                     [--lowering {auto,p0,p1}] [--tile-backend {off,tileir}]\n                     [--out DIR] [--analyz",
+      "ok": true
+    },
+    {
+      "name": "unsupported_out_dir_flag",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--out-dir",
+        "/tmp/xmnpu_robust_y561n427"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "usage:",
+        "unrecognized arguments"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true
+      },
+      "rc": 2,
+      "stdout_head": "",
+      "stderr_head": "usage: xmnpu_compile [-h] [--shape NAME=DX...] [--default-batch DEFAULT_BATCH]\n                     [--default-dims SYM=INT]\n                     [--precision {auto,f32,f16,i8,u8}]\n                     [--lowering {auto,p0,p1}] [--tile-backend {off,tileir}]\n                     [--out DIR] [--analyz",
+      "ok": true
+    },
+    {
+      "name": "unsupported_local_only_flag",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--local-only"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "usage:",
+        "unrecognized arguments"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true
+      },
+      "rc": 2,
+      "stdout_head": "",
+      "stderr_head": "usage: xmnpu_compile [-h] [--shape NAME=DX...] [--default-batch DEFAULT_BATCH]\n                     [--default-dims SYM=INT]\n                     [--precision {auto,f32,f16,i8,u8}]\n                     [--lowering {auto,p0,p1}] [--tile-backend {off,tileir}]\n                     [--out DIR] [--analyz",
+      "ok": true
+    },
+    {
+      "name": "p1_requires_f16",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/valid_add.onnx",
+        "--precision",
+        "f32",
+        "--lowering",
+        "p1",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_DTYPE"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_DTYPE\",\n    \"message\": \"P1 lowering computes in f16 only; --precision 'f32' is unsupported\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"use --precision f16 (or auto) with P1 lowering, or --lowering p0\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_DTYPE\",\n      \"no",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "bundle_only_missing_dir",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--shape",
+        "x=1x3x8x8",
+        "--precision",
+        "f16",
+        "--bundle-only"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_BUNDLE"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true
+      },
+      "rc": 2,
+      "stdout_head": "",
+      "stderr_head": "[E_BUNDLE] --bundle-only requires --bundle-dir\n",
+      "ok": true
+    },
+    {
+      "name": "tileir_with_p0",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "--shape",
+        "x=1x3x8x8",
+        "--precision",
+        "f16",
+        "--lowering",
+        "p0",
+        "--tile-backend",
+        "tileir",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_LOWERING"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_LOWERING\",\n    \"message\": \"--tile-backend tileir requires P1 lowering (f16)\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"use --lowering p1 (or auto with --precision f16)\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_LOWERING\",\n      \"node\": null,\n      \"op\": null,",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "report_path_is_directory",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_y561n427/valid_add.onnx",
+        "--precision",
+        "f16",
+        "--report",
+        "/tmp/xmnpu_robust_y561n427/report_is_dir"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_INTERNAL"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true
+      },
+      "rc": 2,
+      "stdout_head": "",
+      "stderr_head": "[E_INTERNAL] cannot write report '/tmp/xmnpu_robust_y561n427/report_is_dir': [Errno 21] Is a directory: '/tmp/xmnpu_robust_y561n427/report_is_dir'\n",
+      "ok": true
+    },
+    {
+      "name": "malformed_plan_preflight",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_preflight.py",
+        "/tmp/xmnpu_robust_y561n427/bad.plan",
+        "--json"
+      ],
+      "expected_rc": 1,
+      "expected_codes": [
+        "PLAN_PARSE"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "json_ok_false": true
+      },
+      "rc": 1,
+      "stdout_head": "{\n  \"tool\": \"xmnpu_preflight\",\n  \"version\": \"1.0\",\n  \"ok\": false,\n  \"strict\": true,\n  \"allow_waiver\": false,\n  \"fail_on_warn\": false,\n  \"elf_root\": null,\n  \"counts\": {\n    \"targets\": 1,\n    \"plans\": 1,\n    \"elfs\": 0,\n    \"missing\": 0,\n    \"missing_unwaived\": 0,\n    \"errors\": 1,\n    \"warnings\": 0,\n  ",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "malformed_plan_guard",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_guard.py",
+        "plan",
+        "/tmp/xmnpu_robust_y561n427/bad.plan",
+        "--json"
+      ],
+      "expected_rc": 1,
+      "expected_codes": [],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "json_ok_false": true
+      },
+      "rc": 1,
+      "stdout_head": "{\n  \"tool\": \"xmnpu_guard\",\n  \"version\": \"1.0\",\n  \"strict\": true,\n  \"waiver\": true,\n  \"ok\": false,\n  \"n_reports\": 1,\n  \"n_errors\": 1,\n  \"n_warnings\": 0,\n  \"n_waived\": 0,\n  \"reports\": [\n    {\n      \"target\": \"/tmp/xmnpu_robust_y561n427/bad.plan\",\n      \"kind\": \"plan\",\n      \"strict\": true,\n      \"sha2",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "malformed_elf_guard",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_guard.py",
+        "elf",
+        "/tmp/xmnpu_robust_y561n427/bad.elf",
+        "--json"
+      ],
+      "expected_rc": 1,
+      "expected_codes": [],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "json_ok_false": true
+      },
+      "rc": 1,
+      "stdout_head": "{\n  \"tool\": \"xmnpu_guard\",\n  \"version\": \"1.0\",\n  \"strict\": true,\n  \"waiver\": true,\n  \"ok\": false,\n  \"n_reports\": 1,\n  \"n_errors\": 1,\n  \"n_warnings\": 0,\n  \"n_waived\": 0,\n  \"reports\": [\n    {\n      \"target\": \"/tmp/xmnpu_robust_y561n427/bad.elf\",\n      \"kind\": \"elf\",\n      \"strict\": true,\n      \"sha256",
+      "stderr_head": "",
+      "ok": true
+    }
+  ]
+}

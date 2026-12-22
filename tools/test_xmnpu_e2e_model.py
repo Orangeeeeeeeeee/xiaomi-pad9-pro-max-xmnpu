@@ -1197,7 +1197,10 @@ def test_extended_tolerance_declarations_and_policy(tmp):
             check(pol["precision"] == "exact" and pol["gate"] == "bitwise_exact"
                   and pol["atol"] == 0.0 and pol["rtol"] == 0.0 and pol["quantized"] is True,
                   (mid, pol))
-            golden, _info = E.load_golden_checked(E.default_case(mid))
+            _case_q = E.default_case(mid)
+            check(_case_q.golden_path.endswith(mid + ".ref.npz"), (mid, _case_q.golden_path))
+            golden, _info = E.load_golden_checked(_case_q)
+            check(_info.get("golden_source") == ML.REFERENCE_GOLDEN_SOURCE, (mid, _info))
             ref = golden["outputs"]
             ok = E.compare_outputs_policy(ref, ref, pol)
             check(ok["pass"] is True and ok["outputs"][0]["gate"] == "bitwise_exact", (mid, ok))

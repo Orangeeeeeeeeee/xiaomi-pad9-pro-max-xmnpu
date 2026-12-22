@@ -1,0 +1,625 @@
+{
+  "model": "googlenet",
+  "suite": "extended",
+  "result": "safety_stop",
+  "expected_sha": "efade60954c94e475afbc895ecf2cf26d51e6d9d6bea9f4220a06846f0682fcf",
+  "effective_sha": "efade60954c94e475afbc895ecf2cf26d51e6d9d6bea9f4220a06846f0682fcf",
+  "runner_timeout_s": 150,
+  "round_timeout_s": 210,
+  "status": "fail",
+  "ok": false,
+  "mode": "device",
+  "report_path": "models/reports/m1_googlenet.json",
+  "work_dir": "/tmp/xmnpu_m1_queue_0133/googlenet/device_20261222_014258",
+  "precheck_work_dir": "/tmp/xmnpu_m1_queue_0133/googlenet/pre_20261222_014258",
+  "precheck_sha": "efade60954c94e475afbc895ecf2cf26d51e6d9d6bea9f4220a06846f0682fcf",
+  "plan_bytes": 3007837,
+  "num_bufs": 2227,
+  "lowering_stats": {
+    "ir_nodes": 143,
+    "emitted_nodes": 835,
+    "skipped_nodes": 0,
+    "folded_bn": 0,
+    "conv_stock": 77,
+    "conv_row_split": 13,
+    "conv_convgen": 8,
+    "conv_width_pad": 49,
+    "gemm_fused_conv": 1,
+    "pool_node": 14,
+    "pool_fallback": 0,
+    "layout_ops": 0,
+    "tile_ops": 115,
+    "copy2d_nodes": 216,
+    "gather_nodes": 0,
+    "const_buffers": 83,
+    "softmax_ops": 1,
+    "exp_ops": 0,
+    "reduce_ops": 0,
+    "split_ops": 0,
+    "slice_ops": 0,
+    "resize_ops": 0,
+    "pad_ops": 0,
+    "nhwc_inputs": 0,
+    "channel_shuffle": 0,
+    "instance_norm_ops": 0,
+    "lrn_ops": 2,
+    "hex_bytes": 6460608,
+    "output_rank_2": 1,
+    "legacy_nodes": 835,
+    "legacy_inputs": 104,
+    "note": "f16 compute; NHWC padded physical layout; f16 accumulation (op-dependent)"
+  },
+  "precheck_local": {
+    "ok": true,
+    "max_abs": 0.0004986226558685303,
+    "max_ulp": 6.0,
+    "max_ulp_nonzero": 6.0,
+    "fail_count": 0,
+    "pass_atol_rtol": null
+  },
+  "precheck_compare": {
+    "pass": true,
+    "precision": "f16",
+    "pass_atol_rtol": true,
+    "pass_ulp_target": false,
+    "pass_ulp_all": false,
+    "max_abs": 0.0004986226558685303,
+    "max_ulp": 6.0,
+    "max_ulp_all": 6.0,
+    "max_ulp_nonzero": 6.0,
+    "fail_count": 0,
+    "nan_ref": 0,
+    "nan_test": 0,
+    "inf_ref": 0,
+    "inf_test": 0,
+    "finite_count": 1000,
+    "nonfinite_count": 0,
+    "nan_mismatch": 0,
+    "inf_mismatch": 0,
+    "nonfinite_mismatch": 0,
+    "nonfinite": {
+      "ref": {
+        "nan": 0,
+        "inf": 0
+      },
+      "test": {
+        "nan": 0,
+        "inf": 0
+      },
+      "pairs": {
+        "finite": 1000,
+        "nonfinite": 0,
+        "nan_mismatch": 0,
+        "nonfinite_mismatch": 0
+      }
+    },
+    "tolerance": {
+      "schema": "xmnpu.m1.tolerance.v1",
+      "model": "googlenet",
+      "basis": "atol_rtol",
+      "gate": "atol_rtol",
+      "atol": 0.02,
+      "rtol": 0.02,
+      "strict_ulp": false,
+      "ulp_target": 2,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "f16_reference_note": "Extended model f16 gate declaration (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2. This model is newly registered for local-only driving (no local/device evidence yet); the tolerance is provisional and any change requires a lead tolerance ruling.",
+      "declared": true,
+      "ruling": null,
+      "kc_ir_f16_reference": null,
+      "provisional": true,
+      "quantized": false,
+      "output_overrides": {},
+      "source": "notes/xmnpu-v1-spec.md §2 + P1 18-model registration declaration 2026-12-21 (provisional until first local evidence)"
+    },
+    "missing_outputs": [],
+    "extra_outputs": [],
+    "outputs": [
+      {
+        "name": "prob_1",
+        "pass": true,
+        "pass_atol_rtol": true,
+        "pass_ulp": false,
+        "pass_ulp_all": false,
+        "pass_ulp_nonzero": false,
+        "max_abs": 0.0004986226558685303,
+        "mean_abs": 1.2577216064073581e-06,
+        "max_rel": 0.010537389710021765,
+        "max_ulp": 6.0,
+        "max_ulp_all": 6.0,
+        "max_ulp_nonzero": 6.0,
+        "mean_ulp": 1.408,
+        "mismatch_count": 0,
+        "fail_count": 0,
+        "close_frac": 1.0,
+        "shape_ok": true,
+        "dtype_ok": false,
+        "bitwise_exact": false,
+        "ref_shape": [
+          1,
+          1000
+        ],
+        "test_shape": [
+          1,
+          1000
+        ],
+        "ref_dtype": "float32",
+        "test_dtype": "float16",
+        "atol": 0.02,
+        "rtol": 0.02,
+        "max_ulp_allowed": 2,
+        "ulp_target": 2,
+        "ulp_domain_min_abs": 0.001,
+        "ulp_nonzero": {
+          "abs_ref_min": 0.001,
+          "count": 114,
+          "max_ulp": 6.0,
+          "mean_ulp": 1.6842105263157894,
+          "gt_target_count": 24,
+          "le_target_count": 90,
+          "gt_target_frac": 0.21052631578947367,
+          "target": 2,
+          "pass": false
+        },
+        "ulp_near_zero": {
+          "abs_ref_lt": 0.001,
+          "count": 886,
+          "max_ulp": 6.0,
+          "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+        },
+        "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)",
+        "ulp_histogram": {
+          "0": 193,
+          "1": 407,
+          "2": 254,
+          ">2": 146
+        },
+        "nan_ref": 0,
+        "nan_test": 0,
+        "inf_ref": 0,
+        "inf_test": 0,
+        "finite_count": 1000,
+        "nonfinite_count": 0,
+        "no_finite_pairs": null,
+        "nan_mismatch": 0,
+        "inf_mismatch": 0,
+        "nonfinite_mismatch": 0,
+        "nonfinite": {
+          "ref": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 1000
+          },
+          "test": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 1000
+          },
+          "pairs": {
+            "finite": 1000,
+            "nonfinite": 0,
+            "nan_mismatch": 0,
+            "nonfinite_mismatch": 0
+          }
+        },
+        "ulp_raw_max_ulp": null
+      }
+    ]
+  },
+  "precheck_guard": {
+    "ok": true,
+    "counts": {
+      "targets": 15,
+      "plans": 1,
+      "elfs": 14,
+      "missing": 0,
+      "missing_unwaived": 0,
+      "errors": 0,
+      "warnings": 1,
+      "waived": 698
+    }
+  },
+  "precheck_staging": {
+    "ok": true,
+    "unbound_in_buffers": [],
+    "missing_elfs": [],
+    "plan_node_count": 5283,
+    "split_nodes": 3000,
+    "runner_args_tail": [
+      "v_prob_1__rb__bc__idx:consts/v_prob_1__rb__bc__idx.bin",
+      "--out-file",
+      "v_prob_1:outputs/out_0.bin",
+      "--split-nodes",
+      "3000",
+      "--no-inspect"
+    ],
+    "manifest_path": "/tmp/xmnpu_m1_queue_0133/googlenet/pre_20261222_014258/device/manifest.json",
+    "expected_segments": 2
+  },
+  "elf_count": 14,
+  "elfs": {
+    "demo_add_f16_copy.elf": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
+    "convSplitHW.elf": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+    "demo_add_f16_add.elf": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
+    "demo_add_f16_max.elf": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+    "elf30_gatherFloat.elf": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+    "dense_cvt.elf": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662",
+    "demo_add_f32_mul.elf": "1d2b080865edce8b48198fb88d787411c1f84d10f979908d4cd15000ba32049d",
+    "demo_add_f32_copy.elf": "5913d2c37967e9463f4c63204f17760e864c8f460c188e53c67d6a807f2877c8",
+    "demo_add_f32_add.elf": "fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84",
+    "asm_param.elf": "953ad27fe81e2d57bdab898bb5cfbdd3ae6be1f585ec9021559fa333491fb5ac",
+    "demo_add_f32_max.elf": "6943788c783235ec064484fecfc71708ee1fcc57223fe1abb93723e3c4c68c74",
+    "demo_add_f32_min.elf": "6c41ae67720117b960b76933465c7733eb86fb50d71a77b38fccf2d45fa61c85",
+    "demo_add_f32_sub.elf": "673a775506033689a49ff55e19c57e71f176ac90a38af397ef4a90decf499f62",
+    "asm_kernels.elf": "c7a6ad765e870f01fe011442cc0cdaaf6f687b1d079dc305509318154b3c99b1"
+  },
+  "device": {
+    "ran": true,
+    "ok": false,
+    "blocked": false,
+    "blocked_reason": null,
+    "rc": 8,
+    "timeout": false,
+    "stdout_tail": "pool_1__pool358_v8) -> 0\nmidaGraphAddDependencies(n1257_v_inception_3b_pool_1__pool358_h47->n1259_v_inception_3b_pool_1__pool358_v8) -> 0\nmidaGraphAddDependencies(n1258_v_inception_3b_pool_1__pool358_v8->n1259_v_inception_3b_pool_1__pool358_v8) -> 0\nmidaGraphAddDependencies(n1257_v_inception_3b_pool_1__pool358_h47->n1260_v_inception_3b_pool_1__pool358_v8) -> 0\nmidaGraphAddDependencies(n1259_v_inception_3b_pool_1__pool358_v8->n1260_v_inception_3b_pool_1__pool358_v8) -> 0\nmidaGraphAddDependencies(n1257_v_inception_3b_pool_1__pool358_h47->n1261_v_inception_3b_pool_1__pool358_v8) -> 0\nmidaGraphAddDependencies(n1260_v_inception_3b_pool_1__pool358_v8->n1261_v_inception_3b_pool_1__pool358_v8) -> 0\nmidaGraphAddDependencies(n1256_tile_max_f16->n1262_tile_max_f16) -> 0\nmidaGraphAddDependencies(n1261_v_inception_3b_pool_1__pool358_v8->n1262_tile_max_f16) -> 0\nmidaGraphAddDependencies(n1262_tile_max_f16->n1263_copy2d) -> 0\nmidaGraphAddDependencies(n1263_copy2d->n1263_copy2d_1) -> 0\nmidaGraphAddDependencies(n1263_copy2d_1->n1263_copy2d_2) -> 0\nmidaGraphAddDependencies(n1263_copy2d_2->n1263_copy2d_3) -> 0\nmidaGraphAddDependencies(n1263_copy2d_3->n1263_copy2d_4) -> 0\nmidaGraphAddDependencies(n1263_copy2d_4->n1263_copy2d_5) -> 0\ngraph inspection skipped (--no-inspect)\ninstantiate: graph nodes=3000 (segment 0..2999)\nmidaGraphInstantiate -> 0 exec=0xb400007066a21110 (240.873 ms)\nLaunchGraphAsync=0 StreamSync=10 DeviceSync=10 (3806.405 ms)\ngraph-launch nodes=5283 iters=1 avg=3806.405 ms FAILED\n",
+    "stderr_tail": "graph run failed rc=8\n",
+    "error": "runner failed: rc=8 timeout=False (log: /tmp/xmnpu_m1_queue_0133/googlenet/device_20261222_014258/device/device.log)",
+    "max_abs": null,
+    "max_ulp": null,
+    "max_ulp_all": null,
+    "max_ulp_nonzero": null,
+    "fail_count": null,
+    "device_log": "/tmp/xmnpu_m1_queue_0133/googlenet/device_20261222_014258/device/device.log"
+  },
+  "sync": {
+    "LaunchGraphAsync": 0,
+    "StreamSync": 10,
+    "DeviceSync": 10,
+    "sync_ms": 3806.405,
+    "sync_ms_total": 3806.405,
+    "instantiate_ms_total": 240.873,
+    "instantiate_ms": 240.873
+  },
+  "syncs": [
+    {
+      "LaunchGraphAsync": 0,
+      "StreamSync": 10,
+      "DeviceSync": 10,
+      "sync_ms": 3806.405
+    }
+  ],
+  "instantiate_ms_list": [
+    240.873
+  ],
+  "expected_segments": 2,
+  "fault_nonzero_sync": true,
+  "plan_node_count": 5283,
+  "split_nodes": 3000,
+  "compare": {
+    "pass": true,
+    "precision": "f16",
+    "pass_atol_rtol": true,
+    "pass_ulp_target": false,
+    "pass_ulp_all": false,
+    "max_abs": 0.0004986226558685303,
+    "max_ulp": 6.0,
+    "max_ulp_all": 6.0,
+    "max_ulp_nonzero": 6.0,
+    "fail_count": 0,
+    "nan_ref": 0,
+    "nan_test": 0,
+    "inf_ref": 0,
+    "inf_test": 0,
+    "finite_count": 1000,
+    "nonfinite_count": 0,
+    "nan_mismatch": 0,
+    "inf_mismatch": 0,
+    "nonfinite_mismatch": 0,
+    "nonfinite": {
+      "ref": {
+        "nan": 0,
+        "inf": 0
+      },
+      "test": {
+        "nan": 0,
+        "inf": 0
+      },
+      "pairs": {
+        "finite": 1000,
+        "nonfinite": 0,
+        "nan_mismatch": 0,
+        "nonfinite_mismatch": 0
+      }
+    },
+    "tolerance": {
+      "schema": "xmnpu.m1.tolerance.v1",
+      "model": "googlenet",
+      "basis": "atol_rtol",
+      "gate": "atol_rtol",
+      "atol": 0.02,
+      "rtol": 0.02,
+      "strict_ulp": false,
+      "ulp_target": 2,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "f16_reference_note": "Extended model f16 gate declaration (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2. This model is newly registered for local-only driving (no local/device evidence yet); the tolerance is provisional and any change requires a lead tolerance ruling.",
+      "declared": true,
+      "ruling": null,
+      "kc_ir_f16_reference": null,
+      "provisional": true,
+      "quantized": false,
+      "output_overrides": {},
+      "source": "notes/xmnpu-v1-spec.md §2 + P1 18-model registration declaration 2026-12-21 (provisional until first local evidence)"
+    },
+    "missing_outputs": [],
+    "extra_outputs": [],
+    "outputs": [
+      {
+        "name": "prob_1",
+        "pass": true,
+        "pass_atol_rtol": true,
+        "pass_ulp": false,
+        "pass_ulp_all": false,
+        "pass_ulp_nonzero": false,
+        "max_abs": 0.0004986226558685303,
+        "mean_abs": 1.2577216064073581e-06,
+        "max_rel": 0.010537389710021765,
+        "max_ulp": 6.0,
+        "max_ulp_all": 6.0,
+        "max_ulp_nonzero": 6.0,
+        "mean_ulp": 1.408,
+        "mismatch_count": 0,
+        "fail_count": 0,
+        "close_frac": 1.0,
+        "shape_ok": true,
+        "dtype_ok": false,
+        "bitwise_exact": false,
+        "ref_shape": [
+          1,
+          1000
+        ],
+        "test_shape": [
+          1,
+          1000
+        ],
+        "ref_dtype": "float32",
+        "test_dtype": "float16",
+        "atol": 0.02,
+        "rtol": 0.02,
+        "max_ulp_allowed": 2,
+        "ulp_target": 2,
+        "ulp_domain_min_abs": 0.001,
+        "ulp_nonzero": {
+          "abs_ref_min": 0.001,
+          "count": 114,
+          "max_ulp": 6.0,
+          "mean_ulp": 1.6842105263157894,
+          "gt_target_count": 24,
+          "le_target_count": 90,
+          "gt_target_frac": 0.21052631578947367,
+          "target": 2,
+          "pass": false
+        },
+        "ulp_near_zero": {
+          "abs_ref_lt": 0.001,
+          "count": 886,
+          "max_ulp": 6.0,
+          "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+        },
+        "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)",
+        "ulp_histogram": {
+          "0": 193,
+          "1": 407,
+          "2": 254,
+          ">2": 146
+        },
+        "nan_ref": 0,
+        "nan_test": 0,
+        "inf_ref": 0,
+        "inf_test": 0,
+        "finite_count": 1000,
+        "nonfinite_count": 0,
+        "no_finite_pairs": null,
+        "nan_mismatch": 0,
+        "inf_mismatch": 0,
+        "nonfinite_mismatch": 0,
+        "nonfinite": {
+          "ref": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 1000
+          },
+          "test": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 1000
+          },
+          "pairs": {
+            "finite": 1000,
+            "nonfinite": 0,
+            "nan_mismatch": 0,
+            "nonfinite_mismatch": 0
+          }
+        },
+        "ulp_raw_max_ulp": null
+      }
+    ]
+  },
+  "device_compare": null,
+  "blockers": [
+    {
+      "stage": "device",
+      "code": "E_DEVICE_FAIL",
+      "message": "runner failed: rc=8 timeout=False (log: /tmp/xmnpu_m1_queue_0133/googlenet/device_20261222_014258/device/device.log)"
+    }
+  ],
+  "health_before": {
+    "tag": "before-googlenet",
+    "time": "2026-12-22 01:42:59",
+    "get_state": {
+      "rc": 0,
+      "stdout": "device",
+      "stderr": ""
+    },
+    "root": {
+      "cmd": "su -c id",
+      "rc": 0,
+      "stdout": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+      "stderr": "",
+      "elapsed_s": 0.089
+    },
+    "uptime": {
+      "cmd": "uptime",
+      "rc": 0,
+      "stdout": "01:42:59 up 3 days, 21:52,  0 users,  load average: 2.18, 2.09, 2.05",
+      "stderr": "",
+      "elapsed_s": 0.035
+    },
+    "boot_id": {
+      "cmd": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "stderr": "",
+      "elapsed_s": 0.037
+    },
+    "mem": {
+      "cmd": "head -3 /proc/meminfo",
+      "rc": 0,
+      "stdout": "MemTotal:       15730672 kB\nMemFree:          480280 kB\nMemAvailable:    8307208 kB",
+      "stderr": "",
+      "elapsed_s": 0.036
+    },
+    "mem_avail_kb": 8307208,
+    "fsr4_npu_ls": {
+      "cmd": "ls -ld /data/local/tmp/fsr4_npu",
+      "rc": 0,
+      "stdout": "drwxrwxrwx 127 shell shell 20480 2026-12-21 18:45 /data/local/tmp/fsr4_npu",
+      "stderr": "",
+      "elapsed_s": 0.034
+    },
+    "ok": true
+  },
+  "health_after": {
+    "tag": "after-googlenet",
+    "time": "2026-12-22 01:43:21",
+    "get_state": {
+      "rc": 0,
+      "stdout": "device",
+      "stderr": ""
+    },
+    "root": {
+      "cmd": "su -c id",
+      "rc": 0,
+      "stdout": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+      "stderr": "",
+      "elapsed_s": 0.129
+    },
+    "uptime": {
+      "cmd": "uptime",
+      "rc": 0,
+      "stdout": "01:43:21 up 3 days, 21:52,  0 users,  load average: 2.28, 2.12, 2.06",
+      "stderr": "",
+      "elapsed_s": 0.033
+    },
+    "boot_id": {
+      "cmd": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "stderr": "",
+      "elapsed_s": 0.036
+    },
+    "mem": {
+      "cmd": "head -3 /proc/meminfo",
+      "rc": 0,
+      "stdout": "MemTotal:       15730672 kB\nMemFree:          399176 kB\nMemAvailable:    8320140 kB",
+      "stderr": "",
+      "elapsed_s": 0.034
+    },
+    "mem_avail_kb": 8320140,
+    "fsr4_npu_ls": {
+      "cmd": "ls -ld /data/local/tmp/fsr4_npu",
+      "rc": 0,
+      "stdout": "drwxrwxrwx 127 shell shell 20480 2026-12-21 18:45 /data/local/tmp/fsr4_npu",
+      "stderr": "",
+      "elapsed_s": 0.034
+    },
+    "ok": true
+  },
+  "device_assert": {
+    "plan_sha256": "efade60954c94e475afbc895ecf2cf26d51e6d9d6bea9f4220a06846f0682fcf",
+    "elf_count": 14,
+    "elfs_match_precheck": true,
+    "health_pre_device": {
+      "tag": "pre-device-googlenet",
+      "time": "2026-12-22 01:43:07",
+      "get_state": {
+        "rc": 0,
+        "stdout": "device",
+        "stderr": ""
+      },
+      "root": {
+        "cmd": "su -c id",
+        "rc": 0,
+        "stdout": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+        "stderr": "",
+        "elapsed_s": 0.161
+      },
+      "uptime": {
+        "cmd": "uptime",
+        "rc": 0,
+        "stdout": "01:43:08 up 3 days, 21:52,  0 users,  load average: 2.16, 2.09, 2.05",
+        "stderr": "",
+        "elapsed_s": 0.034
+      },
+      "boot_id": {
+        "cmd": "cat /proc/sys/kernel/random/boot_id",
+        "rc": 0,
+        "stdout": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "stderr": "",
+        "elapsed_s": 0.038
+      },
+      "mem": {
+        "cmd": "head -3 /proc/meminfo",
+        "rc": 0,
+        "stdout": "MemTotal:       15730672 kB\nMemFree:          476620 kB\nMemAvailable:    8303908 kB",
+        "stderr": "",
+        "elapsed_s": 0.036
+      },
+      "mem_avail_kb": 8303908,
+      "fsr4_npu_ls": {
+        "cmd": "ls -ld /data/local/tmp/fsr4_npu",
+        "rc": 0,
+        "stdout": "drwxrwxrwx 127 shell shell 20480 2026-12-21 18:45 /data/local/tmp/fsr4_npu",
+        "stderr": "",
+        "elapsed_s": 0.035
+      },
+      "ok": true
+    },
+    "runner_timeout_s": 150,
+    "plan_node_count": 5283,
+    "split_nodes": 3000,
+    "runner_args_tail": [
+      "v_prob_1__rb__bc__idx:consts/v_prob_1__rb__bc__idx.bin",
+      "--out-file",
+      "v_prob_1:outputs/out_0.bin",
+      "--split-nodes",
+      "3000",
+      "--no-inspect"
+    ]
+  },
+  "snapshot_ok": true,
+  "elapsed_total_s": 17.6,
+  "guard_sha256": "4672fd7f58e4f57cdad0bba5b2d87fc1747f5b9beade5e9a5dcb677803e56d2e",
+  "expected_pad": 49,
+  "actual_pad": 49
+}

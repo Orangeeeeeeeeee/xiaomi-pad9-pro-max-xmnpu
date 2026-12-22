@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-21T09:23:36Z",
+  "generated_at": "2026-12-21T22:54:30Z",
   "spec": "notes/xmnpu-v1-spec.md",
   "target_opset": 13,
   "default_seed": 0,
@@ -428,7 +428,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T17:16:25Z"
+        "report_generated_at": "2026-12-22T02:08:55Z",
+        "tile_backend": "off",
+        "plan_bytes": 26354
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_mnist.json"
@@ -736,7 +738,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T17:42:38Z"
+        "report_generated_at": "2026-12-22T02:09:01Z",
+        "tile_backend": "off",
+        "plan_bytes": 3240726
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_super_resolution.json"
@@ -1232,7 +1236,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T19:21:22Z"
+        "report_generated_at": "2026-12-22T02:14:30Z",
+        "tile_backend": "off",
+        "plan_bytes": 10912269
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_candy.json"
@@ -1728,7 +1734,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T19:23:07Z"
+        "report_generated_at": "2026-12-22T02:15:24Z",
+        "tile_backend": "off",
+        "plan_bytes": 10912269
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_mosaic.json"
@@ -2614,7 +2622,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T19:19:47Z"
+        "report_generated_at": "2026-12-22T02:14:12Z",
+        "tile_backend": "off",
+        "plan_bytes": 979993
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_ultraface_rfb320.json"
@@ -2958,7 +2968,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T16:55:42Z"
+        "report_generated_at": "2026-12-22T02:09:20Z",
+        "tile_backend": "off",
+        "plan_bytes": 6862858
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_mobilenetv2.json"
@@ -3216,14 +3228,23 @@
         }
       ],
       "oracle": {
-        "provider": "CPUExecutionProvider",
-        "ort_version": "1.32.0",
-        "load_ms": 11.308,
-        "run_ms": 6.493,
-        "repeat_run_ms": [
-          6.189
+        "provider": "ReferenceEvaluator",
+        "reference_backend": "onnx.reference.ReferenceEvaluator",
+        "onnx_version": "1.24.0",
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "opset_override": [
+          {
+            "domain": "",
+            "from": 13,
+            "to": 19
+          }
         ],
-        "process_maxrss_kb": 604116,
+        "load_ms": 41.126,
+        "run_ms": 404.007,
+        "repeat_run_ms": [
+          419.004
+        ],
+        "process_maxrss_kb": 201912,
         "inputs": [
           {
             "name": "input",
@@ -3245,10 +3266,138 @@
           "max_ulp": 0
         },
         "golden": {
-          "path": "models/golden/mobilenetv2_int8.npz",
-          "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
-          "size": 558976
+          "path": "models/golden/mobilenetv2_int8.ref.npz",
+          "sha256": "4ea2174f5f02ef4813d7bab8709652f80593d88c852691d0679cb93228c314af",
+          "size": 559631,
+          "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+          "aliases": {
+            "canonical_npz": "models/golden/mobilenetv2_int8.npz"
+          },
+          "legacy_ort": "models/golden/mobilenetv2_int8.ort.npz",
+          "legacy_ort_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+          "legacy_ort_diff": {
+            "old_path": "models/golden/mobilenetv2_int8.ort.npz",
+            "old_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+            "old_meta": {
+              "id": "mobilenetv2_int8",
+              "seed": 0,
+              "model": "models/prepared/mobilenetv2_int8.onnx",
+              "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+              "input_spec": [
+                {
+                  "name": "input",
+                  "shape": [
+                    1,
+                    3,
+                    224,
+                    224
+                  ],
+                  "dtype": "float32",
+                  "rule": "uniform[-1,1]",
+                  "seed": 0
+                }
+              ],
+              "created_at": "2026-12-21T04:09:35Z",
+              "provider": "CPUExecutionProvider",
+              "ort_version": "1.32.0",
+              "input_order": [
+                "input"
+              ],
+              "output_order": [
+                "output"
+              ]
+            },
+            "outputs": {
+              "output": {
+                "shape_equal": true,
+                "dtype_ref": "float32",
+                "dtype_old": "float32",
+                "equal": false,
+                "diff_count": 915,
+                "n_elements": 1000,
+                "diff_fraction": 0.915,
+                "max_abs": 2.2420241832733154,
+                "mean_abs": 0.6015030504912138,
+                "ref_min": -7.046361446380615,
+                "ref_max": 8.00722885131836,
+                "old_min": -6.405783176422119,
+                "old_max": 7.366650581359863,
+                "diff_quantiles": [
+                  -2.08187962,
+                  -1.76159045,
+                  -0.96086752,
+                  0.0,
+                  0.96086746,
+                  1.92173493,
+                  2.24202418
+                ]
+              }
+            },
+            "total_diff_count": 915
+          }
         },
+        "legacy_ort_diff": {
+          "old_path": "models/golden/mobilenetv2_int8.ort.npz",
+          "old_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+          "old_meta": {
+            "id": "mobilenetv2_int8",
+            "seed": 0,
+            "model": "models/prepared/mobilenetv2_int8.onnx",
+            "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ],
+            "created_at": "2026-12-21T04:09:35Z",
+            "provider": "CPUExecutionProvider",
+            "ort_version": "1.32.0",
+            "input_order": [
+              "input"
+            ],
+            "output_order": [
+              "output"
+            ]
+          },
+          "outputs": {
+            "output": {
+              "shape_equal": true,
+              "dtype_ref": "float32",
+              "dtype_old": "float32",
+              "equal": false,
+              "diff_count": 915,
+              "n_elements": 1000,
+              "diff_fraction": 0.915,
+              "max_abs": 2.2420241832733154,
+              "mean_abs": 0.6015030504912138,
+              "ref_min": -7.046361446380615,
+              "ref_max": 8.00722885131836,
+              "old_min": -6.405783176422119,
+              "old_max": 7.366650581359863,
+              "diff_quantiles": [
+                -2.08187962,
+                -1.76159045,
+                -0.96086752,
+                0.0,
+                0.96086746,
+                1.92173493,
+                2.24202418
+              ]
+            }
+          },
+          "total_diff_count": 915
+        },
+        "legacy_ort_golden": "models/golden/mobilenetv2_int8.ort.npz",
+        "legacy_ort_backup_action": "copied",
         "outputs": [
           {
             "name": "output",
@@ -3258,10 +3407,10 @@
             ],
             "dtype": "float32",
             "n_elements": 1000,
-            "sha256": "3a5f95a817d76454d11a0f719564ca5a64e0cb249180aad83aaf0c1055f369af",
-            "min": -6.405783176422119,
-            "max": 7.366650581359863,
-            "mean": 0.0038434706926345824,
+            "sha256": "08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981",
+            "min": -7.046361446380615,
+            "max": 8.00722885131836,
+            "mean": 0.0038434706777334213,
             "nonfinite": 0,
             "declared_dtype": "float32",
             "declared_shape": [
@@ -3272,11 +3421,77 @@
         ]
       },
       "golden": {
-        "path": "models/golden/mobilenetv2_int8.npz",
-        "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
-        "size": 558976
+        "path": "models/golden/mobilenetv2_int8.ref.npz",
+        "sha256": "4ea2174f5f02ef4813d7bab8709652f80593d88c852691d0679cb93228c314af",
+        "size": 559631,
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "aliases": {
+          "canonical_npz": "models/golden/mobilenetv2_int8.npz"
+        },
+        "legacy_ort": "models/golden/mobilenetv2_int8.ort.npz",
+        "legacy_ort_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+        "legacy_ort_diff": {
+          "old_path": "models/golden/mobilenetv2_int8.ort.npz",
+          "old_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+          "old_meta": {
+            "id": "mobilenetv2_int8",
+            "seed": 0,
+            "model": "models/prepared/mobilenetv2_int8.onnx",
+            "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ],
+            "created_at": "2026-12-21T04:09:35Z",
+            "provider": "CPUExecutionProvider",
+            "ort_version": "1.32.0",
+            "input_order": [
+              "input"
+            ],
+            "output_order": [
+              "output"
+            ]
+          },
+          "outputs": {
+            "output": {
+              "shape_equal": true,
+              "dtype_ref": "float32",
+              "dtype_old": "float32",
+              "equal": false,
+              "diff_count": 915,
+              "n_elements": 1000,
+              "diff_fraction": 0.915,
+              "max_abs": 2.2420241832733154,
+              "mean_abs": 0.6015030504912138,
+              "ref_min": -7.046361446380615,
+              "ref_max": 8.00722885131836,
+              "old_min": -6.405783176422119,
+              "old_max": 7.366650581359863,
+              "diff_quantiles": [
+                -2.08187962,
+                -1.76159045,
+                -0.96086752,
+                0.0,
+                0.96086746,
+                1.92173493,
+                2.24202418
+              ]
+            }
+          },
+          "total_diff_count": 915
+        }
       },
-      "report": "models/reports/m1_mobilenetv2_int8.json",
+      "report": "models/reports/mobilenetv2_int8.json",
       "tolerance": {
         "precision": "exact",
         "gate": "bitwise_exact",
@@ -3315,14 +3530,14 @@
         "status": "fail",
         "ok": false,
         "suite": "extended",
-        "precision": "f16",
+        "precision": "f32",
         "plan_sha256": null,
         "plan_node_count": null,
         "split_nodes": null,
         "in_list": false,
         "in_list_entries": null,
-        "local_pass": null,
-        "device_ran": null,
+        "local_pass": false,
+        "device_ran": false,
         "device_pass": null,
         "local_max_abs": null,
         "local_max_ulp": null,
@@ -3339,10 +3554,119 @@
           "rtol": 0.0,
           "precision": "exact"
         },
-        "report_generated_at": "2026-12-21T09:25:48Z"
+        "report_generated_at": "2026-12-22T02:27:17Z",
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "v1_compiled": false,
+        "device_tested": false,
+        "golden_migration_note": "task-80 2026-12-22: canonical .ref.npz (ReferenceEvaluator/int32), legacy .ort.npz kept; int8 still not compiled / no device; v1 15/15 gate unaffected.",
+        "plan_bytes": null,
+        "tile_backend": "off",
+        "tile_elf": null,
+        "p1d_semantic_local": "PASS",
+        "p1d_status_text": "P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)",
+        "compile_device_status": "pending (E_INT8_COMPILE_NOTIMPL)",
+        "status_detail": "P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)"
       },
       "report_status": "fail",
-      "e2e_report": "models/reports/m1_mobilenetv2_int8.json"
+      "e2e_report": "models/reports/m1_mobilenetv2_int8.json",
+      "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+      "v1_compiled": false,
+      "device_tested": false,
+      "golden_migration_note": "task-80 2026-12-22: canonical .ref.npz; legacy .ort.npz; not compiled / no device.",
+      "p1d_semantic_local": {
+        "status": "PASS",
+        "status_text": "P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)",
+        "scope": "P1-d semantic lowering+interpret local check only; NOT e2e local PASS and NOT M1/real-device PASS",
+        "task": "task-79 (kc-asm/kc-ir semantic lowering+interpret skeleton)",
+        "checked_at": "2026-12-22T10:26:47+08:00",
+        "command": "tools/mlvenv/bin/python tools/test_xmnpu_onnx_int8.py",
+        "verify_command": "tools/mlvenv/bin/python tools/test_xmnpu_onnx_int8.py --verify",
+        "tests": "xmnpu_onnx_int8 tests: 2/2 PASS",
+        "max_abs": 0.0,
+        "mismatch": 0,
+        "total": 1000,
+        "bitwise_identical": true,
+        "nodes": 69,
+        "lower_ms": 13.5,
+        "interpret_ms": 434.4,
+        "ops": {
+          "dequant_u8_f32": 2,
+          "qconv_i8": 52,
+          "qgap_u8": 1,
+          "qlinear_add_u8": 11,
+          "qlinear_matmul_u8": 1,
+          "quant_u8_f32": 1,
+          "reshape_f32": 1
+        },
+        "golden": {
+          "path": "models/golden/mobilenetv2_int8.ref.npz",
+          "sha256": "4ea2174f5f02ef4813d7bab8709652f80593d88c852691d0679cb93228c314af",
+          "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+          "meta": {
+            "id": "mobilenetv2_int8",
+            "seed": 0,
+            "created_at": "2026-12-21T22:54:28Z",
+            "provider": "ReferenceEvaluator",
+            "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+            "reference_backend": "onnx.reference.ReferenceEvaluator",
+            "onnx_version": "1.24.0",
+            "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ]
+          }
+        },
+        "toolchain": {
+          "tools/xmnpu_onnx_int8.py": {
+            "path": "tools/xmnpu_onnx_int8.py",
+            "bytes": 30295,
+            "sha256": "bff217c84a66f2799dcaaf36c0c8d4d1319ed7331b44dc36444e95651c845170"
+          },
+          "tools/test_xmnpu_onnx_int8.py": {
+            "path": "tools/test_xmnpu_onnx_int8.py",
+            "bytes": 5007,
+            "sha256": "986a15845a88ca2421e362971ec0e859a2b1372110a4a7a2dacb5789b080994a"
+          },
+          "tools/xmnpu_graph_compiler.py": {
+            "path": "tools/xmnpu_graph_compiler.py",
+            "bytes": 90411,
+            "sha256": "cb4d5ffb4b74c3644b9acaae860684302c7ecb9da17d5816c39c5f7f43a2ec29"
+          },
+          "tools/xmnpu_compile.py": {
+            "path": "tools/xmnpu_compile.py",
+            "bytes": 47837,
+            "sha256": "2953d38d24178e29c85fcc11c4514ee6df7c964ff00ca4b35e5e4e43c4aa95b3"
+          }
+        },
+        "e2e_local_only_compile_check": {
+          "checked_at": "2026-12-22T10:27:25+08:00",
+          "command": "tools/mlvenv/bin/python tools/xmnpu_e2e_model.py --models mobilenetv2_int8 shufflenetv2_int8 --local-only --report-dir /tmp/xmnpu_int8_reports_1027",
+          "mode": "local",
+          "status": "fail",
+          "blocker_stage": "compile",
+          "blocker_code": "E_COMPILE_ERROR",
+          "blocker_error_code": "E_INT8_COMPILE_NOTIMPL",
+          "blocker_op": "quant_u8_f32",
+          "message": "XmnpuError: [E_INT8_COMPILE_NOTIMPL] op=quant_u8_f32",
+          "plan_sha256": null
+        },
+        "compile_device_status": "pending (E_INT8_COMPILE_NOTIMPL)",
+        "device_tested": false
+      },
+      "p1d_semantic_local_status": "PASS",
+      "p1d_status_text": "P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)",
+      "compile_device_status": "pending (E_INT8_COMPILE_NOTIMPL)"
     },
     "squeezenet11": {
       "id": "squeezenet11",
@@ -3683,7 +4007,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T16:38:19Z"
+        "report_generated_at": "2026-12-22T02:09:48Z",
+        "tile_backend": "off",
+        "plan_bytes": 1357014
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_squeezenet11.json"
@@ -3997,7 +4323,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T19:24:37Z"
+        "report_generated_at": "2026-12-22T02:16:13Z",
+        "tile_backend": "off",
+        "plan_bytes": 2896267
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_shufflenetv2.json"
@@ -4232,14 +4560,23 @@
         }
       ],
       "oracle": {
-        "provider": "CPUExecutionProvider",
-        "ort_version": "1.32.0",
-        "load_ms": 18.327,
-        "run_ms": 7.539,
-        "repeat_run_ms": [
-          4.427
+        "provider": "ReferenceEvaluator",
+        "reference_backend": "onnx.reference.ReferenceEvaluator",
+        "onnx_version": "1.24.0",
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "opset_override": [
+          {
+            "domain": "",
+            "from": 13,
+            "to": 19
+          }
         ],
-        "process_maxrss_kb": 604116,
+        "load_ms": 8.717,
+        "run_ms": 366.919,
+        "repeat_run_ms": [
+          409.768
+        ],
+        "process_maxrss_kb": 201912,
         "inputs": [
           {
             "name": "input",
@@ -4261,10 +4598,138 @@
           "max_ulp": 0
         },
         "golden": {
-          "path": "models/golden/shufflenetv2_int8.npz",
-          "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
-          "size": 558952
+          "path": "models/golden/shufflenetv2_int8.ref.npz",
+          "sha256": "6549549e16264fe184632a9c41180d75b8f4284b9af45e8aa5806ac989e7fa81",
+          "size": 559562,
+          "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+          "aliases": {
+            "canonical_npz": "models/golden/shufflenetv2_int8.npz"
+          },
+          "legacy_ort": "models/golden/shufflenetv2_int8.ort.npz",
+          "legacy_ort_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+          "legacy_ort_diff": {
+            "old_path": "models/golden/shufflenetv2_int8.ort.npz",
+            "old_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+            "old_meta": {
+              "id": "shufflenetv2_int8",
+              "seed": 0,
+              "model": "models/prepared/shufflenetv2_int8.onnx",
+              "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+              "input_spec": [
+                {
+                  "name": "input",
+                  "shape": [
+                    1,
+                    3,
+                    224,
+                    224
+                  ],
+                  "dtype": "float32",
+                  "rule": "uniform[-1,1]",
+                  "seed": 0
+                }
+              ],
+              "created_at": "2026-12-21T04:09:35Z",
+              "provider": "CPUExecutionProvider",
+              "ort_version": "1.32.0",
+              "input_order": [
+                "input"
+              ],
+              "output_order": [
+                "output"
+              ]
+            },
+            "outputs": {
+              "output": {
+                "shape_equal": true,
+                "dtype_ref": "float32",
+                "dtype_old": "float32",
+                "equal": false,
+                "diff_count": 774,
+                "n_elements": 1000,
+                "diff_fraction": 0.774,
+                "max_abs": 1.2068002223968506,
+                "mean_abs": 0.25049721905589106,
+                "ref_min": -7.930400371551514,
+                "ref_max": 6.034000396728516,
+                "old_min": -7.930400371551514,
+                "old_max": 6.034000396728516,
+                "diff_quantiles": [
+                  -1.20680022,
+                  -0.68960011,
+                  -0.51719999,
+                  0.0,
+                  0.34480004,
+                  0.69132423,
+                  1.03440022
+                ]
+              }
+            },
+            "total_diff_count": 774
+          }
         },
+        "legacy_ort_diff": {
+          "old_path": "models/golden/shufflenetv2_int8.ort.npz",
+          "old_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+          "old_meta": {
+            "id": "shufflenetv2_int8",
+            "seed": 0,
+            "model": "models/prepared/shufflenetv2_int8.onnx",
+            "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ],
+            "created_at": "2026-12-21T04:09:35Z",
+            "provider": "CPUExecutionProvider",
+            "ort_version": "1.32.0",
+            "input_order": [
+              "input"
+            ],
+            "output_order": [
+              "output"
+            ]
+          },
+          "outputs": {
+            "output": {
+              "shape_equal": true,
+              "dtype_ref": "float32",
+              "dtype_old": "float32",
+              "equal": false,
+              "diff_count": 774,
+              "n_elements": 1000,
+              "diff_fraction": 0.774,
+              "max_abs": 1.2068002223968506,
+              "mean_abs": 0.25049721905589106,
+              "ref_min": -7.930400371551514,
+              "ref_max": 6.034000396728516,
+              "old_min": -7.930400371551514,
+              "old_max": 6.034000396728516,
+              "diff_quantiles": [
+                -1.20680022,
+                -0.68960011,
+                -0.51719999,
+                0.0,
+                0.34480004,
+                0.69132423,
+                1.03440022
+              ]
+            }
+          },
+          "total_diff_count": 774
+        },
+        "legacy_ort_golden": "models/golden/shufflenetv2_int8.ort.npz",
+        "legacy_ort_backup_action": "copied",
         "outputs": [
           {
             "name": "output",
@@ -4274,10 +4739,10 @@
             ],
             "dtype": "float32",
             "n_elements": 1000,
-            "sha256": "f5a864f39494520a8659dc9271fcb23b388341d99a9c385f44d96cd522cb0d41",
+            "sha256": "3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb",
             "min": -7.930400371551514,
             "max": 6.034000396728516,
-            "mean": -1.4850537060201168,
+            "mean": -1.5197061080038547,
             "nonfinite": 0,
             "declared_dtype": "float32",
             "declared_shape": [
@@ -4288,11 +4753,77 @@
         ]
       },
       "golden": {
-        "path": "models/golden/shufflenetv2_int8.npz",
-        "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
-        "size": 558952
+        "path": "models/golden/shufflenetv2_int8.ref.npz",
+        "sha256": "6549549e16264fe184632a9c41180d75b8f4284b9af45e8aa5806ac989e7fa81",
+        "size": 559562,
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "aliases": {
+          "canonical_npz": "models/golden/shufflenetv2_int8.npz"
+        },
+        "legacy_ort": "models/golden/shufflenetv2_int8.ort.npz",
+        "legacy_ort_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+        "legacy_ort_diff": {
+          "old_path": "models/golden/shufflenetv2_int8.ort.npz",
+          "old_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+          "old_meta": {
+            "id": "shufflenetv2_int8",
+            "seed": 0,
+            "model": "models/prepared/shufflenetv2_int8.onnx",
+            "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ],
+            "created_at": "2026-12-21T04:09:35Z",
+            "provider": "CPUExecutionProvider",
+            "ort_version": "1.32.0",
+            "input_order": [
+              "input"
+            ],
+            "output_order": [
+              "output"
+            ]
+          },
+          "outputs": {
+            "output": {
+              "shape_equal": true,
+              "dtype_ref": "float32",
+              "dtype_old": "float32",
+              "equal": false,
+              "diff_count": 774,
+              "n_elements": 1000,
+              "diff_fraction": 0.774,
+              "max_abs": 1.2068002223968506,
+              "mean_abs": 0.25049721905589106,
+              "ref_min": -7.930400371551514,
+              "ref_max": 6.034000396728516,
+              "old_min": -7.930400371551514,
+              "old_max": 6.034000396728516,
+              "diff_quantiles": [
+                -1.20680022,
+                -0.68960011,
+                -0.51719999,
+                0.0,
+                0.34480004,
+                0.69132423,
+                1.03440022
+              ]
+            }
+          },
+          "total_diff_count": 774
+        }
       },
-      "report": "models/reports/m1_shufflenetv2_int8.json",
+      "report": "models/reports/shufflenetv2_int8.json",
       "tolerance": {
         "precision": "exact",
         "gate": "bitwise_exact",
@@ -4331,14 +4862,14 @@
         "status": "fail",
         "ok": false,
         "suite": "extended",
-        "precision": "f16",
+        "precision": "f32",
         "plan_sha256": null,
         "plan_node_count": null,
         "split_nodes": null,
         "in_list": false,
         "in_list_entries": null,
-        "local_pass": null,
-        "device_ran": null,
+        "local_pass": false,
+        "device_ran": false,
         "device_pass": null,
         "local_max_abs": null,
         "local_max_ulp": null,
@@ -4355,10 +4886,123 @@
           "rtol": 0.0,
           "precision": "exact"
         },
-        "report_generated_at": "2026-12-21T09:25:50Z"
+        "report_generated_at": "2026-12-22T02:27:17Z",
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "v1_compiled": false,
+        "device_tested": false,
+        "golden_migration_note": "task-80 2026-12-22: canonical .ref.npz (ReferenceEvaluator/int32), legacy .ort.npz kept; int8 still not compiled / no device; v1 15/15 gate unaffected.",
+        "plan_bytes": null,
+        "tile_backend": "off",
+        "tile_elf": null,
+        "p1d_semantic_local": "PASS",
+        "p1d_status_text": "P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)",
+        "compile_device_status": "pending (E_INT8_COMPILE_NOTIMPL)",
+        "status_detail": "P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)"
       },
       "report_status": "fail",
-      "e2e_report": "models/reports/m1_shufflenetv2_int8.json"
+      "e2e_report": "models/reports/m1_shufflenetv2_int8.json",
+      "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+      "v1_compiled": false,
+      "device_tested": false,
+      "golden_migration_note": "task-80 2026-12-22: canonical .ref.npz; legacy .ort.npz; not compiled / no device.",
+      "p1d_semantic_local": {
+        "status": "PASS",
+        "status_text": "P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)",
+        "scope": "P1-d semantic lowering+interpret local check only; NOT e2e local PASS and NOT M1/real-device PASS",
+        "task": "task-79 (kc-asm/kc-ir semantic lowering+interpret skeleton)",
+        "checked_at": "2026-12-22T10:26:47+08:00",
+        "command": "tools/mlvenv/bin/python tools/test_xmnpu_onnx_int8.py",
+        "verify_command": "tools/mlvenv/bin/python tools/test_xmnpu_onnx_int8.py --verify",
+        "tests": "xmnpu_onnx_int8 tests: 2/2 PASS",
+        "max_abs": 0.0,
+        "mismatch": 0,
+        "total": 1000,
+        "bitwise_identical": true,
+        "nodes": 189,
+        "lower_ms": 9.0,
+        "interpret_ms": 185.8,
+        "ops": {
+          "concat_f32": 16,
+          "dequant_u8_f32": 34,
+          "maxpool_u8": 1,
+          "qconv_i8": 56,
+          "qlinear_add_u8": 1,
+          "qlinear_matmul_u8": 1,
+          "quant_u8_f32": 18,
+          "reduce_mean_f32": 1,
+          "reshape_f32": 32,
+          "split_f32": 13,
+          "transpose_f32": 16
+        },
+        "golden": {
+          "path": "models/golden/shufflenetv2_int8.ref.npz",
+          "sha256": "6549549e16264fe184632a9c41180d75b8f4284b9af45e8aa5806ac989e7fa81",
+          "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+          "meta": {
+            "id": "shufflenetv2_int8",
+            "seed": 0,
+            "created_at": "2026-12-21T22:54:29Z",
+            "provider": "ReferenceEvaluator",
+            "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+            "reference_backend": "onnx.reference.ReferenceEvaluator",
+            "onnx_version": "1.24.0",
+            "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ]
+          }
+        },
+        "toolchain": {
+          "tools/xmnpu_onnx_int8.py": {
+            "path": "tools/xmnpu_onnx_int8.py",
+            "bytes": 30295,
+            "sha256": "bff217c84a66f2799dcaaf36c0c8d4d1319ed7331b44dc36444e95651c845170"
+          },
+          "tools/test_xmnpu_onnx_int8.py": {
+            "path": "tools/test_xmnpu_onnx_int8.py",
+            "bytes": 5007,
+            "sha256": "986a15845a88ca2421e362971ec0e859a2b1372110a4a7a2dacb5789b080994a"
+          },
+          "tools/xmnpu_graph_compiler.py": {
+            "path": "tools/xmnpu_graph_compiler.py",
+            "bytes": 90411,
+            "sha256": "cb4d5ffb4b74c3644b9acaae860684302c7ecb9da17d5816c39c5f7f43a2ec29"
+          },
+          "tools/xmnpu_compile.py": {
+            "path": "tools/xmnpu_compile.py",
+            "bytes": 47837,
+            "sha256": "2953d38d24178e29c85fcc11c4514ee6df7c964ff00ca4b35e5e4e43c4aa95b3"
+          }
+        },
+        "e2e_local_only_compile_check": {
+          "checked_at": "2026-12-22T10:27:25+08:00",
+          "command": "tools/mlvenv/bin/python tools/xmnpu_e2e_model.py --models mobilenetv2_int8 shufflenetv2_int8 --local-only --report-dir /tmp/xmnpu_int8_reports_1027",
+          "mode": "local",
+          "status": "fail",
+          "blocker_stage": "compile",
+          "blocker_code": "E_COMPILE_ERROR",
+          "blocker_error_code": "E_INT8_COMPILE_NOTIMPL",
+          "blocker_op": "quant_u8_f32",
+          "message": "XmnpuError: [E_INT8_COMPILE_NOTIMPL] op=quant_u8_f32",
+          "plan_sha256": null
+        },
+        "compile_device_status": "pending (E_INT8_COMPILE_NOTIMPL)",
+        "device_tested": false
+      },
+      "p1d_semantic_local_status": "PASS",
+      "p1d_status_text": "P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)",
+      "compile_device_status": "pending (E_INT8_COMPILE_NOTIMPL)"
     },
     "googlenet": {
       "id": "googlenet",
@@ -4639,7 +5283,7 @@
         "ok": true,
         "suite": "extended",
         "precision": "f16",
-        "plan_sha256": "0fd768a73ce0350d6dc68a70108b7c96aaa21cc748c23600975101b2d77f6f2a",
+        "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
         "plan_node_count": 5283,
         "split_nodes": 3000,
         "in_list": false,
@@ -4662,7 +5306,14 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T19:09:08Z"
+        "report_generated_at": "2026-12-22T02:13:28Z",
+        "tile_backend": "tileir",
+        "plan_bytes": 3071933,
+        "tile_elf": {
+          "name": "tile_c28ec5ad19bc.elf",
+          "bytes": 37144,
+          "sha256": "7bbb902738b942ac6df2680a470443cb2e891e05b1e9d258f64ec795663db32f"
+        }
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_googlenet.json"
@@ -4969,7 +5620,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T19:16:18Z"
+        "report_generated_at": "2026-12-22T02:13:51Z",
+        "tile_backend": "off",
+        "plan_bytes": 2899232
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_inceptionv1.json"
@@ -5265,7 +5918,7 @@
         "ok": true,
         "suite": "extended",
         "precision": "f16",
-        "plan_sha256": "0ab231787ced57375f9404ec5599e8f1c8709469e9b8b4c6611d32e5b0feb7c6",
+        "plan_sha256": "74a6edaf405d79e080bca6569218669994bbc42fbafd5ea69339f7dc183c7833",
         "plan_node_count": 8042,
         "split_nodes": 3000,
         "in_list": true,
@@ -5288,7 +5941,14 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T20:10:46Z"
+        "report_generated_at": "2026-12-22T02:10:23Z",
+        "tile_backend": "tileir",
+        "plan_bytes": 4357751,
+        "tile_elf": {
+          "name": "tile_861b64d7bd92.elf",
+          "bytes": 235800,
+          "sha256": "ceb5e531228921e0804fc311ab3c76f10cd16d743432baf02e1ce8ce00679401"
+        }
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_densenet121.json"
@@ -5627,7 +6287,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T17:16:43Z"
+        "report_generated_at": "2026-12-22T02:11:03Z",
+        "tile_backend": "off",
+        "plan_bytes": 615429
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_emotion_ferplus.json"
@@ -6026,7 +6688,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T17:40:35Z"
+        "report_generated_at": "2026-12-22T02:11:21Z",
+        "tile_backend": "off",
+        "plan_bytes": 7086632
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_tinyyolov2.json"
@@ -6928,7 +7592,9 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T19:26:58Z"
+        "report_generated_at": "2026-12-22T02:16:43Z",
+        "tile_backend": "off",
+        "plan_bytes": 30676268
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_efficientnet_lite4.json"
@@ -7334,17 +8000,19 @@
           "rtol": 0.02,
           "precision": "f16"
         },
-        "report_generated_at": "2026-12-21T16:38:43Z"
+        "report_generated_at": "2026-12-22T02:10:00Z",
+        "tile_backend": "off",
+        "plan_bytes": 2197441
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_resnet18_v2.json"
     }
   },
   "oracle_run": {
-    "finished_at": "2026-12-21T04:09:37Z",
+    "finished_at": "2026-12-21T22:54:30Z",
     "seed": 0,
     "repeat": 2,
-    "elapsed_s": 3.06
+    "elapsed_s": 2.01
   },
   "effective_model_count": 17,
   "excluded_models": {
@@ -7443,12 +8111,13 @@
   ],
   "local_pass_updated_at": "2026-12-22T03:36:05+08:00",
   "e2e_summary": {
-    "updated_at": "2026-12-22T04:14:47+08:00",
+    "updated_at": "2026-12-22T16:53:34+08:00",
     "authority": "final E2E truth; P0 library fields (status/status_counts/oracle/golden/tolerance) retained for xmnpu_model_lib; legacy p1_dispositions plan_sha entries are historical pre-final snapshots",
     "model_count": 18,
     "status_counts": {
       "device_pass": 15,
-      "local_fail": 3,
+      "p1d_semantic_local_pass_compile_pending": 2,
+      "local_fail": 1,
       "blocked": 0
     },
     "device_pass_models": [
@@ -7469,14 +8138,10 @@
       "ultraface_rfb320"
     ],
     "local_fail_models": [
-      "mobilenetv2_int8",
-      "shufflenetv2_int8",
       "tinyyolov3"
     ],
     "local_fail_reasons": {
-      "tinyyolov3": "v1 non-goal control flow (Loop/NonMaxSuppression); local compile/lowering blocker",
-      "mobilenetv2_int8": "P1 phase-2 quantized model; local compile/lowering blocker",
-      "shufflenetv2_int8": "P1 phase-2 quantized model; local compile/lowering blocker"
+      "tinyyolov3": "v1 non-goal control flow (Loop/NonMaxSuppression); local compile/lowering blocker"
     },
     "v1_f16_targets": {
       "target_count": 15,
@@ -7498,8 +8163,8 @@
     },
     "tolerance_note": "All statuses/metrics are from models/reports/m1_<id>.json; tolerance policy per model unchanged (tolerance fields preserved). mosaic device max_abs=1.043999 is within declared atol=0.6/rtol=0.02 gate (fail_count=0, |ref| large relative tolerance; not a defect; tolerance source notes/xmnpu-candy-mosaic-f16-tolerance.md).",
     "history_preserved": true,
-    "next_gate": "Phase1 revalidation complete (densenet121 device PASS 0ab231787ced). Device idle. Next device window (P2 probe kc-elem task-75 / further queue) only per lead; current no pending device task.",
-    "note": "Per-model e2e status is authoritative for final E2E state; generated P0 library fields retained; legacy p1_dispositions plan_sha are historical; densenet121 Phase1 plan 0ab231787ced verified device PASS 04:11.",
+    "next_gate": "P4 15-model device queue complete (2026-12-22 10:18:29, 15/15 PASS, report models/reports/p4_device_20261222_100852.json). Int8: P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL). Device idle; next windows per lead (P2 probes/optimization).",
+    "note": "Per-model e2e status is authoritative for final E2E state; generated P0 library fields retained; legacy p1_dispositions plan_sha are historical; densenet121 main report tileir plan 74a6edaf (phase1 old 0ab23178 history); googlenet tileir b89729e8; int8 semantic local PASS with compile pending E_INT8_COMPILE_NOTIMPL; tinyyolov3 non-goal local fail.",
     "phase1_status": {
       "phase": "kc-asm task-74 Phase1 (scale_f32>4096 -> tile_pointwise ELF)",
       "status": "complete_device_pass",
@@ -7528,11 +8193,47 @@
       "sync_ms_total": 151.604,
       "instantiate_ms_total": 1186.483,
       "elapsed_s": 31.936,
-      "report": "models/reports/m1_densenet121.json",
+      "report": "models/reports/m1_densenet121_history_device_pass_0411_0ab231787ced.json",
       "history_device_pass": "models/reports/m1_densenet121_history_device_pass_0411_0ab231787ced.json",
       "trial_report_archived": "models/reports/m1_densenet121_history_local_phase1_guard_unregistered_0342_0ab231787ced.json",
       "note": "Phase1 revalidation PASS 2026-12-22 04:11; tile_pointwise_f32.elf sha 192de77f registered by kc-guard; fresh local+preflight allow_waiver+single device (3 segments split=3000, in-list 671, timeout 120) all OK; output identical to prior device PASS (output sha 0edc800c...) with new plan; old 1972129a history retained."
+    },
+    "p1d_semantic_local_pass_models": [
+      "mobilenetv2_int8",
+      "shufflenetv2_int8"
+    ],
+    "p1d_semantic_status_text": "P1-d semantic local PASS; compile/device pending (E_INT8_COMPILE_NOTIMPL)",
+    "p1d_semantic_compile_pending_blocker": "E_INT8_COMPILE_NOTIMPL",
+    "p1d_semantic_note": "两 int8 模型：P1-d semantic lowering+interpret local PASS（ReferenceEvaluator/int32 goldens，0/1000 mismatch，max_abs=0），compile_node 有意抛 E_INT8_COMPILE_NOTIMPL、无设备 plan/未真机；非 M1 真机 PASS、非 e2e local PASS。报告 models/reports/m1_<id>.json。",
+    "p4_device_queue": {
+      "date": "2026-12-22",
+      "report": "models/reports/p4_device_20261222_100852.json",
+      "bench": "models/reports/p4_device_bench_20261222_100852.json",
+      "results": "/tmp/xmnpu_p4_queue_1012/results.json",
+      "started_at": "2026-12-22T10:08:52+08:00",
+      "ended_at": "2026-12-22T10:18:29+08:00",
+      "models": 15,
+      "device_pass": 15,
+      "all_pass": true,
+      "queue_snapshot": "/tmp/xmnpu_p4_freeze_1012/snapshot.json (475 files, sha256 e27e5145cd6ecac0)",
+      "timeout_s": 150,
+      "all_steps_elapsed_s": 367.387,
+      "note": "P4 device queue 15/15 PASS, exit 0; 32 snapshot checks unchanged; health all OK boot_id unchanged; 0 fail/timeout/fault; m1_* main reports not overwritten."
+    },
+    "report_consistency": {
+      "checked_at": "2026-12-22T16:53:34+08:00",
+      "v1_device_pass_reports": 15,
+      "v1_reports_all_device_pass": true,
+      "fixed_fields": {
+        "tile_backend_null_to_off": 13,
+        "report_generated_at_refreshed": 15,
+        "plan_node_count_split_nodes_filled": [
+          "squeezenet11",
+          "resnet18_v2"
+        ]
+      },
+      "non_v1_report_note": "int8 m1 reports currently dry_run/fail E_INT8_COMPILE_NOTIMPL and tinyyolov3 dry_run/fail; models.json e2e retains P1-d semantic local PASS for int8 and non-v1 local fail. Old report contents not modified by task-100."
     }
   },
-  "e2e_updated_at": "2026-12-22T04:14:47+08:00"
+  "e2e_updated_at": "2026-12-22T16:53:34+08:00"
 }

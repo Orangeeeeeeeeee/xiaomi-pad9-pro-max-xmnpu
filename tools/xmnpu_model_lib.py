@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""xmnpu_model_lib.py - P0 模型库工具（prepare / op 清单 / ONNX Runtime golden /
+"""xmnpu_model_lib.py - P0 模型库工具（prepare / op 清单 / golden /
 误差比较 / 报告 JSON / models.json）。
 
 口径见 notes/xmnpu-v1-spec.md §2/§3 与 notes/xmnpu-model-library.md：
@@ -9,8 +9,11 @@
   * prepare：opset 升级到 13（失败则保留原 opset 并记录）、动态 batch 静态化为 1、
     可选默认静态 shape 绑定（DEFAULT_STATIC_SHAPES）、initializer 名从 graph.input 移除、
     shape inference；保存 models/prepared/<id>.onnx。
-  * ORacle：onnxruntime CPUExecutionProvider；输入按固定 seed=0 规则生成（默认 f32/f16
-    uniform[-1,1]，整数 randint，布尔 randint[0,1]）；golden 保存为 npz（可重现）。
+  * ORacle：非量化模型用 onnxruntime CPUExecutionProvider；量化模型（op_counts 含
+    QLinear*/QuantizeLinear/DequantizeLinear）用 onnx.reference.ReferenceEvaluator
+    （default opset 副本升级到 19 + 自定义 com.microsoft 量化算子），canonical golden 为
+    `models/golden/<id>.ref.npz`（alias `<id>.npz` 同内容；旧 ORT golden 保存为 `<id>.ort.npz`）。
+    输入按固定 seed=0 规则生成（默认 f32/f16 uniform[-1,1]，整数 randint，布尔 randint[0,1]）。
   * 误差比较：max_abs/mean_abs/max_rel/逐元素 close、ULP（IEEE 单调序，f16 目标 ≤2 ULP）、
     逐位一致；量化/整数走逐位一致。
   * 报告：models/reports/<id>.json；清单：models/models.json。
@@ -31,6 +34,7 @@ import json
 import os
 import re
 import resource
+import shutil
 import sys
 import time
 import traceback
@@ -41,6 +45,8 @@ import numpy as np
 import onnx
 import onnxruntime as ort
 from onnx import TensorProto, helper
+from onnx.reference import ReferenceEvaluator
+from onnx.reference.op_run import OpRun
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS_DIR = os.path.join(ROOT, "models")
@@ -55,6 +61,9 @@ REPORTS_DIR = os.path.join(MODELS_DIR, "reports")
 TARGET_OPSET = 13
 DEFAULT_SEED = 0
 DEFAULT_PRECISION = "f32"
+REFERENCE_GOLDEN_SOURCE = "onnx.reference.ReferenceEvaluator/int32"
+REFERENCE_BACKEND = "onnx.reference.ReferenceEvaluator"
+REFERENCE_DEFAULT_OPSET = 19
 SOURCE_REPO = "https://github.com/onnx/models"
 LICENSE_NOTE = ("ONNX Model Zoo (https://github.com/onnx/models)；模型来自公开研究/基准项目，"
                 "按仓库说明用于研究/互操作；详见 models/README.md")
@@ -715,6 +724,259 @@ def _output_summary(name, arr):
     return s
 
 
+# ---------------------------------------------------------------- reference (quant) oracle
+def _is_quant_op_name(name):
+    name = str(name)
+    return ("QLinear" in name) or ("QuantizeLinear" in name) or ("DequantizeLinear" in name)
+
+
+def uses_reference_golden(entry_or_model):
+    """量化模型（QLinear*/QDQ）改用 ONNX ReferenceEvaluator 规范 golden。
+
+    entry_or_model 可为 models.json entry（含 op_counts）、模型路径或 ModelProto。
+    """
+    if isinstance(entry_or_model, dict):
+        counts = entry_or_model.get("op_counts") or {}
+        return any(_is_quant_op_name(k) for k in counts)
+    if isinstance(entry_or_model, onnx.ModelProto):
+        return any(_is_quant_op_name(n.op_type) or n.domain == "com.microsoft"
+                   for n in entry_or_model.graph.node)
+    info = inspect_model(str(entry_or_model))
+    return any(_is_quant_op_name(k) for k in (info.get("op_counts") or {}))
+
+
+def golden_paths_for_model(model_id, golden_dir=None):
+    """返回 golden 路径约定：canonical `.ref.npz`（量化参考）/alias `.npz` /旧 `.ort.npz`。"""
+    gd = golden_dir or GOLDEN_DIR
+    return {
+        "alias": os.path.join(gd, model_id + ".npz"),
+        "reference": os.path.join(gd, model_id + ".ref.npz"),
+        "legacy_ort": os.path.join(gd, model_id + ".ort.npz"),
+    }
+
+
+def preferred_golden_path(model_id, golden_dir=None):
+    ps = golden_paths_for_model(model_id, golden_dir)
+    return ps["reference"] if os.path.exists(ps["reference"]) else ps["alias"]
+
+
+def _reference_round_sat(v, dtype):
+    r = np.rint(v)
+    if dtype == np.uint8:
+        r = np.clip(r, 0, 255)
+    elif dtype == np.int8:
+        r = np.clip(r, -128, 127)
+    return r.astype(dtype)
+
+
+class QLinearAdd(OpRun):
+    """com.microsoft::QLinearAdd 规范参考（float64 计算 scale 组合，round-half-even+saturate）。"""
+    op_domain = "com.microsoft"
+
+    def _run(self, A, A_scale, A_zero_point, B, B_scale, B_zero_point,
+             C_scale, C_zero_point):
+        a64 = A.astype(np.int64) - np.asarray(A_zero_point, dtype=np.int64)
+        b64 = B.astype(np.int64) - np.asarray(B_zero_point, dtype=np.int64)
+        r = (a64.astype(np.float64) * np.asarray(A_scale, dtype=np.float64)
+             + b64.astype(np.float64) * np.asarray(B_scale, dtype=np.float64))
+        r = r / np.asarray(C_scale, dtype=np.float64) + np.asarray(C_zero_point, dtype=np.float64)
+        return (_reference_round_sat(r, A.dtype),)
+
+
+class QLinearGlobalAveragePool(OpRun):
+    """com.microsoft::QLinearGlobalAveragePool 规范参考（channels_last=0 为 NCHW 空间均值）。"""
+    op_domain = "com.microsoft"
+
+    def _run(self, X, x_scale, x_zero_point, y_scale, y_zero_point, channels_last=None):
+        x = np.asarray(X)
+        cl = 0 if channels_last is None else int(np.asarray(channels_last).reshape(-1)[0])
+        axes = tuple(range(1, x.ndim - 1)) if cl else tuple(range(2, x.ndim))
+        xf = ((x.astype(np.float64) - np.asarray(x_zero_point, dtype=np.float64))
+              * np.asarray(x_scale, dtype=np.float64))
+        yf = xf.mean(axis=axes, keepdims=True)
+        r = yf / np.asarray(y_scale, dtype=np.float64) + np.asarray(y_zero_point, dtype=np.float64)
+        return (_reference_round_sat(r, x.dtype),)
+
+
+_REFERENCE_CUSTOM_OPS = [QLinearAdd, QLinearGlobalAveragePool]
+
+
+def _reference_model_copy(model_or_path):
+    """复制模型并把 default-domain opset 提升到 >=19（仅评估副本，prepared 原文件不动）。"""
+    if isinstance(model_or_path, onnx.ModelProto):
+        m = onnx.ModelProto()
+        m.CopyFrom(model_or_path)
+    else:
+        m = onnx.load(str(model_or_path))
+    overrides = []
+    for oi in m.opset_import:
+        if oi.domain == "" and oi.version < REFERENCE_DEFAULT_OPSET:
+            overrides.append({"domain": "", "from": int(oi.version), "to": REFERENCE_DEFAULT_OPSET})
+            oi.version = REFERENCE_DEFAULT_OPSET
+    return m, overrides
+
+
+def build_reference_evaluator(model_or_path):
+    """构建 ONNX ReferenceEvaluator（升级评估副本 default opset、注册 com.microsoft 量化算子）。"""
+    m, overrides = _reference_model_copy(model_or_path)
+    ev = ReferenceEvaluator(m, new_ops=_REFERENCE_CUSTOM_OPS)
+    return ev, m, overrides
+
+
+def run_reference_oracle(model_path, feeds, repeat=2, save_golden=None, meta=None):
+    """规范量化 oracle：ONNX ReferenceEvaluator（含 QLinearAdd/QLGAP）替代 ORT QLinearConv。
+
+    注意：ReferenceEvaluator 的 QLinearConv 用 int32 卷积 + float32 scale 舍入；与直接
+    int64/float64 精确公式在极少数 half-way 边界可差 1 个量化级（实测首层 2/401408）。
+    """
+    t0 = time.perf_counter()
+    ev, m, overrides = build_reference_evaluator(model_path)
+    load_ms = (time.perf_counter() - t0) * 1000.0
+    init_names = {i.name for i in m.graph.initializer}
+    sess_inputs = [i.name for i in m.graph.input if i.name not in init_names]
+    missing = [n for n in sess_inputs if n not in feeds]
+    if missing:
+        raise ModelLibError("missing feeds for inputs: %s" % missing)
+    feed = {k: feeds[k] for k in sess_inputs}
+    out_names = [o.name for o in m.graph.output]
+
+    def _run_timed():
+        t = time.perf_counter()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            outs = ev.run(out_names, feed)
+        return {n: np.asarray(a) for n, a in zip(out_names, outs)}, (time.perf_counter() - t) * 1000.0
+
+    outputs, run_ms = _run_timed()
+    repeat_outputs = []
+    repeat_ms = []
+    for _ in range(max(0, int(repeat) - 1)):
+        o2, ms2 = _run_timed()
+        repeat_outputs.append(o2)
+        repeat_ms.append(ms2)
+    self_check = {"repeat": int(repeat), "runs": 1 + len(repeat_outputs), "bitwise_exact": True,
+                  "max_abs": 0.0, "max_ulp": 0}
+    for o2 in repeat_outputs:
+        for n in out_names:
+            a, b = outputs[n], o2[n]
+            if n not in o2 or a.shape != b.shape or a.dtype != b.dtype or a.tobytes() != b.tobytes():
+                self_check["bitwise_exact"] = False
+                if n in o2 and a.shape == b.shape:
+                    cmp = compare_arrays(a, b, precision="auto")
+                    self_check["max_abs"] = max(self_check["max_abs"], cmp["max_abs"])
+                    self_check["max_ulp"] = max(self_check["max_ulp"], cmp["max_ulp"] or 0)
+    out_summary = []
+    for n in out_names:
+        s = _output_summary(n, outputs[n])
+        s["declared_dtype"] = str(outputs[n].dtype)
+        s["declared_shape"] = [int(x) for x in outputs[n].shape]
+        out_summary.append(s)
+    result = {
+        "provider": "ReferenceEvaluator",
+        "reference_backend": REFERENCE_BACKEND,
+        "onnx_version": onnx.__version__,
+        "golden_source": REFERENCE_GOLDEN_SOURCE,
+        "opset_override": overrides,
+        "load_ms": round(load_ms, 3),
+        "run_ms": round(run_ms, 3),
+        "repeat_run_ms": [round(x, 3) for x in repeat_ms],
+        "process_maxrss_kb": int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss),
+        "inputs": [{"name": k, "shape": list(v.shape), "dtype": str(v.dtype),
+                    "sha256": sha256_array(v)} for k, v in feed.items()],
+        "outputs": out_summary,
+        "self_check": self_check,
+        "golden": None,
+    }
+    if save_golden:
+        gm = dict(meta or {})
+        gm.update({"seed": gm.get("seed", DEFAULT_SEED), "provider": "ReferenceEvaluator",
+                   "golden_source": REFERENCE_GOLDEN_SOURCE,
+                   "reference_backend": REFERENCE_BACKEND,
+                   "onnx_version": onnx.__version__,
+                   "opset_override": overrides})
+        save_golden_npz(save_golden, feed, outputs, gm)
+        result["golden"] = {
+            "path": rel_path(save_golden),
+            "sha256": sha256_file(save_golden),
+            "size": os.path.getsize(save_golden),
+        }
+    result["_outputs"] = outputs
+    return result
+
+
+def _ensure_legacy_ort_backup(model_id, golden_dir=None):
+    """归档旧 ORT golden 到 `.ort.npz`（仅当 alias 还不是 reference golden 时复制一次）。"""
+    ps = golden_paths_for_model(model_id, golden_dir)
+    if os.path.exists(ps["legacy_ort"]):
+        return ps["legacy_ort"], "existing"
+    if not os.path.exists(ps["alias"]):
+        return None, "no_alias"
+    try:
+        g = load_golden_npz(ps["alias"])
+        src = str((g.get("meta") or {}).get("golden_source") or "")
+    except Exception:  # noqa: BLE001
+        src = ""
+    if "ReferenceEvaluator" in src:
+        return None, "alias_is_reference"
+    shutil.copyfile(ps["alias"], ps["legacy_ort"])
+    return ps["legacy_ort"], "copied"
+
+
+def _golden_diff_stats(model_id, old_golden_path, ref_outputs):
+    """比较新 ReferenceEvaluator 输出 vs 旧 ORT golden，生成可落盘差异统计。"""
+    if not old_golden_path or not os.path.exists(old_golden_path):
+        return None
+    old = load_golden_npz(old_golden_path)
+    old_out = old.get("outputs") or {}
+    per = {}
+    total_diff = 0
+    for name in sorted(set(ref_outputs) | set(old_out)):
+        if name not in ref_outputs or name not in old_out:
+            per[name] = {"missing": True}
+            continue
+        a = np.asarray(ref_outputs[name])
+        b = np.asarray(old_out[name])
+        row = {"shape_equal": list(a.shape) == list(b.shape),
+               "dtype_ref": str(a.dtype), "dtype_old": str(b.dtype)}
+        if a.shape != b.shape:
+            per[name] = row
+            continue
+        if a.dtype.kind in "fc" and b.dtype.kind in "fc":
+            af = a.astype(np.float64)
+            bf = b.astype(np.float64)
+            finite = np.isfinite(af) & np.isfinite(bf)
+            diff = af - bf
+            n_diff = int(np.count_nonzero(diff != 0))
+            row.update({
+                "equal": bool(n_diff == 0 and np.array_equal(np.isnan(af), np.isnan(bf))),
+                "diff_count": n_diff, "n_elements": int(a.size),
+                "diff_fraction": round(n_diff / max(1, a.size), 8),
+                "max_abs": float(np.max(np.abs(diff[finite]))) if finite.any() else None,
+                "mean_abs": float(np.mean(np.abs(diff[finite]))) if finite.any() else None,
+                "ref_min": float(np.min(af[finite])) if finite.any() else None,
+                "ref_max": float(np.max(af[finite])) if finite.any() else None,
+                "old_min": float(np.min(bf[finite])) if finite.any() else None,
+                "old_max": float(np.max(bf[finite])) if finite.any() else None,
+            })
+            if finite.any():
+                row["diff_quantiles"] = [round(float(x), 8) for x in
+                                         np.quantile(diff[finite], [0, .01, .1, .5, .9, .99, 1])]
+            total_diff += n_diff
+        else:
+            n_diff = int(np.count_nonzero(a != b))
+            row.update({"equal": bool(n_diff == 0), "diff_count": n_diff,
+                        "n_elements": int(a.size)})
+            total_diff += n_diff
+        per[name] = row
+    return {
+        "old_path": rel_path(old_golden_path),
+        "old_sha256": sha256_file(old_golden_path),
+        "old_meta": old.get("meta") or {},
+        "outputs": per,
+        "total_diff_count": total_diff,
+    }
+
+
 def run_oracle(model_path, feeds, repeat=2, save_golden=None, meta=None,
                providers=None, golden_dir=None):
     """运行 ONNX Runtime CPU oracle；可选保存 golden npz；重复运行做确定性自检。"""
@@ -1279,17 +1541,57 @@ def run_oracle_for_models(only=None, seed=DEFAULT_SEED, repeat=2, save_golden=Tr
                 print("SKIP  %-20s needs_shape" % mid)
             continue
         prepared_path = os.path.join(ROOT, entry["prepared"]["path"])
-        golden_path = os.path.join(GOLDEN_DIR, mid + ".npz")
+        use_reference = uses_reference_golden(entry)
+        gpaths = golden_paths_for_model(mid)
+        golden_path = gpaths["reference"] if use_reference else gpaths["alias"]
+        legacy_path = None
+        legacy_action = None
         try:
             feeds = make_inputs(entry["input_spec"], seed=seed)
-            oracle = run_oracle(
-                prepared_path, feeds, repeat=repeat,
-                save_golden=golden_path if save_golden else None,
-                meta={"id": mid, "seed": seed, "model": entry["prepared"]["path"],
-                      "prepared_sha256": entry["prepared"]["sha256"],
-                      "input_spec": entry["input_spec"],
-                      "created_at": _now_utc()})
-            outputs = oracle.pop("_outputs")
+            base_meta = {"id": mid, "seed": seed, "model": entry["prepared"]["path"],
+                         "prepared_sha256": entry["prepared"]["sha256"],
+                         "input_spec": entry["input_spec"],
+                         "created_at": _now_utc()}
+            legacy_diff = None
+            if use_reference:
+                legacy_path, legacy_action = _ensure_legacy_ort_backup(mid)
+                oracle = run_reference_oracle(
+                    prepared_path, feeds, repeat=repeat, save_golden=None, meta=base_meta)
+                outputs = oracle.pop("_outputs")
+                if legacy_path:
+                    legacy_diff = _golden_diff_stats(mid, legacy_path, outputs)
+                if save_golden:
+                    gm = dict(base_meta)
+                    gm.update({"seed": seed, "provider": "ReferenceEvaluator",
+                               "golden_source": REFERENCE_GOLDEN_SOURCE,
+                               "reference_backend": REFERENCE_BACKEND,
+                               "onnx_version": onnx.__version__,
+                               "opset_override": oracle.get("opset_override") or []})
+                    if legacy_diff:
+                        gm["legacy_ort_golden"] = {"path": rel_path(legacy_path),
+                                                   "sha256": sha256_file(legacy_path)}
+                        gm["legacy_ort_diff"] = legacy_diff
+                    save_golden_npz(golden_path, feeds, outputs, gm)
+                    shutil.copyfile(golden_path, gpaths["alias"])
+                    oracle["golden"] = {
+                        "path": rel_path(golden_path),
+                        "sha256": sha256_file(golden_path),
+                        "size": os.path.getsize(golden_path),
+                        "golden_source": REFERENCE_GOLDEN_SOURCE,
+                        "aliases": {"canonical_npz": rel_path(gpaths["alias"])},
+                    }
+                    if legacy_path:
+                        oracle["golden"]["legacy_ort"] = rel_path(legacy_path)
+                        oracle["golden"]["legacy_ort_sha256"] = sha256_file(legacy_path)
+                oracle["legacy_ort_diff"] = legacy_diff
+                oracle["legacy_ort_golden"] = rel_path(legacy_path) if legacy_path else None
+                oracle["legacy_ort_backup_action"] = legacy_action
+            else:
+                oracle = run_oracle(
+                    prepared_path, feeds, repeat=repeat,
+                    save_golden=golden_path if save_golden else None,
+                    meta=base_meta)
+                outputs = oracle.pop("_outputs")
             report = {
                 "id": mid,
                 "generated_at": _now_utc(),
@@ -1301,6 +1603,9 @@ def run_oracle_for_models(only=None, seed=DEFAULT_SEED, repeat=2, save_golden=Tr
                 "outputs": entry["outputs"],
                 "op_counts": entry["op_counts"],
                 "op_gap": entry["op_gap"],
+                "golden_source": oracle.get("golden_source", "onnxruntime"),
+                "golden": oracle.get("golden"),
+                "legacy_ort_diff": oracle.get("legacy_ort_diff"),
                 "oracle": oracle,
                 "self_check": oracle["self_check"],
                 "status": "ok" if oracle["self_check"]["bitwise_exact"] or repeat <= 1 else "nondeterministic",
@@ -1311,6 +1616,10 @@ def run_oracle_for_models(only=None, seed=DEFAULT_SEED, repeat=2, save_golden=Tr
             entry["oracle"]["outputs"] = oracle["outputs"]
             entry["golden"] = oracle.get("golden") or {"path": rel_path(golden_path),
                                                        "sha256": sha256_file(golden_path) if save_golden and os.path.exists(golden_path) else None}
+            if use_reference:
+                entry["golden_source"] = REFERENCE_GOLDEN_SOURCE
+                if oracle.get("legacy_ort_diff") is not None:
+                    entry["golden"]["legacy_ort_diff"] = oracle["legacy_ort_diff"]
             entry["report"] = rel_path(report_path)
             entry["status"] = "oracle_ok"
             if not quiet:
@@ -1354,7 +1663,7 @@ def run_oracle_for_models(only=None, seed=DEFAULT_SEED, repeat=2, save_golden=Tr
 
 
 def verify_golden(only=None, seed=DEFAULT_SEED, precision="auto"):
-    """重新运行 ORT 并与已保存 golden npz 比较（应逐位一致）。"""
+    """重跑 oracle 并与已保存 golden npz 比较（量化模型用 ReferenceEvaluator，其余 ORT）。"""
     doc = load_json(MODELS_JSON_PATH, {"models": {}}) or {"models": {}}
     src = load_json(SOURCES_PATH, {"models": []}) or {"models": []}
     only_set = set(only) if only else None
@@ -1367,7 +1676,8 @@ def verify_golden(only=None, seed=DEFAULT_SEED, precision="auto"):
         if not entry or not entry.get("prepared"):
             rows.append({"id": mid, "status": "skip_no_prepared"})
             continue
-        golden_path = os.path.join(GOLDEN_DIR, mid + ".npz")
+        use_reference = uses_reference_golden(entry)
+        golden_path = preferred_golden_path(mid)
         if not os.path.exists(golden_path):
             rows.append({"id": mid, "status": "skip_no_golden"})
             continue
@@ -1377,12 +1687,19 @@ def verify_golden(only=None, seed=DEFAULT_SEED, precision="auto"):
             # 校验 golden 中保存的输入与当前生成输入一致
             in_ok = (g["inputs"].keys() == feeds.keys()
                      and all(np.array_equal(g["inputs"][k], feeds[k]) for k in feeds))
-            orc = run_oracle(os.path.join(ROOT, entry["prepared"]["path"]), feeds,
-                             repeat=1, save_golden=None)
+            if use_reference:
+                orc = run_reference_oracle(os.path.join(ROOT, entry["prepared"]["path"]), feeds,
+                                           repeat=1, save_golden=None)
+                gs = REFERENCE_GOLDEN_SOURCE
+            else:
+                orc = run_oracle(os.path.join(ROOT, entry["prepared"]["path"]), feeds,
+                                 repeat=1, save_golden=None)
+                gs = str((g["meta"] or {}).get("golden_source") or "onnxruntime")
             outs = orc.pop("_outputs")
             cmp = compare_outputs(g["outputs"], outs, precision=precision)
             rows.append({"id": mid, "status": "ok" if cmp["pass"] and in_ok else "mismatch",
                          "inputs_reproduced": bool(in_ok), "pass": bool(cmp["pass"]),
+                         "golden_source": gs, "golden_path": rel_path(golden_path),
                          "precision": cmp["precision"], "max_abs": cmp["max_abs"],
                          "max_ulp": cmp["max_ulp"],
                          "outputs": [{k: o.get(k) for k in (
@@ -1422,9 +1739,9 @@ def main(argv=None):
     ap.add_argument("--verify-download", action="store_true", help="校验已下载 onnx 与 manifest sha256")
     ap.add_argument("--build", action="store_true", help="prepare 缺失/变更模型并生成 models.json")
     ap.add_argument("--prepare", action="store_true", help="同 --build（别名）")
-    ap.add_argument("--oracle", action="store_true", help="对 prepared 模型运行 ORT oracle + golden + 报告")
+    ap.add_argument("--oracle", action="store_true", help="对 prepared 模型运行 oracle（量化为 ReferenceEvaluator）+ golden + 报告")
     ap.add_argument("--all", action="store_true", help="--build + --oracle + 校验 golden")
-    ap.add_argument("--verify-golden", action="store_true", help="重跑 ORT 并与 golden npz 比较")
+    ap.add_argument("--verify-golden", action="store_true", help="重跑 oracle 并与 golden npz 比较")
     ap.add_argument("--info", metavar="MODEL", help="检查单个 ONNX 文件（op 清单/输入输出）")
     ap.add_argument("--compare", nargs=2, metavar=("REF_NPZ", "CAND_NPZ"),
                     help="比较两个 npz（out::<name> 数组，或 golden npz）")

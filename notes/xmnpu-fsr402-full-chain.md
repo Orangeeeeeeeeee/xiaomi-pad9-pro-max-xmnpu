@@ -378,3 +378,113 @@ ALL TESTS PASSED
   - 回归说明：默认本地测试覆盖 64/320/320_full 与 480 p6 padding；480/640 本地再次通过；真机本轮实测 64（单图，1 段）与 960（chunked，12 段）；320/480/640 真机结果沿用 task-28 的 `test_verify_all.log`/`verify_all.log` 与 `results.json`（本轮只改 CLI/统计/文档，未改图构建/kernel/runner），若需全量重跑：`tools/mlvenv/bin/python tools/test_xmnpu_fsr402_full.py --verify --all`（新增 960 真机，预计总耗时增加 ~1.5–3min；runner 仍需 md5 `2397e51c6ce0a74816c788c504407415`）。本轮 runner 未修改。
 - **同步 sdk**：本次 task-33 改动文件同步到 `sdk/xmnpu` 对应路径（仅复制本条改动并 cmp 校验，保留 sdk 中其他 agent 最新内容）：`tools/xmnpu_fsr402_full.py`、`tools/test_xmnpu_fsr402_full.py`、`notes/xmnpu-fsr402-full-chain.md`、`artifacts/xmnpu/fsr402_full/{results.json,offline_stats.json,local_960x544.json,device_960x544.json,local_960x544.log,verify_960x544.log,verify_64x40_t33.log,compile_only_960x544.log,compile_only_1080p.log,test_default_t33.log,local_480_640_regress.log,test_960_offline.log}`。
 - **剩余限制/后续**：1) 1920x1080 仅 compile-only，未真机、未全量 GC.interpret；runner 输入加载占 ~78s/960，1080 按输入文件数外推 ~6–8min 且 timeout 1800s 余量建议提高到 3600 或做权重常驻/减少 in-file；2) 960 真机总耗时 88.3s 中 inst+launch 仅 10.5s，最大单项为输入加载；后续可做设备常驻权重、合并小 in-file、减少 plan/sub-buf 行；3) `--split-nodes 3000` 的段边界/按连通分量合并未优化；4) 本地 `GC.interpret` 1080 内存风险高；5) 设备耗时受 `.devlock`/系统负载影响，回归断言只依赖 mismatch/all_zero/arena。
+
+## 11. 1920x1080 行分块同名碰撞根因修复与 task-94 设备/离线验证（2026-12-22，kc-p3）
+
+### 11.1 真机首跑（pack_in_buffers，62 段）与 +4096 严格校验
+
+- 2026-12-22 13:01 在 lead 批准的窗口执行 `tools/mlvenv/bin/python tools/xmnpu_fsr402_full.py --device-verify-1080p --pack-in-buffers`
+  （报告 `models/reports/p3_fsr4_1080p_device_2.{json,md}`，证据 `models/reports/evidence/p3_fsr4_1080p_20261222_130113/`）：
+  preflight ok（Uid 0、MemAvailable 8.72GB、boot_id 记录）、plan 117,788,392B（sha `acd5a830…`）、`pack_in`: 55 pools /
+  63,102 in 打包、auto_split 62 段（`--split-nodes 3000 --no-inspect`）、runner **RUNNER_EXIT=0**、launch 62/62、
+  device log 无错误、141.0s、post_check ok（boot_id 不变、内存正常）。
+- 失败点仅在于输出**大小**：runner 按 `buf` 声明大小写出（每个输出 = 期望 + 4096B 零尾），而 strict 比较器误要求
+  `len == ref.nbytes`，导致 14 个输出全部判 size mismatch、abort；`p0_out..p13_out` 尾部 4096B 全 0（既有约定：
+  xmnpu_fsr402_full 所有输入/权重/输出 buffer +4096 tail，见 §2/§9。**不是 pack_in 的问题**）。
+- 离线独立逐位（按 `raw[:ref.nbytes]` 对 `xmnpu_fsr402_scale/ref_1920x1080_seed0.npz`）：
+  pass0 **0 mismatch**（逐位一致）；pass1 65,054/8,294,400（rows 510–514）；pass2 88,032（509–515）；
+  p3 49,824（254–257）；p4 60,424（253–258）；p5 74,052（252–259）；p6 37,659（126–129）；p7 56,710（125–130）；
+  p8 73,060（124–131）；p9 158,408（246–265）；p10 202,828（245–266）；p11 347,916（488–535）；p12 440,893（487–536）；
+  p13 1,702,592/16,588,800 f16（max|Δ|=21.84，rows 10–19 与 972–1075）。→ **除 +4096 之外还有真实逐位失配**，
+  且呈局部行带而非随机。
+
+### 11.2 根因：row-chunk 展开时节点/out 名碰撞（960x544 也有 4 组）
+
+- 1080p IR 共 128,698 节点，其中 147 个 out 名重复被不同 op 写（`dupir` / `dupir2` 诊断）：如 `p04_n_p04c1167`
+  由 `p04c11` chunk 的 counter 67 与 `p04c116` chunk 的 counter 7 同时产生；`p01_n_p01c1053` 同时是
+  `dense_f16_f32`（703）与 `dense_s8_f32`（2743）的 out；`p01_q_p01c5105` 同时是 `stock_quant` 两次；`p01_out`
+  又多次被 copy2d 写（copy2d 本来就是合法多写）。plan 中同名 out 的后写/解析冲突破坏了行块依赖（pass1 的
+  rows 510–514 对应 r0=510 块的 `c510` 名碰撞；p13 的 972–1075 对应 x1024 列块/行块同名）。
+- 960x544 IR（27,369 节点）同样有 4 组非 copy2d/gather 碰撞：`p04_n_p04c1167`、`p05_n_p05c1167`、
+  `p10_n_p10c1167`、`p11_n_p11c1167`（`pXXc11` + counter 67 vs `pXXc116` + counter 7）；此前 960 真机通过只是
+  分段执行顺序的侥幸（同 chunk 的 copy 在同一 segment、写覆盖未暴露），属于同一真实 bug。已按 lead 裁决统一修
+  全部碰撞，不保留 legacy 开关或旧 sha。
+- 唯一允许的多写：`copy2d`（分段别名写 output 不同偏移）、`gather`（disjoint band 写同 buffer），由静态检查
+  `BE.validate_unique_ir_names(ir, allow_multi_out=("copy2d","gather"))` 精确放行。
+
+### 11.3 修复与静态检查
+
+- `tools/xmnpu_fsr402_body_e2e.py`：
+  - `GraphBuilder(tag, used_names=None, unique_suffix=None)`：`_used` 跨 chunk 共享注册表；`new_name` 仅在冲突时追加
+    `unique_suffix`（chunked builder 传 `_r{r0}`），继续冲突再 `_r{r0}_{n}`；`_generated` 放行内部 `new_name` 刚生成
+    的名字（避免 const_f32/node 的假重复报错）；`add_input_bytes`/`node` 显式名与 input 名重复时 `ValueError`。
+  - `build_cnb_chunk_ir`/`build_fnb_chunk_ir` 接受 `used_names`；`*_chunked_ir` 每 chunk 传 `used_names=used`，
+    合并后 `validate_unique_ir_names`。
+  - `validate_unique_ir_names(ir, allow_multi_out=(), what="IR")`：重复 input 名、node out 等于 input 名、重复 out
+    非 allow 组合均报错（消息含两 producer node 索引/op）。
+- `tools/xmnpu_fsr402_full.py`：`build_full_ir`/`build_full_ir_chunked` 末尾校验（允许 copy2d/gather）；
+  `tools/xmnpu_fsr402_exact_ct2d.py::build_pass_ir` 末尾校验（CT2D pass 可能含 copy2d/gather）。
+- 影响面无碰撞的 shape（64x40/320x240/480x360/640x480）：plan sha 全部不变（见 §11.4/测试）。
+- **+4096 严格校验修复**：`tools/xmnpu_fsr402_full.py` 新增 `OUTPUT_TAIL_SLACK=4096` 与
+  `compare_strict_output(dev_raw, ref, declared_bytes, slack=4096)`：要求 `len(dev_raw)==declared`（= `comp["bufs"][out]["size"]`）、
+  `declared ∈ {ref.nbytes, ref.nbytes+slack}`、tail 必须全 0，再以 `dev_raw[:ref.nbytes]` 逐位比；`verify_device` strict
+  分支改用该函数（非 strict 仍按 ref.nbytes 截断）。
+
+### 11.4 本地验证（无设备）
+
+- 单元测试 `tools/test_xmnpu_fsr402_chunks.py`：**5/5 → 6/6**（`--full` 加 `test_1080_single_pass_golden`，103.58s）：
+  `test_validate_unique_ir_names`、`test_graph_builder_shared_registry_suffix`、`test_uncollided_plan_shas_unchanged`
+  （64x40/320x240 新 sha 不变）、`test_960_ir_no_bad_duplicates_and_suffixes`（1080/960 非 copy2d/gather 重复=0；960 唯一
+  带后缀名 4 个：`p04/p05/p10/p11_n_pXXc1167_r116`）、`test_compare_strict_output`（+4096/0/任意 slack 拒绝/非零 tail
+  拒绝/size mismatch 拒绝）、`test_1080_single_pass_golden`（p1 34.8s、p12 31.2s、p13 36.9s）。
+- 1080p 单 pass 本地 interpret 对 fsr4_ref golden：p1 **0/8,294,400**（540 行全过，fnv `e8e425d33c349864`）、
+  p12 **0/8,294,400**（fnv `0a84cced6eac4c13`）、p13 **0/16,588,800**（fnv `ad0c7e93c2120c73`）。
+- 960x544 新 plan 全图 local interpret：`all_zero=True`，**14/14 pass 0 mismatch**，final bits
+  `56eff91651b3122a`（与旧 golden 一致），58.6s。
+- 960x544 新 plan：IR nodes 27,369 / inputs 1,804 / 108 chunksized body 等；unpacked plan `7918597084612c9183006a28e1561826a34ed21124dd582a75c0482970da1b29`
+  （22,010,377B，已写入 `artifacts/xmnpu/fsr402_full/tmp/960x544/plan.xkg`，旧 `d41926e9…` 22,008,887B）；
+  packed（pack_in）`1952a35bec95834b67c5e926e50bc2d2d923226018c3c3b895a5a0eb6a5fe3df`（22,262,534B；14 pools，in 12,871，
+  pool_total 442,671,104B，plan top buf 13,221→364，subbuf 50,930→63,801，seg 12 段 `--split-nodes 3000 --no-inspect`，
+  guard ok / preflight ok）。
+- 1080p 新 plan（`build_full_ir_chunked → compile_graph → pack_arena → pack_in_buffers`，106.6s）：
+  unpacked `d446249a0f81e809f08cd78baaedee05b78c76c353c0f96a99eb7d4aa9ba8a1b` 117,161,980B；
+  packed **`c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc`** 118,404,990B（已写入
+  `artifacts/xmnpu/fsr402_full/tmp/1920x1080/plan.xkg`，旧 `acd5a830…` 117,788,392B）；auto-split **62 段**
+  （61×3000 + 2541，`--split-nodes 3000 --no-inspect`）；`guard.validate_plan(strict=True, waiver=True)` ok（1 warning
+  PLAN_LARGE_INSTANTIATE）；preflight ok（errors=0 warnings=1 missing=0）；pack_in：63,110 in → 55 pools（总 1,841,414,144B），
+  top buf 64,524→1,469、subbuf 289,276→352,386、plan +1,242,850B（+1.06%），slack 118,736,432B（internal 118,688,944 + tail 47,488）。
+  统计归档：`artifacts/xmnpu/fsr402_full/p3_1080p_namedfix_stats.json`、`p3_960x544_namedfix_stats.json`。
+- 回归（2026-12-22 14:06–14:09）：`tools/test_xmnpu_fsr402_full.py` 默认 **ALL TESTS PASSED**（local 64x40 bits
+  `c2e8670c422a5b89`、local 320x240 bits `df2f33b7d7790e7f`、320_full nodes 4133/plan 2,536,626B/arena 83.6MB、
+  compile-only 64 plan 1,350,186B）、`tools/test_xmnpu_memplan.py` **23/23**（38.08s）、
+  `tools/test_xmnpu_p3_compare.py` **14/14**（20.25s）、`tools/test_xmnpu_fsr402_ct2d.py --local-only --shape both`
+  通过；`test_xmnpu_fsr402_body.py --selftest` / `test_xmnpu_fsr402_exact_ct2d.py --local-only` 见运行日志。
+
+### 11.5 新 plan 真机复测：960x544 与 1920x1080 均 PASS（2026-12-22 14:13–14:22，lead 批准窗口）
+
+- **阶段 1 — 960x544 新 plan**（`tools/mlvenv/bin/python tools/xmnpu_fsr402_full.py --verify --shape 960x544`）：
+  preflight/local/device 顺序执行；run 前本地 interpret 14/14 pass 0 mismatch（final bits `56eff91651b3122a`，54.9s）；
+  真机 plan 22,010,377B sha `7918597084612c9183006a28e1561826a34ed21124dd582a75c0482970da1b29`（新 unpacked）、
+  **12 段**（`--split-nodes 3000 --no-inspect`）、runner_rc=0、`RUNNER_EXIT=0`、instantiate 8,501.9ms、launch 2,371.1ms、
+  device 88.9s、**14/14 pass device==host==ref 0 mismatch**（每 pass element_mismatch=0、bytes=0、maxabs=0、dev_vs_host=0）、
+  all_zero=True；结果写入 `artifacts/xmnpu/fsr402_full/results.json['960x544']`（device 字段）与
+  `artifacts/xmnpu/fsr402_full/tmp/960x544/device.log`（约 16MB）。
+- **阶段 2 — 1920x1080 新 packed plan**（`tools/mlvenv/bin/python tools/xmnpu_fsr402_full.py --device-verify-1080p --pack-in-buffers`）：
+  preflight ok（adb device、root uid=0、boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uptime 383,187.84s、
+  MemAvailable 8,967,992kB、/data free 182,137,200kB、`.devlock` 存在、无其他 runner、host runner ok）；
+  plan 118,404,990B sha **`c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc`**；pack_in applied：
+  63,110/63,110 in → 55 pools、pool_total 1,841,414,144B、top_bufs 64,524→1,469、subbufs 289,276→352,386、verify=True；
+  auto-split **62 段**（61×3000+2541，`--split-nodes 3000 --no-inspect`，timeout_s=3600，`host_compare=False`）；
+  runner_rc=0、runner_exit=0、`RUNNER_EXIT=0`、launch_count=62、device_segments=62、
+  instantiate 25,082.5ms、launch 10,991.1ms、**device 167.9s**（runner 输入加载+尾部写盘占主）；
+  **14/14 输出逐位 0 mismatch**（element_mismatch=0、bytes_mismatch=0、maxabs=0、fnv64==ref_fnv64；e.g. p0
+  `b63f672068a893a4`，p13 `d9e5a5d1054db4f9`）；14 个输出 `got_bytes==declared_bytes`、`declared==ref+4096`、
+  `tail_bytes=4096`、**tail_zero=True**、size_ok=True（strict 比较器全通过）；all_zero=True；
+  post_check ok：boot_id 不变、uptime 383,512.17s（+324s，与 325s 执行一致）、MemAvailable 9,153,592kB、root=uid=0；
+  **status=pass、ok=True、abort_reason=None**。
+- 报告/证据（不覆盖旧失败报告，新文件名）：`models/reports/p3_fsr4_1080p_device_3.json`、
+  `models/reports/p3_fsr4_1080p_device_3.md`；证据目录
+  `models/reports/evidence/p3_fsr4_1080p_20261222_141654/`（device.log 71.7MB、in_list.txt 2.5MB、out_list.txt、
+  report.json/md、sha256sums.txt；elf 13 个、out sha 14 个）。旧失败报告 `p3_fsr4_1080p_device_2.*` 保留。
+- `notes/xmnpu-p3-memory.md` §3.6 已同步；`sdk/xmnpu` 同步待 lead/P4 统一处理。1080p 全图本地 interpret 仍未跑
+  （38GB 逻辑 buffer / 128k 节点；已有 960 full + 1080 单 pass + 真机 14/14 逐位证据）。

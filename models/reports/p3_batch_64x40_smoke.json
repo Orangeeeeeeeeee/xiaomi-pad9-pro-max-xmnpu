@@ -1,0 +1,412 @@
+{
+ "schema": "xmnpu.p3.batch64x40.smoke.v1",
+ "run_ts": "20261222_162116",
+ "started_at": "2026-12-22T08:21:16Z",
+ "device_access": true,
+ "ok": true,
+ "status": "pass",
+ "abort_reason": null,
+ "steps": [],
+ "preflight": {
+  "ok": true,
+  "checked_at": "2026-12-22T08:21:16Z",
+  "issues": [],
+  "thresholds": {
+   "mem_available_kb": 3145728,
+   "data_free_kb": 5242880,
+   "host_tmp_free_kb": 4194304
+  },
+  "checks": {
+   "adb_state": "device",
+   "root_ok": true,
+   "root_id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3",
+   "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+   "uptime_s": 390649.71,
+   "mem_available_kb": 9104264,
+   "checked_at": "2026-12-22T08:21:16Z",
+   "issues": [],
+   "data_free_kb": 182130448,
+   "devlock_exists": true,
+   "remote_dir_ok": true,
+   "other_runner_pids": [],
+   "host_runner": "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/npu/out/xmnpu_kgraph_run",
+   "host_runner_ok": true,
+   "host_tmp_free_kb": 3595121608
+  }
+ },
+ "arena": {
+  "arena_size": 1105920,
+  "arena_subbufs": 1883,
+  "zero_size": 81920,
+  "zero_subbufs": 757,
+  "kept_bytes": 7089664,
+  "kept_bufs": 869,
+  "buf_bytes_after": 8277504,
+  "reuse_edges": 3946
+ },
+ "nodes": 1897,
+ "inputs": 66,
+ "plan_bytes": 1304957,
+ "plan_sha256": "00675eda6d3af1d5178bd93ffe43d5a01350787a9c3f675eb79e63ef4775994d",
+ "in_files": 855,
+ "in_bytes": 6935552,
+ "elfs": [
+  "convSplitHW.elf",
+  "demo_add_f16_add.elf",
+  "demo_add_f32_add.elf",
+  "dense_cvt.elf",
+  "elem_072e8e87.elf",
+  "elf30_gatherFloat.elf",
+  "exact_ct2d.elf",
+  "exact_phase_f16s8.elf",
+  "exactconv.elf",
+  "phase_453626fd.elf",
+  "quant.elf"
+ ],
+ "staging_done_at": "2026-12-22T08:21:18Z",
+ "runner_s": 2.01,
+ "runner_rc": 0,
+ "log_tail": "5120 fnv64=fd41815b0d72a593 changed_vs_0x55=5120\nbuf p13_c_p1395__w va=0x7e0000 size=5120 fnv64=8054fdf286ee652c changed_vs_0x55=5120\nbuf p13_c_p1398__w va=0x7e2000 size=5120 fnv64=fd41815b0d72a593 changed_vs_0x55=5120\nbuf p13_q_p13106__scale va=0x7e4000 size=4096 fnv64=60ac784421e1d3ba changed_vs_0x55=4096\nbuf p13_q_p13106__zp va=0x7e5000 size=4096 fnv64=b43a063055adc383 changed_vs_0x55=4096\nbuf p13_n3__idx va=0x7e6000 size=4352 fnv64=8adad2f37689ef83 changed_vs_0x55=4352\nbuf p13_n7     va=0x7e8000 size=40960 fnv64=c2e8670c422a5b89 changed_vs_0x55=40886\nbuf __arena0   va=0x7f2000 size=1105920 fnv64=84ab46441db96591 changed_vs_0x55=1104946\nbuf __zero0    va=0x900000 size=81920 fnv64=84d91631bcec0383 changed_vs_0x55=81920\nwrote out_j2_p00.bin <- buf p0_y (10240 bytes)\nwrote out_j2_p01.bin <- buf p01_q_p01106 (10240 bytes)\nwrote out_j2_p02.bin <- buf p02_q_p02106 (10240 bytes)\nwrote out_j2_p03.bin <- buf p3_y (9216 bytes)\nwrote out_j2_p04.bin <- buf p04_q_p04142 (9216 bytes)\nwrote out_j2_p05.bin <- buf p05_q_p05141 (5120 bytes)\nwrote out_j2_p06.bin <- buf p6_y (6656 bytes)\nwrote out_j2_p07.bin <- buf p07_q_p07306 (6656 bytes)\nwrote out_j2_p08.bin <- buf p08_q_p08306 (6656 bytes)\nwrote out_j2_p09.bin <- buf p09_n11 (9216 bytes)\nwrote out_j2_p10.bin <- buf p10_q_p10142 (9216 bytes)\nwrote out_j2_p11.bin <- buf p11_n11 (10240 bytes)\nwrote out_j2_p12.bin <- buf p12_q_p12106 (10240 bytes)\nwrote out_j2_p13.bin <- buf p13_n7 (40960 bytes)\nBATCH_JOB_OK 2\nBATCH_DONE jobs=2\nRUNNER_EXIT=0\n",
+ "batch_job_ok": [
+  "BATCH_JOB_OK 1",
+  "BATCH_JOB_OK 2"
+ ],
+ "batch_done": [
+  "BATCH_DONE jobs=2"
+ ],
+ "batch_fail": [],
+ "runner_exit": [
+  "RUNNER_EXIT=0"
+ ],
+ "passes": [
+  {
+   "job": 1,
+   "pass": 0,
+   "out_name": "p0_y",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 1,
+   "pass": 1,
+   "out_name": "p01_q_p01106",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 1,
+   "pass": 2,
+   "out_name": "p02_q_p02106",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 1,
+   "pass": 3,
+   "out_name": "p3_y",
+   "bytes": 9216,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 1,
+   "pass": 4,
+   "out_name": "p04_q_p04142",
+   "bytes": 9216,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 1,
+   "pass": 5,
+   "out_name": "p05_q_p05141",
+   "bytes": 5120,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 1,
+   "pass": 6,
+   "out_name": "p6_y",
+   "bytes": 6656,
+   "ref_bytes": 2560,
+   "element_mismatch": 0,
+   "total": 2560,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 1,
+   "pass": 7,
+   "out_name": "p07_q_p07306",
+   "bytes": 6656,
+   "ref_bytes": 2560,
+   "element_mismatch": 0,
+   "total": 2560,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 1,
+   "pass": 8,
+   "out_name": "p08_q_p08306",
+   "bytes": 6656,
+   "ref_bytes": 2560,
+   "element_mismatch": 0,
+   "total": 2560,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 1,
+   "pass": 9,
+   "out_name": "p09_n11",
+   "bytes": 9216,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 1,
+   "pass": 10,
+   "out_name": "p10_q_p10142",
+   "bytes": 9216,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 1,
+   "pass": 11,
+   "out_name": "p11_n11",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 1,
+   "pass": 12,
+   "out_name": "p12_q_p12106",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 1,
+   "pass": 13,
+   "out_name": "p13_n7",
+   "bytes": 40960,
+   "ref_bytes": 40960,
+   "element_mismatch": 0,
+   "total": 20480,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 2,
+   "pass": 0,
+   "out_name": "p0_y",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 2,
+   "pass": 1,
+   "out_name": "p01_q_p01106",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 2,
+   "pass": 2,
+   "out_name": "p02_q_p02106",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 2,
+   "pass": 3,
+   "out_name": "p3_y",
+   "bytes": 9216,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 2,
+   "pass": 4,
+   "out_name": "p04_q_p04142",
+   "bytes": 9216,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 2,
+   "pass": 5,
+   "out_name": "p05_q_p05141",
+   "bytes": 5120,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 2,
+   "pass": 6,
+   "out_name": "p6_y",
+   "bytes": 6656,
+   "ref_bytes": 2560,
+   "element_mismatch": 0,
+   "total": 2560,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 2,
+   "pass": 7,
+   "out_name": "p07_q_p07306",
+   "bytes": 6656,
+   "ref_bytes": 2560,
+   "element_mismatch": 0,
+   "total": 2560,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 2,
+   "pass": 8,
+   "out_name": "p08_q_p08306",
+   "bytes": 6656,
+   "ref_bytes": 2560,
+   "element_mismatch": 0,
+   "total": 2560,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 2,
+   "pass": 9,
+   "out_name": "p09_n11",
+   "bytes": 9216,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 2,
+   "pass": 10,
+   "out_name": "p10_q_p10142",
+   "bytes": 9216,
+   "ref_bytes": 5120,
+   "element_mismatch": 0,
+   "total": 5120,
+   "prefix_bytes_equal": true,
+   "tail_zero": false
+  },
+  {
+   "job": 2,
+   "pass": 11,
+   "out_name": "p11_n11",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 2,
+   "pass": 12,
+   "out_name": "p12_q_p12106",
+   "bytes": 10240,
+   "ref_bytes": 10240,
+   "element_mismatch": 0,
+   "total": 10240,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  },
+  {
+   "job": 2,
+   "pass": 13,
+   "out_name": "p13_n7",
+   "bytes": 40960,
+   "ref_bytes": 40960,
+   "element_mismatch": 0,
+   "total": 20480,
+   "prefix_bytes_equal": true,
+   "tail_zero": true
+  }
+ ],
+ "all_zero": true,
+ "job1_eq_job2": true,
+ "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_batch64x40_20261222_162116",
+ "post_check": {
+  "checked_at": "2026-12-22T08:21:21Z",
+  "issues": [],
+  "ok": true,
+  "health": {
+   "adb_state": "device",
+   "root_ok": true,
+   "root_id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3",
+   "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+   "uptime_s": 390654.58,
+   "mem_available_kb": 9071720,
+   "checked_at": "2026-12-22T08:21:21Z",
+   "issues": []
+  },
+  "boot_id_unchanged": true
+ },
+ "finished_at": "2026-12-22T08:21:21Z",
+ "report_path": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/p3_batch_64x40_smoke.json"
+}

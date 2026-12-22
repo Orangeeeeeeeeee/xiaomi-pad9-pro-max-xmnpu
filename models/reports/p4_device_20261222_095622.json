@@ -1,0 +1,312 @@
+{
+  "schema": "xmnpu.p4_device_queue.v1",
+  "tool": "xmnpu_p4_queue",
+  "version": "1.0",
+  "mode": "device",
+  "device_access": true,
+  "executed": true,
+  "status": "fail",
+  "ok": false,
+  "generated_at": "2026-12-22T01:56:22Z",
+  "started_at": "2026-12-22T01:56:22Z",
+  "finished_at": "2026-12-22T01:56:26Z",
+  "run_ts": "20261222_095622",
+  "out_dir": "/tmp/xmnpu_p4_queue_0956",
+  "reports_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports",
+  "device_report_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports",
+  "adb": "adb",
+  "serial": "192.168.233.158:5555",
+  "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e",
+  "runner": null,
+  "device_lock": "/data/local/tmp/fsr4_npu/.devlock",
+  "plan_summary": {
+    "ready": true,
+    "planned_models": 15,
+    "ready_models": 15,
+    "blockers": [],
+    "warnings": [],
+    "probe_requested": false,
+    "probe_ready": false,
+    "probe_status": null
+  },
+  "health": [
+    {
+      "label": "before_queue",
+      "ok": true,
+      "reason": null,
+      "checked_at": "2026-12-22T01:56:22Z",
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "root_uid_0": true,
+      "uptime_s": 367555.45,
+      "mem_avail_kb": 8118992,
+      "fsr4_npu_rc": 0
+    },
+    {
+      "label": "before_model_mnist",
+      "ok": true,
+      "reason": null,
+      "checked_at": "2026-12-22T01:56:23Z",
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "root_uid_0": true,
+      "uptime_s": 367556.05,
+      "mem_avail_kb": 8104628,
+      "fsr4_npu_rc": 0,
+      "issues": []
+    },
+    {
+      "label": "before_device_mnist",
+      "ok": true,
+      "reason": null,
+      "checked_at": "2026-12-22T01:56:24Z",
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "root_uid_0": true,
+      "uptime_s": 367557.28,
+      "mem_avail_kb": 8095436,
+      "fsr4_npu_rc": 0,
+      "issues": []
+    },
+    {
+      "label": "after_device_mnist",
+      "ok": true,
+      "reason": null,
+      "checked_at": "2026-12-22T01:56:25Z",
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "root_uid_0": true,
+      "uptime_s": 367558.21,
+      "mem_avail_kb": 8081356,
+      "fsr4_npu_rc": 0,
+      "issues": []
+    },
+    {
+      "label": "after_queue",
+      "ok": true,
+      "reason": null,
+      "checked_at": "2026-12-22T01:56:25Z",
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "root_uid_0": true,
+      "uptime_s": 367558.62,
+      "mem_avail_kb": 8068520,
+      "fsr4_npu_rc": 0,
+      "issues": []
+    }
+  ],
+  "snapshot": {
+    "file": "/tmp/xmnpu_p4_freeze_0956/snapshot.json",
+    "files": 512,
+    "verified": {
+      "ok": true,
+      "checked": 512,
+      "missing": [],
+      "changed": [],
+      "missing_count": 0,
+      "changed_count": 0
+    },
+    "ok": true
+  },
+  "snapshot_checks": [
+    {
+      "ok": true,
+      "checked": 512,
+      "missing": [],
+      "changed": [],
+      "missing_count": 0,
+      "changed_count": 0,
+      "label": "before_queue"
+    },
+    {
+      "ok": true,
+      "checked": 512,
+      "missing": [],
+      "changed": [],
+      "missing_count": 0,
+      "changed_count": 0,
+      "label": "before_mnist"
+    },
+    {
+      "ok": true,
+      "checked": 512,
+      "missing": [],
+      "changed": [],
+      "missing_count": 0,
+      "changed_count": 0,
+      "label": "after_mnist"
+    },
+    {
+      "ok": true,
+      "checked": 512,
+      "missing": [],
+      "changed": [],
+      "missing_count": 0,
+      "changed_count": 0,
+      "label": "after_queue"
+    }
+  ],
+  "steps": [
+    {
+      "kind": "m1_model",
+      "id": "mnist",
+      "status": "fail",
+      "plan_sha256_expected": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4",
+      "plan_bytes_expected": 26354,
+      "tile_backend_expected": "off",
+      "timeout_s": 150,
+      "logs": {
+        "preflight": "/tmp/xmnpu_p4_queue_0956/logs/mnist.preflight.log",
+        "device": "/tmp/xmnpu_p4_queue_0956/logs/mnist.device.log"
+      },
+      "snapshot_before": {
+        "ok": true,
+        "checked": 512,
+        "missing": [],
+        "changed": [],
+        "missing_count": 0,
+        "changed_count": 0,
+        "label": "before_mnist"
+      },
+      "health_before_model": {
+        "ok": true,
+        "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "issues": [],
+        "mem_avail_kb": 8104628
+      },
+      "host_preflight": {
+        "rc": 0,
+        "timeout": false,
+        "elapsed_s": 1.006,
+        "stderr_tail": ""
+      },
+      "preflight": {
+        "plan_sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4",
+        "plan_bytes": 26354,
+        "tile_backend": "off",
+        "local": {
+          "max_abs": 0.005829215049743652,
+          "max_ulp": 10.0,
+          "max_ulp_all": 10.0,
+          "max_ulp_nonzero": 10.0,
+          "fail_count": 0,
+          "finite_count": 10,
+          "nan_ref": 0,
+          "nan_test": 0,
+          "inf_ref": 0,
+          "inf_test": 0,
+          "nan_mismatch": 0,
+          "inf_mismatch": 0,
+          "nonfinite_mismatch": 0
+        },
+        "guard": {
+          "ok": true,
+          "errors_total": 0,
+          "warnings_total": 0,
+          "counts": {
+            "targets": 6,
+            "plans": 1,
+            "elfs": 5,
+            "missing": 0,
+            "missing_unwaived": 0,
+            "errors": 0,
+            "warnings": 0,
+            "waived": 432
+          },
+          "elapsed_s": 0.0146
+        },
+        "staging": {
+          "plan_node_count": 49,
+          "split_nodes": 0,
+          "in_file_count": 12,
+          "in_arg_bytes": 1025,
+          "in_list": null,
+          "runner_args_tail": [
+            "--in-file",
+            "v_Pooling160_Output_0__pool11_idx1:consts/v_Pooling160_Output_0__pool11_idx1.bin",
+            "--in-file",
+            "v_Pooling160_Output_0__pool11_idx2:consts/v_Pooling160_Output_0__pool11_idx2.bin",
+            "--in-file",
+            "v_Pooling66_Output_0__pool5_idx0:consts/v_Pooling66_Output_0__pool5_idx0.bin",
+            "--in-file",
+            "v_Pooling66_Output_0__pool5_idx1:consts/v_Pooling66_Output_0__pool5_idx1.bin",
+            "--in-file",
+            "v_Times212_Output_0__w:consts/v_Times212_Output_0__w.bin",
+            "--out-file",
+            "v_Plus214_Output_0:outputs/out_0.bin"
+          ]
+        },
+        "compile_ms": 16.09,
+        "golden_path": "models/golden/mnist.npz",
+        "interpret_ms": 3.415,
+        "blockers": []
+      },
+      "health_before_device": {
+        "ok": true,
+        "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "issues": [],
+        "mem_avail_kb": 8095436
+      },
+      "host_device": {
+        "rc": 2,
+        "timeout": false,
+        "elapsed_s": 0.709,
+        "stderr_tail": "usage: xmnpu_e2e_model.py [-h] [--models ID [ID ...]] [--list-models]\n                          [--dry-run | --local-only] [--precision {f16,f32}]\n                          [--tile-backend {off,tileir}] [--strict-ulp]\n                          [--work-root WORK_ROOT] [--work-dir WORK_DIR]\n                          [--report-dir REPORT_DIR] [--no-report]\n                          [--timeout TIMEOUT] [--adb ADB] [--serial SERIAL]\n                          [--remote-root REMOTE_ROOT] [--runner RUNNER]\n                          [--allow-extended-device] [--json]\nxmnpu_e2e_model.py: error: unrecognized arguments: --device\n"
+      },
+      "health_after_device": {
+        "ok": true,
+        "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "issues": [],
+        "mem_avail_kb": 8081356
+      },
+      "snapshot_after": {
+        "ok": true,
+        "checked": 512,
+        "missing": [],
+        "changed": [],
+        "missing_count": 0,
+        "changed_count": 0,
+        "label": "after_mnist"
+      },
+      "device": {},
+      "failed_stage": "device_or_postcheck",
+      "error": {
+        "code": "E_DEVICE_STEP_FAILED",
+        "message": "host device command rc=2; E_DEVICE_REPORT_MISSING: /tmp/xmnpu_p4_queue_0956/reports/m1_mnist.json: [Errno 2] No such file or directory: '/tmp/xmnpu_p4_queue_0956/reports/m1_mnist.json'"
+      }
+    }
+  ],
+  "probe": null,
+  "bench": null,
+  "summary": {
+    "planned_models": 15,
+    "attempted_models": 1,
+    "passed_models": 0,
+    "passed_ids": [],
+    "failed_ids": [
+      "mnist"
+    ],
+    "remaining_models": [
+      "super_resolution",
+      "mobilenetv2",
+      "squeezenet11",
+      "resnet18_v2",
+      "densenet121",
+      "emotion_ferplus",
+      "tinyyolov2",
+      "googlenet",
+      "inceptionv1",
+      "ultraface_rfb320",
+      "candy",
+      "mosaic",
+      "shufflenetv2",
+      "efficientnet_lite4"
+    ],
+    "status": "fail",
+    "probe_status": null,
+    "bench_written": null
+  },
+  "blockers": [
+    {
+      "code": "E_DEVICE_STEP_FAILED",
+      "message": "host device command rc=2; E_DEVICE_REPORT_MISSING: /tmp/xmnpu_p4_queue_0956/reports/m1_mnist.json: [Errno 2] No such file or directory: '/tmp/xmnpu_p4_queue_0956/reports/m1_mnist.json'",
+      "stage": "device_or_postcheck",
+      "model": "mnist"
+    }
+  ]
+}

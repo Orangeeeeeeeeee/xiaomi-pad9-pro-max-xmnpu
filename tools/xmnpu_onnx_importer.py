@@ -57,6 +57,8 @@ from onnx import AttributeProto, ModelProto, TensorProto, numpy_helper
 
 from xmnpu_ir import (
     ARITH_DTYPES,
+    COM_MICROSOFT_DOMAIN,
+    COM_MICROSOFT_OPS,
     DIAGNOSTIC_CODES,
     DTYPE_TO_ONNX_ELEM,
     DTYPES,
@@ -118,6 +120,8 @@ class _OpResult:
     # Optional canonical IR op name when the ONNX op lowers to a different IR op
     # (e.g. CastLike -> Cast with attrs["to"]).
     op: Optional[str] = None
+    # Optional explicit IR domain ("com.microsoft"); default is "ai.onnx".
+    domain: Optional[str] = None
 
 
 @dataclass
@@ -497,6 +501,7 @@ class _Ctx:
         self.node = node
         self.name = name
         self.op = op
+        self.domain = node.domain or ""
         self.attrs: Dict[str, Any] = {}
         self.outputs: List[str] = list(node.output) if outputs is None else list(outputs)
 
@@ -2366,6 +2371,283 @@ class _HandlersMixin:
         return _OpResult([(dy, out_shape)], inputs, attrs, fold)
 
     # =======================================================================
+    # Quantized helpers: QLinearMatMul (default domain) and the
+    # com.microsoft QLinearAdd / QLinearGlobalAveragePool contrib ops.
+    # =======================================================================
+    def _q_float_scale(self, ctx: _Ctx, name: str, what: str) -> np.ndarray:
+        if ctx.dtype(name) != "f32":
+            ctx.fail("E_DTYPE", f"{ctx.op} {what} {name!r} must be float32, got {ctx.dtype(name)!r}")
+        arr = np.asarray(ctx.const_array(name, what), dtype=np.float32)
+        if arr.size == 0 or not np.all(np.isfinite(arr)) or np.any(arr <= 0):
+            ctx.fail("E_ATTR_VALUE", f"{ctx.op} {what} {name!r} values must be finite and > 0")
+        return arr
+
+    def _q_zero_point(self, ctx: _Ctx, name: str, what: str, *,
+                      must_dtype: Optional[str] = None) -> np.ndarray:
+        dt = ctx.dtype(name)
+        if dt not in ("i8", "u8"):
+            ctx.fail("E_DTYPE", f"{ctx.op} {what} {name!r} must be int8 or uint8, got {dt!r}")
+        if must_dtype is not None and dt != must_dtype:
+            ctx.fail("E_DTYPE", f"{ctx.op} {what} {name!r} dtype {dt!r} must match {must_dtype!r}")
+        arr = np.asarray(ctx.const_array(name, what))
+        info = np.iinfo(numpy_dtype(dt))
+        if arr.size and (np.any(arr.astype(np.int64) < info.min) or np.any(arr.astype(np.int64) > info.max)):
+            ctx.fail("E_ATTR_VALUE", f"{ctx.op} {what} {name!r} values fall outside the {dt} range")
+        return arr
+
+    def _q_broadcast_check(self, ctx: _Ctx, name: str, shape: Sequence[int],
+                           out_shape: Sequence[int], what: str) -> None:
+        try:
+            _broadcast_shapes(tuple(shape), tuple(out_shape))
+        except ValueError as exc:
+            ctx.fail("E_SHAPE_INFER",
+                     f"{ctx.op} {what} {name!r} shape {list(shape)} is not broadcastable to "
+                     f"output shape {list(out_shape)}: {exc}")
+
+    def _op_QLinearMatMul(self, ctx: _Ctx) -> _OpResult:
+        ctx.check_attrs(())
+        ctx.check_nouts({1})
+        ctx.check_inputs(8, 8)
+        a = ctx.iname(0, what="A")
+        a_s = ctx.iname(1, what="a_scale")
+        a_zp = ctx.iname(2, what="a_zero_point")
+        b = ctx.iname(3, what="B")
+        b_s = ctx.iname(4, what="b_scale")
+        b_zp = ctx.iname(5, what="b_zero_point")
+        y_s = ctx.iname(6, what="y_scale")
+        y_zp = ctx.iname(7, what="y_zero_point")
+        da, db = ctx.dtype(a), ctx.dtype(b)
+        for nm, dt, role in ((a, da, "A"), (b, db, "B")):
+            if dt not in ("i8", "u8"):
+                ctx.fail("E_DTYPE", f"QLinearMatMul input {role} {nm!r} must be int8 or uint8, got {dt!r}")
+        a_scale = self._q_float_scale(ctx, a_s, "a_scale")
+        b_scale = self._q_float_scale(ctx, b_s, "b_scale")
+        self._q_float_scale(ctx, y_s, "y_scale")
+        a_zp_arr = self._q_zero_point(ctx, a_zp, "a_zero_point", must_dtype=da)
+        b_zp_arr = self._q_zero_point(ctx, b_zp, "b_zero_point", must_dtype=db)
+        dy = ctx.dtype(y_zp)
+        y_zp_arr = self._q_zero_point(ctx, y_zp, "y_zero_point")
+        ash, bsh = ctx.shape(a), ctx.shape(b)
+        if len(ash) < 1 or len(bsh) < 1:
+            ctx.fail("E_SHAPE_INFER",
+                     f"QLinearMatMul requires inputs of rank >= 1, got shapes {list(ash)} and {list(bsh)}")
+        if numel_of(ctx.shape(y_s)) != 1:
+            ctx.fail("E_SHAPE_INFER",
+                     f"QLinearMatMul y_scale {y_s!r} must be a scalar or 1-element tensor, got shape {list(ctx.shape(y_s))}")
+        if numel_of(ctx.shape(y_zp)) != 1:
+            ctx.fail("E_SHAPE_INFER",
+                     f"QLinearMatMul y_zero_point {y_zp!r} must be a scalar or 1-element tensor, got shape {list(ctx.shape(y_zp))}")
+        a2 = (1,) + tuple(ash) if len(ash) == 1 else tuple(ash)
+        b2 = tuple(bsh) + (1,) if len(bsh) == 1 else tuple(bsh)
+        if a2[-1] != b2[-2]:
+            ctx.fail("E_SHAPE_INFER",
+                     f"QLinearMatMul inner dimensions do not match: {list(ash)} @ {list(bsh)} "
+                     f"(K={a2[-1]} vs {b2[-2]})",
+                     hint="last dim of A must equal second-to-last dim of B")
+        try:
+            batch = _broadcast_shapes(a2[:-2], b2[:-2])
+        except ValueError as exc:
+            ctx.fail("E_SHAPE_INFER", f"QLinearMatMul batch dims are not broadcastable: {list(ash)} @ {list(bsh)}: {exc}")
+            raise
+        res = list(batch) + [a2[-2], b2[-1]]
+        if len(ash) == 1:
+            del res[-2]
+        if len(bsh) == 1:
+            del res[-1]
+        out_shape = tuple(int(d) for d in res)
+        if len(out_shape) > self.max_rank:
+            ctx.fail("E_LIMIT", f"QLinearMatMul output rank {len(out_shape)} exceeds max_rank {self.max_rank}")
+        if numel_of(out_shape) > self.max_numel:
+            ctx.fail("E_LIMIT", f"QLinearMatMul output numel {numel_of(out_shape)} exceeds max_numel {self.max_numel}")
+        if ctx.shape(a_s) != ctx.shape(a_zp):
+            ctx.fail("E_SHAPE_INFER",
+                     f"QLinearMatMul a_scale shape {list(ctx.shape(a_s))} must equal a_zero_point shape {list(ctx.shape(a_zp))}")
+        if ctx.shape(b_s) != ctx.shape(b_zp):
+            ctx.fail("E_SHAPE_INFER",
+                     f"QLinearMatMul b_scale shape {list(ctx.shape(b_s))} must equal b_zero_point shape {list(ctx.shape(b_zp))}")
+        m_dim, n_dim = int(a2[-2]), int(b2[-1])
+        a_row_shape = tuple(a2[:-1]) + (1,)
+        b_col_shape = tuple(b2[:-2]) + (1, n_dim)
+        for nm, role in ((a_s, "a_scale"), (a_zp, "a_zero_point")):
+            shp = tuple(ctx.shape(nm))
+            ok = numel_of(shp) == 1 or shp == (m_dim,) or shp == a_row_shape
+            if not ok:
+                ctx.fail("E_SHAPE_INFER",
+                         f"QLinearMatMul {role} {nm!r} shape {list(shp)} must be scalar, 1-element, "
+                         f"[{m_dim}] or {list(a_row_shape)} (per-row)")
+        for nm, role in ((b_s, "b_scale"), (b_zp, "b_zero_point")):
+            shp = tuple(ctx.shape(nm))
+            ok = numel_of(shp) == 1 or shp == (n_dim,) or shp == b_col_shape
+            if not ok:
+                ctx.fail("E_SHAPE_INFER",
+                         f"QLinearMatMul {role} {nm!r} shape {list(shp)} must be scalar, 1-element, "
+                         f"[{n_dim}] or {list(b_col_shape)} (per-column)")
+
+        def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+            # ONNX QLinearMatMul reference semantics: integer matmul with
+            # zero-point offsets in int32, multiply by a_scale*b_scale/y_scale,
+            # round to nearest even, THEN add y_zero_point and saturate.
+            a_arr = np.asarray(get(a)).astype(np.int32)
+            b_arr = np.asarray(get(b)).astype(np.int32)
+            if a_arr.ndim == 1:
+                a_arr = a_arr.reshape((1,) + a_arr.shape)
+            if b_arr.ndim == 1:
+                b_arr = b_arr.reshape(b_arr.shape + (1,))
+
+            def norm_aux(arr: np.ndarray, which: str) -> np.ndarray:
+                arr = np.asarray(arr)
+                if arr.size == 1:
+                    return arr.reshape(())
+                if which == "a":
+                    return arr.reshape((m_dim, 1)) if arr.shape == (m_dim,) else arr
+                return arr.reshape((1, n_dim)) if arr.shape == (n_dim,) else arr
+
+            a_arr = a_arr - norm_aux(get(a_zp), "a").astype(np.int32)
+            b_arr = b_arr - norm_aux(get(b_zp), "b").astype(np.int32)
+            acc = np.matmul(a_arr, b_arr)
+            a_sc = norm_aux(get(a_s), "a")
+            b_sc = norm_aux(get(b_s), "b")
+            y_sc = np.asarray(get(y_s))
+            prod = a_sc * b_sc / y_sc
+            out = np.rint(acc * prod)
+            out = out + np.asarray(get(y_zp), dtype=out.dtype)
+            if len(ash) == 1:
+                out = np.squeeze(out, axis=-2)
+            if len(bsh) == 1:
+                out = np.squeeze(out, axis=-1)
+            info = np.iinfo(numpy_dtype(dy))
+            out = np.clip(out, info.min, info.max)
+            return [out.astype(numpy_dtype(dy))]
+
+        inputs = [a, a_s, a_zp, b, b_s, b_zp, y_s, y_zp]
+        return _OpResult([(dy, out_shape)], inputs, {}, fold)
+
+    def _op_QLinearAdd(self, ctx: _Ctx) -> _OpResult:
+        ctx.check_attrs(())
+        ctx.check_nouts({1})
+        ctx.check_inputs(8, 8)
+        a = ctx.iname(0, what="A")
+        a_s = ctx.iname(1, what="A_scale")
+        a_zp = ctx.iname(2, what="A_zero_point")
+        b = ctx.iname(3, what="B")
+        b_s = ctx.iname(4, what="B_scale")
+        b_zp = ctx.iname(5, what="B_zero_point")
+        c_s = ctx.iname(6, what="C_scale")
+        c_zp = ctx.iname(7, what="C_zero_point")
+        da, db = ctx.dtype(a), ctx.dtype(b)
+        for nm, dt, role in ((a, da, "A"), (b, db, "B")):
+            if dt not in ("i8", "u8"):
+                ctx.fail("E_DTYPE", f"QLinearAdd input {role} {nm!r} must be int8 or uint8, got {dt!r}")
+        self._q_float_scale(ctx, a_s, "A_scale")
+        self._q_float_scale(ctx, b_s, "B_scale")
+        c_scale = self._q_float_scale(ctx, c_s, "C_scale")
+        a_zp_arr = self._q_zero_point(ctx, a_zp, "A_zero_point", must_dtype=da)
+        b_zp_arr = self._q_zero_point(ctx, b_zp, "B_zero_point", must_dtype=db)
+        dy = ctx.dtype(c_zp)
+        c_zp_arr = self._q_zero_point(ctx, c_zp, "C_zero_point")
+        ash, bsh = ctx.shape(a), ctx.shape(b)
+        try:
+            out_shape = _broadcast_shapes(ash, bsh)
+        except ValueError as exc:
+            ctx.fail("E_SHAPE_INFER",
+                     f"QLinearAdd inputs {a!r} {list(ash)} and {b!r} {list(bsh)} are not broadcastable: {exc}")
+            raise
+        out_shape = tuple(int(d) for d in out_shape)
+        if len(out_shape) > self.max_rank:
+            ctx.fail("E_LIMIT", f"QLinearAdd output rank {len(out_shape)} exceeds max_rank {self.max_rank}")
+        if numel_of(out_shape) > self.max_numel:
+            ctx.fail("E_LIMIT", f"QLinearAdd output numel {numel_of(out_shape)} exceeds max_numel {self.max_numel}")
+        for nm, role in ((a_s, "A_scale"), (a_zp, "A_zero_point"),
+                         (b_s, "B_scale"), (b_zp, "B_zero_point"),
+                         (c_s, "C_scale"), (c_zp, "C_zero_point")):
+            self._q_broadcast_check(ctx, nm, ctx.shape(nm), out_shape, role)
+
+        def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+            # ORT 1.32 com.microsoft QLinearAdd semantics (probed): float32
+            # dequantize both inputs, add, divide by C_scale, add C_zero_point
+            # in float, then round-to-nearest-even and saturate.
+            def aux(arr: np.ndarray) -> np.ndarray:
+                arr = np.asarray(arr, dtype=np.float32)
+                pad = (1,) * (len(out_shape) - arr.ndim)
+                return np.broadcast_to(arr.reshape(pad + arr.shape), out_shape)
+            a_f = np.broadcast_to(get(a).astype(np.float32), out_shape)
+            b_f = np.broadcast_to(get(b).astype(np.float32), out_shape)
+            a_q = (a_f - aux(a_zp_arr)) * aux(get(a_s))
+            b_q = (b_f - aux(b_zp_arr)) * aux(get(b_s))
+            out = np.rint((a_q + b_q) / aux(c_scale) + aux(c_zp_arr))
+            info = np.iinfo(numpy_dtype(dy))
+            out = np.clip(out, info.min, info.max)
+            return [out.astype(numpy_dtype(dy))]
+
+        inputs = [a, a_s, a_zp, b, b_s, b_zp, c_s, c_zp]
+        return _OpResult([(dy, out_shape)], inputs, {}, fold, domain=COM_MICROSOFT_DOMAIN)
+
+    def _op_QLinearGlobalAveragePool(self, ctx: _Ctx) -> _OpResult:
+        ctx.check_attrs(("channels_last",))
+        ctx.check_nouts({1})
+        ctx.check_inputs(5, 5)
+        x = ctx.iname(0, what="X")
+        xs = ctx.iname(1, what="x_scale")
+        xzp = ctx.iname(2, what="x_zero_point")
+        ys = ctx.iname(3, what="y_scale")
+        yzp = ctx.iname(4, what="y_zero_point")
+        dx = ctx.dtype(x)
+        if dx not in ("i8", "u8"):
+            ctx.fail("E_DTYPE", f"QLinearGlobalAveragePool input X {x!r} must be int8 or uint8, got {dx!r}")
+        x_scale = self._q_float_scale(ctx, xs, "x_scale")
+        y_scale = self._q_float_scale(ctx, ys, "y_scale")
+        x_zp_arr = self._q_zero_point(ctx, xzp, "x_zero_point", must_dtype=dx)
+        dy = ctx.dtype(yzp)
+        y_zp_arr = self._q_zero_point(ctx, yzp, "y_zero_point")
+        for nm, role in ((xs, "x_scale"), (xzp, "x_zero_point"),
+                         (ys, "y_scale"), (yzp, "y_zero_point")):
+            if numel_of(ctx.shape(nm)) != 1:
+                ctx.fail("E_SHAPE_INFER",
+                         f"QLinearGlobalAveragePool {role} {nm!r} must be a scalar or 1-element tensor, "
+                         f"got shape {list(ctx.shape(nm))}")
+        cl = ctx.bool_attr_int("channels_last", 0)
+        shape = ctx.shape(x)
+        rank = len(shape)
+        if rank < 3 or rank > 5:
+            ctx.fail("E_UNSUPPORTED_OP",
+                     f"QLinearGlobalAveragePool supports input rank 3..5, got rank {rank} (shape {list(shape)})")
+        if cl == 1:
+            if rank != 4:
+                ctx.fail("E_UNSUPPORTED_OP",
+                         f"QLinearGlobalAveragePool channels_last=1 supports only rank-4 inputs, got rank {rank}")
+            out_shape = (int(shape[0]), 1, 1, int(shape[3]))
+            axes = (1, 2)
+        else:
+            out_shape = tuple(int(d) for d in shape[:2]) + (1,) * (rank - 2)
+            axes = tuple(range(2, rank))
+        x_sc = float(x_scale.reshape(-1)[0])
+        y_sc = float(y_scale.reshape(-1)[0])
+        x_zp_v = int(x_zp_arr.reshape(-1)[0])
+        y_zp_v = int(y_zp_arr.reshape(-1)[0])
+
+        def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+            # ORT 1.32 com.microsoft QLinearGlobalAveragePool semantics:
+            # mean_spatial((X - x_zp) * x_scale) / y_scale, rint, then + y_zp.
+            xf = (get(x).astype(np.float32) - np.float32(x_zp_v)) * np.float32(x_sc)
+            m = xf.mean(axis=axes, keepdims=True)
+            out = np.rint(m / np.float32(y_sc)) + np.float32(y_zp_v)
+            info = np.iinfo(numpy_dtype(dy))
+            out = np.clip(out, info.min, info.max)
+            return [out.astype(numpy_dtype(dy))]
+
+        inputs = [x, xs, xzp, ys, yzp]
+        return _OpResult([(dy, out_shape)], inputs, {"channels_last": int(cl)}, fold,
+                         domain=COM_MICROSOFT_DOMAIN)
+
+    def _op_FusedPointwise(self, ctx: _Ctx) -> _OpResult:
+        ctx.fail(
+            "E_UNSUPPORTED_OP",
+            "FusedPointwise is an IR-internal fused op produced by xmnpu_passes.optimize_graph; "
+            "it cannot appear in an ONNX model",
+            hint="expand it with xmnpu_passes.expand_fused before lowering, or compile with optimize=False",
+        )
+
+    # =======================================================================
     # MatMul / Gemm
     # =======================================================================
     def _op_MatMul(self, ctx: _Ctx) -> _OpResult:
@@ -2769,7 +3051,8 @@ class _HandlersMixin:
             ctx.fail("E_UNSUPPORTED_OP", f"internal: unknown pool op {op!r}")
         x = ctx.iname(0, what="X")
         dx = ctx.dtype(x)
-        self._require_dtype(ctx, dx, FLOAT_DTYPES, f"{op} input {x!r}")
+        allowed = set(FLOAT_DTYPES) | ({"i8", "u8"} if op == "MaxPool" else set())
+        self._require_dtype(ctx, dx, allowed, f"{op} input {x!r}")
         shape = ctx.shape(x)
         rank = len(shape)
         if rank < 3 or rank > 5:
@@ -3806,12 +4089,38 @@ class OnnxImporter(_HandlersMixin):
             if not raw_name:
                 self._bump("unnamed_nodes")
             domain = node.domain or ""
-            if domain not in ("", "ai.onnx"):
+            norm_domain = "ai.onnx" if domain in ("", "ai.onnx") else domain
+            if norm_domain == COM_MICROSOFT_DOMAIN:
+                if op not in COM_MICROSOFT_OPS:
+                    raise XmnpuError(
+                        "E_UNSUPPORTED_OP",
+                        f"operator {op!r} in domain {domain!r} is not in the supported "
+                        f"com.microsoft whitelist ({', '.join(COM_MICROSOFT_OPS)})",
+                        node=name, op=op,
+                        hint="only whitelisted contrib operators may use the com.microsoft domain",
+                    )
+                if not self.extra_domains.get(COM_MICROSOFT_DOMAIN):
+                    raise XmnpuError(
+                        "E_UNSUPPORTED_OPSET",
+                        f"node {name!r} ({op}) uses the {COM_MICROSOFT_DOMAIN!r} domain, but the model "
+                        "does not declare a com.microsoft opset_import entry",
+                        node=name, op=op,
+                        hint="include opset_import domain 'com.microsoft' (version 1) in the ONNX model",
+                    )
+            elif domain not in ("", "ai.onnx"):
                 raise XmnpuError(
                     "E_UNSUPPORTED_OP",
-                    f"operator domain {domain!r} is not supported (only the default domain ''/'ai.onnx' is supported in v1)",
+                    f"operator domain {domain!r} is not supported (only the default domain ''/'ai.onnx' "
+                    f"and whitelisted {COM_MICROSOFT_DOMAIN!r} quantized ops are supported)",
                     node=name, op=op,
                     hint="custom-domain / contrib / quantized-domain / training operators are outside v1 scope",
+                )
+            elif op in COM_MICROSOFT_OPS:
+                raise XmnpuError(
+                    "E_UNSUPPORTED_OP",
+                    f"operator {op!r} must use domain {COM_MICROSOFT_DOMAIN!r}, got domain {domain!r}",
+                    node=name, op=op,
+                    hint="QLinearAdd/QLinearGlobalAveragePool follow the com.microsoft contrib schema",
                 )
             outs = [o for o in node.output]
             while outs and outs[-1] == "":
@@ -3964,8 +4273,10 @@ class OnnxImporter(_HandlersMixin):
                     self.graph.add_value(out_name, dt, shape, meta={"onnx_op": op, "onnx_node": name})
                     self.env[out_name] = (dt, tuple(int(d) for d in shape))
                     self.origin[out_name] = f"node {op} ({name})"
+                out_domain = res.domain or (
+                    COM_MICROSOFT_DOMAIN if domain == COM_MICROSOFT_DOMAIN else "ai.onnx")
                 self.graph.add_node(emit_op, list(res.inputs), list(outs),
-                                    attrs=_clean_attrs(res.attrs), name=name, domain="ai.onnx")
+                                    attrs=_clean_attrs(res.attrs), name=name, domain=out_domain)
                 self._bump("nodes")
 
     # -- outputs / metadata --------------------------------------------------

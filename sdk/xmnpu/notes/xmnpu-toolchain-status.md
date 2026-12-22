@@ -353,3 +353,125 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 
 ### 16.4 任务终态
 - tree-ac58dd6671a9e29b（玄戒 O3 通用内核编译器逆向）：`kc-fsr402-port`、`kc-conv-general`、`kc-gather` 及各子任务（kc-isa/loader/elf/asm/tiler/isa2/cvt/tile/multiblock/kgraph/mix/onnx/conv/convraw/convraw2/dwconv/fp8/fsr402-p0/p36/ct2d/body/exact-e2e/exact-ct2d/full/fast/scale/review/e2e-demo/e2e-fast/qa/960-540/fp8-device/fsr410/fsr411 等）均 **done**；本文件和 SDK 为终稿。
+
+---
+
+## 17. P0 完成与 P1 启动（2026-12-21）
+
+设备安全约束已固化进 `AGENTS.md`：**BL 锁定、仅 KernelSU 软件 root、重启后 root 消失、禁止修改任何系统分区、禁止未验证内核/图导致崩溃重启、真机操作持 `.devlock` 串行并带 timeout**；写操作仅 `/data/local/tmp/fsr4_npu` 与 `/tmp`。
+
+### 17.1 P0 成果（全部本地通过，已提交）
+- 规格/模型库：`notes/xmnpu-v1-spec.md`、`models/`（18 模型 prepare、ORT golden、`tools/xmnpu_model_lib.py` 7/7）；3 个模型按预期限制（mobilenetv2_int8 QLinearAdd、shufflenetv2_int8 u8 MaxPool、tinyyolov3 控制流）。
+- Graph IR v2 / importer v2：`tools/xmnpu_ir.py`、`tools/xmnpu_onnx_importer.py`（71 ops，29/29 测试；15/18 真实模型可导入，3 个结构化诊断 `E_*`）；`to_legacy_ir` 目前仅 15 个 P0 可降级算子。
+- CLI：`tools/xmnpu_compile.py`（17/17）：`compile_model()` / `--onnx`，输出 IR v2/plan/compile_report；P0 限制：仅 f16 权重/输入与旧 conv 约束，f32 模型需 P1 lowering（f32→f16 + 通用 Conv/结构算子）。
+- 静态守卫：`tools/xmnpu_guard.py`（39/39；`scan` 328 targets 0 ERROR；豁免按文件 SHA-256 精确匹配；hard 错误永不豁免）；缺口表 `notes/xmnpu-isa-gaps.md`（16 项）。
+- 回归：`artifacts/xmnpu/qa/run_local_tests.py` 本地 26/26。
+
+### 17.2 P1 任务分派（M1 目标：mnist / super_resolution / mobilenetv2 / squeezenet11 / resnet18_v2）
+- `p1-frontend`（kc-ir，task-38）：`tools/xmnpu_lowering.py` 通用 lowering（IR v2→xkg、f32→f16、结构消除、NCHW/NHWC 布局跟踪、广播逐点/Clip/LeakyRelu、Gemm/MatMul/Conv/GAP 融合接入）。
+- `p1-conv`（kc-conv，task-40）：`tools/xmnpu_convgen.py` 通用 f16 Conv 辅助（C/OC pad、group/depthwise 零权重展开、p5+p6<0x80000 行块切分 + halo、MatMul/Gemm→conv、GAP+分类头全窗 conv、权重 hex）。
+- `p1-layout`（kc-elem，task-41）：NHWC 通道 pad/slice、Concat/Split、Transpose、zero Pad 原语（graph compiler 节点 + interpret + 测试）。
+- `p1-elem`（kc-asm，task-39）：f16 池化内核（MaxPool 2x2s2/pad0、MaxPool 3x3s2/pad1、AvgPool/GAP）与图编译器池化节点，本地仿真后真机最小验证。
+- `p1-smoke`（kc-model，task-42）：`tools/xmnpu_e2e_model.py` M1 端到端框架（golden 比较 f16 容差、guard、持锁真机）+ 5 模型验收。
+- `p1-guard`（kc-guard，task-43）：`tools/xmnpu_preflight.py` 设备前严格校验（plan+ELF）与流程集成。
+- P1 设备纪律：先本地 `interpret/--local-only` 与 guard 0 ERROR，再真机持 `.devlock`、`timeout`、最小规模；任何异常先停并离线分析。
+
+## 18. P1/P2 进展（2026-12-21 21:00，kc-elem）
+
+- **P1 布局（task-41）**：`tools/xmnpu_layout_ops.py`（layout_pad/slice/concat/split/transpose_nhwc_nchw/
+  nchw_nhwc/pixel_shuffle_nhwc 等 10 节点 → copy2d/gather 展开；`LO.expand_ir` 挂 GC L520 与
+  interpret L1068）；`test_xmnpu_layout_ops.py` 本地 25 + 真机 25 PASS；`notes/xmnpu-layout-ops.md`。
+- **P2 TileIR v0/v1（task-45/48）**：`tools/xmnpu_tileir.py` / `xmnpu_tileir_ops.py` /
+  `test_xmnpu_tileir.py` / `test_xmnpu_tileir_ops.py`；GC 挂钩 L49/L574-575/L907-911/L1290-1292/
+  L1762；27 v0 ELF + 15 v1 ELF（`artifacts/xmnpu/tileir/v1/`，guard 白名单）；真机 v1 15/15 PASS。
+- **TileIR reduce + v2（task-56）**：`tile_reduce`（`notes/xmnpu-tileir-reduce.md`，14 ELF 入
+  guard §9.16，真机 15/15 PASS ×3 + 80/80）；v2 `rowparam(index)` + f32→u8/i8 输出
+  （`notes/xmnpu-tileir-v2.md`，6 ELF `artifacts/xmnpu/tileir/v2/`，本地 32/32、真机 21/21
+  PASS ×3；新 ELF 待 kc-guard 白名单）。QA 本地 26/26 PASS。
+- 教训：`a20→a00` 同窗口（C）可见，但 store 后到 reload 需 `SYNC7` **且** `SYNC3`（或 NOP）——
+  缺 SYNC3 时偶发读到 stale SMEM（~5% 概率，R≥2 时表露）；s32 min/max `602/1d/1f` 探针异常
+  未采用，f32→u8/i8 用 f32 域 clamp + `756/0c` 配方。
+
+### 18.1 TileIR v2b / 宽行多 tile（task-59，2026-12-22 01:35）
+
+- **v2b（② i8 min/max/relu/clamp + ③ f16→i8/u8/f32）**：离线 41/41 + 真机
+  `--device-only --include-v2b` **8/8 逐字节 PASS**（2026-12-21 22:04–22:06，c21–c28，
+  对拍 `GC.interpret`；`notes/xmnpu-tileir-v2b.md` §4）；8 ELF 在
+  `artifacts/xmnpu/tileir/v2b/`，kc-guard task-62 入 `REVIEWED_P1_ELF_SHA256`
+  （`notes/xmnpu-guard.md §9.19/§9.23`）。未用 `602/1d/1f`。
+- **① 宽行（width>512）列向多 tile**：`TileFunc.validate` pointwise v1 放宽到
+  `width<=65535`；`TO.node_nodes` 拆 `ceil(W/512)` 个 tile（`subbuf` 别名
+  `nid__t<t>_a/b/c`，TMA box 尾块截断 `Wt=min(512, W-512t)`）；GC tile 分支最小 hunk
+  遍历多节点+别名+串行链；`canonical_func_key` 对宽行规范化（每 recipe 1 ELF）；
+  本地 `test_xmnpu_tileir_ops.py --local-only` **51/51 PASS**（+2 宽例/负例），两 ELF
+  `artifacts/xmnpu/tileir/wide/`（`tile_dbd4f042642e.elf`/`tile_755d2fda1724.elf`，
+  重 emit 逐字节一致）；kc-guard task-68 复核入册（`notes/xmnpu-guard.md §9.23`；
+  guard 82/82、preflight 23/23；c30 `--template-policy` PASS、c31 plain `--allow-waiver`
+  PASS）。**真机待 lead 队列放行**（`wide/device/run_device.sh` 已备好，持锁/timeout/
+  boot_id/cmp 逐字节）。
+- **v2c（TMA 多行 box / row_tiles）已撤除**：真机 c29 失败（行起点=blockIdx 单位步长、
+  重叠），代码/产物/白名单（task-66 §9.20）全部回退；教训写入 `notes/xmnpu-tileir-v2.md`
+  §7。**内核内循环/TMA 迭代不支持**（与 kc-asm 对齐：ops/TileIR 均 plan 级展开；
+  stock `counted_loop_v1` 仅 copy/fill 特例）；P2 缺口清单见同 note §12。
+- 测试/回归：`test_xmnpu_tileir_ops.py --local-only` 51/51；guard 82/82；preflight
+  23/23；QA 26/26（不涉前端/lowering 改动）。
+
+## 19. 2026-12-22 04:05 更新（kc-asm：P1 ops / f16 池化 / convSplitHW 机制 / task-74 Phase1）
+
+- **P1 f16 池化（task-39）**：`tools/xmnpu_kernels_pool.py` + GC 池化节点（MaxPool 2x2s2p0、MaxPool 3x3s2p1、
+  AveragePool、GlobalAveragePool；copy2d/tile_* / stock 复用）；`test_xmnpu_pool.py` 本地 13/13、真机 5 模型 PASS
+  （mnist/resnet18/mobilenetv2/avg13/squeezenet；`notes/xmnpu-pooling.md`）。
+- **P1 逐点/缺失算子（task-53）**：`tools/xmnpu_ops.py` 挂 GC（`XOPS.expand_ir`）实现 reduce/pad_reflect/
+  resize_nearest/div_bcast/exp/softmax/instance_norm/lrn；`test_xmnpu_ops_kernels.py` 本地 8/8 groups PASS
+  （LRN 13 例、IN 6 例，含大 C/alpha=0/N=2 等；显著修复：rsqrt FMA term/iter=6、IN N>1 copy2d offset、LRN band
+  pad 归一化、two-pass 方差；大偏置 `off=100±0.2` 5 ULP、`1024±0.5` 327 ULP，见 `tools/xmnpu_ops.py`）。
+  任意 cols 软最大/exp 多项式走 f32 原语 plan 展开，不新增 ELF。
+- **convSplitHW 几何机制（task-58）**：`notes/xmnpu-convsplithw-mechanism.md` 解释 K1 OH=11 OW=14 OC=512 等：
+  固定引擎按 `align16(OW)` 行跨距写 output（p6 按 `align512(OW*OC*2)` 分配），溢出部分落到权重 smem C-block0
+  （512B/16OC tile，t0=4*(OH-8)）；H=11→tile12 起覆盖、H=12→tile16、H=13→tile20、H=14→tile24；仅写 w<14 的
+  14 个分块，故每 tile 14 个坏 OC、2 个保留权重；P1 因 Cascade t24..31 二次污染（112 unmatched）；P5 OC384
+  稀疏 pattern 尚未完全解释。kc-guard 的 K1 判据/kc-conv2 宽 pad 规避与此一致。
+- **task-74 Phase1（large fma/scale 固定 512-lane f32 pointwise）**：
+  `tools/xmnpu_kernels_vecpoint.py`、`artifacts/xmnpu/kernels/tile_pointwise_f32.elf`
+  （3936 B，SHA256 `192de77ff9f2509bf8570653a846f87ff57660a6ed2562672e9bbea93ee34cfb`，2 内核
+  `tile_6d9f40a85c` affine / `tile_ed0fe47577` scale）、`tools/xmnpu_graph_compiler.py` 最小 hunk
+  （fma_f32/scale_f32 `len>4096` 路由；`len<=0`/R>65535 报错）、`tools/test_xmnpu_vecpoint.py` 6 组 PASS。
+  回归：lowering 99、compile 17、QA 26/26、ops 8/8、guard 90 tests PASS。
+  `--dry-run --models all`：15 个可编译模型中仅 densenet121 plan 改变（1972…→`0ab231787ced5737…`），diff 仅 3 个
+  scale 节点（len 100352/50176/25088 → R=196/98/49、dispatch 同）及对应 6 个 buffer 大小，其它模型 SHA 全不变。
+  densenet local PASS（max_abs 0.02159，atol_rtol 通过），guard preflight 当前因 ELF 未入册报 4 errors，
+  待 kc-guard task-76 入册后随队列做真机；Phase2（elem_affine）暂缓。详见 `notes/xmnpu-tileir-vecpoint.md`。
+
+## 20. 2026-12-22 06:30 里程碑（M1 15/15、TileIR 真机、P2 探针）
+
+- **M1 达标**：18 模型库中 15 个真机逐字节/容差 PASS（`models/reports/m1_*.json`，plan SHA 见各报告）：
+  mnist、super_resolution、mobilenetv2、resnet18_v2、squeezenet11、tinyyolov2、densenet121、emotion_ferplus、
+  googlenet、inceptionv1、candy、mosaic、shufflenetv2、ultraface_rfb320、efficientnet_lite4。剩余 2 个 int8 模型
+  （mobilenetv2_int8 / shufflenetv2_int8，task-79 进行中），tinyyolov3 属 v1 非目标（控制流）不移植。
+- **根因修复回顾**：resnet18_v2/squeezenet11 的 NaN/失败最终归因 stock convSplitHW 几何（K=1 未 width_pad 与
+  宽 pad 规则），统一 width_pad+slice 修复后全 15 模型真机 PASS；LRN/softmax 标量 fma 超时由 `elem_affine_f32`
+  向量路径替代；densenet121 f16 两次舍入改用 BN f32 + tile_pointwise 后默认容差 PASS。
+- **P2 TileIR 真机**：`--tile-backend tileir` 物化 `tile_<12hex>.elf` + recipe（`tools/xmnpu_tileir_provenance.py`，
+  kc-guard builder 重放 provenance）；googlenet（plan `b89729e8…`，max_abs 4.986e-4 ULP6，17.6s 含编译）与
+  densenet121（plan `74a6edaf…`，max_abs 0.023545 fail0，35s 含编译）真机 PASS，off 与 tileir 输出逐位一致。
+- **P2 探针**：P-M1-loop `aluLoopProbe`（counted loop + ALU，sha256 `6502085d…`）真机单次 PASS
+  （StreamSync=0/DeviceSync=0，1.206ms，out[:8]=1..8，4096/4096 字节一致）；P-L1-pack（3 TMA 描述符 + 2-pass body）
+  本地通过但 guard 拒绝（需 `multi_tma_pass_v1` 模板，待 kc-guard 落地），真机待下窗口。详见
+  `notes/xmnpu-p2-probes.md`、`notes/xmnpu-p2-loop-semantics.md`、`notes/xmnpu-p2-tileir-interface.md`。
+- **守卫/回归**：`test_xmnpu_guard.py` 114/114、`test_xmnpu_preflight.py` 35/35、`run_local_tests.py` 26/26
+  （本地独立复跑 PASS）；新增 `E_GATHER_THREADS`（gather K/线程块上限）、`E_CONV_GEOMETRY`（convSplitHW 不安全
+  几何）、TileIR 动态 ELF provenance；task-70/71 收尾中。
+- **int8 路线**：发现 onnxruntime 1.32 CPU QLinearConv 对通道对 int16 饱和与 ONNX 规范差 1（REF136/ORT135）；
+  量化 golden 改用 ONNX ReferenceEvaluator/直接 int32 公式（kc-model task-80 重生成），kc-asm task-79 实现
+  QLinearConv/QLinearAdd/QLinearGlobalAveragePool/QLinearMatMul/u8 MaxPool 的前端/lowering/内核（进行中）。
+- **真机状态**：设备健康（boot_id `26dedf3e…`、uptime 354k s、root 正常），M1/P2 队列均持 `.devlock` 串行执行。
+
+## 21. 2026-12-22 18:10 里程碑（P3 1080p FSR4 PASS、IO A/B、int8 离线、v1.0 收尾）
+
+- **FSR4 4.0.2 exact 全链真机**：1920x1080 paired packed plan（sha256 `c1d51098…`，118,404,990B，62 段自动分段）14/14 逐位 0 mismatch，final fnv `d9e5a5d1054db4f9`==ref；inst 25.1 s + launch 11.0 s + device 167.9 s；960x544 新 plan（`79185970…` unpacked / `1952a35b…` packed，12 段）同样 14/14 PASS（88.9 s）。证据 `models/reports/p3_fsr4_1080p_device_3.json`、`artifacts/xmnpu/fsr402_full/`。
+- **P3 IO/内存**：memplan 默认 15 模型 top buf 6093→3651 MB（-40.1%，1.67×）；`--memplan-regions` 设计 1210.8 MB（5.03×）但真机抽验 **FAIL**（mobilenetv2 s_cwidth_573/582/591/510 带 pad 全 payload 读、copy2d 行内 2 列未写，regions 复用残留；根因已定位、修复设计已记录；默认关闭、实验性、不进 bench，`p3_regions_spotcheck.json` 保留）。IO A/B（`p3_fsr4_io_bench.json`，6 变体全部 14/14 逐位 0 mismatch）：opt_warm vs legacy 960 46.7→36.7 s（-21.4%）、1080 260.7→196.2 s（-24.7%），stage -54~-55%，runner -20~-28%，warm upload 1.82GB→0；`--batch` 64x40 2 job PASS（`p3_batch_64x40_smoke.json`）。
+- **P2 生成内核**：TileIR v2b 8/8 真机 PASS；aluLoop 计数循环真机 PASS；reduce_anyd **行带化后 8/8 真机 PASS（18:37，rb2 R=600 prefix sha `15ea185c…`、452 节点、inst 43.3ms + launch 8.2ms，health ok）**——根因确认为 stock tile_reduce 大 grid（R=600）失败，已实现 R>7 行带化（MAX_R_PER_NODE=7/BAND_ROWS=4，本地 406/406）；新 ELF `tile_1179fe1d8031.elf` 入册、旧 rb2 ELF `tile_69281184bb4f`/plan `d0090cf0…` fail-closed、`TILE_REDUCE_MAX_DISPATCH=7` 规则生效（task-101 完成）。`tma_loop_v1` P-L2a v2a 真机 FAIL 冻结（`DEVICE_FAILED_ELF_SHA256/PLAN_PL1_DEVICE_FAILED`）。
+- **int8 P1-d 离线**：语义 lowering+interpret 两模型 0 mismatch（max_abs=0），`E_INT8_COMPILE_NOTIMPL` 仍在；exactconv_int8/merge/DD v480 单节点真机 PASS（15:59，ndiff=0，sha `76572381…`）；QAdd/QMM/QGAP/QDQ 切片离线 0 mismatch（QMM mobile 336/shuffle 270；QGAP 4 节点；QDQ 112 core/175 生产化），Shuffle/ReduceMean/MaxPool 设计验证；**QDQ quant 2 项倒数近似被真实 scale 反例否决（shuffle v_409 x=0.035825423896312714 → golden 2/原型 1；mobile v_input_quantized x=-0.5131072998046875 → golden 87/原型 86），生产口径=严格 DD 除法待实现**；见 `notes/xmnpu-int8-p1d-status.md`、`notes/xmnpu-int8-lowering.md` §10–§12。
+- **守卫/测试**：guard **166/166**、preflight **53/53**、QA 26/26、reduce_anyd 406/406、tileir loopgen 391 PASS、p3_compare 17/17；v2a/旧大 R ELF fail-closed；TileIR v1/v2/v2b/行带 reduce/elem_affine/quant/dense/int8 slice/FSR4 等 ELF provenance 入册。
+- **验收/交付**：`notes/xmnpu-v1-acceptance.md`（逐条+限制）、`notes/xmnpu-p4-final.md`（15 模型真机表+bench）；README 根文档已更新 v1.0 现状；SDK 快照同步与最终 commit 收尾；int8 严格 DD quant 内核离线 PASS（未真机/未登记，不计验收 PASS）。
+- **设备**：全程 boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 不变、root uid=0、未重启、未改系统分区；最近真机操作 17:58（IO A/B 结束）。

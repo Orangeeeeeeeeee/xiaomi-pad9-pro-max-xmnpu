@@ -1,0 +1,2745 @@
+{
+ "schema": "xmnpu.p3.fsr4_io_bench.v1",
+ "task": "task-96",
+ "run_ts": "20261222_174059+20261222_175847",
+ "started_at": "2026-12-22T09:40:59Z",
+ "finished_at": "2026-12-22T10:07:20Z",
+ "device_access": true,
+ "ok": true,
+ "status": "pass",
+ "abort_reason": null,
+ "health_pre": {
+  "ok": true,
+  "issues": [],
+  "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+  "uptime_s": 395433.14,
+  "mem_available_kb": 9110044,
+  "data_free_kb": 182116980,
+  "root_uid0": null,
+  "other_runner_pids": []
+ },
+ "health_post": {
+  "ok": true,
+  "issues": [],
+  "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+  "uptime_s": 397013.61,
+  "mem_available_kb": 9181896,
+  "root_uid0": null,
+  "boot_id_unchanged": true
+ },
+ "shapes": {
+  "960x544": {
+   "shape": "960x544",
+   "variants": {
+    "legacy": {
+     "variant": "legacy",
+     "shape": "960x544",
+     "flags": {
+      "pack_in_buffers": true,
+      "pool_in_files": false,
+      "io_cache": false,
+      "pull_tar": false
+     },
+     "ok": true,
+     "runner_rc": 0,
+     "all_zero": true,
+     "strict_ok": null,
+     "strict_status": null,
+     "abort_reason": null,
+     "plan_sha256": "1952a35bec95834b67c5e926e50bc2d2d923226018c3c3b895a5a0eb6a5fe3df",
+     "plan_bytes": 22262534,
+     "nodes": 27369,
+     "inputs": 1804,
+     "segments": 12,
+     "instantiate_ms": 4361.3,
+     "launch_ms": 2374.4,
+     "runner_seconds": 28.6,
+     "wall_s": 46.7,
+     "stage_s": 10.27,
+     "runner_s": 22.584,
+     "pull_s": 0.714,
+     "outputs_bytes": 25647104,
+     "input_files": 12871,
+     "input_file_bytes": 420908832,
+     "upload_tar_bytes": 441169920,
+     "cache": null,
+     "cache_fallback": null,
+     "pull_tar": false,
+     "pull_fallback_reason": null,
+     "extract": null,
+     "mismatch_total": 0,
+     "maxabs": 0.0,
+     "passes": [
+      {
+       "pass": 0,
+       "out_name": "p0_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "7094bce639d09978",
+       "ref_fnv64": "7094bce639d09978",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 1,
+       "out_name": "p01_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b4ee9b21b6645e23",
+       "ref_fnv64": "b4ee9b21b6645e23",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 2,
+       "out_name": "p02_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "8431be180bd431cd",
+       "ref_fnv64": "8431be180bd431cd",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 3,
+       "out_name": "p3_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "7f1c871b251f1097",
+       "ref_fnv64": "7f1c871b251f1097",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 4,
+       "out_name": "p04_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "88d40d2fed9f2f2c",
+       "ref_fnv64": "88d40d2fed9f2f2c",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 5,
+       "out_name": "p05_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "beae6de062871b51",
+       "ref_fnv64": "beae6de062871b51",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 6,
+       "out_name": "p6_out",
+       "shape": [
+        68,
+        120,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 522240,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b17cad97ac9c3d5e",
+       "ref_fnv64": "b17cad97ac9c3d5e",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 7,
+       "out_name": "p07_out",
+       "shape": [
+        68,
+        120,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 522240,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "e1e58b76703ef626",
+       "ref_fnv64": "e1e58b76703ef626",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 8,
+       "out_name": "p08_out",
+       "shape": [
+        68,
+        120,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 522240,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "838b018879fc1f99",
+       "ref_fnv64": "838b018879fc1f99",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 9,
+       "out_name": "p09_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "703b02aea64e68f7",
+       "ref_fnv64": "703b02aea64e68f7",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 10,
+       "out_name": "p10_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "d9892753ec404d77",
+       "ref_fnv64": "d9892753ec404d77",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 11,
+       "out_name": "p11_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "92f0de2c7f8316d8",
+       "ref_fnv64": "92f0de2c7f8316d8",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 12,
+       "out_name": "p12_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "4e237f7819e037ab",
+       "ref_fnv64": "4e237f7819e037ab",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 13,
+       "out_name": "p13_out",
+       "shape": [
+        544,
+        960,
+        8
+       ],
+       "dtype": "float16",
+       "element_mismatch": 0,
+       "total": 4177920,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "56eff91651b3122a",
+       "ref_fnv64": "56eff91651b3122a",
+       "device_vs_host_elems": null
+      }
+     ],
+     "output_sha256": [
+      {
+       "pass": 0,
+       "bytes": 2093056,
+       "sha256": "37fd4c313606c06daed3ffdfc239876e2be0e2636e870a5376d5c7781e04adbb"
+      },
+      {
+       "pass": 1,
+       "bytes": 2093056,
+       "sha256": "abd6ec97ea57ebdd7b8d35b5300ec01a91e245469e3e519ecb39d9520f30599e"
+      },
+      {
+       "pass": 2,
+       "bytes": 2093056,
+       "sha256": "3825e39c22721991eaeddc7b1fe7fafb453ebcab5a423e9f78592849a1450a16"
+      },
+      {
+       "pass": 3,
+       "bytes": 1048576,
+       "sha256": "a5db56febff87d8537c6b654e87de3c9cdfba442d97c9fa526244a388647edbb"
+      },
+      {
+       "pass": 4,
+       "bytes": 1048576,
+       "sha256": "1c58e9fe1571b23492bb66a3fed2b1ffae03a99fa46412e53361dcf4c4df6cfa"
+      },
+      {
+       "pass": 5,
+       "bytes": 1048576,
+       "sha256": "7f36761bd4b76ae6d5e266eac22bdf43688174dc8a61a72b36b9ebd499abd88b"
+      },
+      {
+       "pass": 6,
+       "bytes": 526336,
+       "sha256": "dd6a065dca3d5a83c339847d2edb6d8f252266d7d6d6a75e7efaf6d81be5d716"
+      },
+      {
+       "pass": 7,
+       "bytes": 526336,
+       "sha256": "5e4fea9366fbf1c673260c2cb76abf4fbe28a49cccd48fe15c8a8bd3600d194f"
+      },
+      {
+       "pass": 8,
+       "bytes": 526336,
+       "sha256": "936442953cd8924bdc5f3554450f2ba57ce0c1531b931638ed695fffb090a885"
+      },
+      {
+       "pass": 9,
+       "bytes": 1048576,
+       "sha256": "33a8124691f8bffcd58ba1553a86476b41e810c06155fb2fa49d085872317a7c"
+      },
+      {
+       "pass": 10,
+       "bytes": 1048576,
+       "sha256": "6d69098d3905eb0a892e7a6a794d58ebabdd9a1331e4701b472a6c2f2a4189e2"
+      },
+      {
+       "pass": 11,
+       "bytes": 2093056,
+       "sha256": "1ed92ba1f80b4ec52207088113092fbe40d02e4c93720a7ab51c1c01fd5df015"
+      },
+      {
+       "pass": 12,
+       "bytes": 2093056,
+       "sha256": "1ca416352f33dfdb2f46f6eea9745d2164bd93dd95193df30da6bb537b22d22b"
+      },
+      {
+       "pass": 13,
+       "bytes": 8359936,
+       "sha256": "a389712250aea1d8f9cb9e0a529c7b6dbbbe14f7b75942448f04d19af2d3e3f3"
+      }
+     ],
+     "health_before": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 395433.57,
+      "mem_available_kb": 9087156,
+      "data_free_kb": 182116980,
+      "root_uid0": null,
+      "other_runner_pids": []
+     },
+     "health_after": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 395481.09,
+      "mem_available_kb": 8789008,
+      "root_uid0": null,
+      "boot_id_unchanged": true
+     },
+     "device_log_bytes": 14202354,
+     "device_log_gz_bytes": 982768,
+     "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_io_bench_20261222_174059/960x544_legacy"
+    },
+    "opt_cold": {
+     "variant": "opt_cold",
+     "shape": "960x544",
+     "flags": {
+      "pack_in_buffers": true,
+      "pool_in_files": true,
+      "io_cache": true,
+      "pull_tar": true
+     },
+     "ok": true,
+     "runner_rc": 0,
+     "all_zero": true,
+     "strict_ok": null,
+     "strict_status": null,
+     "abort_reason": null,
+     "plan_sha256": "1952a35bec95834b67c5e926e50bc2d2d923226018c3c3b895a5a0eb6a5fe3df",
+     "plan_bytes": 22262534,
+     "nodes": 27369,
+     "inputs": 1804,
+     "segments": 12,
+     "instantiate_ms": 4348.1,
+     "launch_ms": 2364.1,
+     "runner_seconds": 24.7,
+     "wall_s": 45.2,
+     "stage_s": 12.203,
+     "runner_s": 18.839,
+     "pull_s": 0.589,
+     "outputs_bytes": 25647104,
+     "input_files": 14,
+     "input_file_bytes": 442671104,
+     "upload_tar_bytes": null,
+     "cache": {
+      "files": 14,
+      "total_bytes": 442671104,
+      "unique_files": 14,
+      "unique_bytes": 442671104,
+      "duplicate_bytes": 0,
+      "reused_files": 0,
+      "reused_bytes": 0,
+      "uploaded_files": 14,
+      "uploaded_bytes": 442671104,
+      "upload_tar_bytes": 442695680,
+      "verified": true
+     },
+     "cache_fallback": null,
+     "pull_tar": {
+      "ok": true,
+      "tar_bytes": 25655296
+     },
+     "pull_fallback_reason": null,
+     "extract": null,
+     "mismatch_total": 0,
+     "maxabs": 0.0,
+     "passes": [
+      {
+       "pass": 0,
+       "out_name": "p0_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "7094bce639d09978",
+       "ref_fnv64": "7094bce639d09978",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 1,
+       "out_name": "p01_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b4ee9b21b6645e23",
+       "ref_fnv64": "b4ee9b21b6645e23",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 2,
+       "out_name": "p02_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "8431be180bd431cd",
+       "ref_fnv64": "8431be180bd431cd",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 3,
+       "out_name": "p3_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "7f1c871b251f1097",
+       "ref_fnv64": "7f1c871b251f1097",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 4,
+       "out_name": "p04_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "88d40d2fed9f2f2c",
+       "ref_fnv64": "88d40d2fed9f2f2c",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 5,
+       "out_name": "p05_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "beae6de062871b51",
+       "ref_fnv64": "beae6de062871b51",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 6,
+       "out_name": "p6_out",
+       "shape": [
+        68,
+        120,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 522240,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b17cad97ac9c3d5e",
+       "ref_fnv64": "b17cad97ac9c3d5e",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 7,
+       "out_name": "p07_out",
+       "shape": [
+        68,
+        120,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 522240,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "e1e58b76703ef626",
+       "ref_fnv64": "e1e58b76703ef626",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 8,
+       "out_name": "p08_out",
+       "shape": [
+        68,
+        120,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 522240,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "838b018879fc1f99",
+       "ref_fnv64": "838b018879fc1f99",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 9,
+       "out_name": "p09_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "703b02aea64e68f7",
+       "ref_fnv64": "703b02aea64e68f7",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 10,
+       "out_name": "p10_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "d9892753ec404d77",
+       "ref_fnv64": "d9892753ec404d77",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 11,
+       "out_name": "p11_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "92f0de2c7f8316d8",
+       "ref_fnv64": "92f0de2c7f8316d8",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 12,
+       "out_name": "p12_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "4e237f7819e037ab",
+       "ref_fnv64": "4e237f7819e037ab",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 13,
+       "out_name": "p13_out",
+       "shape": [
+        544,
+        960,
+        8
+       ],
+       "dtype": "float16",
+       "element_mismatch": 0,
+       "total": 4177920,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "56eff91651b3122a",
+       "ref_fnv64": "56eff91651b3122a",
+       "device_vs_host_elems": null
+      }
+     ],
+     "output_sha256": [
+      {
+       "pass": 0,
+       "bytes": 2093056,
+       "sha256": "37fd4c313606c06daed3ffdfc239876e2be0e2636e870a5376d5c7781e04adbb"
+      },
+      {
+       "pass": 1,
+       "bytes": 2093056,
+       "sha256": "abd6ec97ea57ebdd7b8d35b5300ec01a91e245469e3e519ecb39d9520f30599e"
+      },
+      {
+       "pass": 2,
+       "bytes": 2093056,
+       "sha256": "3825e39c22721991eaeddc7b1fe7fafb453ebcab5a423e9f78592849a1450a16"
+      },
+      {
+       "pass": 3,
+       "bytes": 1048576,
+       "sha256": "a5db56febff87d8537c6b654e87de3c9cdfba442d97c9fa526244a388647edbb"
+      },
+      {
+       "pass": 4,
+       "bytes": 1048576,
+       "sha256": "1c58e9fe1571b23492bb66a3fed2b1ffae03a99fa46412e53361dcf4c4df6cfa"
+      },
+      {
+       "pass": 5,
+       "bytes": 1048576,
+       "sha256": "7f36761bd4b76ae6d5e266eac22bdf43688174dc8a61a72b36b9ebd499abd88b"
+      },
+      {
+       "pass": 6,
+       "bytes": 526336,
+       "sha256": "dd6a065dca3d5a83c339847d2edb6d8f252266d7d6d6a75e7efaf6d81be5d716"
+      },
+      {
+       "pass": 7,
+       "bytes": 526336,
+       "sha256": "5e4fea9366fbf1c673260c2cb76abf4fbe28a49cccd48fe15c8a8bd3600d194f"
+      },
+      {
+       "pass": 8,
+       "bytes": 526336,
+       "sha256": "936442953cd8924bdc5f3554450f2ba57ce0c1531b931638ed695fffb090a885"
+      },
+      {
+       "pass": 9,
+       "bytes": 1048576,
+       "sha256": "33a8124691f8bffcd58ba1553a86476b41e810c06155fb2fa49d085872317a7c"
+      },
+      {
+       "pass": 10,
+       "bytes": 1048576,
+       "sha256": "6d69098d3905eb0a892e7a6a794d58ebabdd9a1331e4701b472a6c2f2a4189e2"
+      },
+      {
+       "pass": 11,
+       "bytes": 2093056,
+       "sha256": "1ed92ba1f80b4ec52207088113092fbe40d02e4c93720a7ab51c1c01fd5df015"
+      },
+      {
+       "pass": 12,
+       "bytes": 2093056,
+       "sha256": "1ca416352f33dfdb2f46f6eea9745d2164bd93dd95193df30da6bb537b22d22b"
+      },
+      {
+       "pass": 13,
+       "bytes": 8359936,
+       "sha256": "a389712250aea1d8f9cb9e0a529c7b6dbbbe14f7b75942448f04d19af2d3e3f3"
+      }
+     ],
+     "health_before": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 396501.59,
+      "mem_available_kb": 9387964,
+      "data_free_kb": 180634544,
+      "root_uid0": null,
+      "other_runner_pids": []
+     },
+     "health_after": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 396547.37,
+      "mem_available_kb": 9185272,
+      "root_uid0": null,
+      "boot_id_unchanged": true
+     },
+     "device_log_bytes": 14202354,
+     "device_log_gz_bytes": 983300,
+     "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_io_bench_20261222_175847/960x544_opt_cold"
+    },
+    "opt_warm": {
+     "variant": "opt_warm",
+     "shape": "960x544",
+     "flags": {
+      "pack_in_buffers": true,
+      "pool_in_files": true,
+      "io_cache": true,
+      "pull_tar": true
+     },
+     "ok": true,
+     "runner_rc": 0,
+     "all_zero": true,
+     "strict_ok": null,
+     "strict_status": null,
+     "abort_reason": null,
+     "plan_sha256": "1952a35bec95834b67c5e926e50bc2d2d923226018c3c3b895a5a0eb6a5fe3df",
+     "plan_bytes": 22262534,
+     "nodes": 27369,
+     "inputs": 1804,
+     "segments": 12,
+     "instantiate_ms": 4196.4,
+     "launch_ms": 2361.0,
+     "runner_seconds": 24.1,
+     "wall_s": 36.7,
+     "stage_s": 4.689,
+     "runner_s": 18.106,
+     "pull_s": 0.621,
+     "outputs_bytes": 25647104,
+     "input_files": 14,
+     "input_file_bytes": 442671104,
+     "upload_tar_bytes": null,
+     "cache": {
+      "files": 14,
+      "total_bytes": 442671104,
+      "unique_files": 14,
+      "unique_bytes": 442671104,
+      "duplicate_bytes": 0,
+      "reused_files": 14,
+      "reused_bytes": 442671104,
+      "uploaded_files": 0,
+      "uploaded_bytes": 0,
+      "upload_tar_bytes": 0,
+      "verified": true
+     },
+     "cache_fallback": null,
+     "pull_tar": {
+      "ok": true,
+      "tar_bytes": 25655296
+     },
+     "pull_fallback_reason": null,
+     "extract": null,
+     "mismatch_total": 0,
+     "maxabs": 0.0,
+     "passes": [
+      {
+       "pass": 0,
+       "out_name": "p0_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "7094bce639d09978",
+       "ref_fnv64": "7094bce639d09978",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 1,
+       "out_name": "p01_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b4ee9b21b6645e23",
+       "ref_fnv64": "b4ee9b21b6645e23",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 2,
+       "out_name": "p02_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "8431be180bd431cd",
+       "ref_fnv64": "8431be180bd431cd",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 3,
+       "out_name": "p3_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "7f1c871b251f1097",
+       "ref_fnv64": "7f1c871b251f1097",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 4,
+       "out_name": "p04_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "88d40d2fed9f2f2c",
+       "ref_fnv64": "88d40d2fed9f2f2c",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 5,
+       "out_name": "p05_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "beae6de062871b51",
+       "ref_fnv64": "beae6de062871b51",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 6,
+       "out_name": "p6_out",
+       "shape": [
+        68,
+        120,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 522240,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b17cad97ac9c3d5e",
+       "ref_fnv64": "b17cad97ac9c3d5e",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 7,
+       "out_name": "p07_out",
+       "shape": [
+        68,
+        120,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 522240,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "e1e58b76703ef626",
+       "ref_fnv64": "e1e58b76703ef626",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 8,
+       "out_name": "p08_out",
+       "shape": [
+        68,
+        120,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 522240,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "838b018879fc1f99",
+       "ref_fnv64": "838b018879fc1f99",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 9,
+       "out_name": "p09_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "703b02aea64e68f7",
+       "ref_fnv64": "703b02aea64e68f7",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 10,
+       "out_name": "p10_out",
+       "shape": [
+        136,
+        240,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 1044480,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "d9892753ec404d77",
+       "ref_fnv64": "d9892753ec404d77",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 11,
+       "out_name": "p11_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "92f0de2c7f8316d8",
+       "ref_fnv64": "92f0de2c7f8316d8",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 12,
+       "out_name": "p12_out",
+       "shape": [
+        272,
+        480,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2088960,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "4e237f7819e037ab",
+       "ref_fnv64": "4e237f7819e037ab",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 13,
+       "out_name": "p13_out",
+       "shape": [
+        544,
+        960,
+        8
+       ],
+       "dtype": "float16",
+       "element_mismatch": 0,
+       "total": 4177920,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "56eff91651b3122a",
+       "ref_fnv64": "56eff91651b3122a",
+       "device_vs_host_elems": null
+      }
+     ],
+     "output_sha256": [
+      {
+       "pass": 0,
+       "bytes": 2093056,
+       "sha256": "37fd4c313606c06daed3ffdfc239876e2be0e2636e870a5376d5c7781e04adbb"
+      },
+      {
+       "pass": 1,
+       "bytes": 2093056,
+       "sha256": "abd6ec97ea57ebdd7b8d35b5300ec01a91e245469e3e519ecb39d9520f30599e"
+      },
+      {
+       "pass": 2,
+       "bytes": 2093056,
+       "sha256": "3825e39c22721991eaeddc7b1fe7fafb453ebcab5a423e9f78592849a1450a16"
+      },
+      {
+       "pass": 3,
+       "bytes": 1048576,
+       "sha256": "a5db56febff87d8537c6b654e87de3c9cdfba442d97c9fa526244a388647edbb"
+      },
+      {
+       "pass": 4,
+       "bytes": 1048576,
+       "sha256": "1c58e9fe1571b23492bb66a3fed2b1ffae03a99fa46412e53361dcf4c4df6cfa"
+      },
+      {
+       "pass": 5,
+       "bytes": 1048576,
+       "sha256": "7f36761bd4b76ae6d5e266eac22bdf43688174dc8a61a72b36b9ebd499abd88b"
+      },
+      {
+       "pass": 6,
+       "bytes": 526336,
+       "sha256": "dd6a065dca3d5a83c339847d2edb6d8f252266d7d6d6a75e7efaf6d81be5d716"
+      },
+      {
+       "pass": 7,
+       "bytes": 526336,
+       "sha256": "5e4fea9366fbf1c673260c2cb76abf4fbe28a49cccd48fe15c8a8bd3600d194f"
+      },
+      {
+       "pass": 8,
+       "bytes": 526336,
+       "sha256": "936442953cd8924bdc5f3554450f2ba57ce0c1531b931638ed695fffb090a885"
+      },
+      {
+       "pass": 9,
+       "bytes": 1048576,
+       "sha256": "33a8124691f8bffcd58ba1553a86476b41e810c06155fb2fa49d085872317a7c"
+      },
+      {
+       "pass": 10,
+       "bytes": 1048576,
+       "sha256": "6d69098d3905eb0a892e7a6a794d58ebabdd9a1331e4701b472a6c2f2a4189e2"
+      },
+      {
+       "pass": 11,
+       "bytes": 2093056,
+       "sha256": "1ed92ba1f80b4ec52207088113092fbe40d02e4c93720a7ab51c1c01fd5df015"
+      },
+      {
+       "pass": 12,
+       "bytes": 2093056,
+       "sha256": "1ca416352f33dfdb2f46f6eea9745d2164bd93dd95193df30da6bb537b22d22b"
+      },
+      {
+       "pass": 13,
+       "bytes": 8359936,
+       "sha256": "a389712250aea1d8f9cb9e0a529c7b6dbbbe14f7b75942448f04d19af2d3e3f3"
+      }
+     ],
+     "health_before": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 396547.88,
+      "mem_available_kb": 9185044,
+      "data_free_kb": 182435468,
+      "root_uid0": null,
+      "other_runner_pids": []
+     },
+     "health_after": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 396585.15,
+      "mem_available_kb": 9073128,
+      "root_uid0": null,
+      "boot_id_unchanged": true
+     },
+     "device_log_bytes": 14202354,
+     "device_log_gz_bytes": 983097,
+     "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_io_bench_20261222_175847/960x544_opt_warm"
+    }
+   },
+   "comparisons": {
+    "opt_cold": {
+     "outputs_equal": true,
+     "wall_s": {
+      "legacy": 46.7,
+      "opt": 45.2,
+      "ratio": 0.968
+     },
+     "stage_s": {
+      "legacy": 10.27,
+      "opt": 12.203
+     },
+     "runner_s": {
+      "legacy": 22.584,
+      "opt": 18.839
+     },
+     "pull_s": {
+      "legacy": 0.714,
+      "opt": 0.589
+     },
+     "upload_bytes": {
+      "legacy": 441169920,
+      "opt": 442695680
+     },
+     "input_files": {
+      "legacy": 12871,
+      "opt": 14
+     },
+     "mismatch_total": {
+      "legacy": 0,
+      "opt": 0
+     }
+    },
+    "opt_warm": {
+     "outputs_equal": true,
+     "wall_s": {
+      "legacy": 46.7,
+      "opt": 36.7,
+      "ratio": 0.786
+     },
+     "stage_s": {
+      "legacy": 10.27,
+      "opt": 4.689
+     },
+     "runner_s": {
+      "legacy": 22.584,
+      "opt": 18.106
+     },
+     "pull_s": {
+      "legacy": 0.714,
+      "opt": 0.621
+     },
+     "upload_bytes": {
+      "legacy": 441169920,
+      "opt": 0
+     },
+     "input_files": {
+      "legacy": 12871,
+      "opt": 14
+     },
+     "mismatch_total": {
+      "legacy": 0,
+      "opt": 0
+     }
+    }
+   }
+  },
+  "1920x1080": {
+   "shape": "1920x1080",
+   "variants": {
+    "legacy": {
+     "variant": "legacy",
+     "shape": "1920x1080",
+     "flags": {
+      "pack_in_buffers": true,
+      "pool_in_files": false,
+      "io_cache": false,
+      "pull_tar": false
+     },
+     "ok": true,
+     "runner_rc": 0,
+     "all_zero": true,
+     "strict_ok": true,
+     "strict_status": "pass",
+     "abort_reason": null,
+     "plan_sha256": "c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc",
+     "plan_bytes": 118404990,
+     "nodes": 128698,
+     "inputs": 12019,
+     "segments": 62,
+     "instantiate_ms": 25629.7,
+     "launch_ms": 10980.0,
+     "runner_seconds": 168.6,
+     "wall_s": 260.7,
+     "stage_s": 42.902,
+     "runner_s": 145.11,
+     "pull_s": 1.788,
+     "outputs_bytes": 101663744,
+     "input_files": 63110,
+     "input_file_bytes": 1722677712,
+     "upload_tar_bytes": 1823272960,
+     "cache": null,
+     "cache_fallback": null,
+     "pull_tar": false,
+     "pull_fallback_reason": null,
+     "extract": {
+      "tar_ok": true,
+      "free_kb_after_extract": 181826336
+     },
+     "mismatch_total": 0,
+     "maxabs": 0.0,
+     "passes": [
+      {
+       "pass": 0,
+       "out_name": "p0_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b63f672068a893a4",
+       "ref_fnv64": "b63f672068a893a4",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 1,
+       "out_name": "p01_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b845b0cb4eeb7b16",
+       "ref_fnv64": "b845b0cb4eeb7b16",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 2,
+       "out_name": "p02_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "9cccd8ef7f802567",
+       "ref_fnv64": "9cccd8ef7f802567",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 3,
+       "out_name": "p3_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "89299b28f6445d5c",
+       "ref_fnv64": "89299b28f6445d5c",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 4,
+       "out_name": "p04_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "2284aeeadf22312f",
+       "ref_fnv64": "2284aeeadf22312f",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 5,
+       "out_name": "p05_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "32f6d31d6f679e30",
+       "ref_fnv64": "32f6d31d6f679e30",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 6,
+       "out_name": "p6_out",
+       "got_bytes": 2077696,
+       "declared_bytes": 2077696,
+       "ref_bytes": 2073600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        135,
+        240,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2073600,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "ebed9b7f3174778a",
+       "ref_fnv64": "ebed9b7f3174778a",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 7,
+       "out_name": "p07_out",
+       "got_bytes": 2077696,
+       "declared_bytes": 2077696,
+       "ref_bytes": 2073600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        135,
+        240,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2073600,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "588f7c4ddf593e0d",
+       "ref_fnv64": "588f7c4ddf593e0d",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 8,
+       "out_name": "p08_out",
+       "got_bytes": 2077696,
+       "declared_bytes": 2077696,
+       "ref_bytes": 2073600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        135,
+        240,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2073600,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "6fb5dece424776ef",
+       "ref_fnv64": "6fb5dece424776ef",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 9,
+       "out_name": "p09_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "f67c4364bbb92f7d",
+       "ref_fnv64": "f67c4364bbb92f7d",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 10,
+       "out_name": "p10_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "45b31d7bca799055",
+       "ref_fnv64": "45b31d7bca799055",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 11,
+       "out_name": "p11_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "42aa75afbbd3a52b",
+       "ref_fnv64": "42aa75afbbd3a52b",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 12,
+       "out_name": "p12_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "fd4183edb4213099",
+       "ref_fnv64": "fd4183edb4213099",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 13,
+       "out_name": "p13_out",
+       "got_bytes": 33181696,
+       "declared_bytes": 33181696,
+       "ref_bytes": 33177600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        1080,
+        1920,
+        8
+       ],
+       "dtype": "float16",
+       "element_mismatch": 0,
+       "total": 16588800,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "d9e5a5d1054db4f9",
+       "ref_fnv64": "d9e5a5d1054db4f9",
+       "device_vs_host_elems": null
+      }
+     ],
+     "output_sha256": [
+      {
+       "pass": 0,
+       "bytes": 8298496,
+       "sha256": "02023a0c8bb7974ea713373c3d15b9517f995012257cf61d705b49eaac8379b4"
+      },
+      {
+       "pass": 1,
+       "bytes": 8298496,
+       "sha256": "e3e0255bbd789c77fbf1d1cf0b56a4c2f49fb9d77ffae0d7a81e4d1d47ebc23b"
+      },
+      {
+       "pass": 2,
+       "bytes": 8298496,
+       "sha256": "1cb195dec71438016e2c8771baa5cf4a05fdac695e6088d8cd637c3227491d52"
+      },
+      {
+       "pass": 3,
+       "bytes": 4151296,
+       "sha256": "2ddf2e5183f2302917bfd0f2c672f42565bd70c837952807d57349f2ca2ab1b6"
+      },
+      {
+       "pass": 4,
+       "bytes": 4151296,
+       "sha256": "259300f7983629ac071ec11c47343930b27361072dc357cb6fc8c4bff741db24"
+      },
+      {
+       "pass": 5,
+       "bytes": 4151296,
+       "sha256": "3d6a2d1ff590dd66b122fbc1c6b590a37c8dc2a76fed5096db96ed1c406f26a1"
+      },
+      {
+       "pass": 6,
+       "bytes": 2077696,
+       "sha256": "7700332dad3dd8d7b41d45a0bc6ad8efae48ae5f8b357a9450694b9f0a1f0e51"
+      },
+      {
+       "pass": 7,
+       "bytes": 2077696,
+       "sha256": "8cddb3f7f2fdcbb683a23b718720daa967e34c51144bf348c4535d3ca525d5fc"
+      },
+      {
+       "pass": 8,
+       "bytes": 2077696,
+       "sha256": "a1275ba5b26db37a56702b300c00d436499b4df3a5e669d5c4cc01641d36ddf4"
+      },
+      {
+       "pass": 9,
+       "bytes": 4151296,
+       "sha256": "b9079e0da67fc5013085bc7567e9e5a6ea138db20671705880418a7621859ff6"
+      },
+      {
+       "pass": 10,
+       "bytes": 4151296,
+       "sha256": "be447d2368d8782af8d403b8fdfdec1e6047e5a35b187e2bd8a44040910dc571"
+      },
+      {
+       "pass": 11,
+       "bytes": 8298496,
+       "sha256": "0dc08e8b6481e6e1f9d1a8055fc6f25be13a64704cfb168957c945dc36f497ad"
+      },
+      {
+       "pass": 12,
+       "bytes": 8298496,
+       "sha256": "8a35d8739bb38cdcfda5f304e0abb047bc036f36f44eaa76d56f4eb7737e6d54"
+      },
+      {
+       "pass": 13,
+       "bytes": 33181696,
+       "sha256": "ebba8f15434efafcbed512048a1d27fa5668fdf3da16b421ee8c3b0ed16c4a83"
+      }
+     ],
+     "health_before": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 395584.91,
+      "mem_available_kb": 8903340,
+      "data_free_kb": 181728280,
+      "root_uid0": null,
+      "other_runner_pids": []
+     },
+     "health_after": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 395847.86,
+      "mem_available_kb": 9105696,
+      "root_uid0": null,
+      "boot_id_unchanged": true
+     },
+     "device_log_bytes": 71700810,
+     "device_log_gz_bytes": 4766647,
+     "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_io_bench_20261222_174059/1920x1080_legacy"
+    },
+    "opt_cold": {
+     "variant": "opt_cold",
+     "shape": "1920x1080",
+     "flags": {
+      "pack_in_buffers": true,
+      "pool_in_files": true,
+      "io_cache": true,
+      "pull_tar": true
+     },
+     "ok": true,
+     "runner_rc": 0,
+     "all_zero": true,
+     "strict_ok": true,
+     "strict_status": "pass",
+     "abort_reason": null,
+     "plan_sha256": "c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc",
+     "plan_bytes": 118404990,
+     "nodes": 128698,
+     "inputs": 12019,
+     "segments": 62,
+     "instantiate_ms": 25448.9,
+     "launch_ms": 11012.2,
+     "runner_seconds": 129.0,
+     "wall_s": 226.9,
+     "stage_s": 47.865,
+     "runner_s": 105.068,
+     "pull_s": 1.807,
+     "outputs_bytes": 101663744,
+     "input_files": 55,
+     "input_file_bytes": 1841414144,
+     "upload_tar_bytes": null,
+     "cache": {
+      "files": 55,
+      "total_bytes": 1841414144,
+      "unique_files": 55,
+      "unique_bytes": 1841414144,
+      "duplicate_bytes": 0,
+      "reused_files": 0,
+      "reused_bytes": 0,
+      "uploaded_files": 55,
+      "uploaded_bytes": 1841414144,
+      "upload_tar_bytes": 1841500160,
+      "verified": true
+     },
+     "cache_fallback": null,
+     "pull_tar": {
+      "ok": true,
+      "tar_bytes": 101671936
+     },
+     "pull_fallback_reason": null,
+     "extract": {
+      "free_kb_after_extract": 182960296
+     },
+     "mismatch_total": 0,
+     "maxabs": 0.0,
+     "passes": [
+      {
+       "pass": 0,
+       "out_name": "p0_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b63f672068a893a4",
+       "ref_fnv64": "b63f672068a893a4",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 1,
+       "out_name": "p01_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b845b0cb4eeb7b16",
+       "ref_fnv64": "b845b0cb4eeb7b16",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 2,
+       "out_name": "p02_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "9cccd8ef7f802567",
+       "ref_fnv64": "9cccd8ef7f802567",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 3,
+       "out_name": "p3_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "89299b28f6445d5c",
+       "ref_fnv64": "89299b28f6445d5c",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 4,
+       "out_name": "p04_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "2284aeeadf22312f",
+       "ref_fnv64": "2284aeeadf22312f",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 5,
+       "out_name": "p05_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "32f6d31d6f679e30",
+       "ref_fnv64": "32f6d31d6f679e30",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 6,
+       "out_name": "p6_out",
+       "got_bytes": 2077696,
+       "declared_bytes": 2077696,
+       "ref_bytes": 2073600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        135,
+        240,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2073600,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "ebed9b7f3174778a",
+       "ref_fnv64": "ebed9b7f3174778a",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 7,
+       "out_name": "p07_out",
+       "got_bytes": 2077696,
+       "declared_bytes": 2077696,
+       "ref_bytes": 2073600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        135,
+        240,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2073600,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "588f7c4ddf593e0d",
+       "ref_fnv64": "588f7c4ddf593e0d",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 8,
+       "out_name": "p08_out",
+       "got_bytes": 2077696,
+       "declared_bytes": 2077696,
+       "ref_bytes": 2073600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        135,
+        240,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2073600,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "6fb5dece424776ef",
+       "ref_fnv64": "6fb5dece424776ef",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 9,
+       "out_name": "p09_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "f67c4364bbb92f7d",
+       "ref_fnv64": "f67c4364bbb92f7d",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 10,
+       "out_name": "p10_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "45b31d7bca799055",
+       "ref_fnv64": "45b31d7bca799055",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 11,
+       "out_name": "p11_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "42aa75afbbd3a52b",
+       "ref_fnv64": "42aa75afbbd3a52b",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 12,
+       "out_name": "p12_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "fd4183edb4213099",
+       "ref_fnv64": "fd4183edb4213099",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 13,
+       "out_name": "p13_out",
+       "got_bytes": 33181696,
+       "declared_bytes": 33181696,
+       "ref_bytes": 33177600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        1080,
+        1920,
+        8
+       ],
+       "dtype": "float16",
+       "element_mismatch": 0,
+       "total": 16588800,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "d9e5a5d1054db4f9",
+       "ref_fnv64": "d9e5a5d1054db4f9",
+       "device_vs_host_elems": null
+      }
+     ],
+     "output_sha256": [
+      {
+       "pass": 0,
+       "bytes": 8298496,
+       "sha256": "02023a0c8bb7974ea713373c3d15b9517f995012257cf61d705b49eaac8379b4"
+      },
+      {
+       "pass": 1,
+       "bytes": 8298496,
+       "sha256": "e3e0255bbd789c77fbf1d1cf0b56a4c2f49fb9d77ffae0d7a81e4d1d47ebc23b"
+      },
+      {
+       "pass": 2,
+       "bytes": 8298496,
+       "sha256": "1cb195dec71438016e2c8771baa5cf4a05fdac695e6088d8cd637c3227491d52"
+      },
+      {
+       "pass": 3,
+       "bytes": 4151296,
+       "sha256": "2ddf2e5183f2302917bfd0f2c672f42565bd70c837952807d57349f2ca2ab1b6"
+      },
+      {
+       "pass": 4,
+       "bytes": 4151296,
+       "sha256": "259300f7983629ac071ec11c47343930b27361072dc357cb6fc8c4bff741db24"
+      },
+      {
+       "pass": 5,
+       "bytes": 4151296,
+       "sha256": "3d6a2d1ff590dd66b122fbc1c6b590a37c8dc2a76fed5096db96ed1c406f26a1"
+      },
+      {
+       "pass": 6,
+       "bytes": 2077696,
+       "sha256": "7700332dad3dd8d7b41d45a0bc6ad8efae48ae5f8b357a9450694b9f0a1f0e51"
+      },
+      {
+       "pass": 7,
+       "bytes": 2077696,
+       "sha256": "8cddb3f7f2fdcbb683a23b718720daa967e34c51144bf348c4535d3ca525d5fc"
+      },
+      {
+       "pass": 8,
+       "bytes": 2077696,
+       "sha256": "a1275ba5b26db37a56702b300c00d436499b4df3a5e669d5c4cc01641d36ddf4"
+      },
+      {
+       "pass": 9,
+       "bytes": 4151296,
+       "sha256": "b9079e0da67fc5013085bc7567e9e5a6ea138db20671705880418a7621859ff6"
+      },
+      {
+       "pass": 10,
+       "bytes": 4151296,
+       "sha256": "be447d2368d8782af8d403b8fdfdec1e6047e5a35b187e2bd8a44040910dc571"
+      },
+      {
+       "pass": 11,
+       "bytes": 8298496,
+       "sha256": "0dc08e8b6481e6e1f9d1a8055fc6f25be13a64704cfb168957c945dc36f497ad"
+      },
+      {
+       "pass": 12,
+       "bytes": 8298496,
+       "sha256": "8a35d8739bb38cdcfda5f304e0abb047bc036f36f44eaa76d56f4eb7737e6d54"
+      },
+      {
+       "pass": 13,
+       "bytes": 33181696,
+       "sha256": "ebba8f15434efafcbed512048a1d27fa5668fdf3da16b421ee8c3b0ed16c4a83"
+      }
+     ],
+     "health_before": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 396585.65,
+      "mem_available_kb": 9088688,
+      "data_free_kb": 182431016,
+      "root_uid0": null,
+      "other_runner_pids": []
+     },
+     "health_after": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 396813.41,
+      "mem_available_kb": 9378072,
+      "root_uid0": null,
+      "boot_id_unchanged": true
+     },
+     "device_log_bytes": 71700810,
+     "device_log_gz_bytes": 4765243,
+     "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_io_bench_20261222_175847/1920x1080_opt_cold"
+    },
+    "opt_warm": {
+     "variant": "opt_warm",
+     "shape": "1920x1080",
+     "flags": {
+      "pack_in_buffers": true,
+      "pool_in_files": true,
+      "io_cache": true,
+      "pull_tar": true
+     },
+     "ok": true,
+     "runner_rc": 0,
+     "all_zero": true,
+     "strict_ok": true,
+     "strict_status": "pass",
+     "abort_reason": null,
+     "plan_sha256": "c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc",
+     "plan_bytes": 118404990,
+     "nodes": 128698,
+     "inputs": 12019,
+     "segments": 62,
+     "instantiate_ms": 25603.1,
+     "launch_ms": 11024.1,
+     "runner_seconds": 128.0,
+     "wall_s": 196.2,
+     "stage_s": 19.162,
+     "runner_s": 103.987,
+     "pull_s": 1.779,
+     "outputs_bytes": 101663744,
+     "input_files": 55,
+     "input_file_bytes": 1841414144,
+     "upload_tar_bytes": null,
+     "cache": {
+      "files": 55,
+      "total_bytes": 1841414144,
+      "unique_files": 55,
+      "unique_bytes": 1841414144,
+      "duplicate_bytes": 0,
+      "reused_files": 55,
+      "reused_bytes": 1841414144,
+      "uploaded_files": 0,
+      "uploaded_bytes": 0,
+      "upload_tar_bytes": 0,
+      "verified": true
+     },
+     "cache_fallback": null,
+     "pull_tar": {
+      "ok": true,
+      "tar_bytes": 101671936
+     },
+     "pull_fallback_reason": null,
+     "extract": {
+      "free_kb_after_extract": 182947568
+     },
+     "mismatch_total": 0,
+     "maxabs": 0.0,
+     "passes": [
+      {
+       "pass": 0,
+       "out_name": "p0_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b63f672068a893a4",
+       "ref_fnv64": "b63f672068a893a4",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 1,
+       "out_name": "p01_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "b845b0cb4eeb7b16",
+       "ref_fnv64": "b845b0cb4eeb7b16",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 2,
+       "out_name": "p02_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "9cccd8ef7f802567",
+       "ref_fnv64": "9cccd8ef7f802567",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 3,
+       "out_name": "p3_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "89299b28f6445d5c",
+       "ref_fnv64": "89299b28f6445d5c",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 4,
+       "out_name": "p04_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "2284aeeadf22312f",
+       "ref_fnv64": "2284aeeadf22312f",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 5,
+       "out_name": "p05_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "32f6d31d6f679e30",
+       "ref_fnv64": "32f6d31d6f679e30",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 6,
+       "out_name": "p6_out",
+       "got_bytes": 2077696,
+       "declared_bytes": 2077696,
+       "ref_bytes": 2073600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        135,
+        240,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2073600,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "ebed9b7f3174778a",
+       "ref_fnv64": "ebed9b7f3174778a",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 7,
+       "out_name": "p07_out",
+       "got_bytes": 2077696,
+       "declared_bytes": 2077696,
+       "ref_bytes": 2073600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        135,
+        240,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2073600,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "588f7c4ddf593e0d",
+       "ref_fnv64": "588f7c4ddf593e0d",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 8,
+       "out_name": "p08_out",
+       "got_bytes": 2077696,
+       "declared_bytes": 2077696,
+       "ref_bytes": 2073600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        135,
+        240,
+        64
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 2073600,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "6fb5dece424776ef",
+       "ref_fnv64": "6fb5dece424776ef",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 9,
+       "out_name": "p09_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "f67c4364bbb92f7d",
+       "ref_fnv64": "f67c4364bbb92f7d",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 10,
+       "out_name": "p10_out",
+       "got_bytes": 4151296,
+       "declared_bytes": 4151296,
+       "ref_bytes": 4147200,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        270,
+        480,
+        32
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 4147200,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "45b31d7bca799055",
+       "ref_fnv64": "45b31d7bca799055",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 11,
+       "out_name": "p11_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "42aa75afbbd3a52b",
+       "ref_fnv64": "42aa75afbbd3a52b",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 12,
+       "out_name": "p12_out",
+       "got_bytes": 8298496,
+       "declared_bytes": 8298496,
+       "ref_bytes": 8294400,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        540,
+        960,
+        16
+       ],
+       "dtype": "int8",
+       "element_mismatch": 0,
+       "total": 8294400,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "fd4183edb4213099",
+       "ref_fnv64": "fd4183edb4213099",
+       "device_vs_host_elems": null
+      },
+      {
+       "pass": 13,
+       "out_name": "p13_out",
+       "got_bytes": 33181696,
+       "declared_bytes": 33181696,
+       "ref_bytes": 33177600,
+       "tail_bytes": 4096,
+       "tail_zero": true,
+       "size_ok": true,
+       "shape": [
+        1080,
+        1920,
+        8
+       ],
+       "dtype": "float16",
+       "element_mismatch": 0,
+       "total": 16588800,
+       "bytes_mismatch": 0,
+       "maxabs": 0.0,
+       "fnv64": "d9e5a5d1054db4f9",
+       "ref_fnv64": "d9e5a5d1054db4f9",
+       "device_vs_host_elems": null
+      }
+     ],
+     "output_sha256": [
+      {
+       "pass": 0,
+       "bytes": 8298496,
+       "sha256": "02023a0c8bb7974ea713373c3d15b9517f995012257cf61d705b49eaac8379b4"
+      },
+      {
+       "pass": 1,
+       "bytes": 8298496,
+       "sha256": "e3e0255bbd789c77fbf1d1cf0b56a4c2f49fb9d77ffae0d7a81e4d1d47ebc23b"
+      },
+      {
+       "pass": 2,
+       "bytes": 8298496,
+       "sha256": "1cb195dec71438016e2c8771baa5cf4a05fdac695e6088d8cd637c3227491d52"
+      },
+      {
+       "pass": 3,
+       "bytes": 4151296,
+       "sha256": "2ddf2e5183f2302917bfd0f2c672f42565bd70c837952807d57349f2ca2ab1b6"
+      },
+      {
+       "pass": 4,
+       "bytes": 4151296,
+       "sha256": "259300f7983629ac071ec11c47343930b27361072dc357cb6fc8c4bff741db24"
+      },
+      {
+       "pass": 5,
+       "bytes": 4151296,
+       "sha256": "3d6a2d1ff590dd66b122fbc1c6b590a37c8dc2a76fed5096db96ed1c406f26a1"
+      },
+      {
+       "pass": 6,
+       "bytes": 2077696,
+       "sha256": "7700332dad3dd8d7b41d45a0bc6ad8efae48ae5f8b357a9450694b9f0a1f0e51"
+      },
+      {
+       "pass": 7,
+       "bytes": 2077696,
+       "sha256": "8cddb3f7f2fdcbb683a23b718720daa967e34c51144bf348c4535d3ca525d5fc"
+      },
+      {
+       "pass": 8,
+       "bytes": 2077696,
+       "sha256": "a1275ba5b26db37a56702b300c00d436499b4df3a5e669d5c4cc01641d36ddf4"
+      },
+      {
+       "pass": 9,
+       "bytes": 4151296,
+       "sha256": "b9079e0da67fc5013085bc7567e9e5a6ea138db20671705880418a7621859ff6"
+      },
+      {
+       "pass": 10,
+       "bytes": 4151296,
+       "sha256": "be447d2368d8782af8d403b8fdfdec1e6047e5a35b187e2bd8a44040910dc571"
+      },
+      {
+       "pass": 11,
+       "bytes": 8298496,
+       "sha256": "0dc08e8b6481e6e1f9d1a8055fc6f25be13a64704cfb168957c945dc36f497ad"
+      },
+      {
+       "pass": 12,
+       "bytes": 8298496,
+       "sha256": "8a35d8739bb38cdcfda5f304e0abb047bc036f36f44eaa76d56f4eb7737e6d54"
+      },
+      {
+       "pass": 13,
+       "bytes": 33181696,
+       "sha256": "ebba8f15434efafcbed512048a1d27fa5668fdf3da16b421ee8c3b0ed16c4a83"
+      }
+     ],
+     "health_before": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 396814.93,
+      "mem_available_kb": 9383332,
+      "data_free_kb": 182851292,
+      "root_uid0": null,
+      "other_runner_pids": []
+     },
+     "health_after": {
+      "ok": true,
+      "issues": [],
+      "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "uptime_s": 397011.74,
+      "mem_available_kb": 9206724,
+      "root_uid0": null,
+      "boot_id_unchanged": true
+     },
+     "device_log_bytes": 71700810,
+     "device_log_gz_bytes": 4767139,
+     "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_io_bench_20261222_175847/1920x1080_opt_warm"
+    }
+   },
+   "comparisons": {
+    "opt_cold": {
+     "outputs_equal": true,
+     "wall_s": {
+      "legacy": 260.7,
+      "opt": 226.9,
+      "ratio": 0.87
+     },
+     "stage_s": {
+      "legacy": 42.902,
+      "opt": 47.865
+     },
+     "runner_s": {
+      "legacy": 145.11,
+      "opt": 105.068
+     },
+     "pull_s": {
+      "legacy": 1.788,
+      "opt": 1.807
+     },
+     "upload_bytes": {
+      "legacy": 1823272960,
+      "opt": 1841500160
+     },
+     "input_files": {
+      "legacy": 63110,
+      "opt": 55
+     },
+     "mismatch_total": {
+      "legacy": 0,
+      "opt": 0
+     }
+    },
+    "opt_warm": {
+     "outputs_equal": true,
+     "wall_s": {
+      "legacy": 260.7,
+      "opt": 196.2,
+      "ratio": 0.753
+     },
+     "stage_s": {
+      "legacy": 42.902,
+      "opt": 19.162
+     },
+     "runner_s": {
+      "legacy": 145.11,
+      "opt": 103.987
+     },
+     "pull_s": {
+      "legacy": 1.788,
+      "opt": 1.779
+     },
+     "upload_bytes": {
+      "legacy": 1823272960,
+      "opt": 0
+     },
+     "input_files": {
+      "legacy": 63110,
+      "opt": 55
+     },
+     "mismatch_total": {
+      "legacy": 0,
+      "opt": 0
+     }
+    }
+   }
+  }
+ },
+ "notes": [
+  "same packed plan per shape across variants; only IO path differs",
+  "legacy = --pack-in-buffers per-member hex staging + per-file pull",
+  "opt = --pool-in-files --io-cache --pull-tar; cold clears device io_cache first",
+  "two-phase window: legacy recorded in run 20261222_174059; opt_cold/opt_warm re-run in 20261222_175847 after fixing single-quote su scripts in _device_cache_sizes/_prepare_device_cache (first opt runs fell back to legacy staging with CACHE_TAR_RC=; archived at evidence/p3_fsr4_io_bench_20261222_174059/)",
+  "runner calls hold .devlock + timeout via verify_device; fail-stop, no retries",
+  "all variants bitwise identical outputs (outputs_equal=true); all_zero=true; health_post ok, boot_id unchanged",
+  "new report only; does not overwrite p3_fsr4_1080p_device_3.* or artifacts results.json",
+  "regions (--memplan-regions) excluded: experimental, device spot-check FAIL on mobilenetv2, default off (see notes/xmnpu-p3-memory.md §3.7.4 and p3_regions_spotcheck.json)"
+ ],
+ "source_reports": {
+  "legacy": "models/reports/evidence/p3_fsr4_io_bench_20261222_174059/report_cachefallback.json",
+  "opt_rerun": "models/reports/p3_fsr4_io_bench_opt.json"
+ }
+}

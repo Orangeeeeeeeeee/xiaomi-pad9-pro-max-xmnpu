@@ -182,26 +182,78 @@ def tile_vec(vec, h, w):
 # ---------------------------------------------------------------------------
 # IR builder
 # ---------------------------------------------------------------------------
+def validate_unique_ir_names(ir, allow_multi_out=(), what="IR"):
+    """Static uniqueness check for IR names; raises ValueError on duplicates.
+
+    Node output buffers written by several nodes are allowed only when every
+    producer op is in allow_multi_out (e.g. copy2d combining disjoint slices,
+    gather writing disjoint row bands of one buffer).
+    """
+    allow = set(allow_multi_out or ())
+    seen_in = set()
+    for it in ir.get("inputs", []):
+        nm = it.get("name")
+        if nm in seen_in:
+            raise ValueError("%s: duplicate input name %r" % (what, nm))
+        seen_in.add(nm)
+    producers = {}
+    for i, nd in enumerate(ir.get("nodes", [])):
+        out = nd.get("out")
+        if out is None:
+            continue
+        op = nd.get("op")
+        if out in seen_in:
+            raise ValueError("%s: node %d (%s) writes input name %r" % (what, i, op, out))
+        if out in producers:
+            pi, pop = producers[out]
+            if op not in allow or pop not in allow:
+                raise ValueError(
+                    "%s: duplicate output name %r produced by node %d (%s) "
+                    "and node %d (%s)" % (what, out, pi, pop, i, op))
+        else:
+            producers[out] = (i, op)
+    return True
+
+
 class GraphBuilder:
-    def __init__(self, tag):
+    def __init__(self, tag, used_names=None, unique_suffix=None):
         self.tag = str(tag)
         self.inputs = []
         self.nodes = []
         self.outputs = []
         self.counter = 0
         self._names = set()
+        # Optional cross-builder registry: chunked builders share one set so
+        # tag/counter string collisions (e.g. p01c5+105 vs p01c510+5) are
+        # detected and disambiguated deterministically.
+        self._used = used_names if used_names is not None else set()
+        self._unique_suffix = unique_suffix
+        self._generated = set()
+
+    def _register(self, nm):
+        self._names.add(nm)
+        self._used.add(nm)
 
     def new_name(self, prefix):
         self.counter += 1
-        nm = "%s_%s%d" % (prefix, self.tag, self.counter)
-        while nm in self._names:
-            self.counter += 1
-            nm = "%s_%s%d" % (prefix, self.tag, self.counter)
-        self._names.add(nm)
+        base = "%s_%s%d" % (prefix, self.tag, self.counter)
+        nm = base
+        if nm in self._names or nm in self._used:
+            if not self._unique_suffix:
+                raise ValueError("duplicate IR name %r (no unique suffix)" % nm)
+            nm = base + self._unique_suffix
+            k = 1
+            while nm in self._names or nm in self._used:
+                k += 1
+                nm = "%s_%s_%d" % (base, self._unique_suffix, k)
+        self._register(nm)
+        self._generated.add(nm)
         return nm
 
     def add_input_bytes(self, name, raw):
-        self._names.add(name)
+        if (name in self._names or name in self._used) and name not in self._generated:
+            raise ValueError("duplicate IR input name %r" % name)
+        self._register(name)
         self.inputs.append({"name": name, "bytes": len(raw), "init": "hex:" + bytes(raw).hex()})
         return name
 
@@ -219,7 +271,9 @@ class GraphBuilder:
             out = self.new_name("n")
             nd["out"] = out
         else:
-            self._names.add(out)
+            if (out in self._names or out in self._used) and out not in self._generated:
+                raise ValueError("duplicate IR output name %r" % out)
+            self._register(out)
         self.nodes.append(nd)
         return out
 
@@ -730,7 +784,7 @@ def cnb_row_chunks(model, pass_idx, h, w, c):
     return chunks
 
 
-def build_cnb_chunk_ir(model, pass_idx, x, r0, r1):
+def build_cnb_chunk_ir(model, pass_idx, x, r0, r1, used_names=None):
     """IR for CNB output rows [r0, r1) with a zero-padded spatial halo.
 
     L0 3x3 conv is built over a manually zero-padded input xp ([hc+2, W+2, C],
@@ -749,7 +803,8 @@ def build_cnb_chunk_ir(model, pass_idx, x, r0, r1):
     g1 = min(h, r1 + 1)
     xp[g0 - (r0 - 1):g1 - (r0 - 1), 1:w + 1, :] = x[g0:g1]
     xc = x[r0:r1]
-    g = GraphBuilder("p%02dc%d" % (pass_idx, r0))
+    g = GraphBuilder("p%02dc%d" % (pass_idx, r0), used_names=used_names,
+                     unique_suffix="_r%d" % r0)
     xpn = g.add_input_bytes("xp%d" % r0, xp.tobytes())
     xcn = g.add_input_bytes("xc%d" % r0, xc.tobytes())
 
@@ -801,12 +856,14 @@ def build_cnb_chunked_ir(model, pass_idx, x, chunks=None):
         chunks = cnb_row_chunks(model, pass_idx, h, w, c)
     ir = {"inputs": [], "nodes": [], "outputs": []}
     oshape = None
+    used = set()
     for r0, r1 in chunks:
-        ir_c, osh = build_cnb_chunk_ir(model, pass_idx, x, r0, r1)
+        ir_c, osh = build_cnb_chunk_ir(model, pass_idx, x, r0, r1, used_names=used)
         oshape = (h, w, osh[2])
         ir["inputs"] += ir_c["inputs"]
         ir["nodes"] += ir_c["nodes"]
         ir["outputs"] += ir_c["outputs"]
+    validate_unique_ir_names(ir, what="CNB chunked IR pass %d" % pass_idx)
     return ir, oshape, chunks
 
 
@@ -885,7 +942,7 @@ def fnb_row_chunks(model, pass_idx, h, w, c):
     return _plan_balanced_chunks(h, hcmax, "FNB")
 
 
-def build_fnb_chunk_ir(model, pass_idx, x, r0, r1):
+def build_fnb_chunk_ir(model, pass_idx, x, r0, r1, used_names=None):
     """IR for FNB output rows [r0, r1) with a zero-padded spatial halo.
 
     L0 grouped partial 3x3 conv is built over manually padded input xp
@@ -904,7 +961,8 @@ def build_fnb_chunk_ir(model, pass_idx, x, r0, r1):
     g1 = min(h, r1 + 1)
     xp[g0 - (r0 - 1):g1 - (r0 - 1), 1:w + 1, :] = x[g0:g1]
     xc = x[r0:r1]
-    g = GraphBuilder("p%02dc%d" % (pass_idx, r0))
+    g = GraphBuilder("p%02dc%d" % (pass_idx, r0), used_names=used_names,
+                     unique_suffix="_r%d" % r0)
     xpn = g.add_input_bytes("xp%d" % r0, xp.tobytes())
     xcn = g.add_input_bytes("xc%d" % r0, xc.tobytes())
 
@@ -1093,12 +1151,14 @@ def build_fnb_chunked_ir(model, pass_idx, x, chunks=None):
         chunks = fnb_row_chunks(model, pass_idx, h, w, c)
     ir = {"inputs": [], "nodes": [], "outputs": []}
     oshape = None
+    used = set()
     for r0, r1 in chunks:
-        ir_c, osh = build_fnb_chunk_ir(model, pass_idx, x, r0, r1)
+        ir_c, osh = build_fnb_chunk_ir(model, pass_idx, x, r0, r1, used_names=used)
         oshape = (h, w, osh[2])
         ir["inputs"] += ir_c["inputs"]
         ir["nodes"] += ir_c["nodes"]
         ir["outputs"] += ir_c["outputs"]
+    validate_unique_ir_names(ir, what="FNB chunked IR pass %d" % pass_idx)
     return ir, oshape, chunks
 
 

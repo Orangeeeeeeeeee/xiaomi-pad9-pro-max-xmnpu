@@ -102,10 +102,14 @@ def _pass_emitter(cfg, base_a=0, base_b=0, base_c=0):
     return _PassEmitter(cfg)
 
 
-def _pass_body(func, base_a=0, base_b=0, base_c=0, tid=None):
+def _pass_body(func, base_a=0, base_b=0, base_c=0, tid=None,
+               emit_tail_sync=True):
     """生成单 pass body（head=RAMP + offsets + expr + flush + 可选转换 + store）.
 
     实现复用 `_build_body_v1` 的语义，但通过自定义 emitter 注入窗口基址偏移。
+    emit_tail_sync=True 时以 `a20; SYNC7(1,0,0,7); SYNC3(2,0,0,3)` 结束（v1）；
+    emit_tail_sync=False 时到 `a20` 即止（v2 非末段 pass 不发射 SYNC7/SYNC3，
+    见 notes §4.2b/§4.5）。
     """
     cfg = v1_config(func)
     em = _pass_emitter(cfg, base_a=base_a, base_b=base_b, base_c=base_c)
@@ -126,11 +130,25 @@ def _pass_body(func, base_a=0, base_b=0, base_c=0, tid=None):
     em.emit(A.vec_binary(INT_ADD, reg=0, src_a=10, src_b=11, mode=1))
     low = (em.odt["b3"] << 24) | 0x100000
     em.emit(A.word(0xA20, em.odt["b4"], low, reg=reg, b5l=0))
-    em.emit(A.sync(0x01, 0, 0, 7))
-    em.emit(A.sync(0x02, 0, 0, 3))
+    if emit_tail_sync:
+        em.emit(A.sync(0x01, 0, 0, 7))
+        em.emit(A.sync(0x02, 0, 0, 3))
     return head + em.w, cfg
 
 
+
+
+def _write_if_changed(path, data):
+    """仅在内容变化时写文件（避免覆盖未变的历史证据字节/mtime）."""
+    try:
+        with open(path, "rb") as fh:
+            if fh.read() == data:
+                return False
+    except OSError:
+        pass
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return True
 
 
 def _compile_kernel(name, words, arg_raw, out_dir=None, write=True):
@@ -149,8 +167,7 @@ def _compile_kernel(name, words, arg_raw, out_dir=None, write=True):
         import os
         os.makedirs(out_dir, exist_ok=True)
         elfn = "probe_%s_%s.elf" % (name, sha[:10])
-        with open(os.path.join(out_dir, elfn), "wb") as fh:
-            fh.write(elfb)
+        _write_if_changed(os.path.join(out_dir, elfn), elfb)
         meta["elf"] = elfn
         meta["elf_bytes"] = len(elfb)
     return elfb, meta
@@ -263,8 +280,7 @@ def build_pm1_alu_loop(out_dir=None, write=True):
             raise P2ProbeError("out_dir required when write=True")
         os.makedirs(out_dir, exist_ok=True)
         elfn = "probe_%s_%s.elf" % (PM1_LOOP_KERNEL, sha[:10])
-        with open(os.path.join(out_dir, elfn), "wb") as fh:
-            fh.write(elfb)
+        _write_if_changed(os.path.join(out_dir, elfn), elfb)
         meta["elf"] = elfn
     return meta
 
@@ -359,6 +375,178 @@ def build_pl1_desc_pack_f32(rows, width=PACK_WIDTH, n_pass=2, stride=None,
                 "offset +1024B second pass; TMA load/store single-shot "
                 "in prefix/suffix (not GMEM reload)",
     })
+    return meta
+
+
+def simulate_pl1_pack_windows(x, p6, p7, width=PACK_WIDTH, box=PACK_BOX):
+    """CPU 窗口模型：按 TMA 几何模拟 pass0/pass1 对 A/C SMEM 窗口的读写.
+
+    仅用于本地验证 v2 C 布局自洽（不是指令级仿真）。几何固定为 P-L1-pack
+    （2 行/块 × width=256 = 512 元素 box；dispatch=rows/2）：
+      * block b 的 TMA load 把全局行 2b,2b+1（512 f32）装入 A 窗口 [0,512)；
+      * pass0 lane l∈[0,512) 读 A[l]（a00 T=8 偏移 0）→ 计算 f0 → 写 C[l]
+        （a20 偏移 0；全部 512 元素，含覆盖行 1 的 pass0 初值）；
+      * pass1 lane l 读 A[256+l]（a00 偏移 +1024B = +256 元素；l>=256 越出
+        A box，视为未定义，不参与输出）；计算 f1 后写 C[256+l]（a20 偏移
+        +1024B）；l<256 落在 C[256,512)（覆盖行 1），l>=256 写 C[512,768)
+        越出 C box（TMA store 不读）；
+      * TMA store 只输出 C[0,512)（box=2048B/block × 2 blocks = 4096B）。
+    因此每个 block 的最终输出 = [f0(row 2b), f1(row 2b+1)]；与
+    `ref_pl1_pack_f32` 一致。返回 (out_array, details)。
+    """
+    import numpy as np
+    x = np.asarray(x, dtype=np.float32)
+    rows, w = x.shape
+    if w != int(width) or rows % 2 or int(box) != 2 * int(width):
+        raise P2ProbeError("simulate_pl1_pack_windows requires shape (even,%d) "
+                           "and box=%d (got %r, box=%r)"
+                           % (width, 2 * width, x.shape, box))
+    p6 = np.float32(p6)
+    p7 = np.float32(p7)
+    out = np.empty_like(x)
+    lane = np.arange(int(box), dtype=np.int64)
+    for b in range(rows // 2):
+        a_win = x[2 * b:2 * b + 2].reshape(-1).copy()  # 512 f32
+        c_win = np.zeros(3 * int(box), dtype=np.float32)  # 允许越界观察
+        # pass0：lane 0..511 读 A[0..511]，写 C[0..511]
+        p0 = np.add(np.multiply(a_win[lane], p6, dtype=np.float32), p7,
+                    dtype=np.float32)
+        c_win[lane] = p0
+        # pass1：lane 0..511 读 A[256+lane]（>511 越界→0 建模），写 C[256+lane]
+        src = np.zeros_like(lane, dtype=np.float32)
+        n_ok = int(box) - int(width)  # 256
+        src[:n_ok] = a_win[int(width):]
+        p1 = np.add(np.multiply(src, p7, dtype=np.float32), p6,
+                    dtype=np.float32)
+        c_win[int(width) + lane] = p1
+        out[2 * b] = c_win[:int(box)][:int(width)]
+        out[2 * b + 1] = c_win[int(width):int(box)]
+    details = {"box_elems": int(box), "box_bytes": int(box) * 4,
+               "blocks": rows // 2, "store_bytes": rows * w * 4,
+               "pass0_c_range": [0, int(box) * 4],
+               "pass1_c_range": [int(width) * 4, (int(box) + int(width)) * 4],
+               "pass1_store_visible": [int(width) * 4, int(box) * 4]}
+    return out, details
+
+
+def build_pl1_desc_pack_v2_f32(rows, width=PACK_WIDTH, stride=None,
+                               p6_bits=PL1_P6_BITS, p7_bits=PL1_P7_BITS,
+                               out_dir=None, write=True, in_place=True):
+    """P-L1-pack v2：非末段 pass 到 a20 即止（无 SYNC7/SYNC3），仅末段收尾.
+
+    与 v1 的唯一差异：body = pass0(20w, 无 sync7/sync3) + pass1(26w, 末尾
+    a20; sync7; sync3)；body 总 46w（[64,110)），stock suffix 紧接在 word 110
+    （`d4c/06`），逻辑 154 words、128B 对齐补 6 NOP = 160 words。几何/描述符/
+    参数/期望输出与 v1 完全相同（相同 3 TMA descriptor in-place 单缓冲 t、
+    box=512、dispatch=2、2 行/块、pass1 base +1024B）。
+
+    模板：`multi_tma_pass_v2`（kc-guard 复核 + SHA 入册前不真机）。
+    """
+    rows = int(rows)
+    width = int(width)
+    if width != PACK_WIDTH:
+        raise P2ProbeError("P-L1-pack-v2 requires width=%d (got %d)"
+                           % (PACK_WIDTH, width))
+    if rows < 2 or rows % 2:
+        raise P2ProbeError("rows must be even and >=2 for pack v2 (got %d)" % rows)
+    if stride is None:
+        stride = PACK_BOX
+    if int(stride) != PACK_BOX:
+        raise P2ProbeError("P-L1-pack-v2 requires stride=%d (got %r)"
+                           % (PACK_BOX, stride))
+    Rblk = rows // 2
+    if Rblk > 65535:
+        raise P2ProbeError("pack v2 rows/2=%d exceeds TMA u16 rows limit" % Rblk)
+    ea = IO_DT["f32"]["elem"]
+    expr0 = T.add(T.mul(T.ld("a"), T.param(6)), T.param(7))
+    expr1 = T.add(T.mul(T.ld("a"), T.param(7)), T.param(6))
+    f0 = T.pointwise("probe_pl1_pack_p0", "f32", width, expr0, width=width, rows=1,
+                     in_dtype="f32", out_dtype="f32", compute="f32",
+                     params=[6, 7], stride_a=stride, stride_c=stride)
+    f1 = T.pointwise("probe_pl1_pack_p1", "f32", width, expr1, width=width, rows=1,
+                     in_dtype="f32", out_dtype="f32", compute="f32",
+                     params=[6, 7], stride_a=stride, stride_c=stride)
+    cfg = v1_config(f0)
+    base = width * ea
+    b0, _ = _pass_body(f0, base_a=0, base_c=0, emit_tail_sync=False)
+    b1, _ = _pass_body(f1, base_a=base, base_c=base, emit_tail_sync=True)
+    if len(b0) != 20 or len(b1) != 26:
+        raise P2ProbeError("pack v2 pass lengths drifted: %d/%d (want 20/26)"
+                           % (len(b0), len(b1)))
+    body = b0 + b1
+    st = stock_words()
+    pre = _presave_words(cfg["params"])
+    words = pre + st[:PREFIX_LEN] + body + st[SUFFIX_START:]
+    if len(pre) != 9 or len(words) != 154:
+        raise P2ProbeError("pack v2 logical layout drift: pre=%d total=%d"
+                           % (len(pre), len(words)))
+    body_start = len(pre) + PREFIX_LEN
+    suf_idx = body_start + len(body)
+    if suf_idx != 110 or words[suf_idx:suf_idx + 44] != st[SUFFIX_START:]:
+        raise P2ProbeError("pack v2 suffix must start at word 110")
+    # 结构不变量（本地证明，不依赖 guard）
+    store_w = A.word(0xA20, 0x00, 0x04100000, reg=1, b5l=0)
+    if body[19] != store_w:
+        raise P2ProbeError("pack v2 pass0 must end with a20 (body[19])")
+    if body[43] != store_w:
+        raise P2ProbeError("pack v2 pass1 must end with a20 (body[43])")
+    if body[44] != A.sync(0x01, 0, 0, 7) or body[45] != A.sync(0x02, 0, 0, 3):
+        raise P2ProbeError("pack v2 must end with sync7;sync3 (body[44:46])")
+    if words[suf_idx] != st[SUFFIX_START]:
+        raise P2ProbeError("pack v2 suffix must immediately follow sync7+sync3")
+    if A.sync(0x01, 0, 0, 7) in body[:44] or A.sync(0x02, 0, 0, 3) in body[:44]:
+        raise P2ProbeError("pack v2 found mid-body sync7/sync3")
+    if body.count(A.sync(0x01, 0, 0, 7)) != 1 or body.count(A.sync(0x02, 0, 0, 3)) != 1:
+        raise P2ProbeError("pack v2 body sync7/sync3 count != 1")
+    elfb, meta = _compile_kernel("ProbePackRowF32V2", words, KERNEL_ARG,
+                                 out_dir=out_dir, write=write)
+    p1, p2, p3 = _tma_geom(PACK_BOX, Rblk, PACK_BOX, box_w=PACK_BOX)
+    bufs = ("t", "t", "t") if in_place else ("a", "b", "c")
+    args = [
+        _tma_arg(bufs[0], 3, 0, p1, p2, p3),
+        _tma_arg(bufs[1], 3, 1, p1, p2, p3),
+        _tma_arg(bufs[2], 3, 2, p1, p2, p3),
+        "arg=u32:%d" % (int(p6_bits) & 0xFFFFFFFF),
+        "arg=u32:%d" % (int(p7_bits) & 0xFFFFFFFF),
+        "arg=u32:0",
+    ]
+    meta.update({
+        "probe": "P-L1-pack-v2", "kernel": "ProbePackRowF32V2", "variant": "v2",
+        "template": "multi_tma_pass_v2",
+        "W": width, "R": rows, "stride": PACK_BOX,
+        "tile_w": PACK_BOX, "rows_per_block": 2, "dispatch": Rblk,
+        "n_pass": 2, "in_place": bool(in_place),
+        "buffers": list(bufs), "buf_bytes": rows * width * 4,
+        "p6_bits": int(p6_bits) & 0xFFFFFFFF, "p7_bits": int(p7_bits) & 0xFFFFFFFF,
+        "body_words": len(body), "total_words": len(words),
+        "args": args, "tma": {"p1": p1, "p2": p2, "p3": p3},
+        "exprs": ["a*p6+p7", "a*p7+p6"], "pass_base_bytes": [0, base],
+        "pass_words": {"pass0": 20, "pass1": 26},
+        "pass_sync_tail": {"pass0": False, "pass1": True},
+        "word_layout": {
+            "presave": [0, 9], "prefix": [9, 64],
+            "pass0": [64, 84], "pass1": [84, 110],
+            "suffix": [110, 154], "nop_pad": [154, 160],
+        },
+        "key_word_idx": {
+            "pass0_a00": 72, "pass0_a20": 83,
+            "pass1_a00": 96, "pass1_a20": 107,
+            "sync7": 108, "sync3": 109, "suffix_d4c06": 110,
+            "suffix_c00": [116, 117],
+        },
+        "c_layout": {
+            "box_elems": PACK_BOX, "box_bytes": PACK_BOX * 4,
+            "blocks": Rblk, "store_bytes": Rblk * PACK_BOX * 4,
+            "pass0_c_bytes": [0, PACK_BOX * 4],
+            "pass1_c_bytes": [base, base + PACK_BOX * 4],
+            "pass1_visible_c_bytes": [base, PACK_BOX * 4],
+        },
+        "note": "v2: non-final pass ends at a20 (no sync7/sync3); final pass "
+                "a20;sync7;sync3 immediately before stock suffix d4c/06; "
+                "geometry/args/expected identical to v1",
+    })
+    # 统一 words 字段（_compile_kernel 仅记录 words）
+    meta["words"] = len(words)
     return meta
 
 
@@ -539,6 +727,22 @@ def self_test(write=False, out_dir=None):
     assert np.array_equal(y[0::2], np.float32(x[0::2] * p6 + p7))
     assert np.array_equal(y[1::2], np.float32(x[1::2] * p7 + p6))
     results.append(mp)
+
+    # P-L1-pack v2：非末段无 sync7/sync3，仅末段 a20;sync7;sync3 + suffix d4c/06
+    mp2 = build_pl1_desc_pack_v2_f32(rows=4, width=256, out_dir=out_dir, write=write)
+    assert mp2["probe"] == "P-L1-pack-v2" and mp2["kernel"] == "ProbePackRowF32V2"
+    assert mp2["body_words"] == 46 and mp2["total_words"] == 154
+    assert mp2["word_layout"] == {
+        "presave": [0, 9], "prefix": [9, 64], "pass0": [64, 84],
+        "pass1": [84, 110], "suffix": [110, 154], "nop_pad": [154, 160]}
+    assert int(mp2["tma"]["p3"].split(",")[0]) <= 512
+    assert mp2["c_layout"]["box_bytes"] == 2048
+    assert mp2["c_layout"]["store_bytes"] == 4096
+    out_sim, det = simulate_pl1_pack_windows(x, p6, p7)
+    assert np.array_equal(out_sim, y), "window sim != ref"
+    assert det["box_bytes"] == 2048 and det["blocks"] == 2
+    assert det["pass1_store_visible"] == [1024, 2048]
+    results.append(mp2)
 
     # 阶段 0 展开参考保留可构造（不写盘、不发射）
     mr = build_pm1_alu_repeat_ref(n_rep=3, width=512, rows=2, write=False)

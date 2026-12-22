@@ -89,11 +89,34 @@ def pad_raw(raw, size):
 # ---------------------------------------------------------------------------
 # 节点参数/参考
 # ---------------------------------------------------------------------------
+MAX_ELEM_R = 65535          # TMA p1[1]/p2[1] 为 u16；R 超限会被静默截断
+
+
+def _check_r(R):
+    R = int(R)
+    if R < 1 or R > MAX_ELEM_R:
+        raise ValueError(
+            "elem: R=%d out of range 1..%d (TMA u16 row field; max len=%d)"
+            % (R, MAX_ELEM_R, TILE * MAX_ELEM_R))
+    return R
+
+
+def _elem_layout(L):
+    """len -> (R, N); len<0 或 R>65535 显式报错（不截断）。"""
+    L = int(L)
+    if L < 0:
+        raise ValueError("elem: len=%d < 0" % L)
+    R = _check_r(max(1, (L + TILE - 1) // TILE))
+    return R, R * TILE
+
+
 def elem_tma_extra(R):
+    R = _check_r(R)
     return "512,1,1:512,%d,1,1:512,1,1,1" % R
 
 
 def elem_extra(R):
+    R = _check_r(R)
     return "block=512 dispatch=%d traversal=0 shared=0x20000" % R
 
 
@@ -215,9 +238,7 @@ def compile_graph(ir):
             out = nd.get("out")
             if not out:
                 raise SystemExit("node %d elem_affine_f32: missing out" % idx)
-            L = int(nd.get("len", TILE))
-            R = max(1, (L + TILE - 1) // TILE)
-            N = R * TILE
+            R, N = _elem_layout(nd.get("len", TILE))
             need = N * 4
             if not bufs.has(a_name):
                 raise SystemExit("node %d elem_affine_f32: a buffer %r not defined" % (idx, a_name))

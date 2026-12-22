@@ -1,0 +1,1174 @@
+{
+ "schema": "xmnpu.m1.e2e.v1",
+ "tool": "xmnpu_e2e_model",
+ "version": "1.0",
+ "id": "mnist",
+ "mode": "local",
+ "precision": "f16",
+ "strict_ulp": false,
+ "tolerance": {
+  "schema": "xmnpu.m1.tolerance.v1",
+  "precision": "f16",
+  "model": "mnist",
+  "basis": "atol_rtol",
+  "gate": "atol_rtol",
+  "atol": 0.02,
+  "rtol": 0.02,
+  "close_rule": "|a-b| <= atol + rtol*|ref|",
+  "strict_ulp": false,
+  "ulp_target": 2,
+  "ulp_domain_min_abs": 0.001,
+  "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+  "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+  "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+  "declared": true,
+  "ruling": null,
+  "kc_ir_f16_reference": null,
+  "provisional": false,
+  "quantized": false,
+  "output_overrides": {},
+  "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21 + per-model declaration"
+ },
+ "suite": "M1",
+ "category": "classification",
+ "model_spec": {
+  "id": "mnist",
+  "suite": "M1",
+  "category": "classification",
+  "inputs": [
+   {
+    "name": "Input3",
+    "shape": [
+     1,
+     1,
+     28,
+     28
+    ],
+    "dtype": "float32",
+    "layout": "NCHW"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "Plus214_Output_0",
+    "shape": [
+     1,
+     10
+    ],
+    "dtype": "float32",
+    "layout": "NC"
+   }
+  ],
+  "precision_route": "f16"
+ },
+ "generated_at": "2026-12-21T17:16:25Z",
+ "model": {
+  "path": "models/prepared/mnist.onnx",
+  "sha256": "d50d717f86c12bcc125c54890e346879ac8b3d40247bc2d60f284834a87ce43e"
+ },
+ "golden": {
+  "path": "models/golden/mnist.npz",
+  "sha256": "597f3f91e31bfbedf7fd4feff213cb2fa9f83003d46e7b6738b4a6a01a5075a0",
+  "model_sha256": "d50d717f86c12bcc125c54890e346879ac8b3d40247bc2d60f284834a87ce43e",
+  "meta": {
+   "id": "mnist",
+   "seed": 0,
+   "created_at": "2026-12-21T04:09:34Z",
+   "ort_version": "1.32.0",
+   "provider": "CPUExecutionProvider",
+   "prepared_sha256": "d50d717f86c12bcc125c54890e346879ac8b3d40247bc2d60f284834a87ce43e",
+   "input_spec": [
+    {
+     "name": "Input3",
+     "shape": [
+      1,
+      1,
+      28,
+      28
+     ],
+     "dtype": "float32",
+     "rule": "uniform[-1,1]",
+     "seed": 0
+    }
+   ]
+  },
+  "input_names": [
+   "Input3"
+  ],
+  "output_names": [
+   "Plus214_Output_0"
+  ],
+  "sha_match": true,
+  "warnings": [],
+  "spec_id": "mnist",
+  "spec_checked": true
+ },
+ "work_dir": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624",
+ "checks": {
+  "golden": {
+   "ran": true,
+   "ok": true,
+   "path": "models/golden/mnist.npz",
+   "sha256": "597f3f91e31bfbedf7fd4feff213cb2fa9f83003d46e7b6738b4a6a01a5075a0",
+   "model_sha256": "d50d717f86c12bcc125c54890e346879ac8b3d40247bc2d60f284834a87ce43e",
+   "meta": {
+    "id": "mnist",
+    "seed": 0,
+    "created_at": "2026-12-21T04:09:34Z",
+    "ort_version": "1.32.0",
+    "provider": "CPUExecutionProvider",
+    "prepared_sha256": "d50d717f86c12bcc125c54890e346879ac8b3d40247bc2d60f284834a87ce43e",
+    "input_spec": [
+     {
+      "name": "Input3",
+      "shape": [
+       1,
+       1,
+       28,
+       28
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+     }
+    ]
+   },
+   "input_names": [
+    "Input3"
+   ],
+   "output_names": [
+    "Plus214_Output_0"
+   ],
+   "sha_match": true,
+   "warnings": [],
+   "spec_id": "mnist",
+   "spec_checked": true
+  },
+  "compile": {
+   "ran": true,
+   "ok": true,
+   "status": "ok",
+   "precision": "f16",
+   "elapsed_ms": 14.55,
+   "compile_elapsed_s": 0.0145,
+   "graph": {
+    "nodes": 11,
+    "values": 21,
+    "constants": 9,
+    "ops": {
+     "Add": 3,
+     "Conv": 2,
+     "MatMul": 1,
+     "MaxPool": 2,
+     "Relu": 2,
+     "Reshape": 1
+    },
+    "inputs": [
+     {
+      "name": "Input3",
+      "dtype": "f32",
+      "shape": [
+       1,
+       1,
+       28,
+       28
+      ]
+     }
+    ],
+    "outputs": [
+     {
+      "name": "Plus214_Output_0",
+      "dtype": "f32",
+      "shape": [
+       1,
+       10
+      ]
+     }
+    ],
+    "fold": {
+     "enabled": true,
+     "max_elems": 1048576,
+     "constant_nodes": 0,
+     "folded_nodes": 1,
+     "folded_ops": {
+      "Reshape": 1
+     },
+     "skipped_disabled": 0,
+     "skipped_size": 0,
+     "skipped_unsafe": 0
+    }
+   },
+   "diagnostics": {
+    "count": 0,
+    "by_op": {},
+    "items": [],
+    "truncated": false
+   },
+   "lowering": {
+    "supported": true,
+    "engine": "p1",
+    "ir_ops": [
+     "Add",
+     "Conv",
+     "MatMul",
+     "MaxPool",
+     "Relu",
+     "Reshape"
+    ],
+    "legacy_ops": [
+     "conv",
+     "copy2d",
+     "maxpool_f16",
+     "tile_add_f16",
+     "tile_max_f16"
+    ],
+    "plan_bytes": 26354,
+    "num_bufs": 63,
+    "stats": {
+     "ir_nodes": 11,
+     "emitted_nodes": 14,
+     "skipped_nodes": 0,
+     "folded_bn": 0,
+     "conv_stock": 3,
+     "conv_row_split": 0,
+     "conv_convgen": 0,
+     "conv_width_pad": 2,
+     "gemm_fused_conv": 1,
+     "pool_node": 2,
+     "pool_fallback": 0,
+     "layout_ops": 0,
+     "tile_ops": 5,
+     "copy2d_nodes": 4,
+     "gather_nodes": 0,
+     "const_buffers": 5,
+     "softmax_ops": 0,
+     "exp_ops": 0,
+     "reduce_ops": 0,
+     "split_ops": 0,
+     "slice_ops": 0,
+     "resize_ops": 0,
+     "pad_ops": 0,
+     "nhwc_inputs": 0,
+     "channel_shuffle": 0,
+     "instance_norm_ops": 0,
+     "lrn_ops": 0,
+     "hex_bytes": 31392,
+     "output_rank_2": 1,
+     "legacy_nodes": 14,
+     "legacy_inputs": 6,
+     "note": "f16 compute; NHWC padded physical layout; f16 accumulation (op-dependent)"
+    },
+    "notes": [
+     "Conv 'Convolution28': width-padded W=28->32 (OW=28->32) and sliced to logical OW to avoid stock convSplitHW geometry bug",
+     "MaxPool 'Pooling66' lowered via xmnpu_kernels_pool maxpool_f16",
+     "Conv 'Convolution110': width-padded W=14->16 (OW=14->16) and sliced to logical OW to avoid stock convSplitHW geometry bug",
+     "MaxPool 'Pooling160' lowered via xmnpu_kernels_pool maxpool_f16",
+     "MatMul 'Times212' fused as full-window conv 4x4 on 'Pooling160_Output_0' (K=256, N=10)"
+    ]
+   },
+   "ir_path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/ir_v2.json",
+   "plan": {
+    "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/plan.xkg",
+    "bytes": 26354,
+    "sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4"
+   },
+   "artifact_source": "result_attrs",
+   "has_compiled": true,
+   "has_legacy_ir": true,
+   "io_layout_present": true
+  },
+  "io_contract": {
+   "ok": true,
+   "source": "io_layout",
+   "version": null,
+   "internal_layout": "NHWC",
+   "internal_dtype": "float16",
+   "channel_align": 16,
+   "inputs": [
+    {
+     "name": "Input3",
+     "buffer": "in_Input3",
+     "logical_layout": "NCHW",
+     "physical_layout": "NHWC",
+     "logical_shape": [
+      1,
+      1,
+      28,
+      28
+     ],
+     "physical_shape": [
+      1,
+      28,
+      28,
+      16
+     ],
+     "dtype": "float16",
+     "itemsize": 2,
+     "channel_pad": 16,
+     "pad_extra": 15,
+     "channel_align": 16,
+     "payload_bytes": 25088,
+     "host_convert": "NCHW_f32->f16->NHWC (zero_pad_to_C=16)"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "Plus214_Output_0",
+     "buffer": "v_Plus214_Output_0",
+     "logical_layout": "NC",
+     "physical_layout": "NC",
+     "logical_shape": [
+      1,
+      10
+     ],
+     "physical_shape": [
+      1,
+      16
+     ],
+     "dtype": "float16",
+     "itemsize": 2,
+     "channel_pad": 16,
+     "pad_extra": 6,
+     "channel_align": 16,
+     "payload_bytes": 32,
+     "host_convert": "NC_float16(Cp=16,take_C=10)->logical"
+    }
+   ],
+   "warnings": []
+  },
+  "local": {
+   "ran": true,
+   "ok": true,
+   "interpret_ms": 3.18,
+   "precision": "f16",
+   "tolerance": {
+    "schema": "xmnpu.m1.tolerance.v1",
+    "precision": "f16",
+    "model": "mnist",
+    "basis": "atol_rtol",
+    "gate": "atol_rtol",
+    "atol": 0.02,
+    "rtol": 0.02,
+    "close_rule": "|a-b| <= atol + rtol*|ref|",
+    "strict_ulp": false,
+    "ulp_target": 2,
+    "ulp_domain_min_abs": 0.001,
+    "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+    "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+    "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+    "declared": true,
+    "ruling": null,
+    "kc_ir_f16_reference": null,
+    "provisional": false,
+    "quantized": false,
+    "output_overrides": {},
+    "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21 + per-model declaration"
+   },
+   "inputs": [
+    {
+     "name": "Input3",
+     "buffer": "in_Input3",
+     "payload_bytes": 25088,
+     "buffer_size": 29184,
+     "sha256": "3824ac4071f342c62293b8d81d243c4d10cfe70aec5279915a79cd7628f5f148",
+     "physical_shape": [
+      1,
+      28,
+      28,
+      16
+     ],
+     "logical_shape": [
+      1,
+      1,
+      28,
+      28
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "name": "Plus214_Output_0",
+     "buffer": "v_Plus214_Output_0",
+     "logical_shape": [
+      1,
+      10
+     ],
+     "physical_shape": [
+      1,
+      16
+     ],
+     "dtype": "float16",
+     "payload_bytes": 32,
+     "buffer_bytes": 4096,
+     "sha256": "b1a70f3d2f592dfc7eedcf915f15f470562a92cc7bf2be551550cf5943e2802a",
+     "min": -2.65625,
+     "max": 2.744140625,
+     "nan_count": 0,
+     "inf_count": 0,
+     "posinf_count": 0,
+     "neginf_count": 0,
+     "finite_count": 10
+    }
+   ],
+   "compare": {
+    "pass": true,
+    "pass_atol_rtol": true,
+    "pass_ulp_target": false,
+    "pass_ulp_all": false,
+    "precision": "f16",
+    "tolerance": {
+     "schema": "xmnpu.m1.tolerance.v1",
+     "model": "mnist",
+     "basis": "atol_rtol",
+     "gate": "atol_rtol",
+     "atol": 0.02,
+     "rtol": 0.02,
+     "strict_ulp": false,
+     "ulp_target": 2,
+     "ulp_domain_min_abs": 0.001,
+     "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+     "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+     "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+     "declared": true,
+     "ruling": null,
+     "kc_ir_f16_reference": null,
+     "provisional": false,
+     "quantized": false,
+     "output_overrides": {},
+     "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21 + per-model declaration"
+    },
+    "outputs": [
+     {
+      "name": "Plus214_Output_0",
+      "precision": "f16",
+      "atol": 0.02,
+      "rtol": 0.02,
+      "max_ulp_allowed": 2,
+      "ref_dtype": "float32",
+      "test_dtype": "float16",
+      "ref_shape": [
+       1,
+       10
+      ],
+      "test_shape": [
+       1,
+       10
+      ],
+      "shape_ok": true,
+      "dtype_ok": false,
+      "n_elements": 10,
+      "pass": true,
+      "bitwise_exact": false,
+      "bitwise_mismatch_count": -1,
+      "max_abs": 0.005829215049743652,
+      "mean_abs": 0.001760280132293701,
+      "max_rel": 0.005033219400981511,
+      "mismatch_count": 0,
+      "close_count": 10,
+      "close_frac": 1.0,
+      "nan_ref": 0,
+      "nan_test": 0,
+      "nonfinite_mismatch": 0,
+      "pass_atol_rtol": true,
+      "ulp": {
+       "ref_dtype": "float32",
+       "test_dtype": "float16",
+       "ulp_basis": "ieee_ordered_uint",
+       "cast_ref_to": "float16",
+       "nan_ref": 0,
+       "nan_test": 0,
+       "nan_mismatch": 0
+      },
+      "max_ulp": 10.0,
+      "mean_ulp": 3.3,
+      "ulp_le_1_frac": 0.5,
+      "ulp_le_2_frac": 0.5,
+      "ulp_histogram": {
+       "0": 2,
+       "1": 3,
+       "2": 0,
+       ">2": 5
+      },
+      "pass_ulp": false,
+      "policy_precision": "f16",
+      "policy_gate": "atol_rtol",
+      "policy_atol": 0.02,
+      "policy_rtol": 0.02,
+      "gate": "atol_rtol",
+      "inf_ref": 0,
+      "inf_test": 0,
+      "posinf_ref": 0,
+      "posinf_test": 0,
+      "neginf_ref": 0,
+      "neginf_test": 0,
+      "finite_ref": 10,
+      "finite_test": 10,
+      "finite_count": 10,
+      "nonfinite_count": 0,
+      "total_count": 10,
+      "nan_mismatch": 0,
+      "inf_mismatch": 0,
+      "nonfinite": {
+       "ref": {
+        "nan": 0,
+        "inf": 0,
+        "posinf": 0,
+        "neginf": 0,
+        "finite": 10
+       },
+       "test": {
+        "nan": 0,
+        "inf": 0,
+        "posinf": 0,
+        "neginf": 0,
+        "finite": 10
+       },
+       "pairs": {
+        "finite": 10,
+        "nonfinite": 0,
+        "nan_mismatch": 0,
+        "nonfinite_mismatch": 0
+       }
+      },
+      "max_ulp_all": 10.0,
+      "ulp_target": 2,
+      "ulp_domain_min_abs": 0.001,
+      "fail_count": 0,
+      "ulp_gate_applies": true,
+      "ulp_nonzero": {
+       "abs_ref_min": 0.001,
+       "count": 10,
+       "max_ulp": 10.0,
+       "mean_ulp": 3.3,
+       "gt_target_count": 5,
+       "le_target_count": 5,
+       "gt_target_frac": 0.5,
+       "target": 2,
+       "pass": false
+      },
+      "ulp_near_zero": {
+       "abs_ref_lt": 0.001,
+       "count": 0,
+       "max_ulp": 0.0,
+       "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+      },
+      "max_ulp_nonzero": 10.0,
+      "pass_ulp_all": false,
+      "pass_ulp_nonzero": false,
+      "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)"
+     }
+    ],
+    "missing_outputs": [],
+    "extra_outputs": [],
+    "fail_count": 0,
+    "max_abs": 0.005829215049743652,
+    "max_rel": 0.005033219400981511,
+    "max_ulp": 10.0,
+    "max_ulp_all": 10.0,
+    "max_ulp_nonzero": 10.0,
+    "nan_ref": 0,
+    "nan_test": 0,
+    "inf_ref": 0,
+    "inf_test": 0,
+    "finite_ref": 10,
+    "finite_test": 10,
+    "finite_count": 10,
+    "nonfinite_count": 0,
+    "nan_mismatch": 0,
+    "inf_mismatch": 0,
+    "nonfinite_mismatch": 0,
+    "nonfinite": {
+     "ref": {
+      "nan": 0,
+      "inf": 0
+     },
+     "test": {
+      "nan": 0,
+      "inf": 0
+     },
+     "pairs": {
+      "finite": 10,
+      "nonfinite": 0,
+      "nan_mismatch": 0,
+      "nonfinite_mismatch": 0
+     }
+    }
+   },
+   "max_abs": 0.005829215049743652,
+   "max_ulp": 10.0,
+   "max_ulp_all": 10.0,
+   "max_ulp_nonzero": 10.0,
+   "fail_count": 0,
+   "nan_ref": 0,
+   "nan_test": 0,
+   "inf_ref": 0,
+   "inf_test": 0,
+   "finite_count": 10,
+   "nonfinite_count": 0,
+   "nan_mismatch": 0,
+   "inf_mismatch": 0,
+   "nonfinite_mismatch": 0,
+   "nonfinite": {
+    "ref": {
+     "nan": 0,
+     "inf": 0
+    },
+    "test": {
+     "nan": 0,
+     "inf": 0
+    },
+    "pairs": {
+     "finite": 10,
+     "nonfinite": 0,
+     "nan_mismatch": 0,
+     "nonfinite_mismatch": 0
+    }
+   },
+   "binding": {
+    "source": "result_attrs",
+    "inputs": {
+     "Input3": "in_Input3"
+    },
+    "outputs": {
+     "Plus214_Output_0": "v_Plus214_Output_0"
+    }
+   }
+  },
+  "elfs": {
+   "ran": true,
+   "ok": true,
+   "elf_dir": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs",
+   "elf_dir_abs": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs",
+   "referenced": [
+    "demo_add_f16_copy.elf",
+    "convSplitHW.elf",
+    "demo_add_f16_add.elf",
+    "demo_add_f16_max.elf",
+    "elf30_gatherFloat.elf"
+   ],
+   "resolved": [
+    {
+     "token": "demo_add_f16_copy.elf",
+     "file": "demo_add_f16_copy.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/demo_add_f16_copy.elf",
+     "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_copy.elf",
+     "bytes": 2600,
+     "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98"
+    },
+    {
+     "token": "convSplitHW.elf",
+     "file": "convSplitHW.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/convSplitHW.elf",
+     "source": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
+     "bytes": 5168,
+     "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8"
+    },
+    {
+     "token": "demo_add_f16_add.elf",
+     "file": "demo_add_f16_add.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/demo_add_f16_add.elf",
+     "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_add.elf",
+     "bytes": 2600,
+     "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db"
+    },
+    {
+     "token": "demo_add_f16_max.elf",
+     "file": "demo_add_f16_max.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/demo_add_f16_max.elf",
+     "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_max.elf",
+     "bytes": 2600,
+     "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac"
+    },
+    {
+     "token": "elf30_gatherFloat.elf",
+     "file": "elf30_gatherFloat.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/elf30_gatherFloat.elf",
+     "source": "artifacts/mac-analysis/kernels/elf30_gatherFloat.elf",
+     "bytes": 23832,
+     "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c"
+    }
+   ],
+   "dynamic": [],
+   "missing": [],
+   "errors": []
+  },
+  "guard": {
+   "ran": true,
+   "tool": "xmnpu_preflight",
+   "ok": true,
+   "strict": true,
+   "allow_waiver": true,
+   "fail_on_warn": false,
+   "counts": {
+    "targets": 6,
+    "plans": 1,
+    "elfs": 5,
+    "missing": 0,
+    "missing_unwaived": 0,
+    "errors": 0,
+    "warnings": 0,
+    "waived": 432
+   },
+   "error_codes": {},
+   "warning_codes": {},
+   "errors": [],
+   "warnings": [],
+   "missing": [],
+   "missing_count": 0,
+   "errors_total": 0,
+   "warnings_total": 0,
+   "elapsed_s": 0.0134,
+   "full_report_path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/preflight.json"
+  },
+  "staging": {
+   "ran": true,
+   "ok": true,
+   "device_dir": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/device",
+   "device_dir_abs": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/device",
+   "plan": {
+    "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/device/plan.xkg",
+    "bytes": 26354,
+    "sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4"
+   },
+   "plan_node_count": 49,
+   "split_nodes": 0,
+   "inputs": [
+    {
+     "name": "Input3",
+     "buffer": "in_Input3",
+     "file": "inputs/in_0.bin",
+     "hex_file": "hex/in_0.hex",
+     "payload_bytes": 25088,
+     "buffer_size": 29184,
+     "padded_bytes": 29184,
+     "sha256": "ff78bb21d079b6b1aa14f0e1f13ab0ef9ae473fb6320da6763f860437bbd7dff",
+     "payload_sha256": "3824ac4071f342c62293b8d81d243c4d10cfe70aec5279915a79cd7628f5f148",
+     "logical_shape": [
+      1,
+      1,
+      28,
+      28
+     ],
+     "physical_shape": [
+      1,
+      28,
+      28,
+      16
+     ]
+    }
+   ],
+   "consts": [
+    {
+     "name": "bc_Plus112_Output_0_44adf8ae",
+     "buffer": "bc_Plus112_Output_0_44adf8ae",
+     "file": "consts/bc_Plus112_Output_0_44adf8ae.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 6272,
+     "buffer_size": 10368,
+     "padded_bytes": 10368,
+     "sha256": "cef410519cf166c1593322caddaae77acd8b7fc476c5b7cdbc4306c542b69bb7",
+     "payload_sha256": "215e995ce8ebee7d0e09c62f04dfc5d6d77f6395fa2b981f62d8d6051e104142"
+    },
+    {
+     "name": "bc_Plus214_Output_0_bea9fb1f",
+     "buffer": "bc_Plus214_Output_0_bea9fb1f",
+     "file": "consts/bc_Plus214_Output_0_bea9fb1f.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 32,
+     "buffer_size": 4128,
+     "padded_bytes": 4128,
+     "sha256": "3f7869f98cd8bd642035d21416769dd6404f858db2a2eee45b6f4a8b9e471266",
+     "payload_sha256": "f54574c232b12c3cf95bfcbcc30c73cc812b4b12b1db499f6e8f314f211195bf"
+    },
+    {
+     "name": "bc_Plus30_Output_0_2bb1f1b6",
+     "buffer": "bc_Plus30_Output_0_2bb1f1b6",
+     "file": "consts/bc_Plus30_Output_0_2bb1f1b6.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 25088,
+     "buffer_size": 29184,
+     "padded_bytes": 29184,
+     "sha256": "81f18d193369d5ab14ca9158bae2643effcf0f68802be9099a3d1c9dfb9b9805",
+     "payload_sha256": "bfb2198799651f9c5e0eb1ef60afe4de86075cd1b6f50e7bb55749fbf79b69d9"
+    },
+    {
+     "name": "s_convphys_Convolution110_Output_0__w",
+     "buffer": "s_convphys_Convolution110_Output_0__w",
+     "file": "consts/s_convphys_Convolution110_Output_0__w.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 12800,
+     "buffer_size": 16896,
+     "padded_bytes": 16896,
+     "sha256": "fd8437cdc69815bd3e89791bd46a5b7e6f1b2215bb17cab140ee33e955d0f79d",
+     "payload_sha256": "4e5a684d7f86ec985f568a79f8a3ca5548260d180857774b728cfff5e3e03e28"
+    },
+    {
+     "name": "s_convphys_Convolution28_Output_0__w",
+     "buffer": "s_convphys_Convolution28_Output_0__w",
+     "file": "consts/s_convphys_Convolution28_Output_0__w.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 12800,
+     "buffer_size": 16896,
+     "padded_bytes": 16896,
+     "sha256": "6193c026913c04278c32870485a66af96abae0606d93acd960937aedcbcfb009",
+     "payload_sha256": "2c223f18fb03e872974f1b704b257c6d95a8028a47976feea4a1545428830213"
+    },
+    {
+     "name": "v_Pooling160_Output_0__pool11_idx0",
+     "buffer": "v_Pooling160_Output_0__pool11_idx0",
+     "file": "consts/v_Pooling160_Output_0__pool11_idx0.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 16,
+     "buffer_size": 4112,
+     "padded_bytes": 4112,
+     "sha256": "8ce6f6b8e79ae79c58a64923e90048c5ce8e6436590e0f7b445d83781a0a5d3b",
+     "payload_sha256": "162401785d0118bb81da2f6508e8a4982e631e53a52bdc6e0d1466afd5c1be89"
+    },
+    {
+     "name": "v_Pooling160_Output_0__pool11_idx1",
+     "buffer": "v_Pooling160_Output_0__pool11_idx1",
+     "file": "consts/v_Pooling160_Output_0__pool11_idx1.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 16,
+     "buffer_size": 4112,
+     "padded_bytes": 4112,
+     "sha256": "74b923f4fa84e03d964b3b3d75d3bc2d8d8c76be6865746df226c7a1418945c3",
+     "payload_sha256": "dafac86dfe2c0fa3c70e7c7785ae2d45fe9750ff47f902123b62fd9d25625f73"
+    },
+    {
+     "name": "v_Pooling160_Output_0__pool11_idx2",
+     "buffer": "v_Pooling160_Output_0__pool11_idx2",
+     "file": "consts/v_Pooling160_Output_0__pool11_idx2.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 16,
+     "buffer_size": 4112,
+     "padded_bytes": 4112,
+     "sha256": "de1a6a7553f829270cfdae7506ab4cecefa9c3a2ea492ccf9a2048e882b9dc11",
+     "payload_sha256": "be7e1765407e8dbe96c8e53d2f0731d1ba5ea024ee589dbb84777db80029bf36"
+    },
+    {
+     "name": "v_Pooling66_Output_0__pool5_idx0",
+     "buffer": "v_Pooling66_Output_0__pool5_idx0",
+     "file": "consts/v_Pooling66_Output_0__pool5_idx0.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 56,
+     "buffer_size": 4152,
+     "padded_bytes": 4152,
+     "sha256": "037a7292752b0115671f3b2ea9f709a6dd048fa4fdbaa24952cb7de999484fc7",
+     "payload_sha256": "ba1755d9758376054df3929262357aff492546907311f15fc432dd342670e85b"
+    },
+    {
+     "name": "v_Pooling66_Output_0__pool5_idx1",
+     "buffer": "v_Pooling66_Output_0__pool5_idx1",
+     "file": "consts/v_Pooling66_Output_0__pool5_idx1.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 56,
+     "buffer_size": 4152,
+     "padded_bytes": 4152,
+     "sha256": "5646259320d81ac08c37f6963a1d3bbd1d7ab726d7c03ef7b0e66de8b3d6bdeb",
+     "payload_sha256": "486f38ea5a9b9b43830bd1b9ed88adef685e623d6d8fc7502c722337eb026305"
+    },
+    {
+     "name": "v_Times212_Output_0__w",
+     "buffer": "v_Times212_Output_0__w",
+     "file": "consts/v_Times212_Output_0__w.bin",
+     "source": "compiled.hex",
+     "payload_bytes": 8192,
+     "buffer_size": 12288,
+     "padded_bytes": 12288,
+     "sha256": "9e7745d732adec4cc7f2dda8a115f794b820abfc3b00d6c8f0cd19fe27e26e80",
+     "payload_sha256": "87e162e97127468e0c3f5270cf8e8b0862e6cddf4990801d70b6741eea145a37"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "Plus214_Output_0",
+     "buffer": "v_Plus214_Output_0",
+     "file": "outputs/out_0.bin",
+     "payload_bytes": 32,
+     "buffer_size": 4096,
+     "logical_shape": [
+      1,
+      10
+     ],
+     "physical_shape": [
+      1,
+      16
+     ]
+    }
+   ],
+   "runner_args": [
+    "--in-file",
+    "in_Input3:inputs/in_0.bin",
+    "--in-file",
+    "bc_Plus112_Output_0_44adf8ae:consts/bc_Plus112_Output_0_44adf8ae.bin",
+    "--in-file",
+    "bc_Plus214_Output_0_bea9fb1f:consts/bc_Plus214_Output_0_bea9fb1f.bin",
+    "--in-file",
+    "bc_Plus30_Output_0_2bb1f1b6:consts/bc_Plus30_Output_0_2bb1f1b6.bin",
+    "--in-file",
+    "s_convphys_Convolution110_Output_0__w:consts/s_convphys_Convolution110_Output_0__w.bin",
+    "--in-file",
+    "s_convphys_Convolution28_Output_0__w:consts/s_convphys_Convolution28_Output_0__w.bin",
+    "--in-file",
+    "v_Pooling160_Output_0__pool11_idx0:consts/v_Pooling160_Output_0__pool11_idx0.bin",
+    "--in-file",
+    "v_Pooling160_Output_0__pool11_idx1:consts/v_Pooling160_Output_0__pool11_idx1.bin",
+    "--in-file",
+    "v_Pooling160_Output_0__pool11_idx2:consts/v_Pooling160_Output_0__pool11_idx2.bin",
+    "--in-file",
+    "v_Pooling66_Output_0__pool5_idx0:consts/v_Pooling66_Output_0__pool5_idx0.bin",
+    "--in-file",
+    "v_Pooling66_Output_0__pool5_idx1:consts/v_Pooling66_Output_0__pool5_idx1.bin",
+    "--in-file",
+    "v_Times212_Output_0__w:consts/v_Times212_Output_0__w.bin",
+    "--out-file",
+    "v_Plus214_Output_0:outputs/out_0.bin"
+   ],
+   "in_list": null,
+   "in_file_count": 12,
+   "in_arg_bytes": 1025,
+   "unbound_in_buffers": [],
+   "elf_dir": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs",
+   "elfs": [
+    {
+     "token": "demo_add_f16_copy.elf",
+     "file": "demo_add_f16_copy.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/demo_add_f16_copy.elf",
+     "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
+     "bytes": 2600
+    },
+    {
+     "token": "convSplitHW.elf",
+     "file": "convSplitHW.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/convSplitHW.elf",
+     "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+     "bytes": 5168
+    },
+    {
+     "token": "demo_add_f16_add.elf",
+     "file": "demo_add_f16_add.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/demo_add_f16_add.elf",
+     "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
+     "bytes": 2600
+    },
+    {
+     "token": "demo_add_f16_max.elf",
+     "file": "demo_add_f16_max.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/demo_add_f16_max.elf",
+     "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+     "bytes": 2600
+    },
+    {
+     "token": "elf30_gatherFloat.elf",
+     "file": "elf30_gatherFloat.elf",
+     "path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/elfs/elf30_gatherFloat.elf",
+     "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+     "bytes": 23832
+    }
+   ],
+   "missing_elfs": [],
+   "manifest_path": "/tmp/xmnpu_m1_queue_0116/mnist/pre_20261222_011624/device/manifest.json"
+  },
+  "device": {
+   "ran": false,
+   "reason": "local-only mode"
+  }
+ },
+ "blockers": [],
+ "status": "pass",
+ "ok": true,
+ "summary": {
+  "status": "pass",
+  "ok": true,
+  "mode": "local",
+  "precision": "f16",
+  "tolerance": {
+   "schema": "xmnpu.m1.tolerance.v1",
+   "model": "mnist",
+   "precision": "f16",
+   "basis": "atol_rtol",
+   "gate": "atol_rtol",
+   "atol": 0.02,
+   "rtol": 0.02,
+   "strict_ulp": false,
+   "ulp_target": 2,
+   "ulp_domain_min_abs": 0.001,
+   "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+   "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+   "declared": true,
+   "ruling": null,
+   "kc_ir_f16_reference": null,
+   "provisional": false,
+   "quantized": false,
+   "output_overrides": {}
+  },
+  "suite": "M1",
+  "category": "classification",
+  "blocker_codes": [],
+  "local_pass": true,
+  "guard_pass": true,
+  "device_pass": null,
+  "plan_sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4",
+  "compare": {
+   "pass": true,
+   "precision": "f16",
+   "pass_atol_rtol": true,
+   "pass_ulp_target": false,
+   "pass_ulp_all": false,
+   "max_abs": 0.005829215049743652,
+   "max_ulp": 10.0,
+   "max_ulp_all": 10.0,
+   "max_ulp_nonzero": 10.0,
+   "fail_count": 0,
+   "nan_ref": 0,
+   "nan_test": 0,
+   "inf_ref": 0,
+   "inf_test": 0,
+   "finite_count": 10,
+   "nonfinite_count": 0,
+   "nan_mismatch": 0,
+   "inf_mismatch": 0,
+   "nonfinite_mismatch": 0,
+   "nonfinite": {
+    "ref": {
+     "nan": 0,
+     "inf": 0
+    },
+    "test": {
+     "nan": 0,
+     "inf": 0
+    },
+    "pairs": {
+     "finite": 10,
+     "nonfinite": 0,
+     "nan_mismatch": 0,
+     "nonfinite_mismatch": 0
+    }
+   },
+   "tolerance": {
+    "schema": "xmnpu.m1.tolerance.v1",
+    "model": "mnist",
+    "basis": "atol_rtol",
+    "gate": "atol_rtol",
+    "atol": 0.02,
+    "rtol": 0.02,
+    "strict_ulp": false,
+    "ulp_target": 2,
+    "ulp_domain_min_abs": 0.001,
+    "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+    "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+    "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+    "declared": true,
+    "ruling": null,
+    "kc_ir_f16_reference": null,
+    "provisional": false,
+    "quantized": false,
+    "output_overrides": {},
+    "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21 + per-model declaration"
+   },
+   "missing_outputs": [],
+   "extra_outputs": [],
+   "outputs": [
+    {
+     "name": "Plus214_Output_0",
+     "pass": true,
+     "pass_atol_rtol": true,
+     "pass_ulp": false,
+     "pass_ulp_all": false,
+     "pass_ulp_nonzero": false,
+     "max_abs": 0.005829215049743652,
+     "mean_abs": 0.001760280132293701,
+     "max_rel": 0.005033219400981511,
+     "max_ulp": 10.0,
+     "max_ulp_all": 10.0,
+     "max_ulp_nonzero": 10.0,
+     "mean_ulp": 3.3,
+     "mismatch_count": 0,
+     "fail_count": 0,
+     "close_frac": 1.0,
+     "shape_ok": true,
+     "dtype_ok": false,
+     "bitwise_exact": false,
+     "ref_shape": [
+      1,
+      10
+     ],
+     "test_shape": [
+      1,
+      10
+     ],
+     "ref_dtype": "float32",
+     "test_dtype": "float16",
+     "atol": 0.02,
+     "rtol": 0.02,
+     "max_ulp_allowed": 2,
+     "ulp_target": 2,
+     "ulp_domain_min_abs": 0.001,
+     "ulp_nonzero": {
+      "abs_ref_min": 0.001,
+      "count": 10,
+      "max_ulp": 10.0,
+      "mean_ulp": 3.3,
+      "gt_target_count": 5,
+      "le_target_count": 5,
+      "gt_target_frac": 0.5,
+      "target": 2,
+      "pass": false
+     },
+     "ulp_near_zero": {
+      "abs_ref_lt": 0.001,
+      "count": 0,
+      "max_ulp": 0.0,
+      "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+     },
+     "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)",
+     "ulp_histogram": {
+      "0": 2,
+      "1": 3,
+      "2": 0,
+      ">2": 5
+     },
+     "nan_ref": 0,
+     "nan_test": 0,
+     "inf_ref": 0,
+     "inf_test": 0,
+     "finite_count": 10,
+     "nonfinite_count": 0,
+     "no_finite_pairs": null,
+     "nan_mismatch": 0,
+     "inf_mismatch": 0,
+     "nonfinite_mismatch": 0,
+     "nonfinite": {
+      "ref": {
+       "nan": 0,
+       "inf": 0,
+       "posinf": 0,
+       "neginf": 0,
+       "finite": 10
+      },
+      "test": {
+       "nan": 0,
+       "inf": 0,
+       "posinf": 0,
+       "neginf": 0,
+       "finite": 10
+      },
+      "pairs": {
+       "finite": 10,
+       "nonfinite": 0,
+       "nan_mismatch": 0,
+       "nonfinite_mismatch": 0
+      }
+     },
+     "ulp_raw_max_ulp": null
+    }
+   ]
+  },
+  "max_abs": 0.005829215049743652,
+  "max_ulp": 10.0,
+  "max_ulp_all": 10.0,
+  "max_ulp_nonzero": 10.0,
+  "fail_count": 0
+ }
+}

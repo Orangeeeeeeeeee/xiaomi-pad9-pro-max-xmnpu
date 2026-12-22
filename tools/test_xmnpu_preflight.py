@@ -25,6 +25,7 @@ if _HERE not in sys.path:
 import xmnpu_guard as G
 import xmnpu_preflight as P
 import xmnpu_conv_ops as CO
+import xmnpu_exactconv_ops as EO
 import xmnpu_kernels_elem as KE
 import xmnpu_tileir as T
 import xmnpu_tileir_provenance as TP
@@ -785,6 +786,97 @@ class TestTileirProvenance(PreflightTestBase):
         self.assertIn("ELF_TILEIR_PROVENANCE_MISMATCH", r3.codes("ERROR"))
 
 
+class TestExactConvInt8Provenance(PreflightTestBase):
+    """task-95: preflight accepts exactconv_int8.elf only via provenance."""
+
+    SPEC = EO.ExactConvSpec(
+        in_kind="u8", w_kind="s8", out_kind="f32", C=32, OC=16,
+        phases=1, phase_base=0, bias=False, post_scale=None,
+        w_scale=1.0, weight_mode="replicated")
+    KERNEL = "ExactConv_u8_ws8_p1_c32_o16_f32Kernel"
+    MODULE = "exactconv_int8_kernel.mida"
+
+    def _elf(self, *, module_name=None, mutate=False):
+        data = EO.build_elf_bytes([self.SPEC],
+                                  module_name=module_name or self.MODULE)
+        if mutate:
+            raw = G._parse_elf_raw(data, os.path.join(self.tmp, "x.elf"))
+            sec = next(s for s in raw.sections
+                       if s.name == ".k_text." + self.KERNEL)
+            bad = bytearray(data)
+            bad[sec.offset + 16] ^= 1
+            data = bytes(bad)
+        return self._write("exactconv_int8.elf", data)
+
+    def _plan(self):
+        return self._write(
+            "exactconv_int8.plan",
+            "buf A 1024 in\nbuf B 512 in\nbuf C 2048 out\n"
+            "node n0 exactconv_int8.elf %s "
+            "arg=tma:A:1:0:1024,1,1:1024,1,1,1:1024,1,1,1 "
+            "arg=tma:B:1:1:512,1,1:512,1,1,1:512,1,1,1 "
+            "arg=tma:C:3:2:512,1,1:512,1,1,1:512,1,1,1 "
+            "arg=u32:0 arg=u32:0 arg=u32:0 "
+            "block=512 dispatch=1 traversal=0 shared=0x20000\n" % self.KERNEL)
+
+    def test_plan_passes_with_waiver_and_template_policy(self):
+        self._elf()
+        plan = self._plan()
+        for template_policy in (False, True):
+            with self.subTest(template_policy=template_policy):
+                r = P.preflight([plan], allow_waiver=True, strict=True,
+                                elf_root=self.tmp,
+                                template_policy=template_policy)
+                self.assertTrue(r.ok, r.text())
+                self.assertEqual(r.errors, [])
+                self.assertEqual(r.codes("ERROR"), {})
+                self.assertGreater(r.counts()["waived"], 0)
+                self.assertEqual(len(r.elfs), 1)
+                self.assertTrue(r.elfs[0]["ok"], r.elfs[0])
+
+    def test_plan_without_waiver_rejected_on_stock_policy(self):
+        self._elf()
+        plan = self._plan()
+        r = P.preflight([plan], allow_waiver=False, strict=True,
+                        elf_root=self.tmp)
+        self.assertFalse(r.ok)
+        self.assertIn("ISA_SYNC_UNVERIFIED", r.codes("ERROR"))
+        self.assertIn("ISA_CTRL_UNVERIFIED", r.codes("ERROR"))
+        self.assertNotIn("ELF_EXACTCONV_PROVENANCE_MISMATCH",
+                         r.codes("ERROR"))
+        self.assertEqual(r.counts()["waived"], 0)
+
+    def test_tampered_and_wrong_module_elf_rejected_even_with_waiver(self):
+        plan = self._plan()
+        cases = {
+            "kernel-text-bitflip": self._elf(mutate=True),
+            "wrong-module-name": self._elf(
+                module_name="exactconv_int8.mida"),
+        }
+        for label, elf in cases.items():
+            with self.subTest(label=label):
+                self.assertEqual(os.path.basename(elf), "exactconv_int8.elf")
+                for direct in ([elf], [plan]):
+                    r = P.preflight(direct, allow_waiver=True, strict=True,
+                                    elf_root=self.tmp,
+                                    template_policy=True)
+                    self.assertFalse(r.ok, "%s: %s\n%s"
+                                     % (label, direct, r.text()))
+                    self.assertIn("ELF_EXACTCONV_PROVENANCE_MISMATCH",
+                                  r.codes("ERROR"), r.text())
+                    self.assertEqual(r.counts()["waived"], 0)
+
+    def test_direct_elf_target_passes_with_waiver(self):
+        elf = self._elf()
+        r = P.preflight([elf], allow_waiver=True, strict=True)
+        self.assertTrue(r.ok, r.text())
+        self.assertEqual(r.errors, [])
+        self.assertGreater(r.counts()["waived"], 0)
+        r2 = P.preflight([elf], allow_waiver=False, strict=True)
+        self.assertFalse(r2.ok)
+        self.assertEqual(r2.counts()["waived"], 0)
+
+
 class TestVecpointPlanContract(PreflightTestBase):
     """task-76: default e2e/preflight path accepts the enrolled fixed ELF."""
 
@@ -827,6 +919,416 @@ class TestVecpointPlanContract(PreflightTestBase):
         self.assertFalse(r.ok, r.text())
         self.assertIn("PLAN_VECPOINT_LAUNCH", r.codes("ERROR"))
         self.assertEqual(r.codes("ERROR").get("PLAN_VECPOINT_LAUNCH"), 1)
+
+
+class TestTmaLoopV2APolicy(PreflightTestBase):
+    """task-93 P-L2a v2a probe: exact-SHA tma_loop_v2a contract in preflight.
+
+    The ELF 3c46ba06… and corrected plan cbfbe116… are recorded device
+    failures (2026-12-22 15:53, c buffer all zero, runner healthy; notes
+    §9.38) and are rejected fail-closed under every --allow-waiver /
+    --template-policy combination via ELF_DEVICE_FAIL_RECORDED /
+    PLAN_PL1_DEVICE_FAILED.  Structural plan checks remain forensic.
+    """
+
+    DIR = os.path.join(ROOT, "artifacts/xmnpu/p2tmaloop_v2")
+    ELF = os.path.join(DIR, "probe_ProbeTmaLoopV2F32_3c46ba0604.elf")
+    PLAN = os.path.join(DIR, "pl2a_tmaloop_v2.xkg")
+    SHA = "3c46ba060427d2ebeee44f8611b449e55668f7cd5e821c25a3aada52a25a49fb"
+    PLAN_SHA = (
+        "cbfbe116d4230036995bf8abe9a3e0860639563616c228e08fed5f31510887e6")
+
+    def _plan(self, rows: int = 2, count: int = 2,
+              name: str = "v2a_bad.plan") -> str:
+        args = (
+            "arg=tma:a:3:0:512,%d,1:512,%d,1,1:512,%d,1,1 "
+            "arg=tma:c:3:1:512,%d,1:512,%d,1,1:512,%d,1,1 "
+            "arg=u64:%d"
+            % (rows, rows, rows, rows, rows, rows, count))
+        return self._write(
+            name,
+            "buf a 4096 zero\nbuf c 4096 zero\n"
+            "node n0 %s ProbeTmaLoopV2F32 %s "
+            "block=512 dispatch=1 traversal=0 shared=0x20000\n"
+            % (os.path.basename(self.ELF), args))
+
+    def test_plan_and_elf_fail_closed_all_modes(self):
+        self.assertEqual(G._sha256_file(self.ELF), self.SHA)
+        self.assertEqual(G._sha256_file(self.PLAN), self.PLAN_SHA)
+        for aw, tp in ((False, False), (True, False), (False, True),
+                       (True, True)):
+            r = P.preflight([self.PLAN], allow_waiver=aw,
+                            template_policy=tp, strict=True,
+                            elf_root=self.DIR)
+            self.assertFalse(r.ok, "released FAILED plan (aw=%r tp=%r)\n%s"
+                             % (aw, tp, r.text()))
+            self.assertIn("PLAN_PL1_DEVICE_FAILED", r.codes("ERROR"))
+            self.assertIn("ELF_DEVICE_FAIL_RECORDED", r.codes("ERROR"))
+            self.assertEqual(r.counts()["waived"], 0)
+            self.assertEqual(len(r.elfs), 1)
+            self.assertFalse(r.elfs[0]["ok"], r.elfs[0])
+            self.assertIn("ELF_DEVICE_FAIL_RECORDED", r.elfs[0]["codes"])
+            r = P.preflight([self.ELF], allow_waiver=aw,
+                            template_policy=tp, strict=True,
+                            elf_root=self.DIR)
+            self.assertFalse(r.ok, "released FAILED ELF (aw=%r tp=%r)\n%s"
+                             % (aw, tp, r.text()))
+            self.assertIn("ELF_DEVICE_FAIL_RECORDED", r.codes("ERROR"))
+            self.assertEqual(r.counts()["waived"], 0)
+
+    def test_default_without_waiver_or_policy_rejects(self):
+        for target in (self.PLAN, self.ELF):
+            r = P.preflight([target], allow_waiver=False,
+                            template_policy=False, strict=True,
+                            elf_root=self.DIR)
+            self.assertFalse(r.ok, r.text())
+            self.assertIn("ISA_SYNC_UNVERIFIED", r.codes("ERROR"))
+            self.assertIn("ISA_CTRL_UNVERIFIED", r.codes("ERROR"))
+            self.assertEqual(r.counts()["waived"], 0)
+            self.assertEqual(r.counts()["warnings"], 0)
+
+    def test_structural_plan_errors_unwaived_even_with_allow_waiver(self):
+        bad = self._plan(rows=2, count=3, name="bad_count.plan")
+        r = P.preflight([bad], allow_waiver=True, template_policy=True,
+                        strict=True, elf_root=self.DIR)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("PLAN_TMA_LOOP_V2A_COUNT", r.codes("ERROR"))
+        self.assertNotIn("PLAN_TMA_LOOP_V2A_COUNT",
+                         r.codes("WARN"))
+        self.assertIn("PLAN_TMA_LOOP_V2A_SHA", r.codes("ERROR"))
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", r.codes("ERROR"))
+        # Synthetic plans never match the pinned corrected plan sha and are
+        # rejected fail-closed even when the structural geometry is valid.
+        bad2 = self._plan(count=2, name="ok_count.plan")
+        r2 = P.preflight([bad2], allow_waiver=True, template_policy=True,
+                         strict=True, elf_root=self.DIR)
+        self.assertFalse(r2.ok, r2.text())
+        self.assertIn("PLAN_TMA_LOOP_V2A_SHA", r2.codes("ERROR"))
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", r2.codes("ERROR"))
+        self.assertNotIn("PLAN_TMA_LOOP_V2A_TMA", r2.codes("ERROR"))
+        self.assertNotIn("PLAN_TMA_LOOP_V2A_COUNT", r2.codes("ERROR"))
+
+    def test_old_p3_geometry_plan_is_rejected(self):
+        old = self._write(
+            "old_p3.plan",
+            "buf a 4096 zero\nbuf c 4096 zero\n"
+            "node n0 %s ProbeTmaLoopV2F32 "
+            "arg=tma:a:3:0:512,2,1:512,2,1,1:512,1,1,1 "
+            "arg=tma:c:3:1:512,2,1:512,2,1,1:512,1,1,1 "
+            "arg=u64:2 block=512 dispatch=1 traversal=0 shared=0x20000\n"
+            % os.path.basename(self.ELF))
+        r = P.preflight([old], allow_waiver=True, template_policy=True,
+                        strict=True, elf_root=self.DIR)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("PLAN_TMA_LOOP_V2A_TMA", r.codes("ERROR"))
+        self.assertIn("PLAN_TMA_LOOP_V2A_SHA", r.codes("ERROR"))
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", r.codes("ERROR"))
+
+    def test_cli_exit_codes(self):
+        rc, out = _run_cli([self.PLAN, "--allow-waiver",
+                            "--template-policy", "--summary",
+                            "--elf-root", self.DIR])
+        self.assertEqual(rc, 1, out)
+        rc, out = _run_cli([self.ELF, "--template-policy", "--summary"])
+        self.assertEqual(rc, 1, out)
+        rc, out = _run_cli([self.PLAN, "--summary",
+                            "--elf-root", self.DIR])
+        self.assertEqual(rc, 1, out)
+        bad = self._plan(rows=9, count=9, name="bad_rows.plan")
+        rc, out = _run_cli([bad, "--allow-waiver", "--template-policy",
+                            "--summary", "--elf-root", self.DIR])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("PLAN_TMA_LOOP_V2A_TMA", out)
+
+
+class TestInt8KernelsProvenance(PreflightTestBase):
+    """task-95: v480-style plan with exactconv_int8.elf + int8_kernels.elf.
+
+    Builder provenance accepts the reviewed two-kernel ELF (notes §9.39);
+    without --allow-waiver the stock policy findings still fail.  Device NOT
+    RUN (local plan/preflight only).
+    """
+
+    ELF_ROOT = os.path.join(ROOT, "artifacts/xmnpu/kernels")
+    EXACTCONV = os.path.join(ELF_ROOT, "exactconv_int8.elf")
+    INT8 = os.path.join(ELF_ROOT, "int8_kernels.elf")
+    EXACTCONV_SHA = (
+        "bf2b16917ba24db4814c28afa5ed1d5555d93a7d0195e4429817f1f050b1bac1")
+    INT8_SHA = "1e69227d7b402b272fd4f4a1399737826e2b71edcb22f86e8b64ac3718ec3e71"
+
+    def _plan(self, *, name: str = "v480.plan",
+              int8: str = "int8_kernels.elf",
+              with_exactconv: bool = True) -> str:
+        lines = []
+        if with_exactconv:
+            lines += [
+                "buf x_in 401408 in",
+                "buf w_b 200704 in",
+                "buf p_f32 802816 zero",
+            ]
+        else:
+            lines += ["buf p_f32 802816 zero"]
+        lines += [
+            "buf bias_p 802816 in",
+            "buf tot_s32 802816 zero",
+            "buf r32_p 802816 in",
+            "buf y_u8 200704 out",
+        ]
+        if with_exactconv:
+            lines.append(
+                "node n0_exactconv exactconv_int8.elf "
+                "ExactConv_u8_ws8_p1_c32_o16_f32Kernel "
+                "arg=tma:x_in:1:0:1024,392,1:1024,392,1,1:1024,1,1,1 "
+                "arg=tma:w_b:1:1:512,392,1:512,392,1,1:512,1,1,1 "
+                "arg=tma:p_f32:3:2:512,392,1:512,392,1,1:512,1,1,1 "
+                "arg=u32:0 arg=u32:0 arg=u32:0 "
+                "block=512 dispatch=392 traversal=0 shared=0x20000")
+        lines += [
+            "node n1_merge %s Int8MergeS32Kernel "
+            "arg=tma:p_f32:3:0:512,1,1:512,392,1,1:512,1,1,1 "
+            "arg=tma:bias_p:3:1:512,1,1:512,392,1,1:512,1,1,1 "
+            "arg=tma:tot_s32:3:2:512,1,1:512,392,1,1:512,1,1,1 "
+            "arg=u32:0 arg=u32:0 arg=u32:0 "
+            "block=512 dispatch=392 traversal=0 shared=0x20000" % int8,
+            "node n2_dd %s Int8DdRequantU8Kernel "
+            "arg=tma:tot_s32:3:0:512,1,1:512,392,1,1:512,1,1,1 "
+            "arg=tma:r32_p:3:1:512,1,1:512,392,1,1:512,1,1,1 "
+            "arg=tma:y_u8:1:2:512,1,1:512,392,1,1:512,1,1,1 "
+            "arg=u32:1122893824 arg=u32:0 arg=u32:0 "
+            "block=512 dispatch=392 traversal=0 shared=0x20000" % int8,
+        ]
+        if with_exactconv:
+            lines.append("edge n0_exactconv n1_merge")
+        lines.append("edge n1_merge n2_dd")
+        return self._write(name, "\n".join(lines) + "\n")
+
+    def test_plan_acceptance_and_default_rejection(self):
+        self.assertEqual(G._sha256_file(self.EXACTCONV),
+                         self.EXACTCONV_SHA)
+        self.assertEqual(G._sha256_file(self.INT8), self.INT8_SHA)
+        plan = self._plan()
+        r = P.preflight([plan], allow_waiver=True, strict=True,
+                        elf_root=self.ELF_ROOT)
+        self.assertTrue(r.ok, r.text())
+        self.assertEqual(r.errors, [])
+        self.assertEqual(r.codes("ERROR"), {})
+        self.assertGreater(r.counts()["waived"], 3000)
+        self.assertEqual(len(r.elfs), 2)
+        for e in r.elfs:
+            self.assertTrue(e["ok"], e)
+            self.assertGreater(e["waived"], 0, e)
+        r2 = P.preflight([plan], allow_waiver=False, strict=True,
+                         elf_root=self.ELF_ROOT)
+        self.assertFalse(r2.ok, r2.text())
+        self.assertIn("ISA_SYNC_UNVERIFIED", r2.codes("ERROR"))
+        self.assertIn("ISA_CTRL_UNVERIFIED", r2.codes("ERROR"))
+        self.assertEqual(r2.counts()["waived"], 0)
+
+    def test_tampered_int8_elf_fails_even_with_waiver(self):
+        shutil.copyfile(self.EXACTCONV, os.path.join(self.tmp,
+                                                     "exactconv_int8.elf"))
+        data = bytearray(open(self.INT8, "rb").read())
+        data[-8] ^= 0x01
+        self._write("int8_kernels.elf", bytes(data))
+        plan = self._plan(name="tampered.plan", with_exactconv=False)
+        r = P.preflight([plan], allow_waiver=True, strict=True,
+                        elf_root=self.tmp)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("ELF_INT8_KERNELS_PROVENANCE_MISMATCH",
+                      r.codes("ERROR"))
+        self.assertEqual(r.counts()["waived"], 0)
+        self.assertEqual(len(r.elfs), 1)
+        self.assertFalse(r.elfs[0]["ok"], r.elfs[0])
+
+    def test_cli_exit_codes(self):
+        plan = self._plan()
+        rc, out = _run_cli([plan, "--allow-waiver", "--summary",
+                            "--elf-root", self.ELF_ROOT])
+        self.assertEqual(rc, 0, out)
+        rc, out = _run_cli([plan, "--summary",
+                            "--elf-root", self.ELF_ROOT])
+        self.assertEqual(rc, 1, out)
+
+
+class TestReduceAnydEnrollment(PreflightTestBase):
+    """task-98: 8 reduce_anyd_v1 plans pass preflight with --allow-waiver
+    (exact-SHA enrolled ELFs, notes/xmnpu-guard.md §9.40); --no-waiver and
+    --template-policy stay fail-closed.  Device NOT RUN.
+    """
+
+    DIR = os.path.join(ROOT, "artifacts/xmnpu/p2reduce/device_candidates")
+    PLANS = {
+        "c1_sum_f32.xkg": "5e8787e223427e9d",
+        "c1_f16in_sum.xkg": "97cc72937f39d890",
+        "c2_sum_f32.xkg": "867e49c5445d408e",
+        "c2_sum_tail_outf16.xkg": "9bd573f20a7517e8",
+        "c2_max_f32_tail24.xkg": "ff4026b6dc53016c",
+        "c1_min_f16_tail.xkg": "1e324c1494256369",
+        "c2_mean_f16.xkg": "fee9180579100748",
+        "rb2_sum_f32.xkg": "899e2b8ef783b1c4",
+    }
+
+    def test_allow_waiver_all_eight_plans_pass(self):
+        for name, sha16 in self.PLANS.items():
+            plan = os.path.join(self.DIR, name)
+            self.assertTrue(G._sha256_file(plan).startswith(sha16), name)
+            r = P.preflight([plan], allow_waiver=True, strict=True)
+            self.assertTrue(r.ok, "%s:\n%s" % (name, r.text()))
+            self.assertEqual(r.errors, [], name)
+            self.assertEqual(r.codes("ERROR"), {}, name)
+            self.assertEqual(r.missing, [], name)
+            self.assertEqual(len(r.plans), 1, name)
+            self.assertGreater(r.counts()["waived"], 0, name)
+            self.assertEqual(r.counts()["errors"], 0, name)
+            for e in r.elfs:
+                self.assertTrue(e["ok"], "%s: %s" % (name, e))
+                self.assertGreater(e["waived"], 0, "%s: %s" % (name, e))
+
+    def test_no_waiver_and_template_policy_fail_closed(self):
+        plan = os.path.join(self.DIR, "c1_sum_f32.xkg")
+        r = P.preflight([plan], allow_waiver=False, strict=True)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("ISA_SYNC_UNVERIFIED", r.codes("ERROR"))
+        self.assertIn("ISA_CTRL_UNVERIFIED", r.codes("ERROR"))
+        self.assertNotIn("TEMPLATE_BODY", r.codes("ERROR"))
+        self.assertEqual(r.counts()["waived"], 0)
+        rt = P.preflight([plan], allow_waiver=True, strict=True,
+                         template_policy=True)
+        self.assertFalse(rt.ok, rt.text())
+        self.assertIn("TEMPLATE_BODY", rt.codes("ERROR"))
+        self.assertIn("TEMPLATE_SYNC", rt.codes("ERROR"))
+
+    def test_tampered_elf_fails_even_with_waiver(self):
+        name = "tile_9f61fa0300b5.elf"
+        src = os.path.join(self.DIR, name)
+        with open(src, "rb") as fh:
+            data = bytearray(fh.read())
+        data[-8] ^= 0x01
+        bad = self._write(name, bytes(data))
+        r = P.preflight([bad], allow_waiver=True, strict=True)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("ELF_TILEIR_PROVENANCE_MISMATCH",
+                      r.codes("ERROR"))
+        self.assertEqual(r.counts()["waived"], 0)
+        self.assertEqual(len(r.elfs), 1)
+        self.assertFalse(r.elfs[0]["ok"], r.elfs[0])
+
+    def test_cli_exit_codes(self):
+        plan = os.path.join(self.DIR, "c1_sum_f32.xkg")
+        rc, out = _run_cli([plan, "--allow-waiver", "--summary"])
+        self.assertEqual(rc, 0, out)
+        rc, out = _run_cli([plan, "--summary"])
+        self.assertEqual(rc, 1, out)
+        rc, out = _run_cli([plan, "--allow-waiver", "--template-policy",
+                            "--summary"])
+        self.assertEqual(rc, 1, out)
+
+    # ---- task-101: rb2 unbanded device FAIL freeze + large-R rule ---------
+    OLD_ELF_SHA = (
+        "21a181abb58e30d09e685a3ad150eb3b34af019cf5548932636e596bdbe9fe38")
+    OLD_PLAN_SHA = (
+        "d0090cf008dc72d17f64ec071254531e5089493e6acb61e970a5c2a12aebaae4")
+    OLD_RECIPE = {
+        "elf": "tile_69281184bb4f.elf",
+        "elf_sha256": OLD_ELF_SHA,
+        "format": "xmnpu-tileir-recipe-v1",
+        "functions": [
+            {"compute": "f32", "dtype": "f32", "expr": None,
+             "in_dtype": "f32", "kind": "reduce", "n": 307200,
+             "name": "y__p0", "notes": "", "out_dtype": "f32",
+             "params": None, "reduce_kind": "sum", "row_tiles": None,
+             "rows": 600, "stride_a": 512, "stride_b": None,
+             "stride_c": 1, "uses_a": True, "uses_b": False, "width": 512},
+            {"compute": None, "dtype": "f32",
+             "expr": {"op": "load", "tensor": "a"}, "in_dtype": "f32",
+             "kind": "pointwise", "n": 1024, "name": "y", "notes": "",
+             "out_dtype": "f32", "params": None, "reduce_kind": None,
+             "row_tiles": None, "rows": 2, "stride_a": 512,
+             "stride_b": None, "stride_c": 512, "uses_a": True,
+             "uses_b": False, "width": 512},
+        ],
+        "module_name": "tileir.mida",
+    }
+    OLD_PLAN = (
+        "# xmnpu graph plan (xmnpu_graph_compiler.py)\n"
+        "buf x 1232896 in\n"
+        "buf x__c0 1228800 zero\n"
+        "buf y__p0 4096 out\n"
+        "buf y 4096 out\n"
+        "node n0_copy2d demo_add_f32_copy.elf DemoAddKernel "
+        "arg=tma:x:3:0:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=tma:x:3:1:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=tma:x__c0:3:2:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=u32:0 arg=u32:0 arg=u32:0 block=512 dispatch=600 "
+        "traversal=0 shared=0x20000\n"
+        "node n1_tile_reduce tile_69281184bb4f.elf tile_d9d265f3b7 "
+        "arg=tma:x__c0:3:0:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=tma:x__c0:3:1:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=tma:y__p0:3:2:1,600,1:1,600,1,1:1,1,1,1 "
+        "arg=u32:0 arg=u32:0 arg=u32:0 block=512 dispatch=600 "
+        "traversal=0 shared=0x20000\n"
+        "node n2_tile_pointwise tile_69281184bb4f.elf tile_b9deadd777 "
+        "arg=tma:y__p0:3:0:512,2,1:512,2,1,1:512,1,1,1 "
+        "arg=tma:y__p0:3:1:512,2,1:512,2,1,1:512,1,1,1 "
+        "arg=tma:y:3:2:512,2,1:512,2,1,1:512,1,1,1 "
+        "arg=u32:0 arg=u32:0 arg=u32:0 block=512 dispatch=2 "
+        "traversal=0 shared=0x20000\n"
+        "edge n0_copy2d n1_tile_reduce\n"
+        "edge n1_tile_reduce n2_tile_pointwise\n")
+
+    def _old_elf(self):
+        funcs = [T.TileFunc.from_dict(f)
+                 for f in self.OLD_RECIPE["functions"]]
+        data = T.elf_bytes_for_funcs(funcs)
+        self.assertEqual(len(data), 4568)
+        self.assertEqual(hashlib.sha256(data).hexdigest(), self.OLD_ELF_SHA)
+        p = self._write("tile_69281184bb4f.elf", data)
+        with open(p[:-4] + ".recipe.json", "w", encoding="utf-8") as fh:
+            json.dump(self.OLD_RECIPE, fh)
+        return p
+
+    def test_old_unbanded_rb2_fail_closed(self):
+        old_elf = self._old_elf()
+        for tp in (False, True):
+            r = P.preflight([old_elf], allow_waiver=True, strict=True,
+                            template_policy=tp)
+            self.assertFalse(r.ok, r.text())
+            self.assertIn("ELF_DEVICE_FAIL_RECORDED", r.codes("ERROR"))
+        shutil.copyfile(
+            os.path.join(ROOT, "artifacts/xmnpu/tile/elfs/demo_add_f32_copy.elf"),
+            os.path.join(self.tmp, "demo_add_f32_copy.elf"))
+        plan = self._write("rb2_sum_f32.xkg", self.OLD_PLAN)
+        self.assertEqual(
+            hashlib.sha256(self.OLD_PLAN.encode("utf-8")).hexdigest(),
+            self.OLD_PLAN_SHA)
+        for tp in (False, True):
+            r = P.preflight([plan], allow_waiver=True, strict=True,
+                            elf_root=self.tmp, template_policy=tp)
+            self.assertFalse(r.ok, r.text())
+            self.assertIn("PLAN_PL1_DEVICE_FAILED", r.codes("ERROR"))
+            self.assertIn("PLAN_TILE_REDUCE_DISPATCH", r.codes("ERROR"))
+            self.assertGreaterEqual(r.counts()["errors"], 1)
+
+    def test_large_r_dispatch8_plan_rejected(self):
+        text = open(os.path.join(self.DIR, "rb2_sum_f32.xkg"),
+                    "r", encoding="utf-8").read()
+        target = None
+        for ln in text.splitlines(True):
+            if (ln.startswith("node ") and "_tile_reduce " in ln
+                    and "dispatch=4" in ln):
+                target = ln
+                break
+        self.assertIsNotNone(target)
+        mutated = text.replace(target, target.replace(
+            "dispatch=4", "dispatch=8", 1), 1)
+        p8 = self._write("rb2_dispatch8.xkg", mutated)
+        r = P.preflight([p8], allow_waiver=True, strict=True)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("PLAN_TILE_REDUCE_DISPATCH", r.codes("ERROR"))
+        r2 = P.preflight([p8], allow_waiver=True, strict=True,
+                         template_policy=True)
+        self.assertFalse(r2.ok, r2.text())
+        self.assertIn("PLAN_TILE_REDUCE_DISPATCH", r2.codes("ERROR"))
 
 
 if __name__ == "__main__":

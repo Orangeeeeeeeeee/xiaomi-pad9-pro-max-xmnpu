@@ -20,6 +20,10 @@
      `p5 + p6 >= 0x80000 (512 KiB)` 时输出确定性损坏（局部区域值完全无关，且不是部分和）。
      `p5 = Hp*C*align16(Wp)*Bpp`，`p6 = OH*align512(OW*OC*Bpp)`；单独 `p6>` 256KB 或
      单独 `p5>` 256KB 不触发（见 §3 证据表），阈值是二者之和。修复：行分块使每块 `p5+p6 < 0x80000`。
+     **2026-12-21 修正**：super_resolution 5x5 真机诊断（`notes/xmnpu-sr-fault-diag.md`）证明通用
+     f16 约束为 **`p5+p6+p7 < 0x80000`**（p7 = 打包权重 `OC_pad*K'*K'*C_pad*Bpp`；本实验 1x1 C16→OC16
+     的 p7=512 B，属噪声级，故当时只观察到 p5+p6 边界；严格 `<` 仍成立）。图编译器/lowering/convgen
+     现已统一按三者之和守卫。
      320×240 取 40 输入行/块：`p5=409600, p6=102400, sum=512000`，6 块，全部通过。
 - 真机 `DeviceSync`：64×40（19 节点/1 块）**4.335 ms**；320×240（114 节点/6 块，共 24 个 conv）
   **71.010 ms**。这是未优化原型的单次图执行耗时，不代表最终性能。
@@ -103,6 +107,11 @@ ELF 列表与设备目录见脚本 `ELFS`/`DEV_DIR`（`/data/local/tmp/fsr4_npu/
 也不是未初始化 0x55 填充）；具体硬件/指令机制未从 kernel 反汇编中定位，建议后续在
 `convSplitHW` 内找 18-bit/512KB 边界并报告 xnnl 形状切分规则。
 
+> **2026-12-21 修正**：上表全部为 f16 1x1 pad0 C16→OC16，p7=16*1*1*16*2=512 B；通用约束现已确认是
+> 严格的 **`p5+p6+p7 < 0x80000`**（H=13/K=5/OC=64/C=16 的 5x5 探针 554,496 FAIL、342,528/518,144 PASS；
+> 详见 `notes/xmnpu-sr-fault-diag.md` 与 `notes/xmnpu-m1-report.md` §8.1）。上表“64×128 sum=0x80000 fail”
+> 在加 p7 后仍 fail；`51×160 sum=0x7F800`+512=523,776<524,288 仍 pass，故本表边界与修正一致。
+
 对其它 dtype/kernel（f16 3x3、i8 conv）尚未扫描此边界，当前图编译器/ONNX 前端也尚未加统一 guard；
 大形状接入时应同样分块或先做形状探测。
 
@@ -110,8 +119,9 @@ ELF 列表与设备目录见脚本 `ELFS`/`DEV_DIR`（`/data/local/tmp/fsr4_npu/
 
 取偶高 `rows`，使每块同时满足：
 - gather outer：`rows * W <= MAX_OUTER = 60000`
-- conv：`p5+p6 < MAX_CONV_SUM = 0x80000`（对 f16 1x1 pad0 Cpad=16 OC=16：
-  `p5=rows*16*align16(W)*2`，`p6=(rows/2)*align512((W/2)*16*2)`）
+- conv：`p5+p6+p7 < MAX_CONV_SUM = 0x80000`（对 f16 1x1 pad0 Cpad=16 OC=16：
+  `p5=rows*16*align16(W)*2`，`p6=(rows/2)*align512((W/2)*16*2)`，`p7=16*1*1*16*2=512`；
+  p7 为 2026-12-21 修正）
 - `L = (rows/2)*(W/2)*16` 可被 512 整除
 - 尾块需仍满足以上条件（脚本保守校验）。
 

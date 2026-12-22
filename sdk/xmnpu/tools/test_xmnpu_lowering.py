@@ -1,0 +1,1002 @@
+#!/usr/bin/env python3
+"""P1 lowering tests: tools/xmnpu_lowering.py (Graph IR v2 -> legacy xkg IR, f16/NHWC).
+
+Covers: boundary layout helpers (pack_input/unpack_output), elementwise broadcast &
+activation chain, Conv / depthwise Conv, MaxPool/AveragePool/GlobalAveragePool,
+GAP+Flatten+Gemm full-window-conv fusion, pixel-shuffle pattern, unsupported-op
+E_LOWERING diagnostics, xmnpu_compile integration (P1 engine + io_layout),
+mnist golden accuracy, and PYTHONHASHSEED plan determinism.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+import onnx
+from onnx import TensorProto, helper, numpy_helper
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+PY = sys.executable
+CLI = os.path.join(HERE, "xmnpu_compile.py")
+MNIST = os.path.join(ROOT, "models", "prepared", "mnist.onnx")
+GOLDEN = os.path.join(ROOT, "models", "golden", "mnist.npz")
+sys.path.insert(0, HERE)
+
+from xmnpu_ir import Graph, XmnpuError  # noqa: E402
+from xmnpu_onnx_importer import import_onnx  # noqa: E402
+import xmnpu_graph_compiler as GC  # noqa: E402
+import xmnpu_lowering as L  # noqa: E402
+import xmnpu_compile as XC  # noqa: E402
+import xmnpu_kernels_pool as PL  # noqa: E402
+
+PASS = 0
+FAIL = 0
+
+
+def check(name, cond, detail=""):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+        print(f"PASS  {name}")
+    else:
+        FAIL += 1
+        print(f"FAIL  {name}  {detail}")
+
+
+def sha256_file(path):
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+# --------------------------------------------------------------------- models
+def save_model(tmp, name, nodes, inputs, outputs, inits, opset=13):
+    graph = helper.make_graph(
+        nodes, name,
+        [helper.make_tensor_value_info(n, dt, shp) for n, dt, shp in inputs],
+        [helper.make_tensor_value_info(n, dt, shp) for n, dt, shp in outputs],
+        [numpy_helper.from_array(np.asarray(arr), name=nm) for nm, arr in inits.items()],
+    )
+    m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", opset)])
+    m.ir_version = 8
+    onnx.checker.check_model(m)
+    path = os.path.join(tmp, name + ".onnx")
+    onnx.save(m, path)
+    return path
+
+
+def run_lowered(model_path, feeds, **imp_kw):
+    """ONNX -> IR v2 -> P1 lowering -> legacy compile -> interpret with real inputs."""
+    g = import_onnx(model_path, fold_constants=imp_kw.pop("fold_constants", True),
+                    verify=True, **imp_kw)
+    res = L.lower_graph(g, precision="f16")
+    ir = copy.deepcopy(res.legacy_ir)
+    for name, arr in feeds.items():
+        ent = res.io_layout["inputs"][name]
+        raw = L.pack_input(ent, np.asarray(arr)).tobytes()
+        hit = [it for it in ir["inputs"] if it["name"] == ent["buffer"]]
+        assert len(hit) == 1, (name, ent, len(hit))
+        hit[0]["init"] = "hex:" + raw.hex()
+        hit[0]["bytes"] = len(raw)
+    comp = GC.compile_graph(ir)
+    env = GC.interpret(ir, comp)
+    outs = {}
+    for name, ent in res.io_layout["outputs"].items():
+        outs[name] = L.unpack_output(ent, env[ent["buffer"]])
+    return res, comp, outs
+
+
+# --------------------------------------------------------------------- refs
+def ref_conv(x, w, b=None, strides=(1, 1), pads=(0, 0, 0, 0), group=1, dil=(1, 1)):
+    x = np.asarray(x, dtype=np.float64)
+    w = np.asarray(w, dtype=np.float64)
+    N, C, H, W = x.shape
+    OC, Cin_g, KH, KW = w.shape
+    sh, sw = strides
+    pt, pl, pb, pr = pads
+    dh, dw = dil
+    OH = (H + pt + pb - dh * (KH - 1) - 1) // sh + 1
+    OW = (W + pl + pr - dw * (KW - 1) - 1) // sw + 1
+    out = np.zeros((N, OC, OH, OW), dtype=np.float64)
+    for n in range(N):
+        for oc in range(OC):
+            g0 = (oc // (OC // group)) * (C // group)
+            for oh in range(OH):
+                for ow in range(OW):
+                    s = 0.0
+                    for ic in range(Cin_g):
+                        for kh in range(KH):
+                            ih = oh * sh - pt + kh * dh
+                            if ih < 0 or ih >= H:
+                                continue
+                            for kw in range(KW):
+                                iw = ow * sw - pl + kw * dw
+                                if iw < 0 or iw >= W:
+                                    continue
+                                s += x[n, g0 + ic, ih, iw] * w[oc, ic, kh, kw]
+                    out[n, oc, oh, ow] = s
+    if b is not None:
+        out += np.asarray(b, dtype=np.float64).reshape(1, OC, 1, 1)
+    return out.astype(np.float32)
+
+
+def ref_maxpool(x, k, s, pads=(0, 0, 0, 0)):
+    x = np.asarray(x, dtype=np.float64)
+    N, C, H, W = x.shape
+    pt, pl, pb, pr = pads
+    OH = (H + pt + pb - k[0]) // s[0] + 1
+    OW = (W + pl + pr - k[1]) // s[1] + 1
+    out = np.full((N, C, OH, OW), -np.inf)
+    for oh in range(OH):
+        for ow in range(OW):
+            for kh in range(k[0]):
+                ih = oh * s[0] - pt + kh
+                if ih < 0 or ih >= H:
+                    continue
+                for kw in range(k[1]):
+                    iw = ow * s[1] - pl + kw
+                    if iw < 0 or iw >= W:
+                        continue
+                    out[:, :, oh, ow] = np.maximum(out[:, :, oh, ow], x[:, :, ih, iw])
+    return out.astype(np.float32)
+
+
+def ref_avgpool(x, k, s):
+    x = np.asarray(x, dtype=np.float64)
+    N, C, H, W = x.shape
+    OH = (H - k[0]) // s[0] + 1
+    OW = (W - k[1]) // s[1] + 1
+    out = np.zeros((N, C, OH, OW))
+    for oh in range(OH):
+        for ow in range(OW):
+            out[:, :, oh, ow] = x[:, :, oh * s[0]:oh * s[0] + k[0],
+                                  ow * s[1]:ow * s[1] + k[1]].mean(axis=(2, 3))
+    return out.astype(np.float32)
+
+
+def ref_gap(x):
+    return np.asarray(x, dtype=np.float64).mean(axis=(2, 3), keepdims=True).astype(np.float32)
+
+
+def maxabs(a, b):
+    return float(np.max(np.abs(np.asarray(a, dtype=np.float32) - np.asarray(b, dtype=np.float32))))
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="xmnpu_lowering_test_")
+    print("tmp:", tmp)
+    rng = np.random.default_rng(7)
+
+    # ---------------------------------------------------------------- 1) helpers
+    check("align", [L._align(1), L._align(16), L._align(17), L._align(0)] == [16, 16, 32, 0])
+    ent4 = {"logical_shape": [1, 3, 2, 2], "channel_pad": 16}
+    arr4 = np.arange(12, dtype=np.float32).reshape(1, 3, 2, 2) / 4.0
+    raw4 = L.pack_input(ent4, arr4)
+    check("pack_shape", raw4.dtype == np.uint8 and raw4.size == 1 * 2 * 2 * 16 * 2)
+    phys = np.frombuffer(raw4.tobytes(), dtype="<f2").reshape(1, 2, 2, 16)
+    check("pack_pad_zero", np.all(phys[..., 3:] == 0)
+          and np.allclose(phys[..., :3].transpose(0, 3, 1, 2).astype(np.float32), arr4))
+    back = L.unpack_output(ent4, raw4)
+    check("unpack_roundtrip4", back.shape == (1, 3, 2, 2)
+          and np.array_equal(back, arr4.astype(np.float16).astype(np.float32)))
+    ent2 = {"logical_shape": [2, 5], "channel_pad": 16}
+    arr2 = np.arange(10, dtype=np.float32).reshape(2, 5) + 0.5
+    raw2 = L.pack_input(ent2, arr2)
+    phys2 = np.frombuffer(raw2.tobytes(), dtype="<f2").reshape(2, 16)
+    check("pack_rank2", raw2.size == 2 * 16 * 2 and np.all(phys2[:, 5:] == 0))
+    check("unpack_rank2", np.array_equal(L.unpack_output(ent2, raw2), arr2))
+    try:
+        L.pack_input(ent4, np.zeros((1, 3, 2, 3), dtype=np.float32))
+        check("pack_bad_shape_raises", False)
+    except ValueError:
+        check("pack_bad_shape_raises", True)
+
+    # ---------------------------------------------------------------- 2) elementwise chain
+    b = np.array([0.1, -0.2, 0.3], dtype=np.float32).reshape(1, 3, 1, 1)
+    s = np.array([1.5, 0.5, -2.0], dtype=np.float32).reshape(1, 3, 1, 1)
+    nodes = [
+        helper.make_node("Add", ["x", "b"], ["a1"]),
+        helper.make_node("Relu", ["a1"], ["a2"]),
+        helper.make_node("Mul", ["a2", "s"], ["a3"]),
+        helper.make_node("Clip", ["a3", "cmin", "cmax"], ["a4"]),
+        helper.make_node("LeakyRelu", ["a4"], ["y"], alpha=0.1),
+    ]
+    inits = {"b": b, "s": s,
+             "cmin": np.array(-0.5, dtype=np.float32),
+             "cmax": np.array(0.5, dtype=np.float32)}
+    mp = save_model(tmp, "elem", nodes,
+                    [("x", TensorProto.FLOAT, [1, 3, 4, 4])],
+                    [("y", TensorProto.FLOAT, [1, 3, 4, 4])], inits)
+    x = rng.standard_normal((1, 3, 4, 4)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    ref = np.maximum(x + b, 0) * s
+    ref = np.clip(ref, -0.5, 0.5)
+    ref = np.where(ref < 0, ref * 0.1, ref)
+    err = maxabs(outs["y"], ref.astype(np.float16).astype(np.float32))
+    check("elem_chain_accuracy", err <= 2e-2, f"max_abs={err:.5f}")
+    check("elem_stats_nodes", res.stats.get("tile_ops", 0) >= 5
+          and res.stats.get("legacy_nodes", 0) >= 5, str(res.stats))
+    check("elem_io_layout", res.io_layout["internal_layout"] == "NHWC"
+          and res.io_layout["inputs"]["x"]["physical_shape"] == [1, 4, 4, 16]
+          and res.io_layout["outputs"]["y"]["logical_shape"] == [1, 3, 4, 4])
+
+    # ---------------------------------------------------------------- 3) conv (dense + depthwise)
+    w = (rng.standard_normal((4, 3, 3, 3)) * 0.2).astype(np.float32)
+    bc = (rng.standard_normal((4,)) * 0.1).astype(np.float32)
+    mp = save_model(tmp, "conv_basic", [
+        helper.make_node("Conv", ["x", "w", "b"], ["y"], pads=[1, 1, 1, 1],
+                         strides=[1, 1], dilations=[1, 1], group=1)],
+        [("x", TensorProto.FLOAT, [1, 3, 5, 5])],
+        [("y", TensorProto.FLOAT, [1, 4, 5, 5])], {"w": w, "b": bc})
+    x = rng.standard_normal((1, 3, 5, 5)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    ref = ref_conv(x, w, bc, strides=(1, 1), pads=(1, 1, 1, 1))
+    err = maxabs(outs["y"], ref)
+    conv_nodes = res.stats.get("conv_stock", 0) + res.stats.get("conv_convgen", 0) \
+        + res.stats.get("conv_row_split", 0)
+    check("conv_basic_accuracy", err <= 2e-2, f"max_abs={err:.5f}")
+    check("conv_basic_path", conv_nodes >= 1 and res.stats.get("legacy_nodes", 0) >= 1,
+          str(res.stats))
+    check("conv_basic_shape", outs["y"].shape == (1, 4, 5, 5))
+
+    wd = (rng.standard_normal((3, 1, 3, 3)) * 0.3).astype(np.float32)
+    mp = save_model(tmp, "conv_dw", [
+        helper.make_node("Conv", ["x", "w"], ["y"], pads=[1, 1, 1, 1],
+                         strides=[2, 2], group=3)],
+        [("x", TensorProto.FLOAT, [1, 3, 6, 6])],
+        [("y", TensorProto.FLOAT, [1, 3, 3, 3])], {"w": wd})
+    x = rng.standard_normal((1, 3, 6, 6)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    ref = ref_conv(x, wd, strides=(2, 2), pads=(1, 1, 1, 1), group=3)
+    err = maxabs(outs["y"], ref)
+    check("conv_dw_accuracy", err <= 2e-2, f"max_abs={err:.5f}")
+    check("conv_dw_convgen", res.stats.get("conv_convgen", 0) >= 1, str(res.stats))
+
+    # ---------------------------------------------------------------- 4) pools
+    mp = save_model(tmp, "pools", [
+        helper.make_node("MaxPool", ["x"], ["pm"], kernel_shape=[3, 3], strides=[2, 2],
+                         pads=[1, 1, 1, 1]),
+        helper.make_node("AveragePool", ["x"], ["pa"], kernel_shape=[2, 2], strides=[2, 2]),
+        helper.make_node("GlobalAveragePool", ["x"], ["pg"]),
+    ], [("x", TensorProto.FLOAT, [1, 5, 8, 8])],
+        [("pm", TensorProto.FLOAT, [1, 5, 4, 4]), ("pa", TensorProto.FLOAT, [1, 5, 4, 4]),
+         ("pg", TensorProto.FLOAT, [1, 5, 1, 1])], {})
+    x = rng.standard_normal((1, 5, 8, 8)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    e_m = maxabs(outs["pm"], ref_maxpool(x, (3, 3), (2, 2), (1, 1, 1, 1)))
+    e_a = maxabs(outs["pa"], ref_avgpool(x, (2, 2), (2, 2)))
+    e_g = maxabs(outs["pg"], ref_gap(x))
+    check("maxpool_accuracy", e_m <= 2e-2, f"max_abs={e_m:.5f}")
+    check("avgpool_accuracy", e_a <= 2e-2, f"max_abs={e_a:.5f}")
+    check("gap_accuracy", e_g <= 2e-2, f"max_abs={e_g:.5f}")
+    pool_ev = res.stats.get("pool_node", 0) + res.stats.get("pool_fallback", 0)
+    check("pool_stats", pool_ev >= 3 and any("GlobalAveragePool" in n for n in res.notes),
+          f"stats={res.stats} notes={res.notes}")
+
+    # ---------------------------------------------------------------- 5) GAP + Flatten + Gemm fusion
+    wg = (rng.standard_normal((3, 4)) * 0.5).astype(np.float32)
+    bg = (rng.standard_normal((4,)) * 0.1).astype(np.float32)
+    mp = save_model(tmp, "gap_gemm", [
+        helper.make_node("GlobalAveragePool", ["x"], ["g"]),
+        helper.make_node("Flatten", ["g"], ["f"], axis=1),
+        helper.make_node("Gemm", ["f", "w", "b"], ["y"], alpha=1.0, beta=1.0, transB=0),
+    ], [("x", TensorProto.FLOAT, [1, 3, 6, 6])],
+        [("y", TensorProto.FLOAT, [1, 4])], {"w": wg, "b": bg})
+    x = rng.standard_normal((1, 3, 6, 6)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    g_in = x.mean(axis=(2, 3), keepdims=False)  # [1,3]
+    ref = g_in @ wg + bg
+    err = maxabs(outs["y"], ref)
+    check("gap_gemm_accuracy", err <= 2e-2, f"max_abs={err:.5f}")
+    check("gap_gemm_fused_conv", res.stats.get("gemm_fused_conv", 0) >= 1, str(res.stats))
+    check("gap_gemm_io_rank2", outs["y"].shape == (1, 4)
+          and res.io_layout["outputs"]["y"]["physical_shape"] == [1, 16]
+          and res.io_layout["outputs"]["y"]["logical_layout"] == "NC")
+    check("gap_gemm_notes", any("Gemm" in n or "full-window" in n for n in res.notes),
+          str(res.notes))
+
+    # ---------------------------------------------------------------- 6) pixel shuffle
+    mp = save_model(tmp, "pixel_shuffle", [
+        helper.make_node("Reshape", ["x", "r1"], ["a"]),
+        helper.make_node("Transpose", ["a"], ["t"], perm=[0, 1, 4, 2, 5, 3]),
+        helper.make_node("Reshape", ["t", "r2"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [1, 4, 3, 5])],
+        [("y", TensorProto.FLOAT, [1, 1, 6, 10])],
+        {"r1": np.array([1, 1, 2, 2, 3, 5], dtype=np.int64),
+         "r2": np.array([1, 1, 6, 10], dtype=np.int64)})
+    x = rng.standard_normal((1, 4, 3, 5)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    ref = x.reshape(1, 1, 2, 2, 3, 5).transpose(0, 1, 4, 2, 5, 3).reshape(1, 1, 6, 10)
+    err = maxabs(outs["y"], ref)
+    check("pixel_shuffle_accuracy", err <= 2e-2, f"max_abs={err:.5f}")
+    check("pixel_shuffle_recognised",
+          any("pixel_shuffle" in n for n in res.notes), str(res.notes))
+    check("pixel_shuffle_io", res.io_layout["outputs"]["y"]["logical_shape"] == [1, 1, 6, 10]
+          and res.io_layout["outputs"]["y"]["physical_shape"] == [1, 6, 10, 1]
+          and res.io_layout["outputs"]["y"]["channel_pad"] == 1
+          and res.io_layout["outputs"]["y"]["physical_layout"] == "NHWC")
+
+    # ------------------------------------------- 6b) p7 smem limit + OC chunking
+    sf = L.Lowerer._stock_conv_fits
+    # notes/xmnpu-m1-report.md probe results: p5+p6+p7 < 0x80000 is the real
+    # stock convSplitHW smem limit (p7 = weight buffer).
+    check("stock_p7_limit",
+          not sf(13, 224, 16, 64, 5, 5, 2)
+          and sf(13, 224, 16, 32, 5, 5, 2)
+          and sf(12, 224, 16, 64, 5, 5, 2))
+    try:
+        import onnxruntime as ort
+        have_ort = True
+    except Exception:
+        ort = None
+        have_ort = False
+
+    def ort_run(path, xin):
+        sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+        return sess.run(None, {"x": xin})[0]
+
+    # oversized stride-1 Conv (resnet stage3 shape): stock p7=589824 -> OC chunks
+    w = (rng.standard_normal((256, 128, 3, 3)) * 0.05).astype(np.float32)
+    bc = (rng.standard_normal((256,)) * 0.05).astype(np.float32)
+    mp = save_model(tmp, "conv_oc_chunk", [
+        helper.make_node("Conv", ["x", "w", "b"], ["y"], pads=[1, 1, 1, 1],
+                         strides=[1, 1], group=1)],
+        [("x", TensorProto.FLOAT, [1, 128, 7, 7])],
+        [("y", TensorProto.FLOAT, [1, 256, 7, 7])], {"w": w, "b": bc})
+    x = rng.standard_normal((1, 128, 7, 7)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    if have_ort:
+        err = maxabs(outs["y"], ort_run(mp, x))
+        check("conv_oc_chunk_accuracy", err <= 2e-2, f"max_abs={err:.5f}")
+    else:
+        check("conv_oc_chunk_accuracy", outs["y"].shape == (1, 256, 7, 7),
+              "onnxruntime unavailable; shape only")
+    # stock/row-split cannot fit p7, so lowering falls back to a single
+    # xmnpu_convgen call (its transparent OC chunking emits the conv nodes).
+    check("conv_oc_chunk_path", res.stats.get("conv_convgen", 0) == 1
+          and res.stats.get("conv_stock", 0) == 0
+          and res.stats.get("conv_row_split", 0) == 0
+          and any("lowered via xmnpu_convgen" in n for n in res.notes), str(res.stats))
+
+    # oversized stride-2 depthwise Conv: stock impossible -> convgen OC chunks
+    wd = (rng.standard_normal((192, 1, 3, 3)) * 0.1).astype(np.float32)
+    mp = save_model(tmp, "convgen_oc_chunk", [
+        helper.make_node("Conv", ["x", "w"], ["y"], pads=[1, 1, 1, 1],
+                         strides=[2, 2], group=192)],
+        [("x", TensorProto.FLOAT, [1, 192, 2, 2])],
+        [("y", TensorProto.FLOAT, [1, 192, 1, 1])], {"w": wd})
+    x = rng.standard_normal((1, 192, 2, 2)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    if have_ort:
+        err = maxabs(outs["y"], ort_run(mp, x))
+        check("convgen_oc_chunk_accuracy", err <= 2e-2, f"max_abs={err:.5f}")
+    else:
+        check("convgen_oc_chunk_accuracy", outs["y"].shape == (1, 192, 1, 1),
+              "onnxruntime unavailable; shape only")
+    check("convgen_oc_chunk_path", res.stats.get("conv_convgen", 0) == 1
+          and any("lowered via xmnpu_convgen" in n for n in res.notes), str(res.stats))
+
+    # GAP+Flatten+Gemm 1280->1000 head: full OC p7=2580480 -> stock OC chunks
+    wg = (rng.standard_normal((1280, 1000)) * 0.03).astype(np.float32)
+    bg = (rng.standard_normal((1000,)) * 0.05).astype(np.float32)
+    mp = save_model(tmp, "gemm_oc_chunk", [
+        helper.make_node("GlobalAveragePool", ["x"], ["g"]),
+        helper.make_node("Flatten", ["g"], ["f"], axis=1),
+        helper.make_node("Gemm", ["f", "w", "b"], ["y"], alpha=1.0, beta=1.0, transB=0),
+    ], [("x", TensorProto.FLOAT, [1, 1280, 2, 2])],
+        [("y", TensorProto.FLOAT, [1, 1000])], {"w": wg, "b": bg})
+    x = rng.standard_normal((1, 1280, 2, 2)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    gy = x.mean(axis=(2, 3)) @ wg + bg
+    err = maxabs(outs["y"], gy)
+    check("gemm_oc_chunk_accuracy", err <= 2e-2, f"max_abs={err:.5f}")
+    check("gemm_oc_chunk_path", res.stats.get("gemm_fused_conv", 0) >= 1
+          and res.stats.get("conv_stock", 0) == 0
+          and any("xmnpu_convgen.lower_gemm" in n for n in res.notes), str(res.stats))
+
+    # ------------------------------------------- 6c) convSplitHW width-pad workaround
+    # task-54: f16 K>=3 convs with OW>16 and OW%16!=0 are miscomputed by
+    # stock convSplitHW (notes/xmnpu-conv-geometry.md).  Lowering must pad the
+    # input width to align16(OW), run the conv on the physical width and slice
+    # logical OW columns back, leaving no unsafe conv node in the plan.
+    import xmnpu_conv_geometry as GEO
+    wu = (rng.standard_normal((32, 32, 3, 3)) * 0.08).astype(np.float32)
+    bu = (rng.standard_normal((32,)) * 0.05).astype(np.float32)
+    mp = save_model(tmp, "conv_width_pad_unsafe", [
+        helper.make_node("Conv", ["x", "w", "b"], ["y"], pads=[1, 1, 1, 1],
+                         strides=[1, 1], group=1)],
+        [("x", TensorProto.FLOAT, [1, 32, 8, 20])],
+        [("y", TensorProto.FLOAT, [1, 32, 8, 20])], {"w": wu, "b": bu})
+    xu = rng.standard_normal((1, 32, 8, 20)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": xu})
+    if have_ort:
+        err = maxabs(outs["y"], ort_run(mp, xu))
+        check("conv_width_pad_accuracy", err <= 2e-2, f"max_abs={err:.5f}")
+    else:
+        check("conv_width_pad_accuracy", outs["y"].shape == (1, 32, 8, 20),
+              "onnxruntime unavailable; shape only")
+    unsafe_conv_nodes = []
+    for line in comp["plan"].splitlines():
+        if line.startswith("node ") and "convSplitHW" in line:
+            geo, gerr = GEO.parse_conv_split_node_line(line)
+            if gerr:
+                unsafe_conv_nodes.append(gerr)
+            else:
+                gok, greason, _ = GEO.check_convsplit_geometry(
+                    "f16", geo["H"], geo["W"], geo["C"], geo["OC"],
+                    geo["KH"], geo["KW"], geo["pad"])
+                if not gok:
+                    unsafe_conv_nodes.append(greason)
+    check("conv_width_pad_stats_and_guard",
+          res.stats.get("conv_width_pad", 0) == 1
+          and res.stats.get("conv_stock", 0) == 1
+          and not unsafe_conv_nodes,
+          f"stats={res.stats} unsafe={unsafe_conv_nodes[:2]}")
+    # Small width K>=2 must be width-padded too: squeezenet11 conv21/conv24
+    # (H13 W13 C64 OC256 K3 pads=1, OW=13) dumped Inf/NaN on device and
+    # probe G2 failed while padded G3/G4 passed.  K5 OW=13 (pads=2) is
+    # padded to align16(13)=16 and still computes exact logical columns.
+    ws = (rng.standard_normal((16, 16, 5, 5)) * 0.06).astype(np.float32)
+    bs = (rng.standard_normal((16,)) * 0.04).astype(np.float32)
+    mps = save_model(tmp, "conv_width_pad_safe", [
+        helper.make_node("Conv", ["x", "w", "b"], ["y"], pads=[2, 2, 2, 2],
+                         strides=[1, 1], group=1)],
+        [("x", TensorProto.FLOAT, [1, 16, 13, 13])],
+        [("y", TensorProto.FLOAT, [1, 16, 13, 13])], {"w": ws, "b": bs})
+    xs = rng.standard_normal((1, 16, 13, 13)).astype(np.float32)
+    ress, comps, outss = run_lowered(mps, {"x": xs})
+    errs = maxabs(outss["y"], ort_run(mps, xs)) if have_ort else 0.0
+    check("conv_width_pad_small_k5_padded",
+          ress.stats.get("conv_width_pad", 0) == 1
+          and ress.stats.get("conv_stock", 0) == 1,
+          str(ress.stats))
+    if have_ort:
+        check("conv_width_pad_small_k5_accuracy", errs <= 2e-2,
+              f"max_abs={errs:.5f}")
+
+    # graph compiler guards keep SystemExit; compile_model wraps as E_LOWERING
+    _orig_cg = GC.compile_graph
+
+    def _boom(_ir):
+        raise SystemExit("simulated guard failure")
+
+    GC.compile_graph = _boom
+    try:
+        try:
+            XC.compile_model(MNIST, precision="f16", emit_plan=False)
+            check("compile_systemexit_wrapped", False, "no exception")
+        except XmnpuError as exc:
+            check("compile_systemexit_wrapped",
+                  exc.code == "E_LOWERING" and "simulated guard failure" in str(exc),
+                  exc.format()[:160])
+    finally:
+        GC.compile_graph = _orig_cg
+
+    # ---------------------------------------------------------------- 7) errors / E_LOWERING
+    mp = save_model(tmp, "bad_transpose", [
+        helper.make_node("Transpose", ["x"], ["y"], perm=[0, 1, 3, 2]),
+    ], [("x", TensorProto.FLOAT, [1, 2, 3, 4])],
+        [("y", TensorProto.FLOAT, [1, 2, 4, 3])], {})
+    try:
+        g = import_onnx(mp, fold_constants=True)
+        L.lower_graph(g)
+        check("lowering_error_raises", False)
+    except XmnpuError as exc:
+        check("lowering_error_raises", exc.code == "E_LOWERING"
+              and any(d.op == "Transpose" for d in exc.diagnostics), exc.format()[:200])
+    r = XC.compile_model(mp, precision="f16", lowering="p1")
+    check("compile_lowering_unsupported", r.status == "lowering_unsupported"
+          and r.report.get("lowering", {}).get("engine") == "p1"
+          and r.report.get("lowering", {}).get("error", {}).get("code") == "E_LOWERING",
+          str(r.report.get("lowering", {}))[:200])
+    try:
+        XC.compile_model(mp, precision="f16", lowering="p1", strict_lowering=True)
+        check("compile_strict_lowering_raises", False)
+    except XmnpuError as exc:
+        check("compile_strict_lowering_raises", exc.code == "E_LOWERING")
+
+    # ---------------------------------------------------------------- 8) compile_model P1 integration
+    rm = XC.compile_model(MNIST, precision="f16", out_dir=os.path.join(tmp, "mnist_out"))
+    check("compile_mnist_ok", rm.status == "ok" and rm.report["lowering"]["engine"] == "p1"
+          and rm.report["precision"] == "f16" and rm.io_layout is not None
+          and rm.plan_bytes > 0 and os.path.isfile(rm.plan_path), str(rm.status))
+    check("compile_mnist_io_layout",
+          rm.io_layout["inputs"]["Input3"]["logical_shape"] == [1, 1, 28, 28]
+          and rm.io_layout["inputs"]["Input3"]["physical_shape"] == [1, 28, 28, 16]
+          and rm.io_layout["outputs"]["Plus214_Output_0"]["logical_shape"] == [1, 10]
+          and rm.io_layout["outputs"]["Plus214_Output_0"]["physical_shape"] == [1, 16])
+    lres = L.lower_graph(import_onnx(MNIST, fold_constants=True), precision="f16")
+    check("lowering_result_api", lres.legacy_ir["outputs"] == ["v_Plus214_Output_0"]
+          and lres.stats["legacy_nodes"] == len(lres.legacy_ir["nodes"])
+          and len(lres.legacy_ir["nodes"]) == len(rm.legacy_ir["nodes"])
+          and lres.stats["legacy_inputs"] == len(lres.legacy_ir["inputs"])
+          and lres.to_dict()["legacy_ir"]["node_count"] == len(lres.legacy_ir["nodes"])
+          and lres.to_dict()["stats"]["emitted_nodes"] == len(lres.legacy_ir["nodes"])
+          and rm.report["lowering"]["stats"]["legacy_nodes"] == lres.stats["legacy_nodes"]
+          and len(rm.compiled["nodes"]) >= lres.stats["legacy_nodes"])
+    # documented engine selection: precision=auto stays on the P0 compatibility path;
+    # precision=f16 / lowering=p1 selects the P1 generic lowering (f16).
+    bres = XC.compile_model(MNIST, precision="f16", lowering="auto")
+    ares = XC.compile_model(MNIST, precision="auto")
+    p0res = XC.compile_model(MNIST, precision="f16", lowering="p0")
+    check("compile_auto_f16_uses_p1", bres.status == "ok"
+          and bres.report["lowering"]["engine"] == "p1"
+          and bres.report["precision"] == "f16"
+          and ares.report.get("precision") == "auto"
+          and ares.report["lowering"].get("engine") != "p1"
+          and p0res.report["lowering"].get("engine") == "p0")
+
+    # ---------------------------------------------------------------- 9) mnist golden (f16 vs ORT f32)
+    z = np.load(GOLDEN, allow_pickle=False)
+    gx = z["in::Input3"].astype(np.float32)
+    gy = z["out::Plus214_Output_0"].astype(np.float32)
+    res, comp, outs = run_lowered(MNIST, {"Input3": gx})
+    out = outs["Plus214_Output_0"]
+    err = maxabs(out, gy)
+    check("mnist_golden_shape", out.shape == (1, 10), str(out.shape))
+    check("mnist_golden_accuracy", err <= 2e-2, f"max_abs={err:.6f}")
+    check("mnist_stats", res.stats["legacy_nodes"] == len(res.legacy_ir["nodes"])
+          and len(comp["nodes"]) >= res.stats["legacy_nodes"]
+          and res.stats.get("legacy_inputs") == len(res.legacy_ir["inputs"])
+          and res.stats.get("legacy_inputs", 0) >= 1
+          and res.stats.get("conv_stock", 0) + res.stats.get("conv_convgen", 0) >= 1,
+          str(res.stats))
+
+    # ---------------------------------------------------------------- 10) determinism across hash seeds
+    shas = []
+    for seed in ("0", "1", "12345"):
+        bdir = os.path.join(tmp, "det_" + seed)
+        env = dict(os.environ)
+        env["PYTHONHASHSEED"] = seed
+        rc = subprocess.run([PY, CLI, MNIST, "--precision", "f16", "--bundle-only",
+                             "--bundle-dir", bdir], capture_output=True, text=True,
+                            env=env, timeout=120)
+        if rc.returncode != 0:
+            check(f"determinism_seed_{seed}_rc", False, f"rc={rc.returncode} {rc.stderr[:200]}")
+            break
+        with open(os.path.join(bdir, "plan.xkg"), "rb") as fh:
+            shas.append(hashlib.sha256(fh.read()).hexdigest())
+    check("determinism_same_plan_sha", len(shas) == 3 and len(set(shas)) == 1, str(shas))
+    if shas:
+        m0 = json.load(open(os.path.join(tmp, "det_0", "manifest.json")))
+        check("determinism_bundle_ok", m0["ok"] and m0["plan"]["sha256"] == shas[0]
+              and json.load(open(os.path.join(tmp, "det_1", "manifest.json")))["plan"]["sha256"]
+              == shas[0])
+
+    # ---------------------------------------------------------------- 11) lowering CLI
+    rc = subprocess.run([PY, os.path.join(HERE, "xmnpu_lowering.py"), MNIST],
+                        capture_output=True, text=True, timeout=120)
+    doc = None
+    try:
+        doc = json.loads(rc.stdout)
+    except Exception:
+        pass
+    check("lowering_cli", rc.returncode == 0 and bool(doc)
+          and doc["io_layout"]["inputs"]["Input3"]["physical_shape"] == [1, 28, 28, 16]
+          and doc["legacy_ir"]["node_count"] >= 1
+          and doc.get("diagnostics") == []
+          and sum(doc["legacy_ir"].get("op_counts", {}).values()) == doc["legacy_ir"]["node_count"],
+          rc.stderr[:200])
+
+    # ---------------------------------------------------------------- 12) introspection / diagnostics
+    ops_tbl = L.lowering_ops()
+    check("lowering_ops_table",
+          len(ops_tbl) >= 23 and L.lowering_supported_ops() == sorted(ops_tbl)
+          and all("category" in v and "strategy" in v for v in ops_tbl.values())
+          and {"Conv", "MatMul", "Gemm", "MaxPool", "AveragePool", "GlobalAveragePool",
+               "BatchNormalization", "Transpose", "Concat", "Clip", "LeakyRelu"} <= set(ops_tbl),
+          str(len(ops_tbl)))
+
+    sm_path = os.path.join(tmp, "softmax_small.onnx")
+    sm_node = helper.make_node("Transpose", ["x"], ["y"], perm=[0, 1, 3, 2])
+    sm_model = helper.make_model(
+        helper.make_graph([sm_node], "sm",
+                          [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2, 3, 4])],
+                          [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 2, 4, 3])]),
+        opset_imports=[helper.make_opsetid("", 13)])
+    sm_model.ir_version = 7
+    onnx.save(sm_model, sm_path)
+    sm_graph = import_onnx(sm_model)
+    probe_bad = L.probe_lowering(sm_graph)
+    check("probe_lowering_unsupported",
+          probe_bad["supported"] is False
+          and probe_bad["engine"] == "p1"
+          and probe_bad["unsupported_ops"] == ["Transpose"]
+          and probe_bad["error"]["code"] == "E_LOWERING"
+          and len(probe_bad["diagnostics"]) >= 1
+          and probe_bad["ir_op_counts"] == {"Transpose": 1}
+          and len(probe_bad["unsupported_nodes"]) == 1,
+          str(probe_bad.get("error")))
+
+    gmn = import_onnx(MNIST)
+    probe_ok = L.probe_lowering(gmn)
+    check("probe_lowering_supported",
+          probe_ok["supported"] is True
+          and probe_ok["legacy_ir_node_count"] == sum(probe_ok["legacy_op_counts"].values())
+          and probe_ok["legacy_ir_node_count"] >= 1
+          and "conv_stock" in probe_ok["stats"],
+          str(probe_ok.get("error")))
+    dd = L.lower_graph(gmn).to_dict()
+    check("result_to_dict_diag_opcounts",
+          dd["diagnostics"] == []
+          and sum(dd["legacy_ir"]["op_counts"].values()) == dd["legacy_ir"]["node_count"])
+
+    r_an = XC.compile_model(MNIST, precision="f16", analyze_only=True)
+    check("analyze_only_probe_supported",
+          r_an.status == "analyze_only"
+          and r_an.report["lowering"]["supported"] is True
+          and r_an.report["lowering"]["legacy_ir_node_count"] >= 1
+          and r_an.report["lowering"]["legacy_op_counts"],
+          str(r_an.report.get("lowering", {}).get("error")))
+    r_an2 = XC.compile_model(sm_path, precision="f16", analyze_only=True)
+    check("analyze_only_probe_unsupported",
+          r_an2.status == "analyze_only"
+          and r_an2.report["lowering"]["supported"] is False
+          and r_an2.report["lowering"]["unsupported_ops"] == ["Transpose"],
+          str(r_an2.report.get("lowering", {}).get("error")))
+    r_bad = XC.compile_model(sm_path, precision="f16", strict_lowering=False)
+    check("lowering_unsupported_report_nodes",
+          r_bad.status == "lowering_unsupported"
+          and r_bad.report["lowering"]["supported"] is False
+          and r_bad.report["lowering"]["unsupported_ops"] == ["Transpose"]
+          and len(r_bad.report["lowering"]["unsupported_nodes"]) == 1
+          and r_bad.report["lowering"]["error"]["code"] == "E_LOWERING",
+          str(r_bad.report.get("lowering")))
+    r_ok = XC.compile_model(MNIST, precision="f16")
+    check("lowering_supported_report_ops",
+          r_ok.status == "ok"
+          and "ir_ops" in r_ok.report["lowering"]
+          and "legacy_ops" in r_ok.report["lowering"]
+          and r_ok.report["lowering"]["supported"] is True,
+          str(r_ok.report.get("lowering", {}).get("supported")))
+
+    # ---------------------------------------------------------------- 13) B1 ops
+    # Softmax (rank-2 NC, last axis)
+    mp = save_model(tmp, "softmax2", [
+        helper.make_node("Softmax", ["x"], ["y"], axis=1),
+    ], [("x", TensorProto.FLOAT, [2, 8])], [("y", TensorProto.FLOAT, [2, 8])], {})
+    x = rng.standard_normal((2, 8)).astype(np.float32) * 2.0
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ex = np.exp(x - x.max(axis=1, keepdims=True))
+    ref = ex / ex.sum(axis=1, keepdims=True)
+    err = maxabs(outs["y"], ref)
+    check("softmax_r2_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("softmax_r2_stats", res.stats.get("softmax_ops") == 1, str(res.stats))
+
+    # Exp (rank-2)
+    mp = save_model(tmp, "exp2", [
+        helper.make_node("Exp", ["x"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [1, 8])], [("y", TensorProto.FLOAT, [1, 8])], {})
+    x = rng.uniform(-1.0, 1.0, (1, 8)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], np.exp(x))
+    check("exp_r2_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("exp_r2_stats", res.stats.get("exp_ops") == 1 and res.stats.get("tile_ops", 0) >= 1)
+
+    # ReduceMean spatial [2,3] keepdims=1
+    mp = save_model(tmp, "rmean", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[2, 3], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [1, 3, 6, 6])], [("y", TensorProto.FLOAT, [1, 3, 1, 1])],
+        {})
+    x = rng.standard_normal((1, 3, 6, 6)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], x.mean(axis=(2, 3), keepdims=True))
+    check("reduce_mean_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_mean_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # Split channel axis (uneven [3,5])
+    mp = save_model(tmp, "split_ch", [
+        helper.make_node("Split", ["x", "s"], ["y0", "y1"], axis=1),
+    ], [("x", TensorProto.FLOAT, [1, 8, 3, 3])],
+        [("y0", TensorProto.FLOAT, [1, 3, 3, 3]), ("y1", TensorProto.FLOAT, [1, 5, 3, 3])],
+        {"s": np.array([3, 5], dtype=np.int64)})
+    x = rng.standard_normal((1, 8, 3, 3)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    e0 = maxabs(outs["y0"], x[:, :3])
+    e1 = maxabs(outs["y1"], x[:, 3:])
+    check("split_ch_accuracy", max(e0, e1) <= 1e-3, f"max_abs={e0:.6g},{e1:.6g}")
+    check("split_ch_stats", res.stats.get("split_ops") == 1, str(res.stats))
+
+    # Slice single axis (channel step=1)
+    mp = save_model(tmp, "slice_ch", [
+        helper.make_node("Slice", ["x", "st", "en", "ax", "sp"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [1, 8, 3, 3])], [("y", TensorProto.FLOAT, [1, 5, 3, 3])],
+        {"st": np.array([2], dtype=np.int64), "en": np.array([7], dtype=np.int64),
+         "ax": np.array([1], dtype=np.int64), "sp": np.array([1], dtype=np.int64)})
+    x = rng.standard_normal((1, 8, 3, 3)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], x[:, 2:7])
+    check("slice_ch_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("slice_ch_stats", res.stats.get("slice_ops") == 1, str(res.stats))
+
+    # Concat channel axis
+    mp = save_model(tmp, "concat_ch", [
+        helper.make_node("Concat", ["a", "b"], ["y"], axis=1),
+    ], [("a", TensorProto.FLOAT, [1, 3, 3, 3]), ("b", TensorProto.FLOAT, [1, 5, 3, 3])],
+        [("y", TensorProto.FLOAT, [1, 8, 3, 3])], {})
+    a = rng.standard_normal((1, 3, 3, 3)).astype(np.float32)
+    b = rng.standard_normal((1, 5, 3, 3)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"a": a, "b": b})
+    err = maxabs(outs["y"], np.concatenate([a, b], axis=1))
+    check("concat_ch_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+
+    # ShuffleNet channel shuffle (Reshape->Transpose[0,2,1,3,4]->Reshape)
+    mp = save_model(tmp, "channel_shuffle", [
+        helper.make_node("Reshape", ["x", "s5"], ["r5"]),
+        helper.make_node("Transpose", ["r5"], ["t5"], perm=[0, 2, 1, 3, 4]),
+        helper.make_node("Reshape", ["t5", "s4"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [1, 8, 4, 4])], [("y", TensorProto.FLOAT, [1, 8, 4, 4])],
+        {"s5": np.array([1, 2, 4, 4, 4], dtype=np.int64),
+         "s4": np.array([1, 8, 4, 4], dtype=np.int64)})
+    x = rng.standard_normal((1, 8, 4, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = x.reshape(1, 2, 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(1, 8, 4, 4)
+    err = maxabs(outs["y"], ref)
+    check("channel_shuffle_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("channel_shuffle_stats", res.stats.get("channel_shuffle") == 1, str(res.stats))
+
+    # NHWC logical input (TF stem style) -> Transpose NCHW -> Relu -> NCHW output
+    mp = save_model(tmp, "nhwc_input", [
+        helper.make_node("Transpose", ["x"], ["t"], perm=[0, 3, 1, 2]),
+        helper.make_node("Relu", ["t"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [1, 6, 6, 4])], [("y", TensorProto.FLOAT, [1, 4, 6, 6])], {})
+    x = rng.standard_normal((1, 6, 6, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.maximum(x.transpose(0, 3, 1, 2), 0.0)
+    err = maxabs(outs["y"], ref)
+    check("nhwc_input_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("nhwc_input_layout", res.stats.get("nhwc_inputs") == 1
+          and res.io_layout["inputs"]["x"]["logical_layout"] == "NHWC"
+          and res.io_layout["inputs"]["x"]["physical_shape"] == [1, 6, 6, 16],
+          str(res.io_layout["inputs"]["x"]))
+
+    # Pad constant zero (rank-4 spatial pads)
+    mp = save_model(tmp, "pad_zero", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [1, 3, 4, 4])], [("y", TensorProto.FLOAT, [1, 3, 6, 6])],
+        {"pads": np.array([0, 0, 1, 2, 0, 0, 1, 0], dtype=np.int64)})
+    x = rng.standard_normal((1, 3, 4, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.pad(x, ((0, 0), (0, 0), (1, 1), (2, 0)), mode="constant")
+    err = maxabs(outs["y"], ref)
+    check("pad_zero_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("pad_zero_stats", res.stats.get("pad_ops") == 1, str(res.stats))
+
+    # Pad reflect
+    mp = save_model(tmp, "pad_reflect", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="reflect"),
+    ], [("x", TensorProto.FLOAT, [1, 3, 6, 6])], [("y", TensorProto.FLOAT, [1, 3, 9, 10])],
+        {"pads": np.array([0, 0, 2, 2, 0, 0, 1, 2], dtype=np.int64)})
+    x = rng.standard_normal((1, 3, 6, 6)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.pad(x, ((0, 0), (0, 0), (2, 1), (2, 2)), mode="reflect")
+    err = maxabs(outs["y"], ref)
+    check("pad_reflect_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("pad_reflect_stats", res.stats.get("pad_ops") == 1, str(res.stats))
+
+    # Pad mode diagnostics: edge / nonzero constant unsupported
+    mp = save_model(tmp, "pad_edge", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="edge"),
+    ], [("x", TensorProto.FLOAT, [1, 2, 4, 4])], [("y", TensorProto.FLOAT, [1, 2, 6, 6])],
+        {"pads": np.array([0, 0, 1, 1, 0, 0, 1, 1], dtype=np.int64)})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("pad_edge_diag", pb["supported"] is False
+          and pb["unsupported_ops"] == ["Pad"]
+          and pb["error"]["code"] == "E_LOWERING"
+          and "mode" in pb["error"]["message"],
+          str(pb.get("error")))
+    mp = save_model(tmp, "pad_cval", [
+        helper.make_node("Pad", ["x", "pads", "cv"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [1, 2, 4, 4])], [("y", TensorProto.FLOAT, [1, 2, 6, 6])],
+        {"pads": np.array([0, 0, 1, 1, 0, 0, 1, 1], dtype=np.int64),
+         "cv": np.array(2.5, dtype=np.float32)})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("pad_cval_diag", pb["supported"] is False
+          and pb["unsupported_ops"] == ["Pad"]
+          and pb["error"]["code"] == "E_LOWERING"
+          and "constant_value" in pb["error"]["message"],
+          str(pb.get("error")))
+
+    # Resize nearest (asymmetric + floor), scales 2x
+    mp = save_model(tmp, "resize_nearest", [
+        helper.make_node("Resize", ["x", "roi", "scales"], ["y"],
+                         mode="nearest", coordinate_transformation_mode="asymmetric",
+                         nearest_mode="floor"),
+    ], [("x", TensorProto.FLOAT, [1, 4, 3, 3])], [("y", TensorProto.FLOAT, [1, 4, 6, 6])],
+        {"roi": np.array([], dtype=np.float32),
+         "scales": np.array([1.0, 1.0, 2.0, 2.0], dtype=np.float32)})
+    x = rng.standard_normal((1, 4, 3, 3)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.repeat(np.repeat(x, 2, axis=2), 2, axis=3)
+    err = maxabs(outs["y"], ref)
+    check("resize_nearest_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("resize_nearest_stats", res.stats.get("resize_ops") == 1, str(res.stats))
+
+    # Resize unsupported mode (linear) -> clear E_LOWERING
+    mp = save_model(tmp, "resize_linear", [
+        helper.make_node("Resize", ["x", "roi", "scales"], ["y"],
+                         mode="linear", coordinate_transformation_mode="half_pixel"),
+    ], [("x", TensorProto.FLOAT, [1, 4, 3, 3])], [("y", TensorProto.FLOAT, [1, 4, 6, 6])],
+        {"roi": np.array([], dtype=np.float32),
+         "scales": np.array([1.0, 1.0, 2.0, 2.0], dtype=np.float32)})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("resize_linear_diag", pb["supported"] is False
+          and pb["unsupported_ops"] == ["Resize"]
+          and pb["error"]["code"] == "E_LOWERING"
+          and "nearest" in pb["error"]["message"],
+          str(pb.get("error")))
+
+    # InstanceNormalization (B2): rank-4 NCHW, non-trivial constant scale/bias, C not 16-aligned
+    mp = save_model(tmp, "instnorm", [
+        helper.make_node("InstanceNormalization", ["x", "sc", "bi"], ["y"], epsilon=1e-3),
+    ], [("x", TensorProto.FLOAT, [2, 8, 3, 5])], [("y", TensorProto.FLOAT, [2, 8, 3, 5])],
+        {"sc": np.linspace(0.5, 1.5, 8, dtype=np.float32),
+         "bi": np.linspace(-0.4, 0.4, 8, dtype=np.float32)})
+    x = rng.standard_normal((2, 8, 3, 5)).astype(np.float32) * 2 + 0.3
+    res, _c, outs = run_lowered(mp, {"x": x})
+    xf = x.astype(np.float64)
+    mu = xf.mean(axis=(2, 3), keepdims=True)
+    var = ((xf - mu) ** 2).mean(axis=(2, 3), keepdims=True)
+    ref = ((xf - mu) / np.sqrt(var + 1e-3)
+           * np.linspace(0.5, 1.5, 8).reshape(1, 8, 1, 1)
+           + np.linspace(-0.4, 0.4, 8).reshape(1, 8, 1, 1))
+    err = maxabs(outs["y"], ref)
+    check("instnorm_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("instnorm_stats", res.stats.get("instance_norm_ops") == 1, str(res.stats))
+
+    # InstanceNormalization epsilon=0 -> clear E_LOWERING
+    mp = save_model(tmp, "instnorm_eps0", [
+        helper.make_node("InstanceNormalization", ["x", "sc", "bi"], ["y"], epsilon=0.0),
+    ], [("x", TensorProto.FLOAT, [1, 4, 2, 2])], [("y", TensorProto.FLOAT, [1, 4, 2, 2])],
+        {"sc": np.ones(4, dtype=np.float32), "bi": np.zeros(4, dtype=np.float32)})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("instnorm_eps0_diag", pb["supported"] is False
+          and pb["unsupported_ops"] == ["InstanceNormalization"]
+          and pb["error"]["code"] == "E_LOWERING"
+          and "epsilon" in pb["error"]["message"],
+          str(pb.get("error")))
+
+    # LRN (B3): size=3, beta=0.75, C=10 (padded to Cp=16)
+    mp = save_model(tmp, "lrn", [
+        helper.make_node("LRN", ["x"], ["y"], size=3, alpha=1e-3, beta=0.75, bias=1.0),
+    ], [("x", TensorProto.FLOAT, [1, 10, 3, 4])], [("y", TensorProto.FLOAT, [1, 10, 3, 4])], {})
+    x = rng.standard_normal((1, 10, 3, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    xf = x.astype(np.float64)
+    lo_i = np.maximum(np.arange(10) - 1, 0)
+    hi_i = np.minimum(np.arange(10) + 2, 10)
+    pref = np.concatenate([np.zeros_like(xf[:, :1]), np.cumsum(xf * xf, axis=1)], axis=1)
+    den = 1.0 + (1e-3 / 3.0) * (pref[:, hi_i] - pref[:, lo_i])
+    ref = xf / np.power(den, 0.75)
+    err = maxabs(outs["y"], ref)
+    check("lrn_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("lrn_stats", res.stats.get("lrn_ops") == 1, str(res.stats))
+
+    # LRN unsupported beta -> clear E_LOWERING
+    mp = save_model(tmp, "lrn_beta", [
+        helper.make_node("LRN", ["x"], ["y"], size=3, alpha=1e-3, beta=0.3, bias=1.0),
+    ], [("x", TensorProto.FLOAT, [1, 4, 2, 2])], [("y", TensorProto.FLOAT, [1, 4, 2, 2])], {})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("lrn_beta_diag", pb["supported"] is False
+          and pb["unsupported_ops"] == ["LRN"]
+          and pb["error"]["code"] == "E_LOWERING"
+          and "beta" in pb["error"]["message"],
+          str(pb.get("error")))
+
+    # Row-split halo copy for pad=0 K>1 convs: input rows needed per band are
+    # rows_out + KH - 1 (not rows_out + 2*pad); regression for candy/mosaic Conv 9x9
+    # pad0 where trailing KH-1 rows of every band were zero-fed.
+    mp = save_model(tmp, "row_split_halo", [
+        helper.make_node("Conv", ["x", "w"], ["y"], kernel_shape=[3, 3], pads=[0, 0, 0, 0]),
+    ], [("x", TensorProto.FLOAT, [1, 16, 256, 40])], [("y", TensorProto.FLOAT, [1, 16, 254, 38])],
+        {"w": (rng.standard_normal((16, 16, 3, 3)) * 0.2).astype(np.float32)})
+    x = rng.standard_normal((1, 16, 256, 40)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    # fast f64 reference: 9 shifted GEMMs
+    xf = x.astype(np.float64)
+    m = onnx.load(mp)
+    wf = numpy_helper.to_array(m.graph.initializer[0]).astype(np.float64)
+    ref = np.zeros((1, 16, 254, 38), dtype=np.float64)
+    for kh in range(3):
+        for kw in range(3):
+            patch = xf[:, :, kh:kh + 254, kw:kw + 38].transpose(0, 2, 3, 1)
+            ref += (patch @ wf[:, :, kh, kw].T).transpose(0, 3, 1, 2)
+    err = maxabs(outs["y"], ref)
+    check("row_split_halo_accuracy", err <= 0.05, f"max_abs={err:.6g}")
+    check("row_split_halo_stats", res.stats.get("conv_row_split") == 1, str(res.stats))
+
+    # Pool fallback gather K hard limit: stock gatherHalfTmaSt is K<=64
+    # (block=32,K,1; K=16/32/64 PASS, K=65/128 FAIL with rc=8 StreamSync=10).
+    # tinyyolov2 25dc0034 had _POOL_GATHER_K_MAX=112 (derived from the ABI
+    # quota only), so the big MaxPool fallback emitted 1928 gatherHalfTmaSt
+    # nodes with block=32,112,1 and device segment0 hung.  Keep the lowering
+    # cap aligned with xmnpu_kernels_pool.MAX_GATHER_K and check the emitted
+    # plan blocks.
+    check("pool_gather_k_const",
+          L._POOL_GATHER_K_MAX <= 64 and PL.MAX_GATHER_K == 64
+          and L._POOL_GATHER_K_MAX == PL.MAX_GATHER_K,
+          f"lowering={L._POOL_GATHER_K_MAX} pool={PL.MAX_GATHER_K}")
+    mp = save_model(tmp, "pool_fallback_k64", [
+        helper.make_node("MaxPool", ["x"], ["y"], kernel_shape=[2, 2], strides=[2, 2]),
+    ], [("x", TensorProto.FLOAT, [1, 16, 6, 130])],
+        [("y", TensorProto.FLOAT, [1, 16, 3, 65])], {})
+    x = rng.standard_normal((1, 16, 6, 130)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": x})
+    ref = x.reshape(1, 16, 3, 2, 65, 2).max(axis=(3, 5))
+    err = maxabs(outs["y"], ref)
+    check("pool_fallback_k64_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    gs = [n for n in res.legacy_ir["nodes"] if n.get("op") == "gather"]
+    gks = [int(n.get("K", 0)) for n in gs]
+    check("pool_fallback_k64_gathers",
+          res.stats.get("pool_fallback") == 1 and res.stats.get("pool_node", 0) == 0
+          and len(gs) == 16 and max(gks) == 64 and min(gks) == 3
+          and all(k <= 64 for k in gks)
+          and res.stats.get("gather_nodes") == 16,
+          f"stats={res.stats} K={sorted(set(gks))}")
+    plan_gather_blocks = []
+    plan = comp.get("plan", "")
+    for line in plan.splitlines():
+        if not line.startswith("node ") or " gatherHalfTmaSt " not in line:
+            continue
+        for tok in line.split():
+            if tok.startswith("block="):
+                plan_gather_blocks.append(
+                    [int(v) for v in tok.split("=", 1)[1].split(",")])
+    check("pool_fallback_k64_plan",
+          len(plan_gather_blocks) == 16
+          and all(b[0] == 32 and b[1] <= 64 and b[2] == 1 for b in plan_gather_blocks)
+          and [32, 64, 1] in plan_gather_blocks
+          and "block=32,112,1" not in plan,
+          f"blocks={sorted(set(map(tuple, plan_gather_blocks)))}")
+
+    # AveragePool with nonzero pads + count_include_pad=0/1 (inceptionv1):
+    # 6x6 input, 7x7 kernel, pads=[0,0,1,1] -> 1x1 output; cip=0 divides by
+    # the 36 valid elements, cip=1 by the full 49-element kernel window.
+    xp = rng.standard_normal((1, 8, 6, 6)).astype(np.float32)
+    for cip, tag in ((0, "avgpool_pad_cip0"), (1, "avgpool_pad_cip1")):
+        mp = save_model(tmp, tag, [
+            helper.make_node("AveragePool", ["x"], ["y"], kernel_shape=[7, 7],
+                             pads=[0, 0, 1, 1], count_include_pad=cip),
+        ], [("x", TensorProto.FLOAT, [1, 8, 6, 6])],
+            [("y", TensorProto.FLOAT, [1, 8, 1, 1])], {})
+        res, _c, outs = run_lowered(mp, {"x": xp})
+        if cip == 0:
+            ref = xp.astype(np.float64).mean(axis=(2, 3), keepdims=True)
+        else:
+            ref = xp.astype(np.float64).sum(axis=(2, 3), keepdims=True) / 49.0
+        err = maxabs(outs["y"], ref)
+        check(tag + "_accuracy", err <= 2e-2,
+              f"max_abs={err:.6g} stats={res.stats}")
+
+    # efficientnet_lite4 A-plan depthwise chunk fallback: C=672 K=5 dense
+    # block-diagonal expansion needs p7=537600 per 16-OC chunk (>0x80000), so
+    # convgen raises ConvGenError; lowering must split into 16-channel chunks.
+    wdw = (rng.standard_normal((672, 1, 5, 5)) * 0.05).astype(np.float32)
+    mp = save_model(tmp, "conv_dw_chunk_fallback", [
+        helper.make_node("Conv", ["x", "w"], ["y"], pads=[0, 0, 0, 0],
+                         strides=[1, 1], group=672)],
+        [("x", TensorProto.FLOAT, [1, 672, 6, 6])],
+        [("y", TensorProto.FLOAT, [1, 672, 2, 2])], {"w": wdw})
+    xdw = rng.standard_normal((1, 672, 6, 6)).astype(np.float32)
+    res, comp, outs = run_lowered(mp, {"x": xdw})
+    ref = ref_conv(xdw, wdw, group=672)
+    err = maxabs(outs["y"], ref)
+    check("conv_dw_chunk_fallback_accuracy", err <= 2e-2, f"max_abs={err:.5g}")
+    check("conv_dw_chunk_fallback_path",
+          res.stats.get("conv_convgen", 0) == 1
+          and res.stats.get("conv_stock", 0) == 0
+          and any("depthwise 16-channel chunk fallback" in n for n in res.notes),
+          str(res.stats))
+
+    print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
+    return 0 if FAIL == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

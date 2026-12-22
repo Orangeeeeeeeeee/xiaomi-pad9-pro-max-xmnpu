@@ -1,0 +1,317 @@
+{
+ "schema": "xmnpu.m1.e2e.v1",
+ "tool": "xmnpu_e2e_model",
+ "version": "1.0",
+ "id": "inceptionv1",
+ "mode": "local",
+ "precision": "f16",
+ "strict_ulp": false,
+ "tolerance": {
+  "schema": "xmnpu.m1.tolerance.v1",
+  "precision": "f16",
+  "model": "inceptionv1",
+  "basis": "atol_rtol",
+  "gate": "atol_rtol",
+  "atol": 0.02,
+  "rtol": 0.02,
+  "close_rule": "|a-b| <= atol + rtol*|ref|",
+  "strict_ulp": false,
+  "ulp_target": 2,
+  "ulp_domain_min_abs": 0.001,
+  "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+  "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+  "f16_reference_note": "Extended model f16 gate declaration (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2. This model is newly registered for local-only driving (no local/device evidence yet); the tolerance is provisional and any change requires a lead tolerance ruling.",
+  "declared": true,
+  "ruling": null,
+  "kc_ir_f16_reference": null,
+  "provisional": true,
+  "quantized": false,
+  "output_overrides": {},
+  "source": "notes/xmnpu-v1-spec.md §2 + P1 18-model registration declaration 2026-12-21 (provisional until first local evidence)"
+ },
+ "suite": "extended",
+ "category": "classification",
+ "model_spec": {
+  "id": "inceptionv1",
+  "suite": "extended",
+  "category": "classification",
+  "inputs": [
+   {
+    "name": "data_0",
+    "shape": [
+     1,
+     3,
+     224,
+     224
+    ],
+    "dtype": "float32",
+    "layout": "NCHW"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "prob_1",
+    "shape": [
+     1,
+     1000
+    ],
+    "dtype": "float32",
+    "layout": "NC"
+   }
+  ],
+  "precision_route": "f16"
+ },
+ "generated_at": "2026-12-21T09:25:52Z",
+ "model": {
+  "path": "models/prepared/inceptionv1.onnx",
+  "sha256": "0eb1d69e02d82c8d2149d3dddcb4456fcc8d4f7d0acbe4e15e8408cf3e477ad6"
+ },
+ "golden": {
+  "path": "models/golden/inceptionv1.npz",
+  "sha256": "4d254488272b8c9903d7ad5aa6b8ac6d81742743ab856ecf0068e0879980ba3a",
+  "model_sha256": "0eb1d69e02d82c8d2149d3dddcb4456fcc8d4f7d0acbe4e15e8408cf3e477ad6",
+  "meta": {
+   "id": "inceptionv1",
+   "seed": 0,
+   "created_at": "2026-12-21T04:09:36Z",
+   "ort_version": "1.32.0",
+   "provider": "CPUExecutionProvider",
+   "prepared_sha256": "0eb1d69e02d82c8d2149d3dddcb4456fcc8d4f7d0acbe4e15e8408cf3e477ad6",
+   "input_spec": [
+    {
+     "name": "data_0",
+     "shape": [
+      1,
+      3,
+      224,
+      224
+     ],
+     "dtype": "float32",
+     "rule": "uniform[-1,1]",
+     "seed": 0
+    }
+   ]
+  },
+  "input_names": [
+   "data_0"
+  ],
+  "output_names": [
+   "prob_1"
+  ],
+  "sha_match": true,
+  "warnings": [],
+  "spec_id": "inceptionv1",
+  "spec_checked": true
+ },
+ "work_dir": "/tmp/xmnpu_ext_work/inceptionv1/inceptionv1",
+ "checks": {
+  "golden": {
+   "ran": true,
+   "ok": true,
+   "path": "models/golden/inceptionv1.npz",
+   "sha256": "4d254488272b8c9903d7ad5aa6b8ac6d81742743ab856ecf0068e0879980ba3a",
+   "model_sha256": "0eb1d69e02d82c8d2149d3dddcb4456fcc8d4f7d0acbe4e15e8408cf3e477ad6",
+   "meta": {
+    "id": "inceptionv1",
+    "seed": 0,
+    "created_at": "2026-12-21T04:09:36Z",
+    "ort_version": "1.32.0",
+    "provider": "CPUExecutionProvider",
+    "prepared_sha256": "0eb1d69e02d82c8d2149d3dddcb4456fcc8d4f7d0acbe4e15e8408cf3e477ad6",
+    "input_spec": [
+     {
+      "name": "data_0",
+      "shape": [
+       1,
+       3,
+       224,
+       224
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+     }
+    ]
+   },
+   "input_names": [
+    "data_0"
+   ],
+   "output_names": [
+    "prob_1"
+   ],
+   "sha_match": true,
+   "warnings": [],
+   "spec_id": "inceptionv1",
+   "spec_checked": true
+  },
+  "compile": {
+   "ran": true,
+   "ok": false,
+   "status": "lowering_unsupported",
+   "precision": "f16",
+   "elapsed_ms": 798.86,
+   "compile_elapsed_s": 0.7988,
+   "graph": {
+    "nodes": 143,
+    "values": 265,
+    "constants": 120,
+    "ops": {
+     "AveragePool": 1,
+     "Concat": 9,
+     "Conv": 57,
+     "Dropout": 1,
+     "Gemm": 1,
+     "LRN": 2,
+     "MaxPool": 13,
+     "Relu": 57,
+     "Reshape": 1,
+     "Softmax": 1
+    },
+    "inputs": [
+     {
+      "name": "data_0",
+      "dtype": "f32",
+      "shape": [
+       1,
+       3,
+       224,
+       224
+      ]
+     }
+    ],
+    "outputs": [
+     {
+      "name": "prob_1",
+      "dtype": "f32",
+      "shape": [
+       1,
+       1000
+      ]
+     }
+    ],
+    "fold": {
+     "enabled": true,
+     "max_elems": 1048576,
+     "constant_nodes": 0,
+     "folded_nodes": 1,
+     "folded_ops": {
+      "Reshape": 1
+     },
+     "skipped_disabled": 0,
+     "skipped_size": 0,
+     "skipped_unsafe": 0
+    }
+   },
+   "diagnostics": {
+    "count": 1,
+    "by_op": {
+     "LRN": 1
+    },
+    "items": [
+     {
+      "code": "E_LOWERING",
+      "node": "LRN_3",
+      "op": "LRN",
+      "message": "lowering: op 'LRN' is not supported by P1 lowering (node 'LRN_3')",
+      "hint": "P1 lowering covers Conv, BatchNormalization(fused), Relu/Clip/LeakyRelu, Add/Sub/Mul, MatMul/Gemm, MaxPool/AveragePool/GlobalAveragePool, Concat, Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Transpose(pixel-shuffle)"
+     }
+    ],
+    "truncated": false
+   },
+   "lowering": {
+    "supported": false,
+    "engine": "p1",
+    "error": {
+     "code": "E_LOWERING",
+     "message": "lowering: op 'LRN' is not supported by P1 lowering (node 'LRN_3')",
+     "node": "LRN_3",
+     "op": "LRN",
+     "hint": "P1 lowering covers Conv, BatchNormalization(fused), Relu/Clip/LeakyRelu, Add/Sub/Mul, MatMul/Gemm, MaxPool/AveragePool/GlobalAveragePool, Concat, Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Transpose(pixel-shuffle)"
+    },
+    "unsupported_ops": [
+     "LRN"
+    ],
+    "unsupported_nodes": [
+     "LRN_3"
+    ],
+    "hint": "P1 lowering does not support this graph/shape yet; see diagnostics for node/op."
+   },
+   "ir_path": "/tmp/xmnpu_ext_work/inceptionv1/inceptionv1/ir_v2.json",
+   "plan": null,
+   "artifact_source": "none",
+   "has_compiled": false,
+   "has_legacy_ir": false,
+   "io_layout_present": false
+  },
+  "io_contract": {
+   "ok": false
+  },
+  "local": {
+   "ran": false
+  },
+  "elfs": {
+   "ran": false
+  },
+  "guard": {
+   "ran": false
+  },
+  "staging": {
+   "ran": false
+  },
+  "device": {
+   "ran": false
+  }
+ },
+ "blockers": [
+  {
+   "stage": "compile",
+   "code": "E_LOWERING_UNSUPPORTED",
+   "message": "P1 lowering does not yet cover 1 node(s): LRN x1",
+   "model": "inceptionv1"
+  }
+ ],
+ "status": "blocked",
+ "ok": false,
+ "summary": {
+  "status": "blocked",
+  "ok": false,
+  "mode": "local",
+  "precision": "f16",
+  "tolerance": {
+   "schema": "xmnpu.m1.tolerance.v1",
+   "model": "inceptionv1",
+   "precision": "f16",
+   "basis": "atol_rtol",
+   "gate": "atol_rtol",
+   "atol": 0.02,
+   "rtol": 0.02,
+   "strict_ulp": false,
+   "ulp_target": 2,
+   "ulp_domain_min_abs": 0.001,
+   "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+   "f16_reference_note": "Extended model f16 gate declaration (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2. This model is newly registered for local-only driving (no local/device evidence yet); the tolerance is provisional and any change requires a lead tolerance ruling.",
+   "declared": true,
+   "ruling": null,
+   "kc_ir_f16_reference": null,
+   "provisional": true,
+   "quantized": false,
+   "output_overrides": {}
+  },
+  "suite": "extended",
+  "category": "classification",
+  "blocker_codes": [
+   "E_LOWERING_UNSUPPORTED"
+  ],
+  "local_pass": null,
+  "guard_pass": null,
+  "device_pass": null,
+  "plan_sha256": null,
+  "compare": {},
+  "max_abs": null,
+  "max_ulp": null,
+  "max_ulp_all": null,
+  "max_ulp_nonzero": null,
+  "fail_count": null
+ },
+ "report_path": "models/reports/m1_inceptionv1.json"
+}

@@ -667,7 +667,9 @@ def default_case(model_id: str, models_dir: str = MODELS_DIR) -> Case:
             "unknown registered model %r" % model_id,
             hint="valid models: " + ", ".join(ALL_MODELS))
     model_path = os.path.join(models_dir, "prepared", model_id + ".onnx")
-    golden_path = os.path.join(models_dir, "golden", model_id + ".npz")
+    golden_path = os.path.join(models_dir, "golden", model_id + ".ref.npz")
+    if not os.path.isfile(golden_path):
+        golden_path = os.path.join(models_dir, "golden", model_id + ".npz")
     missing = [p for p in (model_path, golden_path) if not os.path.isfile(p)]
     if missing:
         raise ModelE2EError(
@@ -702,9 +704,11 @@ def load_golden_checked(case: Case) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         "meta": {
             k: meta[k] for k in (
                 "id", "seed", "created_at", "ort_version", "provider",
-                "prepared_sha256", "input_spec")
+                "golden_source", "reference_backend", "onnx_version",
+                "quant_semantics", "prepared_sha256", "input_spec")
             if k in meta
         },
+        "golden_source": meta.get("golden_source", "onnxruntime"),
         "input_names": list(golden["inputs"].keys()),
         "output_names": list(golden["outputs"].keys()),
         "sha_match": None,
@@ -2884,6 +2888,13 @@ def run_case(case: Any, *, mode: str = "local", precision: Optional[str] = None,
         }
     tolerance_policy = make_tolerance_policy(precision, strict_ulp=strict_ulp,
                                              model_id=str(case.id))
+    # Quantized (int8/u8) models keep f32 tensors at the external boundary
+    # (golden is f32; exact/bitwise_exact gate is declared by the tolerance
+    # override).  Routing compile/IO through precision="f32" preserves the
+    # f32 inputs for QuantizeLinear instead of silently rounding them to f16.
+    precision_requested = precision
+    if tolerance_policy.get("quantized") and str(precision).lower() != "f32":
+        precision = "f32"
     case_id = str(case.id)
     safe_id = _safe_id(case_id)
     work_dir = _abs(work_dir or _default_work_dir(case_id))
@@ -2908,6 +2919,7 @@ def run_case(case: Any, *, mode: str = "local", precision: Optional[str] = None,
         "id": case_id,
         "mode": mode,
         "precision": precision,
+        "precision_requested": precision_requested,
         "tile_backend": tile_backend,
         "strict_ulp": bool(strict_ulp),
         "tolerance": tolerance_policy,

@@ -1,0 +1,699 @@
+xnnlLLMDecodeWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float, unsigned long)
+xnnlDecodeQkvSubgraph::~xnnlDecodeQkvSubgraph()
+xnnlAiaeQkvWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float)
+xnnlCRRCreateKernel
+xnnlLLMDecodeWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlLlmDecoderAttnWeightCreator::~xnnlLlmDecoderAttnWeightCreator()
+xnnlAiaeAttnLayer::xnnlAiaeAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlLlmVitAttnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLlmVitFfnWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&, float)
+xnnlVitQkvSubgraph::~xnnlVitQkvSubgraph()
+XNNLLogger::LOG_MODE
+xnnlDecoderLayer::setLoraParams(float, unsigned long)
+xnnlDecoderWeightCreator::xnnlDecoderWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlAiaeQkvWeightCreator::~xnnlAiaeQkvWeightCreator()
+xnnlAiaeFfnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlLLMVit::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlVitWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlDecoderWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlAddLayerNormQuantKernelNode
+xnnlLlmTransformerQkvLayer::~xnnlLlmTransformerQkvLayer()
+xnnlPrefillQkvWeightCreator::xnnlPrefillQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlAiaeAttnLayer::~xnnlAiaeAttnLayer()
+xnnlUnetFfnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlSetSDSRGemmSoftmaxGemmDescriptor
+xnnlRotateCreateGraph
+xnnlLlmDecoderAttnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long, unsigned long, void*, GraphManager&)
+xnnlLLMEagletLayerImpl::setSlidingWindowAttention(unsigned long, unsigned long&)
+xnnlLlmTransformerAttnWeightCreator::xnnlLlmTransformerAttnWeightCreator(unsigned long, unsigned long, unsigned long, float, unsigned long)
+xnnlDemoAddCreateKernel
+xnnlPrefillQkvSubgraph::~xnnlPrefillQkvSubgraph()
+xnnlUnetFfnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlLLMDecode::xnnlLLMDecode(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlLlmPrefillAttnWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float, unsigned long)
+xnnlEagletLmHead::xnnlEagletLmHead(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlRopeOpCreateGraph
+xnnlGetDPPKernelInfo
+xnnlLLMPrefill::updateSubgraphExecForNextLayer(xnnlHandle*, void*, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long)
+xnnlAiaeFfnLayer::getWorkspaceSize()
+xnnlAiaeFfnWeightCreator::xnnlAiaeFfnWeightCreator(unsigned long, unsigned long, unsigned long)
+xnnlAIGCUnetQkvWeightCreator::~xnnlAIGCUnetQkvWeightCreator()
+xnnlVitQkvSubgraph::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlVitWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&)
+xnnlCreateFftDescriptor
+xnnlAtmSmoothCreateKernel
+xnnlAddMatmulRopeQuantKernelNode
+xnnlLlmDecoderAttnLayer::setLoraParams(float, unsigned long)
+xnnlLLMVit::xnnlLLMVit(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long, xnnlLlmConfig const&)
+xnnlVitWeightCreator::xnnlVitWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, xnnlLlmConfig const&)
+xnnlAisync3DLutCreateKernel
+xnnlLlmTransformerAttnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlVitWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlEagletWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLLMDecode::updateSubgraphExecForNextLayer(xnnlHandle*, void*, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >)
+xnnlLlmPrefillFfnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlPrefillQkvSubgraph::setSlidingWindowAttention(unsigned long, unsigned long&)
+xnnlEagletQkvWeightCreator::xnnlEagletQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlGetBmmSplitMNFullKernelName
+xnnlLLMDefaultWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlPrefillQkvWeightCreator::~xnnlPrefillQkvWeightCreator()
+xnnlLlmPrefillAttnLayer::~xnnlLlmPrefillAttnLayer()
+xnnlVitLayer::xnnlVitLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long, xnnlLlmConfig const&)
+xnnlLlmVitFfnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlVitWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&, unsigned long, unsigned long)
+xnnlEagletWeightImpl::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlKVCacheRearranger::~xnnlKVCacheRearranger()
+xnnlDecodeQkvWeightCreator::xnnlDecodeQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlPrefillQkvSubgraph::xnnlPrefillQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long, unsigned long)
+xnnlUnetFfnWeightCreator::~xnnlUnetFfnWeightCreator()
+xnnlSetPadDescriptor
+xnnlRollSwinSubgraphNode
+xnnlLlmTransformerFfnLayer::~xnnlLlmTransformerFfnLayer()
+xnnlLlmTransformerQkvWeightCreator::~xnnlLlmTransformerQkvWeightCreator()
+xnnlAIGCUnetAttentionSubgraph::~xnnlAIGCUnetAttentionSubgraph()
+xnnlMonoAttnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlVitLayer::~xnnlVitLayer()
+xnnlSetPoolingDescriptorCountIncludePad
+xnnlDestroyPoolingDescriptor
+xnnlDecoderLayer::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlAiaeQkvWeightCreator::setVscale(float)
+xnnlAiaeQkvWeightCreator::xnnlAiaeQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlAiaeAttnLayer::xnnlAiaeAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlLlmPrefillFfnWeightCreator::~xnnlLlmPrefillFfnWeightCreator()
+XNNLLogger::log(XNNLLogLevel, char const*, long, char const*, ...)
+xnnlPadCreateGraph
+xnnlLLMEagletLayerImpl::updateSubgraphExecForNextToken(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long)
+xnnlDecoderLayer::isUpdatable(void*, unsigned long, unsigned long, unsigned long)
+xnnlLLMPrefillWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlDecoderWeightCreator::xnnlDecoderWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlLlmTransformerQkvLayer::getWorkspaceSize(bool)
+xnnlLlmDecoderAttnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLlmDecodeFfnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&)
+xnnlGroupNormCreateGraph
+xnnlLlmDecoderAttnLayer::~xnnlLlmDecoderAttnLayer()
+xnnlDestroyRoiAlignDescriptor
+xnnlLLMVitWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlRotate90CreateKernel
+xnnlLLMPrefillWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlLlmTransformerAttnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlAIGCMonoQkvSubgraph::~xnnlAIGCMonoQkvSubgraph()
+xnnlVitQkvSubgraph::getWorkspaceSize(bool)
+xnnlEagletWeightCreator::setAttentionValueScale(xnnlTensorData)
+typeinfo for std::length_error
+xnnlTransposeCreateGraph
+xnnlLLMPrefill::isUpdatable(void*, unsigned long, unsigned long, unsigned long)
+xnnlUpdateSoftmaxQuantKernelNode
+xnnlAiaeAttnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlLlmVitAttnWeightCreator::~xnnlLlmVitAttnWeightCreator()
+xnnlGetAisync3DLutKernelInfo
+xnnlYUV2RGBCreateKernel
+xnnlLlmPrefillFfnWeightCreator::xnnlLlmPrefillFfnWeightCreator(unsigned long, unsigned long, bool)
+xnnlAIGCUnetAttentionWeightCreator::~xnnlAIGCUnetAttentionWeightCreator()
+xnnlUnetFfnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlCreateConvDescriptor
+xnnlSetPoolingDescriptorDilation
+xnnlEagletWeightImpl::xnnlEagletWeightImpl(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlLLMPrefillWeightCreator::setAttentionValueScale(xnnlTensorData)
+xnnlDecodeQkvWeightCreator::~xnnlDecodeQkvWeightCreator()
+xnnlMonoAttnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlAIGCWeightParams const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long, unsigned long, unsigned long, void*, GraphManager&)
+xnnlVitQkvWeightCreator::setWeightsBias(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlGetFftWorkspaceSize
+xnnlEagletWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlLlmTransformerAttnLayer::getWorkspaceSize()
+xnnlLlmTransformerQkvLayer::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlEagletQkvSubgraph::~xnnlEagletQkvSubgraph()
+xnnlAiaeQkvSubgraph::xnnlAiaeQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlLLMVit::xnnlLLMVit(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long, xnnlLlmConfig const&)
+xnnlLLMPrefillWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlLlmTransformerAttnWeightCreator::~xnnlLlmTransformerAttnWeightCreator()
+xnnlDecodeQkvWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlAIGCDataReorder(xnnlAIGCWeightHandle*, xnnlTensorData*, xnnlTensorData*, xnnlTensorData*, unsigned long)
+xnnlAiaeQkvWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlLLMDecodeWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlLlmTransformerAttnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlLLMDefaultWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlPrefillQkvWeightCreator::setVscale(float)
+xnnlEagletWeightImpl::~xnnlEagletWeightImpl()
+xnnlEagletLmHeadWeightCreator::~xnnlEagletLmHeadWeightCreator()
+xnnlGetAisync3DLutConstDataSize
+xnnlLLMEagletLayerImpl::~xnnlLLMEagletLayerImpl()
+xnnlAIGCGetReorderSize(xnnlAIGCWeightHandle*, xnnlTensorData const*, xnnlTensorData const*, xnnlQuantParam const**, unsigned long, unsigned long*, unsigned long*, unsigned long*)
+xnnlUnetFfnWeightCreator::xnnlUnetFfnWeightCreator(unsigned long, unsigned long)
+xnnlGetSoftmaxKernelName
+xnnlVitQkvWeightCreator::~xnnlVitQkvWeightCreator()
+xnnlLlmVitAttnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlVitWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long, unsigned long, unsigned long, void*, GraphManager&)
+xnnlVitQkvWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlGetUsedModules
+xnnlNegCreateGraph
+xnnlLlmDecodeFfnWeightCreator::~xnnlLlmDecodeFfnWeightCreator()
+xnnlPrefillQkvWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlEagletQkvWeightCreator::xnnlEagletQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlDestroySDSRGemmSoftmaxGemmDescriptor
+xnnlLlmDecodeFfnLayer::xnnlLlmDecodeFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float)
+typeinfo name for std::bad_array_new_length
+xnnlLLMEagletLayer::updateSubgraphExecForNextToken(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long)
+xnnlDecodeQkvWeightCreator::xnnlDecodeQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlLlmPrefillFfnWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float, unsigned long)
+xnnlDecoderWeightCreator::~xnnlDecoderWeightCreator()
+xnnlLLMPrefillWeightCreator::xnnlLLMPrefillWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlEagletLmHead::~xnnlEagletLmHead()
+xnnlLLMDefaultWeightCreator::~xnnlLLMDefaultWeightCreator()
+xnnlAIGCDestroyWeightHandle(xnnlAIGCWeightHandle**)
+xnnlAIGCUnetAttentionSubgraph::getWorkspaceSize()
+xnnlLlmVitAttnWeightCreator::xnnlLlmVitAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long, unsigned long)
+xnnlGetAENormKernelInfo
+xnnlSetRoiAlignDescriptor
+xnnlSwizzleToLinearCreateGraph
+xnnlUpdateBmmSplitMNKernelNodeForNextToken
+xnnlUpdateRopeTransposeQuantKernelNode
+xnnlDecodeQkvSubgraph::getWorkspaceSize(bool)
+xnnlLlmDecodeFfnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlEagletQkvWeightCreator::~xnnlEagletQkvWeightCreator()
+xnnlAIGCGetWorkspaceSize(xnnlAIGCWeightHandle*, unsigned long*)
+xnnlPrefillQkvWeightCreator::xnnlPrefillQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+typeinfo name for std::bad_variant_access
+xnnlLLMEagletLayer::isUpdatable(void*, unsigned long, unsigned long, unsigned long)
+xnnlLLMDefaultWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float)
+xnnlMonoAttnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlAddQuantKernelNode
+xnnlLlmPrefillAttnLayer::updateSubgraphExecForNextToken(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long)
+xnnlAIGCUnetQkvWeightCreator::setVscale(float)
+xnnlCreate
+xnnlSoftmaxCreateGraph
+xnnlEagletWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlLLMDecodeWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlEagletWeightImpl::xnnlEagletWeightImpl(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlMonoAttnWeightCreator::xnnlMonoAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long, unsigned long)
+xnnlFrameInterpolationCreateGraph
+xnnlDestroyRotate90Descriptor
+xnnlLLMPrefill::getWorkspaceSize(bool)
+xnnlLlmTransformerFfnWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&, float)
+xnnlLlmTransformerFfnWeightCreator::xnnlLlmTransformerFfnWeightCreator(unsigned long, unsigned long)
+xnnlLLMDecode::xnnlLLMDecode(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlLlmPrefillAttnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlAbsCreateGraph
+xnnlGetYUV2RGBKernelInfo
+xnnlEagletWeightCreator::~xnnlEagletWeightCreator()
+xnnlKVCacheRearranger::createGraph(xnnlHandle*, void*, unsigned long, xnnlTensorDescriptor*, void*, xnnlTensorDescriptor*, void*, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >, bool)
+xnnlLlmDecodeFfnLayer::getWorkspaceSize()
+xnnlAtmCompressCreateKernel
+xnnlLlmDecoderAttnLayer::setSlidingWindowAttention(unsigned long, unsigned long&)
+xnnlLlmTransformerQkvWeightCreator::xnnlLlmTransformerQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool)
+xnnlAiaeQkvWeightCreator::~xnnlAiaeQkvWeightCreator()
+xnnlGetAtmCompressKernelInfo
+xnnlAddDecodeRMSQuantKernelNode
+xnnlLlmTransformerQkvLayer::~xnnlLlmTransformerQkvLayer()
+xnnlLlmPrefillAttnLayer::flashAttnCreateGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long, unsigned long, unsigned long, void*, GraphManager&)
+xnnlAIGCTransformerCreateGraph(xnnlHandle*, void*, xnnlTensorDescriptor* const*, void**, unsigned long, xnnlAIGCWeightParams const&, xnnlAIGCDescriptor*, xnnlTensorDescriptor* const*, void**, unsigned long, void*)
+xnnlLlmVitAttnLayer::xnnlLlmVitAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, xnnlLlmConfig const&)
+xnnlLlmTransformerQkvLayer::xnnlLlmTransformerQkvLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool)
+xnnlLlmPrefillAttnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlAIGCUnetQkvWeightCreator::xnnlAIGCUnetQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlCropCreateKernel
+xnnlAiaeFfnWeightCreator::~xnnlAiaeFfnWeightCreator()
+xnnlLstmCreateGraph
+xnnlMaxRoiPoolCreateGraph
+xnnlLLMDecode::isUpdatable(void*, unsigned long)
+xnnlLLMDecodeWeightCreator::xnnlLLMDecodeWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlLlmTransformerQkvWeightCreator::setWeightsBias(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlPrefillQkvSubgraph::~xnnlPrefillQkvSubgraph()
+xnnlAiaeQkvSubgraph::createGraph(xnnlHandle*, void*, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlAIGCWeightParams const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlQKVParams&, void*, GraphManager&, bool)
+xnnlDestroyEpilogueDescriptor
+xnnlKVCacheRearranger::xnnlKVCacheRearranger(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlLLMPrefill::setLoraParams(float, unsigned long)
+xnnlAddDequantAddKernelNode
+xnnlLlmTransformerAttnWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&, float)
+xnnlLlmDecoderAttnWeightCreator::xnnlLlmDecoderAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long)
+xnnlAIGCUnetQkvSubgraph::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlAIGCWeightParams const&, xnnlAIGCDescriptor const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&)
+xnnlUnetFfnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlFftCreateGraph
+xnnlGetSDSRGemmSoftmaxGemmReorderSize
+xnnlSetRopeOpDescriptor
+xnnlUpdateSoftmaxQuantKernelNodeForNextToken
+xnnlLLMPrefillWeightCreator::xnnlLLMPrefillWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+typeinfo name for std::exception
+xnnlFftDataReorder
+xnnlAENormCreateKernel
+xnnlDecodeQkvWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlMonoAttnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlAIGCUnetQkvWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlLlmVitAttnLayer::getWorkspaceSize()
+xnnlLLMVitWeightCreator::xnnlLLMVitWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, xnnlLlmConfig const&)
+xnnlCreateRoiAlignDescriptor
+xnnlLlmTransformerAttnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long, unsigned long, void*)
+xnnlLlmDecodeFfnLayer::~xnnlLlmDecodeFfnLayer()
+xnnlPrefillQkvWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlAIGCMonoQkvWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlGetKernelInfo
+xnnlAddGemmSplitMNKernelNode
+xnnlDecoderLayer::~xnnlDecoderLayer()
+xnnlAiaeAttnWeightCreator::~xnnlAiaeAttnWeightCreator()
+xnnlDecoderWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlDecoderWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlLLMPrefillWeightCreator::~xnnlLLMPrefillWeightCreator()
+xnnlLlmTransformerFfnLayer::xnnlLlmTransformerFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlPrefillQkvWeightCreator::~xnnlPrefillQkvWeightCreator()
+xnnlEagletQkvSubgraph::xnnlEagletQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long, unsigned long)
+xnnlEagletLmHead::xnnlEagletLmHead(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlSetDeviceVersion
+xnnlGetDecodeRQMKernelReorderedSize
+xnnlEagletQkvSubgraph::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&)
+xnnlAIGCUnetAttentionWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlUnetFfnWeightCreator::~xnnlUnetFfnWeightCreator()
+xnnlLlmTransformerFfnLayer::~xnnlLlmTransformerFfnLayer()
+xnnlLlmTransformerQkvWeightCreator::~xnnlLlmTransformerQkvWeightCreator()
+xnnlAIGCUnetAttentionSubgraph::~xnnlAIGCUnetAttentionSubgraph()
+xnnlVitLayer::~xnnlVitLayer()
+XNNLLogger::set_log_level(XNNLLogLevel)
+typeinfo name for std::out_of_range
+xnnlGemmSplitKGwDataReorder
+xnnlVitQkvWeightCreator::xnnlVitQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, xnnlLlmConfig const&)
+typeinfo for std::bad_alloc
+xnnlSetRotate90Descriptor
+xnnlEagletWeightImpl::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlUpdateRMSNormQuantKernelNode
+xnnlAIGCUnetAttentionSubgraph::xnnlAIGCUnetAttentionSubgraph(xnnlAIGCDescriptor const&)
+xnnlCreateGroupNormV2Descriptor
+xnnlUpdateGemmSplitMNKernelNodeForNextToken
+xnnlUnetFfnLayer::xnnlUnetFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float)
+xnnlLLMVitWeightCreator::setAttentionValueScale(xnnlTensorData)
+xnnlLLMEagletLayerImpl::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlLLMEagletLayerImpl::isUpdatable(void*, unsigned long, unsigned long, unsigned long)
+xnnlUpdateQuantKernelNode
+xnnlAIGCUnetQkvWeightCreator::xnnlAIGCUnetQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlLlmDecoderAttnLayer::~xnnlLlmDecoderAttnLayer()
+xnnlLLMVit::getWorkspaceSize(bool)
+xnnlDecoderLayer::getWorkspaceSize(bool)
+XNNLLogger::set_mode(XNNLLogMode)
+xnnlLLMDecode::getWorkspaceSize(bool)
+xnnlLlmTransformerAttnLayer::xnnlLlmTransformerAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlMonoAttnWeightCreator::~xnnlMonoAttnWeightCreator()
+xnnlAIGCMonoQkvSubgraph::~xnnlAIGCMonoQkvSubgraph()
+xnnlUnpoolCreateGraph
+xnnlDecoderLayer::xnnlDecoderLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlLLMPrefill::setSlidingWindowAttention(unsigned long, unsigned long&)
+xnnlDecoderWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlLLMDecodeWeightCreator::xnnlLLMDecodeWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long)
+xnnlCreatePadDescriptor
+xnnlGetCRRKernelInfo
+xnnlLLMPrefillWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float, unsigned long)
+xnnlLLMDecodeWeightCreator::~xnnlLLMDecodeWeightCreator()
+xnnlAIGCUnetAttentionWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlLlmVitAttnWeightCreator::~xnnlLlmVitAttnWeightCreator()
+xnnlSetEpilogueDescriptor
+xnnlDecoderWeightCreator::setAttentionValueScale(xnnlTensorData)
+xnnlGetGemmSplitMNKernelName
+xnnlLlmTransformerQkvLayer::xnnlLlmTransformerQkvLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool)
+xnnlAiaeFfnLayer::xnnlAiaeFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float)
+xnnlAIGCUnetAttentionWeightCreator::~xnnlAIGCUnetAttentionWeightCreator()
+xnnlLlmVitFfnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlSetTensorDescriptor
+xnnlAddQKRMSNormKernelNode
+xnnlLlmTransformerQkvWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float)
+xnnlDecodeQkvWeightCreator::~xnnlDecodeQkvWeightCreator()
+xnnlPrefillQkvWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlLlmVitFfnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlDestroyKernelInfo
+xnnlLLMPrefill::~xnnlLLMPrefill()
+xnnlLlmTransformerAttnWeightCreator::xnnlLlmTransformerAttnWeightCreator(unsigned long, unsigned long, unsigned long, float, unsigned long)
+xnnlEagletQkvSubgraph::~xnnlEagletQkvSubgraph()
+xnnlAiaeFfnWeightCreator::xnnlAiaeFfnWeightCreator(unsigned long, unsigned long, unsigned long)
+xnnlAiaeQkvWeightCreator::setWeightsBias(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLlmVitAttnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlGetAisync3DLutConstData
+xnnlLlmVitAttnLayer::xnnlLlmVitAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, xnnlLlmConfig const&)
+xnnlGroupNormV2CreateGraph
+xnnlCreatePoolingDescriptor
+xnnlLlmDecoderAttnLayer::getWorkspaceSize()
+xnnlPrefillQkvSubgraph::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&)
+xnnlAiaeAttnWeightCreator::xnnlAiaeAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long, unsigned long, unsigned long)
+xnnlLlmVitAttnLayer::~xnnlLlmVitAttnLayer()
+xnnlCreateRopeOpDescriptor
+xnnlLLMEagletLayer::~xnnlLLMEagletLayer()
+xnnlLLMDefault::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlLlmDecoderAttnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlLLMEagletLayerImpl::~xnnlLLMEagletLayerImpl()
+xnnlVitWeightCreator::setAttentionValueScale(xnnlTensorData)
+xnnlGetRotate90KernelInfo
+xnnlLlmPrefillFfnLayer::~xnnlLlmPrefillFfnLayer()
+xnnlLlmPrefillAttnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlEagletQkvWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlAiaeAttnLayer::getWorkspaceSize()
+xnnlGetTensorBytes
+xnnlLlmPrefillFfnLayer::xnnlLlmPrefillFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float)
+xnnlVitWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlSignCreateGraph
+xnnlPrefillQkvSubgraph::getWorkspaceSize(bool)
+xnnlVitWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlGridSampleCreateGraph
+xnnlLlmTransformerFfnWeightCreator::~xnnlLlmTransformerFfnWeightCreator()
+xnnlLLMDefault::xnnlLLMDefault(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool)
+xnnlVitWeightCreator::~xnnlVitWeightCreator()
+xnnlDecoderWeightCreator::~xnnlDecoderWeightCreator()
+xnnlLlmTransformerAttnLayer::~xnnlLlmTransformerAttnLayer()
+xnnlDecodeQkvSubgraph::xnnlDecodeQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long, unsigned long)
+xnnlLlmPrefillFfnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlEagletLmHead::~xnnlEagletLmHead()
+xnnlLLMVitWeightCreator::~xnnlLLMVitWeightCreator()
+xnnlCreateSDSRGemmSoftmaxGemmDescriptor
+xnnlGemmSplitMNKernelReorder
+xnnlDecoderLayer::updateSubgraphExecForNextToken(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long)
+xnnlLLMDefaultWeightCreator::~xnnlLLMDefaultWeightCreator()
+xnnlVitQkvWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlAddDecodeGatherRMSQuantKernelNode
+xnnlGetDemoAddKernelInfo
+xnnlGemmSplitKGetGwDataReorderSize
+xnnlLlmDecodeFfnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlLlmPrefillAttnLayer::getWorkspaceSize()
+xnnlEagletQkvWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlLLMVitWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlSetRotateDescriptor
+xnnlAddDecodeRQMKernelNode
+xnnlLLMVit::~xnnlLLMVit()
+xnnlCreateEpilogueDescriptor
+xnnlDestroyLstmDescriptor
+xnnlLLMEagletLayerImpl::getWorkspaceSize()
+xnnlGemmSplitKSubgraphNode
+xnnlUpdateGemmSplitMNKernelNode
+xnnlEagletQkvWeightCreator::setVscale(float)
+xnnlVitQkvSubgraph::xnnlVitQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long, unsigned long, xnnlLlmConfig const&)
+xnnlPrefillQkvSubgraph::xnnlPrefillQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long, unsigned long)
+xnnlVitLayer::getWorkspaceSize(bool)
+xnnlLLMPrefill::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlTransQAddSwinSubgraphNode
+xnnlEagletLmHeadWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlGetBmmSplitMNKernelReorderSize
+xnnlLLMDefaultWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlAiaeAttnWeightCreator::xnnlAiaeAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long, unsigned long, unsigned long)
+xnnlEagletWeightCreator::~xnnlEagletWeightCreator()
+xnnlLlmTransformerAttnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLlmDecodeFfnWeightCreator::xnnlLlmDecodeFfnWeightCreator(unsigned long, unsigned long)
+xnnlAddOnlineSoftmaxQuantKernelNode
+xnnlLlmPrefillAttnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlAIGCMonoQkvSubgraph::xnnlAIGCMonoQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlRopeTransQSubgraphNode
+xnnlMonoAttnLayer::xnnlMonoAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlAiaeQkvSubgraph::~xnnlAiaeQkvSubgraph()
+xnnlVitQkvWeightCreator::xnnlVitQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, xnnlLlmConfig const&)
+xnnlCreateTensorDescriptor
+xnnlMatmulCreateGraph
+xnnlVitWeightCreator::xnnlVitWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, xnnlLlmConfig const&)
+xnnlDestroyFftDescriptor
+xnnlMatmulDataReorder
+xnnlCreateRotate90Descriptor
+xnnlAddBmmSplitMNKernelNode
+xnnlBmmSplitMNKernelReorder
+xnnlLlmPrefillAttnLayer::updateSubgraphExecForNextLayer(xnnlHandle*, void*, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long)
+xnnlAIGCUnetAttentionWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&, float)
+xnnlLLMEagletLayer::xnnlLLMEagletLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlLLMDefaultWeightCreator::xnnlLLMDefaultWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool)
+xnnlAiaeFfnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlAiaeFfnWeightCreator::~xnnlAiaeFfnWeightCreator()
+typeinfo name for std::__1::bad_function_call
+xnnlMatmulRopeQuantKernelReorder
+xnnlAIGCUnetAttentionSubgraph::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlAIGCWeightParams const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long, void*, GraphManager&)
+xnnlDestroyEpilogueParams
+xnnlLlmDecodeFfnWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&, float)
+xnnlEagletLmHeadWeightCreator::xnnlEagletLmHeadWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlAIGCUnetAttentionSubgraph::xnnlAIGCUnetAttentionSubgraph(xnnlAIGCDescriptor const&)
+xnnlAIGCMonoQkvWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlRoiAlignCreateGraph
+xnnlGetCorrelationKernelInfo
+xnnlEagletWeightImpl::setAttentionValueScale(xnnlTensorData)
+xnnlLLMDefaultWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLlmDecodeFfnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlLlmPrefillAttnWeightCreator::xnnlLlmPrefillAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long, unsigned long)
+xnnlAiaeQkvSubgraph::xnnlAiaeQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlLlmTransformerFfnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlEagletQkvSubgraph::getWorkspaceSize(bool)
+xnnlLlmVitAttnWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&, float)
+xnnlLlmDecodeFfnLayer::~xnnlLlmDecodeFfnLayer()
+xnnlConcatCreateGraph
+xnnlConvGetDataReorderSize
+xnnlGetAffineKernelInfo
+xnnlDecoderLayer::~xnnlDecoderLayer()
+xnnlLLMDecode::~xnnlLLMDecode()
+xnnlAiaeAttnWeightCreator::~xnnlAiaeAttnWeightCreator()
+xnnlAIGCMonoQkvSubgraph::createGraph(xnnlHandle*, void*, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlAIGCWeightParams const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&)
+xnnlDestroyGridSampleDescriptor
+xnnlLLMDecodeWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLlmTransformerQkvWeightCreator::xnnlLlmTransformerQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool)
+xnnlLlmPrefillFfnLayer::setLoraParams(float, unsigned long)
+xnnlLlmPrefillAttnLayer::standardAttnCreateGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long, unsigned long, unsigned long, void*, GraphManager&)
+xnnlSetGroupNormV2Descriptor
+xnnlLlmTransformerFfnLayer::getWorkspaceSize()
+xnnlLLMPrefillWeightCreator::~xnnlLLMPrefillWeightCreator()
+xnnlAddSoftmaxQuantKernelNode
+xnnlMonoAttnWeightCreator::xnnlMonoAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long, unsigned long)
+xnnlDecoderLayer::xnnlDecoderLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlLLMPrefillWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLLMDefault::getWorkspaceSize(bool)
+xnnlAddFAOaddKernelNode
+xnnlDecoderLayer::setSlidingWindowAttention(unsigned long, unsigned long&)
+xnnlLlmPrefillFfnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&, unsigned long, unsigned long, bool)
+xnnlEagletLmHeadWeightCreator::xnnlEagletLmHeadWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlSDSRGemmSoftmaxGemmCreateGraph
+xnnlCreateRotateDescriptor
+xnnlAIGCMonoQkvWeightCreator::~xnnlAIGCMonoQkvWeightCreator()
+xnnlMonoAttnLayer::xnnlMonoAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlSetLstmDescriptor
+xnnlUpdateDequantAddKernelNode
+xnnlLlmTransformerFfnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLlmVitFfnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlEagletWeightImpl::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLLMDefault::~xnnlLLMDefault()
+xnnlDecoderWeightCreator::setCompressFlag(bool)
+xnnlAddSoftmaxKernelNode
+xnnlLlmTransformerFfnLayer::xnnlLlmTransformerFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlMonoAttnLayer::~xnnlMonoAttnLayer()
+typeinfo name for std::length_error
+xnnlSDSRGemmSoftmaxGemmReorder
+xnnlDPPCreateKernel
+xnnlLLMEagletLayerImpl::xnnlLLMEagletLayerImpl(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlAiaeAttnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlAddFAOFinalKernelNode
+xnnlLlmTransformerQkvWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlUnetFfnWeightCreator::xnnlUnetFfnWeightCreator(unsigned long, unsigned long)
+xnnlUnetFfnWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&, float)
+xnnlAiaeFfnLayer::~xnnlAiaeFfnLayer()
+xnnlMonoAttnWeightCreator::~xnnlMonoAttnWeightCreator()
+xnnlTopKCreateGraph
+xnnlDecoderWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float, unsigned long)
+xnnlLlmTransformerQkvWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlLlmDecoderAttnWeightCreator::xnnlLlmDecoderAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long)
+xnnlLLMDecodeWeightCreator::~xnnlLLMDecodeWeightCreator()
+xnnlAIGCUnetAttentionWeightCreator::xnnlAIGCUnetAttentionWeightCreator(xnnlAIGCDescriptor const&)
+xnnlGetDiscreteElfData
+xnnlLLMDecode::setLoraParams(float, unsigned long)
+xnnlAiaeFfnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlQuantizeCreateGraph
+xnnlLLMPrefill::updateSubgraphExecForNextToken(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long)
+xnnlLlmPrefillAttnLayer::setSlidingWindowAttention(unsigned long, unsigned long&)
+xnnlLLMPrefill::~xnnlLLMPrefill()
+xnnlAIGCMonoQkvWeightCreator::setVscale(float)
+xnnlLLMPrefill::xnnlLLMPrefill(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlAIGCMonoQkvSubgraph::xnnlAIGCMonoQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlSetEpilogueParams
+xnnlLLMEagletLayer::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlDecodeQkvSubgraph::setLoraParams(float, unsigned long)
+xnnlLlmVitAttnLayer::~xnnlLlmVitAttnLayer()
+xnnlVitWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float)
+xnnlLLMEagletLayer::~xnnlLLMEagletLayer()
+xnnlEagletLmHead::getWorkspaceSize()
+xnnlUnetFfnLayer::~xnnlUnetFfnLayer()
+xnnlLlmVitAttnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlVitQkvWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlSetTensorDescriptorQuantParam
+xnnlAddAttnMaskRepeatKernelNode
+xnnlDecodeQkvWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float, unsigned long)
+xnnlLlmPrefillFfnLayer::~xnnlLlmPrefillFfnLayer()
+xnnlGetDiscreteElfName
+xnnlSetTensorDescriptorBoxInfo
+xnnlDestroyRopeOpDescriptor
+xnnlGetTopKWorkspaceSize
+xnnlKVCacheRearranger::xnnlKVCacheRearranger(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlSetPoolingDescriptor
+xnnlEagletWeightImpl::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlLlmTransformerFfnWeightCreator::~xnnlLlmTransformerFfnWeightCreator()
+xnnlLlmDecoderAttnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlLlmPrefillAttnLayer::setLoraParams(float, unsigned long)
+xnnlPrefillQkvWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float, unsigned long)
+xnnlEagletQkvWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlVitWeightCreator::~xnnlVitWeightCreator()
+xnnlDecoderLayer::updateSubgraphExecForNextLayer(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >)
+xnnlAIGCAttentionCreateGraph(xnnlHandle*, void*, xnnlTensorDescriptor* const*, void**, unsigned long, xnnlAIGCWeightParams const&, xnnlAIGCDescriptor*, xnnlTensorDescriptor* const*, void**, unsigned long)
+xnnlAiaeFfnWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlLlmTransformerAttnLayer::~xnnlLlmTransformerAttnLayer()
+xnnlLlmPrefillAttnLayer::isUpdatable(unsigned long, unsigned long, unsigned long)
+xnnlAIGCCreateWeightHandle(xnnlAIGCWeightHandle**, xnnlAIGCDescriptor*)
+xnnlAiaeQkvWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlLlmVitFfnLayer::getWorkspaceSize()
+xnnlLLMVitWeightCreator::~xnnlLLMVitWeightCreator()
+xnnlAffineCreateKernel
+xnnlAIGCUnetQkvSubgraph::~xnnlAIGCUnetQkvSubgraph()
+xnnlVitWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlLLMVitWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float)
+xnnlLlmPrefillAttnWeightCreator::~xnnlLlmPrefillAttnWeightCreator()
+xnnlAIGCMonoQkvWeightCreator::xnnlAIGCMonoQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlGetDeviceVersion
+xnnlDecodeQkvSubgraph::~xnnlDecodeQkvSubgraph()
+xnnlDecodeQkvSubgraph::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&)
+xnnlLlmVitAttnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlGetAtmSmoothKernelInfo
+xnnlDecodeQkvSubgraph::updateSubgraphExecForNextLayer(xnnlHandle*, void*, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >)
+xnnlLlmDecoderAttnWeightCreator::~xnnlLlmDecoderAttnWeightCreator()
+xnnlLLMVit::~xnnlLLMVit()
+xnnlVitQkvSubgraph::~xnnlVitQkvSubgraph()
+xnnlEagletLmHeadWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlReset
+xnnlLLMEagletLayer::xnnlLLMEagletLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlLLMDefaultWeightCreator::xnnlLLMDefaultWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool)
+xnnlAiaeAttnLayer::~xnnlAiaeAttnLayer()
+typeinfo for std::logic_error
+xnnlMatmulGetDataReorderSize
+XNNLLogger::get_log_level()
+xnnlGatherCreateGraph
+xnnlLlmPrefillFfnWeightCreator::xnnlLlmPrefillFfnWeightCreator(unsigned long, unsigned long, bool)
+xnnlUnetFfnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlAIGCWeightParams const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&, unsigned long, unsigned long)
+xnnlAIGCUnetQkvWeightCreator::setWeightsBias(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+typeinfo for std::bad_array_new_length
+xnnlDestroyPadDescriptor
+xnnlLlmTransformerFfnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlLlmTransformerFfnWeightCreator::xnnlLlmTransformerFfnWeightCreator(unsigned long, unsigned long)
+xnnlLlmDecodeFfnLayer::xnnlLlmDecodeFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float)
+xnnlAIGCMonoQkvWeightCreator::setWeightsBias(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlAiaeQkvSubgraph::~xnnlAiaeQkvSubgraph()
+typeinfo for std::exception
+xnnlLlmDecoderAttnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlDecodeQkvWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlAIGCUnetQkvWeightCreator::~xnnlAIGCUnetQkvWeightCreator()
+xnnlTransSubgraphNode
+xnnlDestroyConvDescriptor
+xnnlGetCropKernelInfo
+xnnlDecodeQkvWeightCreator::setVscale(float)
+xnnlCreateEpilogueParams
+xnnlAiaeFfnLayer::xnnlAiaeFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float)
+xnnlAddRMSNormQuantKernelNode
+xnnlLlmPrefillAttnLayer::~xnnlLlmPrefillAttnLayer()
+typeinfo for std::bad_variant_access
+xnnlKVCacheRearranger::~xnnlKVCacheRearranger()
+xnnlLlmPrefillAttnWeightCreator::xnnlLlmPrefillAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long, unsigned long)
+xnnlEagletQkvSubgraph::xnnlEagletQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long, unsigned long)
+xnnlAiaeAttnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlAIGCWeightParams const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, unsigned long, unsigned long, unsigned long, bool, int, int, void*, GraphManager&)
+xnnlAIGCMonoQkvWeightCreator::xnnlAIGCMonoQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlLLMVitWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlGetBmmSplitMNKernelName
+xnnlUpdateDecodeRMSQuantKernelNode
+xnnlLlmPrefillFfnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlEagletQkvWeightCreator::setWeightsBias(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlDestroyGroupNormV2Descriptor
+xnnlPoolingCreateGraph
+xnnlEagletLmHead::updateSubgraphExecForNextToken(xnnlHandle*, void*, unsigned long, std::__1::vector<void*, std::__1::allocator<void*> >, std::__1::vector<void*, std::__1::allocator<void*> >)
+xnnlAiaeQkvWeightCreator::xnnlAiaeQkvWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlSetPerfNode
+xnnlSetFftDescriptor
+xnnlCreateLstmDescriptor
+xnnlLLMDecode::~xnnlLLMDecode()
+xnnlLlmPrefillFfnWeightCreator::~xnnlLlmPrefillFfnWeightCreator()
+xnnlFftGetDataReorderSize
+xnnlLayerNormOpCreateGraph
+xnnlLLMDecode::updateSubgraphExecForNextToken(xnnlHandle*, void*, unsigned long, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >)
+xnnlGetGroupNormV2WorkspaceSize
+xnnlAIGCUnetQkvWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+typeinfo for std::out_of_range
+xnnlGetGemmSplitMNKernelReorderSize
+xnnlLlmDecoderAttnLayer::xnnlLlmDecoderAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlAIGCUnetAttentionWeightCreator::xnnlAIGCUnetAttentionWeightCreator(xnnlAIGCDescriptor const&)
+xnnlLLMVitWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > >&)
+xnnlUpdateBmmSplitMNKernelNode
+xnnlDecodeQkvWeightCreator::setWeightsBias(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlUnetFfnLayer::xnnlUnetFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float)
+xnnlLLMDecodeWeightCreator::setAttentionValueScale(xnnlTensorData)
+xnnlLlmDecoderAttnLayer::updateSubgraphExecForNextLayer(xnnlHandle*, void*, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >)
+typeinfo name for std::bad_alloc
+xnnlEagletWeightCreator::xnnlEagletWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlPrefillQkvSubgraph::setLoraParams(float, unsigned long)
+xnnlAiaeQkvWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlAIGCMonoQkvWeightCreator::~xnnlAIGCMonoQkvWeightCreator()
+xnnlEagletWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlLlmTransformerFfnWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlPrefillQkvWeightCreator::setWeightsBias(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLLMVitWeightCreator::xnnlLLMVitWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, xnnlLlmConfig const&)
+xnnlRMSNormalizationCreateGraph
+xnnlCorrelationCreateKernel
+xnnlUpdateMatmulRopeQuantKernelNode
+xnnlLLMDefault::~xnnlLLMDefault()
+xnnlMonoAttnLayer::~xnnlMonoAttnLayer()
+xnnlConvCreateGraph
+xnnlDestroyRotateDescriptor
+xnnlLLMDecode::setSlidingWindowAttention(unsigned long, unsigned long&)
+xnnlGetMatmulRopeQuantKernelReorderSize
+xnnlLlmDecoderAttnWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float, unsigned long)
+xnnlLlmPrefillFfnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlLLMPrefill::xnnlLLMPrefill(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlMonoAttnLayer::getWorkspaceSize()
+xnnlConvDataReorder
+xnnlAIGCUnetAttentionWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlDestroyTensorDescriptor
+xnnlMathCreateGraph
+xnnlLLMDecode::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlLlmTransformerAttnWeightCreator::~xnnlLlmTransformerAttnWeightCreator()
+xnnlLlmPrefillAttnLayer::xnnlLlmPrefillAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlAiaeFfnLayer::~xnnlAiaeFfnLayer()
+xnnlGetDiscreteElfSize
+xnnlCreateKernelInfo
+xnnlCreateGridSampleDescriptor
+xnnlEagletWeightImpl::~xnnlEagletWeightImpl()
+xnnlLlmDecoderAttnLayer::updateSubgraphExecForNextToken(xnnlHandle*, void*, unsigned long, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >)
+xnnlEagletLmHeadWeightCreator::~xnnlEagletLmHeadWeightCreator()
+xnnlAIGCUnetQkvWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, bool)
+xnnlVitQkvWeightCreator::setLoRA(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&, float)
+xnnlAiaeAttnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+typeinfo for std::__1::bad_function_call
+xnnlLlmPrefillFfnLayer::getWorkspaceSize()
+xnnlVitQkvWeightCreator::~xnnlVitQkvWeightCreator()
+typeinfo name for std::logic_error
+xnnlEagletLmHeadWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlGetDiscreteElfCount
+xnnlSetConvDescriptor
+xnnlLlmDecodeFfnWeightCreator::~xnnlLlmDecodeFfnWeightCreator()
+xnnlEagletLmHead::createGraph(xnnlHandle*, void*, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> > const&, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlEagletLmheadWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> > const&, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlAIGCUnetQkvSubgraph::xnnlAIGCUnetQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, xnnlAIGCDescriptor const&, unsigned long)
+xnnlMonoAttnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+XNNLLogger::XNNL_LOG_LEVEL
+xnnlScatterNdCreateGraph
+xnnlLLMEagletLayer::getWorkspaceSize()
+xnnlDecodeQkvSubgraph::setSlidingWindowAttention(unsigned long, unsigned long&)
+xnnlLLMEagletLayerImpl::xnnlLLMEagletLayerImpl(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long)
+xnnlSetGridSampleDescriptor
+xnnlLLMDefault::xnnlLLMDefault(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool)
+xnnlLlmPrefillFfnLayer::xnnlLlmPrefillFfnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, float)
+xnnlLlmDecoderAttnLayer::xnnlLlmDecoderAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlAiaeFfnLayer::createGraph(xnnlHandle*, void*, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlAIGCWeightParams const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*, GraphManager&, unsigned long, unsigned long)
+xnnlSetTensorDescriptorGroupwiseParam
+xnnlDecodeRQMKernelReorder
+xnnlPrefillQkvSubgraph::updateSubgraphExecForNextLayer(xnnlHandle*, void*, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlDecoderWeight const&, std::__1::vector<void*, std::__1::allocator<void*> >)
+xnnlAIGCMonoQkvWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, bool)
+xnnlUnetFfnLayer::~xnnlUnetFfnLayer()
+xnnlLlmVitAttnWeightCreator::xnnlLlmVitAttnWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, float, unsigned long, unsigned long)
+xnnlVitQkvWeightCreator::setVscale(float)
+xnnlDestroy
+xnnlLlmDecodeFfnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlEagletQkvWeightCreator::~xnnlEagletQkvWeightCreator()
+xnnlUnetFfnLayer::getWorkspaceSize()
+xnnlLlmTransformerQkvWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlAIGCUnetAttentionWeightCreator::getReorderedBufferSize(std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&, std::__1::vector<unsigned long, std::__1::allocator<unsigned long> >&)
+xnnlVitQkvSubgraph::xnnlVitQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long, unsigned long, xnnlLlmConfig const&)
+xnnlWeightCompress(xnnlTensorBox const&, std::__1::vector<signed char, std::__1::allocator<signed char> >&, bool)
+xnnlLlmTransformerAttnLayer::xnnlLlmTransformerAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlLlmTransformerFfnWeightCreator::setQuantParams(std::__1::vector<std::__1::pair<xnnlQuantParam, xnnlQuantParam>, std::__1::allocator<std::__1::pair<xnnlQuantParam, xnnlQuantParam> > > const&)
+xnnlDecodeQkvSubgraph::xnnlDecodeQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, unsigned long, unsigned long)
+xnnlEagletLmHeadWeightCreator::getReorderedWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> >&)
+xnnlVitLayer::createGraph(xnnlHandle*, void*, unsigned long, unsigned long, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, xnnlVitWeight const&, std::__1::vector<xnnlTensorDescriptor*, std::__1::allocator<xnnlTensorDescriptor*> >, std::__1::vector<void*, std::__1::allocator<void*> >, void*)
+xnnlVitLayer::xnnlVitLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, bool, bool, unsigned long, unsigned long, xnnlLlmConfig const&)
+xnnlLlmDecodeFfnWeightCreator::xnnlLlmDecodeFfnWeightCreator(unsigned long, unsigned long)
+XNNLLogger::get_persist_tag()
+xnnlLlmPrefillAttnLayer::xnnlLlmPrefillAttnLayer(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlAIGCUnetQkvSubgraph::~xnnlAIGCUnetQkvSubgraph()
+xnnlActivationCreateGraph
+xnnlEagletWeightCreator::xnnlEagletWeightCreator(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)
+xnnlLlmPrefillAttnWeightCreator::~xnnlLlmPrefillAttnWeightCreator()
+xnnlAiaeAttnWeightCreator::setWeights(std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&, std::__1::vector<xnnlTensorData, std::__1::allocator<xnnlTensorData> > const&)
+xnnlAIGCUnetQkvSubgraph::xnnlAIGCUnetQkvSubgraph(unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, xnnlAIGCDescriptor const&, unsigned long)

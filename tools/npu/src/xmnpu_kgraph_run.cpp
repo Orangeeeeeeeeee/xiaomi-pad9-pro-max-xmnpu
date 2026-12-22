@@ -1184,11 +1184,9 @@ struct DumpReq {
     uint64_t n = 64;
 };
 
-static int run_plan(const std::string &plan_path, const GraphOpts &gopts,
-                    const std::vector<OutFileReq> &out_files,
-                    const std::vector<DumpReq> &dumps) {
-    Rt rt;
-    if (rt_init(rt)) return 3;
+static int run_plan_on(Rt &rt, const std::string &plan_path, const GraphOpts &gopts,
+                       const std::vector<OutFileReq> &out_files,
+                       const std::vector<DumpReq> &dumps, bool keep_mods) {
     std::ifstream f(plan_path);
     if (!f) die("cannot open plan", plan_path);
     std::vector<NodeDef> nodes;
@@ -1283,18 +1281,27 @@ static int run_plan(const std::string &plan_path, const GraphOpts &gopts,
     }
     printf("plan: %s nodes=%zu edges=%zu bufs=%zu\n", plan_path.c_str(), nodes.size(),
            edges.size(), g_bufs.size());
-    for (auto &inf : g_in_files) {
-        std::ifstream fi(inf.second, std::ios::binary);
-        if (!fi) die("cannot open in-file", inf.second);
-        std::vector<uint8_t> data((std::istreambuf_iterator<char>(fi)),
-                                  std::istreambuf_iterator<char>());
-        write_buf(inf.first, 0, data);
+    // Read each unique in-file path once (content cache; --io-cache maps many
+    // buffer names to one sha256 file, --pool-in-files to one pool file).
+    {
+        std::map<std::string, std::vector<uint8_t>> cache;
+        for (auto &inf : g_in_files) {
+            auto it = cache.find(inf.second);
+            if (it == cache.end()) {
+                std::ifstream fi(inf.second, std::ios::binary);
+                if (!fi) die("cannot open in-file", inf.second);
+                std::vector<uint8_t> data((std::istreambuf_iterator<char>(fi)),
+                                          std::istreambuf_iterator<char>());
+                it = cache.emplace(inf.second, std::move(data)).first;
+            }
+            write_buf(inf.first, 0, it->second);
+        }
     }
     int rc = run_graph_nodes(rt, nodes, edges, gopts);
     if (rc) {
         fprintf(stderr, "graph run failed rc=%d\n", rc);
         free_all_bufs();
-        unload_all_mods();
+        if (!keep_mods) unload_all_mods();
         return rc;
     }
     // ---- post-run buffer summaries -------------------------------------------
@@ -1340,19 +1347,121 @@ static int run_plan(const std::string &plan_path, const GraphOpts &gopts,
         printf("wrote %s <- buf %s (%zu bytes)\n", o.path.c_str(), o.name.c_str(), v.size());
     }
     free_all_bufs();
+    if (!keep_mods) unload_all_mods();
+    return 0;
+}
+
+static int run_plan(const std::string &plan_path, const GraphOpts &gopts,
+                    const std::vector<OutFileReq> &out_files,
+                    const std::vector<DumpReq> &dumps) {
+    Rt rt;
+    if (rt_init(rt)) return 3;
+    return run_plan_on(rt, plan_path, gopts, out_files, dumps, false);
+}
+
+// ---- batch mode: one process / one Rt / modules kept resident ---------------
+// Batch file: one job per line, tokens `key=value`:
+//   plan=<path> in_list=<path> out_list=<path> elf_dir=<dir>
+//   [split_nodes=N] [no_inspect=0|1] [iters=N]
+// Paths must not contain spaces.  A failed job stops the batch immediately.
+static bool load_list_file(const std::string &lp, bool is_in,
+                           std::vector<OutFileReq> &out_files) {
+    std::ifstream lf(lp);
+    if (!lf) {
+        fprintf(stderr, "error: cannot open list file %s\n", lp.c_str());
+        return false;
+    }
+    std::string ln;
+    while (std::getline(lf, ln)) {
+        if (ln.empty() || ln[0] == '#') continue;
+        std::istringstream ls(ln);
+        std::string nm, fp;
+        if (!(ls >> nm >> fp)) {
+            fprintf(stderr, "error: bad list line: %s\n", ln.c_str());
+            return false;
+        }
+        if (is_in)
+            g_in_files.push_back({nm, fp});
+        else
+            out_files.push_back({nm, fp});
+    }
+    return true;
+}
+
+static int run_batch(const std::string &batch_path) {
+    std::ifstream bf(batch_path);
+    if (!bf) die("cannot open batch file", batch_path);
+    Rt rt;
+    if (rt_init(rt)) return 3;
+    std::string ln;
+    int job = 0;
+    while (std::getline(bf, ln)) {
+        if (ln.empty() || ln[0] == '#') continue;
+        std::istringstream ss(ln);
+        std::string tok, plan, in_list, out_list, elf_dir;
+        GraphOpts gopts;
+        bool have_plan = false;
+        while (ss >> tok) {
+            size_t eq = tok.find('=');
+            if (eq == std::string::npos) die("bad batch token", tok);
+            std::string k = tok.substr(0, eq), v = tok.substr(eq + 1);
+            if (k == "plan") {
+                plan = v;
+                have_plan = true;
+            } else if (k == "in_list")
+                in_list = v;
+            else if (k == "out_list")
+                out_list = v;
+            else if (k == "elf_dir")
+                elf_dir = v;
+            else if (k == "split_nodes")
+                gopts.split_nodes = (int)parse_u64(v);
+            else if (k == "no_inspect")
+                gopts.no_inspect = (parse_u64(v) != 0);
+            else if (k == "iters")
+                gopts.iters = (int)parse_u64(v);
+            else
+                die("unknown batch key", k);
+        }
+        if (!have_plan) die("batch job missing plan=", std::to_string(job));
+        job++;
+        g_in_files.clear();
+        std::vector<OutFileReq> out_files;
+        std::vector<DumpReq> dumps;
+        if (!in_list.empty() && !load_list_file(in_list, true, out_files))
+            return 7;
+        if (!out_list.empty() && !load_list_file(out_list, false, out_files))
+            return 7;
+        g_elf_dir = elf_dir;
+        printf("batch job %d: plan=%s in=%zu out=%zu split=%d no_inspect=%d\n",
+               job, plan.c_str(), g_in_files.size(), out_files.size(),
+               gopts.split_nodes, gopts.no_inspect ? 1 : 0);
+        int rc = run_plan_on(rt, plan, gopts, out_files, dumps, true);
+        if (rc) {
+            printf("BATCH_JOB_FAIL %d rc=%d\n", job, rc);
+            free_all_bufs();
+            unload_all_mods();
+            return rc;
+        }
+        printf("BATCH_JOB_OK %d\n", job);
+    }
+    free_all_bufs();
     unload_all_mods();
+    printf("BATCH_DONE jobs=%d\n", job);
     return 0;
 }
 
 static void usage() {
-    printf("usage: xmnpu_kgraph_run --plan FILE [options] | --selftest [--elf-dir DIR]\n"
+    printf("usage: xmnpu_kgraph_run --plan FILE [options] | --batch FILE | --selftest [--elf-dir DIR]\n"
            "  --iters N --split-nodes N --mem-flag N --chain --clobber-after-add --lib PATH\n"
-           "  --out-file NAME:PATH --dump NAME[:N] --elf-dir DIR --verbose --no-inspect\n");
+           "  --out-file NAME:PATH --dump NAME[:N] --elf-dir DIR --verbose --no-inspect\n"
+           "  --batch FILE  (one job per line: plan=... in_list=... out_list=... elf_dir=...\n"
+           "                 [split_nodes=N] [no_inspect=0|1] [iters=N]; single Rt, modules resident)\n");
 }
 
 int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
-    std::string plan, lib;
+    std::string plan, lib, batch;
     bool selftest_mode = false;
     GraphOpts gopts;
     std::vector<OutFileReq> out_files;
@@ -1365,6 +1474,8 @@ int main(int argc, char **argv) {
         };
         if (a == "--plan")
             plan = next();
+        else if (a == "--batch")
+            batch = next();
         else if (a == "--selftest")
             selftest_mode = true;
         else if (a == "--elf-dir")
@@ -1435,6 +1546,13 @@ int main(int argc, char **argv) {
         std::string dir = g_elf_dir.empty() ? "/data/local/tmp/fsr4_npu/xmnpu" : g_elf_dir;
         int rc = selftest(dir, gopts.iters > 1 ? gopts.iters : 1);
         return rc;
+    }
+    if (!batch.empty()) {
+        if (!plan.empty()) {
+            fprintf(stderr, "error: --batch and --plan are mutually exclusive\n");
+            return 2;
+        }
+        return run_batch(batch);
     }
     if (plan.empty()) {
         usage();

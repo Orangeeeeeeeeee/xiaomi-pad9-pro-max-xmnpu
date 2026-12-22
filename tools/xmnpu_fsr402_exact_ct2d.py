@@ -543,6 +543,9 @@ def build_pass_ir(pass_idx, x=None, skip=None, *, x_name=None, skip_name=None,
         "ct_scale": float(epi["ct_scale"]),
         "nodes": len(body_ir["nodes"]), "inputs": len(body_ir["inputs"]),
     }
+    BE.validate_unique_ir_names(
+        body_ir, allow_multi_out=("copy2d", "gather"),
+        what="CT2D pass %d IR (row_chunked=%s)" % (pass_idx, row_chunked))
     return body_ir, meta
 
 

@@ -2604,3 +2604,1399 @@ tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py
   P-L1 真机应等新契约落地、SHA 入册与 lead 窗口，本窗口建议只跑 P-M1-loop。
 - 参考：`notes/xmnpu-p2-probes.md` §3.1/§3.2/§4.1；kc-elem m07835；kc-guard 复核
   消息 m07804。
+
+### 9.30 `multi_tma_pass_v1` 结构契约与 P-L1-pack 复核（2026-12-22 07:15，P2 探针）
+
+> **【已撤销 2026-12-22 08:20，kc-guard2 / task-85】P-L1-pack v1 真机 FAIL，guard 已撤销其
+> 全部放行路径（fail-closed）**：2026-12-22 07:05 单次真机运行 `multi_tma_pass_v1`
+> （ELF sha `f339c7137e58a00b0b27004245f0a764f33bb5a5dbc9571fab15bd4acb5a3481`，
+> plan `pl1_desc_pack.xkg`）输出 out sha `e5c991de…` ≠ expected `5dd41c78…`，
+> 1024/1024 元素全部等于 pass0 公式 `1.5x-0.25`（row1/3 应得 pass1 公式 `-0.25x+1.5`），
+> rc0、无重启、设备健康（boot_id 26dedf3e 不变、uptime +0.37s）。**本节以下“静态
+> APPROVED / 正例 PASS”仅为 07:15 契约落地当时的历史记录，已被真机 FAIL 推翻。** 自
+> 2026-12-22 08:10 起：v1 已从 `TEMPLATE_CONTRACTS`、`TEMPLATE_ELF_CONTRACTS`、
+> `REVIEWED_P1_ELF_SHA256` 全部移除并列入 `DEVICE_FAILED_ELF_SHA256`；`--template-policy`、
+> `--allow-waiver`、preflight 均不得放行，plan 报 `PLAN_PL1_DEVICE_FAILED`、ELF 报
+> `ELF_DEVICE_FAIL_RECORDED`（均 hard 且不可 waive）。替代 v2 契约见 §9.31。
+
+**范围**：实现 kc-elem task-75 的 P-L1-pack 静态结构契约，供 kc-elem 后续在真机窗口
+复核。未接设备、未改 kc-elem 的 ELF/plan/manifest；改动仅
+`tools/xmnpu_guard.py`、`tools/test_xmnpu_guard.py`、本笔记。
+§9.29 中“P-L1-pack 当前不 APPROVED（待模板契约）”是当时的记录；本节记契约落地后
+的静态结论，仍不构成真机放行。
+
+**结论：P-L1-pack 静态结构 APPROVED（仅主机）；真机未跑，待 lead 窗口 + 持锁。**
+- 目标 ELF：`artifacts/xmnpu/p2probes/probe_ProbePackRowF32_f339c7137e.elf`
+  （sha256 `f339c7137e58a00b0b27004245f0a764f33bb5a5dbc9571fab15bd4acb5a3481`，
+  2608 B / 160 words，kernel `ProbePackRowF32`）；plan
+  `artifacts/xmnpu/p2probes/pl1_desc_pack.xkg`（sha256 `88de6223724eb32a...`，
+  `buf t 4096 zero`，`node n0 probe_ProbePackRowF32_f339c7137e.elf
+  ProbePackRowF32 arg=tma:t:3:0:512,2,1:512,2,1,1:512,1,1,1` ×3（gid 0/1/2）
+  + `arg=u32:1069547520`、`arg=u32:3196059648`、`arg=u32:0`，
+  `block=512 dispatch=2 traversal=0 shared=0x20000`）。
+
+**契约实现**
+- 模板常量/解析：`xmnpu_guard.py` L4112+ 新增 `MULTI_TMA_PASS_CONTRACT`、
+  `MULTI_TMA_PASS_*` 精确 word 常量、`_multi_tma_pass_v1_candidate_words`、
+  `_multi_tma_pass_v1_parse_pass`、`_multi_tma_pass_v1_check_kernel`（L4298）。
+  候选骨架要求 presave `[6,7]` 9 words、stock prefix 55 words、suffix@112 44 words、
+  body 48 words、尾部 NOP；总长 160 words。
+- 两段 body 的精确语法：pass0（word 64..85，base=0）与 pass1（word 86..111，
+  base=1024 B，TMA 参数槽 6/7 交换）。每段必须以 `movi_v(1,0) + RAMP_WORD` 开始，
+  含 offsetsA/offsetsC、`a00 T=8 reg=1`、mul/add、`flush`（sync4/canonical/sync7/sync3）、
+  `movi_v(11,0) + ADD(0,10,11)`、`a20 T=0 reg=1`；仅允许白名单 op
+  （`0x702/0x602/0xA00/0xA20/0xD60`）及 `nop`，不允许 LOOP/branch（suffix 的
+  `d4c/06` 仍按原控制流 policy 处理）。任何未知 op、寄存器/常量偏移不符、同步缺失、
+  槽位错误、meta 不符都会产生 `TEMPLATE_*` ERROR。
+- 模板分发：`_validate_elf_with_template_policy`（L2870）先计算每个 kernel 的 v1/
+  multi 候选；multi 候选优先尝试 multi checker，通过即选 `multi_tma_pass_v1`；
+  否则 v1 候选再试 v1；都不通过则保留 multi 结果。policy 降级仅针对 base 的
+  `ISA_SYNC_UNVERIFIED`/`ISA_CTRL_UNVERIFIED` ERROR，降为 WARN+waived，reason
+  `template-policy:multi_tma_pass_v1 structural contract (no SHA-256 registry;
+  notes/xmnpu-guard.md §9.30)`；`TEMPLATE_*` 永不降级。
+- API/CLI：
+  - `validate_template_policy_elf(path, strict=True, waiver=True, contract=None)`
+    支持 `contract` 为 `None` / `tileir_pointwise_v1` / `multi_tma_pass_v1`；显式 contract
+    会对每个 kernel 再跑请求契约并用 `(code,kernel,severity)` 去重追加，防止 auto 选中
+    另一契约时错放行。
+  - `validate_elf(..., template_policy=True)` 自动选择并按上述规则降级；默认
+    `template_policy=False` 保持旧语义。
+  - `validate_template_elf(path, contract=None, ...)` 支持 multi；`contract=None` 先按
+    `TEMPLATE_ELF_CONTRACTS` 查精确 SHA 并用对应契约（避免 `validate_elf` 的 auto
+    路径在 `waiver=False` 时保留 policy ERROR）。
+  - `validate_template_words(words, contract, name=..., abi_raw=..., info_raw=...,
+    arg_raw=...)` 可直接做单 kernel 结构校验。
+  - CLI `elf --template-policy`、`template --contract multi_tma_pass_v1` 均支持。
+- 精确 SHA 入册：`REVIEWED_P1_ELF_SHA256` 增加 `f339c713...a3481`（注释：
+  probe-only、仅 `pl1_desc_pack.xkg`、plain waiver 降级 `ISA_CTRL_UNVERIFIED x2 +
+  ISA_SYNC_UNVERIFIED x12`、device NOT RUN、§9.30）；`TEMPLATE_ELF_CONTRACTS`
+  增加同 SHA→`multi_tma_pass_v1`。SHA 条目仅把 policy finding 降为 WARN；任何字节/
+  meta 改动会使 SHA 失配，且 struct 契约必需通过。没有新增泛化 SHA 白名单。
+- plan 级硬规则：`validate_plan` 在解析到 kernel `ProbePackRowF32` 且解析 ELF 的
+  sha256 == `PL1_ELF_SHA256` 时调用 `_pl1_plan_node_check`（L5721）。硬错误码
+  `PLAN_PL1_ARGS/TMA/BUFFER/LAUNCH`：
+  3 个 TMA 必须同 buffer、fmt=3、gid=0/1/2、P1=`[512,2,1]`、P2=`[512,2,1,1]`、
+  P3=`[512,1,1,1]`；该 buffer 必须声明且 >=4096 B（2×512×4）；后 3 个参数必须为
+  u32（kind=1,size=4,ptype=0）；`block=(512,1,1)`、`dispatch=(2,1,1)`、
+  `traversal=0`、`shared=0x20000`。规则绑定精确 ELF SHA，不影响其它 kernel。
+- 元数据校验：`.k_abi`/`.k_info`/`.k_arg` 任一字节变化都会触发 `TEMPLATE_*`/meta
+  错误（负例已覆盖），不会因 `template_policy` 被放行。
+
+**复核证据（本机）**
+- 正例：
+  - `tools/mlvenv/bin/python tools/xmnpu_guard.py template
+    artifacts/xmnpu/p2probes/probe_ProbePackRowF32_f339c7137e.elf
+    --contract multi_tma_pass_v1 --no-waiver --summary` → PASS（errors=0,
+    warnings=14, infos=1, waived=14；waived 为 2×CTRL + 12×SYNC）。
+  - `... guard.py elf <同上 ELF> --template-policy --no-waiver --summary` → PASS
+    （同样 waived=14）。
+  - `... guard.py plan artifacts/xmnpu/p2probes/pl1_desc_pack.xkg
+    --template-policy --no-waiver --summary` → PASS（waived=14，无 PLAN_PL1_*）。
+  - `... guard.py elf <同上 ELF> --summary`（默认 waiver=True，不启 template）→
+    PASS，WARN `ISA_SYNC_UNVERIFIED x12` + `ISA_CTRL_UNVERIFIED x2`，靠精确
+    SHA 降级；`--no-waiver`（不启 template）仍失败（policy ERROR），证明 SHA 豁免
+    只覆盖 policy 类，不覆盖结构。
+  - `... xmnpu_preflight.py artifacts/xmnpu/p2probes/pl1_desc_pack.xkg
+    --elf-root artifacts/xmnpu/p2probes --template-policy --summary` → PASS
+    （targets=1, errors=0, warnings=0 unwaived, waived=14, missing=0）。
+  - `validate_plan(pl1_desc_pack.xkg, template_policy=True)` waiver=True/False 均
+    PASS；`validate_plan(..., waiver=True)` 正例 PASS（P-L1 ELF 的 policy 降级
+    仍使 plan PASS）。
+- 负例（均产生 `TEMPLATE_*` 硬错误或 `PLAN_PL1_*` 硬错误，不被 waiver 放行）：
+  缺 sync7/sync3、a20 提前/重复、base 1536 / 改 v9 / 缺 1024 base、pass1 p6/p7 不
+  交换、pad 非 NOP、a00/a20 T 错误、未知 body op、prefix/suffix 词位改动、3-pass
+  扩展、`.k_abi/.k_info/.k_arg` 改动；ELF 级改 word84 后 `--template-policy` 与
+  显式 contract 均失败；P-L1 以 `tileir_pointwise_v1` 校验失败；v1 ELF 以
+  `multi_tma_pass_v1` 校验失败；plan 级 gid/fmt/P1/P3/混用 buffer/buffer 4095/
+  参数数量/u64/block/dispatch/traversal/shared 负例均被 `PLAN_PL1_*` 拦截。
+- 测试统计：
+  - `tools/mlvenv/bin/python tools/test_xmnpu_guard.py` → **119/119 PASS**
+    （新增 `TestMultiTmaPassV1` 5 项：正例+注册表、错契约、word/meta 负例、
+      ELF/CLI 负例、plan 正负例）。
+  - `tools/mlvenv/bin/python tools/test_xmnpu_preflight.py` → **35/35 PASS**。
+  - `tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py` → **26/26 PASS**
+    （任务前基线同；本次未改动内核/图编译器）。
+- `validate_template_policy_elf`/`validate_template_elf` 的 `contract=None` 修复前
+  在 `waiver=False` 下会因 auto 路径保留 policy ERROR 而失败；现按
+  `TEMPLATE_ELF_CONTRACTS` 映射到具体契约后通过，已含在 `TestMultiTmaPassV1`
+  positive 用例中。
+
+**已知限制 / 假阳性边界**
+- 契约刻意只接受这一条精确的 2-pass、f32、probe-only 配方（`ProbePackRowF32` /
+  `pl1_desc_pack.xkg`）。任何通用多 pass 变体（不同 TMA 数、box/rows、段长、参数槽
+  顺序、dtype、寄存器分配）都会被 `TEMPLATE_*` 拒绝，这是 fail-closed 的预期假阳性；
+  泛化需要新契约与新复核，不应放宽本契约。
+- 语法结构检查只证明指令/描述符/启动形状与 policy 位型；不证明数据语义（例如 pass1
+  写 C[256..511] 时 C[0..255] 是否保留、是否越 box 读、suffix store 是否看到最终 C、
+  sync 的硬件可见性）。因此 P-L1 仍需最小规模单次真机验证；当前真机状态 **NOT RUN**。
+- `validate_elf` 默认 `waiver=True` 对已入册的精确 SHA 会直接降级 policy findings
+  （这是既有白名单机制）；为安全复核应使用 `--no-waiver --template-policy` 或
+  `template --contract ... --no-waiver`。结构硬错误/未知指令/越界/CFG 错误始终
+  不可豁免。
+- plan 级规则只在解析 ELF 的精确 SHA 命中时触发；如果换了同 kernel 名但字节不同的
+  ELF，`validate_elf` 会在 plan 校验中先失败（SHA/recipe/结构），不会跳过。
+- 负例 3-pass 用例是在合成 word 序列上验证候选拒绝；它不代表对任意长度扩展的
+  通用拒绝器，仅覆盖已知的多段拼接形态。
+- 未实现真机/模拟执行；设备侧仍遵循 AGENTS.md：lead 放行窗口、`.devlock` 持锁、
+  timeout、单次最小执行、异常即停、不得重启/刷机/改系统分区。
+
+**复现命令**
+```bash
+cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
+ELF=artifacts/xmnpu/p2probes/probe_ProbePackRowF32_f339c7137e.elf
+PLAN=artifacts/xmnpu/p2probes/pl1_desc_pack.xkg
+tools/mlvenv/bin/python tools/xmnpu_guard.py elf "$ELF" --template-policy --no-waiver --summary
+tools/mlvenv/bin/python tools/xmnpu_guard.py template "$ELF" --contract multi_tma_pass_v1 --no-waiver --summary
+tools/mlvenv/bin/python tools/xmnpu_guard.py plan "$PLAN" --template-policy --no-waiver --summary
+tools/mlvenv/bin/python tools/xmnpu_preflight.py "$PLAN" --elf-root artifacts/xmnpu/p2probes --template-policy --summary
+tools/mlvenv/bin/python tools/test_xmnpu_guard.py
+tools/mlvenv/bin/python tools/test_xmnpu_preflight.py
+tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py
+```
+- 参考：kc-elem m07835 的结构总结；`notes/xmnpu-p2-probes.md` §3.2/§4.1；
+  `tools/xmnpu_guard.py` L296/L4125/L4298/L5721；任务板 task-75（P-L1 静态复核）。
+
+### 9.31 `multi_tma_pass_v1/v2` 真机 FAIL 冻结拒绝、d4c/06 语义与回退（2026-12-22 08:52，P2 探针）
+
+**范围**：kc-guard2 接替 kc-guard 完成 task-85。只改 `tools/xmnpu_guard.py`、
+`tools/test_xmnpu_guard.py`、本笔记；未改 kc-elem 的 ELF/plan/manifest/生成器
+（`tools/xmnpu_p2_probes.py`、`tools/xmnpu_kernels_p2probe.py`、`notes/xmnpu-p2-probes.md`），
+未触设备、未 git 提交。本节为 v1 真机 FAIL 后的 fail-closed 记录与 v2 静态复核。
+
+> **2026-12-22 08:32 最新更新（最终状态）**：`multi_tma_pass_v2` 单次真机运行也
+> **FAIL**（out sha256 `e5c991de…47e` 与 v1 完全相同，1024/1024 全为 pass0 公式，
+> pass1 未生效；rc0、无重启、设备健康）。v2 的“sync7/sync3 仅末段”假设被证伪，
+> lead 已决定停止 multi-pass 单核 TMA 打包路线，转每 pass 独立节点回退。guard 已把
+> v2 ELF/plan 也冻结为 fail-closed 拒绝，并撤回 v2 模板注册/分发；**以下
+> “三、四、五”为 08:28 时的历史记录，现状以“六”为准**。
+
+**一、v1 真机 FAIL 与 fail-closed 冻结（已落盘）**
+- 证据（kc-elem 07:05 单次真机，lead 批准）：ELF `artifacts/xmnpu/p2probes/
+  probe_ProbePackRowF32_f339c7137e.elf`（sha256 `f339c7137e58a00b0b27004245f0a764f33bb5a5dbc9571fab15bd4acb5a3481`）
+  + plan `artifacts/xmnpu/p2probes/pl1_desc_pack.xkg`。out sha256 `e5c991de…` 与 expected
+  `5dd41c78…` 不等；1024/1024 元素全为 pass0 公式 `1.5x-0.25`，row1/3 应得 pass1 公式
+  `-0.25x+1.5`；rc0、无重启、boot_id `26dedf3e` 不变、uptime +0.37s（设备健康）。
+  kc-elem 静态根因：stock 686 核扫描 `sync7+sync3` 后 727/727 紧跟 `d4c/06` 且只在末段
+  出现；pass0 的 `sync7+sync3` 被扫描器当成段末，提前收敛 TMA store，pass1 未写入。
+- guard 冻结：
+  - `DEVICE_FAILED_ELF_SHA256` 含 v1 sha → `_validate_elf_uncached` 在任何 waiver/模板
+    降级前直接产生 hard `ELF_DEVICE_FAIL_RECORDED`（`NONWAIVABLE_CODES` 含之）。
+  - v1 从 `TEMPLATE_CONTRACTS`（`--contract multi_tma_pass_v1` 已不是合法 choices，CLI
+    在 argparse 层退出码 2）、`TEMPLATE_ELF_CONTRACTS`、`REVIEWED_P1_ELF_SHA256` 移除；
+    `--template-policy` 不再有 v1 checker 可降级 policy finding。
+  - `validate_plan` 解析到节点 ELF 的 sha ∈ `DEVICE_FAILED_ELF_SHA256` 时产生 hard
+    `PLAN_PL1_DEVICE_FAILED`（`NONWAIVABLE_CODES` 含之），在 ELF 校验之前即拒绝；
+    v1 节点不再走 `_pl1_plan_node_check`。
+  - 结论验证：v1 ELF `--template-policy` 与 `--no-waiver --template-policy` 均 FAIL
+    （`ELF_DEVICE_FAIL_RECORDED` + 残留 policy/TEMPLATE 错误，全部不豁免）；v1 ELF 显式
+    `--contract multi_tma_pass_v2` FAIL（22 errors，含 TEMPLATE_*）；v1 plan 在
+    `--template-policy`（以及默认 waiver 下）均 FAIL（19 errors，含 `PLAN_PL1_DEVICE_FAILED`）；
+    preflight（`tools/xmnpu_preflight.py`）无论 `--allow-waiver`/`--template-policy` 组合均
+    rc=1（实测 `--allow-waiver --template-policy`：targets=1 plans=1 elfs=1、errors=9、
+    `ELF_DEVICE_FAIL_RECORDED` + `PLAN_PL1_DEVICE_FAILED` + `TEMPLATE_*` + 未豁免
+    `ISA_SYNC/CTRL_UNVERIFIED`），保留不可豁免错误码。（guard CLI 的 `plan`/`elf` 子命令
+    只有 `--no-waiver`，无 `--allow-waiver`；`--allow-waiver` 是 preflight 选项。）
+    v1 真机失败状态为**永久记录**，不得再被任何豁免/模板/注册表放行。
+
+**二、d4c/06 语义**
+- 既有笔记（`notes/xmnpu-isa-ctrl-sync.md` §2.3，task-50 语料观测）：`d4c/06` 不是分支，
+  观测为**精确 word `0xd4c00f0600000000`**（reg=0, low=0, b5l=0xf）；其前一条 8,381/8,381
+  为 `0xd600070100000000`（`d60/01 b5l=7 low=0`）或 `0xd600030200000000`
+  （`d60/02 b5l=3 low=0`）；CFG 中按 fallthrough 处理（不视为分支）；真实语义未解码
+  （G-03）。guard 分类为 policy `ISA_CTRL_UNVERIFIED`（精确 word + 邻域形状不符则
+  `ISA_CTRL_FORM_UNEXPECTED`）；v1/v2 模板契约允许 stock prefix/suffix 原样出现、并把
+  2×CTRL（v2 为词 63 与 suffix 首词，v1 为词 63 与词 112）作为模板策略降级（waived）。
+- v1 静态根因（kc-elem）：686 个 stock 核中 727/727 个 `d4c/06` 紧跟 sync7+sync3 且只在
+  末段；v1 的 pass0 中段 `sync7+sync3` 被扫描器当作段末标记，提前收敛 TMA store，导致
+  pass1 未写入（输出全为 pass0 公式）。即 **d4c/06（及与它成对的 sync7/sync3）是段末/尾部
+  标记形态，出现在中间会截断后续 pass 的 TMA 流水**，并不是“每段必须的退出指令”。
+- kc-asm 初步（08:17，经 kc-elem 转述）：该 word 全库 564 核 / 2522 个 marker；DemoAdd
+  w54/w68 成对定界 body；**同段多个 a20 合法**；v1 失败最可能原因是中段 sync7+sync3
+  破坏后续 pass 流水。方向与 kc-elem 根因一致。kc-guard2 已直接消息 kc-asm 请其确认
+  精确语义与“仅末段 vs 每段”约束；截至本节落盘，其直接回复尚未到（见协调记录）。
+- **kc-asm 直接确认（2026-12-22 09:10）**：stock 语料中 `d4c/06` 固定出现在
+  SDP/TMA 固定体尾部（前面常见 `a20/sync7/sync3` 序列）；编码 `d4c` 的 low 只有
+  subop=0x06，**无 s20 目标位，静态并非跳转**；它更像**体/段终止标记而非屏障**；
+  **没有证据它能作为多 TMA 同核 pass 之间的安全分隔**（v2 单核多 TMA 仍 FAIL）。
+  建议 guard 不把 `d4c/06` 当通用多-pass 标记，新 kernel 只按已验证 stock 配方复用
+  整段后缀。该确认与 08:32 v2 真机 FAIL 一致，并补充说明：即便不把它当分支，也不能
+  据此推出它可安全出现在多 pass 中间；多 pass 同核路线已停用，回退每 pass 独立节点。
+- 结论/风险：没有证据表明 `d4c/06` 是“每个 pass 必须的结束/退出/barrier”；现有语料反而
+  支持它作为成对段末标记、出现在中间会截断流水。因此 v2（pass0 止于 a20、仅末段
+  a20;sync7;sync3 后接 stock suffix）在静态与已知语义上可行，**但不是硬件语义已证**；
+  若 kc-asm 后续确认它必须在每段末尾，则 v2 不可行，回退方案为每 pass 独立 kernel/节点
+  （每段独立 a20;sync7;sync3;d4c/06），需新 ELF/plan、新精确 SHA 与新契约，不得放宽
+  v2 的“pass0 无 sync7/sync3”检查来迁就。
+
+**三、v2 产物与契约（08:28 历史记录；注册/分发已被“六”撤回，结构 checker 仅 forensic）**
+- 产物（kc-elem 生成，guard 只读绑定）：
+  - ELF `artifacts/xmnpu/p2probes/probe_ProbePackRowF32V2_1cf3a6338f.elf`，
+    sha256 `1cf3a6338f01ae4824c781b3632e00ff2ca549844beacb40e93fb777674f992e`，
+    2624 B / 160 words，kernel `ProbePackRowF32V2`。
+  - plan `artifacts/xmnpu/p2probes/pl1_desc_pack_v2.xkg`（420 B，sha256 `cdb80be06e3b1d8c69bfd9718e2cb77e5ced929ea5614ee075d8bc4effef9f2e`，
+    见 p2-probes §4.5）：`buf t 4096 zero`、3 个 TMA 参数
+    `arg=tma:t:3:0:512,2,1:512,2,1,1:512,1,1,1`、`arg=u32:1069547520`、
+    `arg=u32:3196059648`、`arg=u32:0`；`block=512,1,1 dispatch=2,1,1 traversal=0
+    shared=0x20000`；node kernel=`ProbePackRowF32V2`、ELF=`probe_ProbePackRowF32V2_1cf3a6338f.elf`。
+  - v1 证据文件 `probe_ProbePackRowF32_f339c7137e.elf` / `pl1_desc_pack.xkg` 保留未覆盖。
+  - kc-elem 08:31 确认：上述 v2 ELF/plan 文件名与 sha **冻结不变**；input sha `e4a2e576…32615`、
+    expected sha `5dd41c78…4dd8`；manifest stage=`stage-4b-pl1-v2-guard-approved-awaiting-device-window`；
+    kc-elem 复跑 `test_xmnpu_p2_probes.py` 136/136 PASS、preflight（`--allow-waiver
+    --template-policy`）PASS（unwaived_errors=0 warnings=0 waived=24，plan waived=12、
+    ELF waived=12）。若产物将来变更须先报新 sha 由 guard 复核。
+- 精确结构（`MULTI_TMA_PASS_V2_*` 常量，严格 160 words = 154 逻辑 + 6 NOP pad，不再允许
+  追加 NOP）：presave `[6,7]` 9 words；stock prefix word 9..63（55 words，与 v1 相同）；
+  body word 64..109（46 words）：
+  - pass0 word 64..83（20 words，base=0，TMA 参数槽 6/7，p6→p7）：movi_v(1,0)、RAMP、offsetsA、
+    offsetsC（原入）、a00 T=8 reg=1、movi/add（索引）、sync4/canonical、mul/add（缩放+偏置）、
+    movi_v(11,0)、ADD(0,10,11)、**a20 T=0 reg=1 收尾，无 sync7/sync3**。
+  - pass1 word 84..109（26 words，base=+1024 B，TMA 参数槽 7/6 交换）：同 pass0 结构，但
+    在 movi/add 后先 `movi11_1024 + add(8/10,11)` 加 base，且末尾 `a20; sync7; sync3`
+    之后接 stock suffix。
+  - stock suffix word 110..153（44 words，含 word110 `0xd4c00f0600000000`，即 d4c/06）；
+    pad word 154..159（6 NOP）；`.k_abi/.k_info/.k_arg` 同 v1。
+  - 检查器 `_multi_tma_pass_v2_check_kernel`：候选/解析/白名单 op/寄存器/常量偏移/描述符/
+    sync 位置/槽位/meta/总长度全部精确校验；任何偏移产生 `TEMPLATE_*` hard error，
+    不被 `--template-policy` 降级。kc-guard 直接对真实 v2 ELF 调用该校验器：candidate=True、
+    errors=[]（与 kc-elem 产物吻合）。
+- 注册与分发：`TEMPLATE_CONTRACTS["multi_tma_pass_v2"]`；
+  `TEMPLATE_ELF_CONTRACTS[1cf3a633…] = "multi_tma_pass_v2"`；
+  `_validate_elf_with_template_policy` 用 v2 candidate/checker；`validate_template_policy_elf`、
+  `_tp_run_contract`、`validate_template_elf`、`validate_template_words` 均支持 v2；
+  `validate_template_words(words, "multi_tma_pass_v2", ...)` 可独立校验。
+  v2 ELF **不**加入 `REVIEWED_P1_ELF_SHA256`（无泛化 SHA 白名单）：默认 `validate_elf`
+  在 `waiver=True` 下仍因 policy findings 失败；必须走 template 契约
+  （`--template-policy` 或 `--contract multi_tma_pass_v2`）才 PASS。
+- plan 级硬规则：`validate_plan` 仅当节点 kernel=`ProbePackRowF32V2` 且解析 ELF
+  sha==`PL1_V2_ELF_SHA256` 时调用 `_pl1_plan_node_check`（L5721+）；3 TMA 同 buffer/fmt=3/
+  gid=0,1,2/P1=`[512,2,1]`/P2=`[512,2,1,1]`/P3=`[512,1,1,1]`、buffer 声明且 ≥4096 B、
+  后三参数 u32(kind=1,size=4,ptype=0)、block=(512,1,1)、dispatch=(2,1,1)、traversal=0、
+  shared=0x20000；违规报 `PLAN_PL1_ARGS/TMA/BUFFER/LAUNCH` hard errors。规则绑定精确 SHA，
+  不影响其它 kernel。
+
+**四、08:28 时本地静态验证（历史记录；v2 正例性质已被“六”的 fail-closed 取代）**
+- `tools/mlvenv/bin/python tools/xmnpu_guard.py template
+  artifacts/xmnpu/p2probes/probe_ProbePackRowF32V2_1cf3a6338f.elf
+  --contract multi_tma_pass_v2 --no-waiver --summary` → PASS（errors=0 warnings=12
+  infos=1 waived=12；12=10×ISA_SYNC_UNVERIFIED + 2×ISA_CTRL_UNVERIFIED）。
+- `... guard.py elf <同上 v2 ELF> --template-policy --summary` → PASS（waived=12）；
+  `... guard.py elf <v2 ELF> --summary`（默认 waiver 无 template）→ FAIL（policy findings
+  未豁免，符合有意设计）；`... template <v2 ELF> --contract multi_tma_pass_v1` 已不可选。
+- `... guard.py plan artifacts/xmnpu/p2probes/pl1_desc_pack_v2.xkg --template-policy
+  --no-waiver --summary` → PASS（waived=12，无 PLAN_PL1_*）；解析 plan 正确认到
+  `ProbePackRowF32V2` + 1cf3a633…；`validate_plan(..., waiver=False, template_policy=True)`
+  PASS，`waiver=True, template_policy=True` PASS。
+- `... xmnpu_preflight.py artifacts/xmnpu/p2probes/pl1_desc_pack_v2.xkg
+  --elf-root artifacts/xmnpu/p2probes --template-policy --summary` → PASS（rc=0，
+  errors=0 warnings=0 waived=12）；`--allow-waiver --template-policy` 亦 PASS。
+  `--allow-waiver` 单独（不带 template-policy）→ FAIL（policy findings 仍在；与旧契约一致）。
+- 负例（全部产生不可豁免 `TEMPLATE_*` 或 `PLAN_PL1_*`、被守卫拒绝）：v1 形 pass0
+  (word82/83) 加 sync7/sync3、pass1 头部加 sync7/sync3、pass0 缺 a20/重复 a20/a20 在 a00
+  前、pass1 缺 sync7 或 sync3、base 1536/2048/改 v9/缺失/未加 1024、pass1 槽位不交换、
+  pad 非 NOP（word159）、a00/a20 错 T、未知 body op、prefix/suffix 词位改动（word110
+  d4c/06、word113、word20）、额外 NOP 176 words、截断 154 words、three_passes、
+  retired v1 48-word layout、meta `.k_abi/.k_info/.k_arg` 改动；plan 级 gid/fmt/P1/P3/
+  混用 buffer/buffer 4095/参数数量/u64/block/dispatch/
+  traversal/shared 负例均被 `PLAN_PL1_*` 拦截；v1 各入口被拒（见上）。
+- 测试统计：
+  - `tools/mlvenv/bin/python tools/test_xmnpu_guard.py` → **ran=123, failures=0,
+    errors=0, skipped=0 → PASS**（`TestMultiTmaPassV1` 改写为 v1 拒绝对照，含
+    `test_v1_is_retired_and_fail_closed` / `test_v1_plan_and_cli_rejected` /
+    `test_preflight_never_releases_v1`；新增 `TestMultiTmaPassV2` 6 项：正例+注册表、
+    错契约拒绝、word 变异负例、ELF/CLI 负例、plan 正负例、preflight 放行；旧 119 中 3 FAIL
+    全部修复；v1 契约 CLI 走 argparse exit 2 单独断言）。
+  - `tools/mlvenv/bin/python tools/test_xmnpu_preflight.py` → **35/35 PASS**。
+  - `tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py` → **26/26 PASS**
+    （36.1s，FAILS: []；本次未改内核/图编译器/ONNX 前端）。
+
+**五、08:28 时真机待办、风险与回退（已被“六”取代；multi-pass 真机路线已停止）**
+- **v2 真机 NOT RUN（待 lead 放行窗口）**。放行条件建议：仅 `pl1_desc_pack_v2.xkg` +
+  精确 ELF sha 1cf3a633…，单次最小运行、`.devlock` 持锁、timeout 15–20 s、运行前后检查
+  boot_id/root；预期 row0/2 公式 `1.5x-0.25`、row1/3 公式 `-0.25x+1.5`（1024 f32 逐元素
+  对比、out sha256 记录），rc0、无重启；异常立即停并按 AGENTS.md §7 离线分析，不得盲试。
+- 风险：v2 的语义仍未被硬件证明；d4c/06 在 v1 被扫描器当段末是失败根因，v2 依赖
+  “d4c/06 只在末段一次”的假设（待 kc-asm 确认）；若硬件存在额外的整 kernel 结束状态
+  要求（如 sync7 在每次 store 后必须配对），仍需实测验证。guard 只能证明结构位型，
+  不证明数据语义/硬件可见性。
+- 回退：若 v2 不可行或 d4c/06 必须每段，采用每 pass 独立 kernel/节点（每段独立
+  a20;sync7;sync3;d4c/06），需新 ELF/plan、新精确 SHA 与新契约，不得放宽 v2 的
+  “无 sync7/3”检查来迁就。
+- 未完成/交接：kc-asm 的 d4c/06 语义确认（见协调记录）；kc-elem 产物文件名/sha 最终
+  确认；lead 放行后由持有设备锁的代理执行 v2 单次真机并回填本节状态；notes §9.30 旧
+  正例记录已标注撤销。
+
+**六、v2 真机 FAIL 与 fail-closed 冻结（2026-12-22 08:32–08:52，最终状态）**
+- **真机证据**（kc-elem 08:32 单次窗口，lead 批准；plan
+  `artifacts/xmnpu/p2probes/pl1_desc_pack_v2.xkg`、block=512,1,1 dispatch=2,1,1
+  traversal=0、`.devlock` + timeout 15 s、仅 1 次）：
+  `midaGraphInstantiate -> 0 (0.305 ms)`；
+  `LaunchGraphAsync=0 StreamSync=0 DeviceSync=0 (1.038 ms)`；health before/after
+  boot_id `26dedf3e…`、root uid=0、无重启。
+  out 4096 B sha256 `e5c991dedeb012f395a674abce1fd015ffb183e5ce547fc69317ed832547847e`
+  **与 v1 完全相同**，≠ expected `5dd41c78…`；rows 0/2 == f0 == expected，rows 1/3
+  == f0（应 f1），pass1 仍未生效。证据：
+  `artifacts/xmnpu/p2probes/device_pl1_v2_out.bin`（sha 同 `e5c991de…`）、
+  `device_pl1_v2.log`（sha `db2733e0cc0e46dcf7c11335dbb03630ebac219795452d7000489f8fc089a343`）；
+  kc-elem 记录于 `notes/xmnpu-p2-probes.md` §4.5（guard 不改该文件）。
+- **根因证伪**：v2 按“非末段 pass 无 sync7/sync3、仅末段 a20;sync7;sync3 后接 stock
+  suffix”修改后输出与 v1 **逐字节相同**，说明 v1 的“中段 sync7/sync3 被扫描器当段末、
+  提前收敛 TMA store”根因假设并不足以解释/解决 pass1 未生效问题；多 pass 单核 TMA 打包
+  的真实硬件/运行时语义仍未查明。lead 已决定**停止该路线**（v1/v2 均不再上机），
+  不再为 multi-pass 单核模板申请设备窗口；后续转为**每 pass/每行独立单 pass 节点**
+  （已验证的单 TMA 描述符单 pass 路径 + 已证 P-M1 计数循环思路），需新 ELF/plan、
+  新精确 SHA 与新契约，由 kc-elem 离线产出后再由 guard 静态复核。
+- **guard fail-closed 冻结（已落盘）**：
+  - `DEVICE_FAILED_ELF_SHA256` 新增 v2 条目
+    `1cf3a6338f01ae4824c781b3632e00ff2ca549844beacb40e93fb777674f992e` →
+    `_validate_elf_uncached` 在任何 waiver/模板降级前产生不可豁免 hard
+    `ELF_DEVICE_FAIL_RECORDED`；v1/v2 ELF 在 `validate_elf`、`validate_template_policy_elf`、
+    `validate_template_elf`、`--template-policy`、`--no-waiver`、preflight 下全部
+    fail-closed。
+  - 新增 `DEVICE_FAILED_PLAN_SHA256`：`PL1_PLAN_SHA256`
+    `88de6223724eb32a35d833c95a1554e1ce878d9fc8fdbdabdafe7fab9173eb8c`（v1
+    `pl1_desc_pack.xkg`）与 `PL1_V2_PLAN_SHA256`
+    `cdb80be06e3b1d8c69bfd9718e2cb77e5ced929ea5614ee075d8bc4effef9f2e`（v2
+    `pl1_desc_pack_v2.xkg`）。`validate_plan` 在读入后、baseline/waiver/模板处理前
+    检查 plan sha，命中即 hard `PLAN_PL1_DEVICE_FAILED`（`NONWAIVABLE_CODES` 含之）；
+    节点循环对解析 ELF 仍以 `ELF_DEVICE_FAIL_RECORDED`/`PLAN_PL1_DEVICE_FAILED` 拒绝。
+  - 撤回 v2 注册/分发：`TEMPLATE_CONTRACTS` 移除 `multi_tma_pass_v2`（仅剩
+    `counted_loop_v1`、`tma_pointwise_v1`、`tileir_pointwise_v1`）；
+    `TEMPLATE_ELF_CONTRACTS` 移除 `1cf3a633…`（multi_tma_pass_v1/v2 均不注册、
+    也不进 `REVIEWED_P1_ELF_SHA256`）；`_validate_elf_with_template_policy` 只保留
+    `tileir_pointwise_v1` 候选/检查/降级；删除 `MULTI_TMA_PASS_WAIVER_REASON`；
+    `validate_template_policy_elf` 仅接受 None/`tileir_pointwise_v1`，显式
+    `--contract multi_tma_pass_v1/v2` 在 argparse 层 exit 2；`validate_template_words`
+    对 multi 契约返回 `TEMPLATE_CONTRACT_UNKNOWN`；`validate_template_elf` 显式 multi
+    契约返回 `TEMPLATE_CONTRACT_UNKNOWN`（base 仍含 `ELF_DEVICE_FAIL_RECORDED`）。
+  - 移除 plan 级 `_pl1_plan_node_check` 调用（v2 节点 hook 删除，函数/常量/checker
+    保留仅作 forensic 与变异负例测试，不再参与放行判定）；`--template-policy` 与
+    `template` 子命令 help 明确 multi_tma_pass_v1/v2 已退役；`_pl1_plan_node_check`
+    docstring 标 RETIRED。
+- **验证结果（2026-12-22 08:50，离线）**：
+  - `guard.py plan artifacts/xmnpu/p2probes/pl1_desc_pack_v2.xkg --template-policy
+    --summary`、`--no-waiver --template-policy`、`--no-waiver` 均 rc=1 FAIL（含
+    `PLAN_PL1_DEVICE_FAILED` 与未豁免 `ELF_DEVICE_FAIL_RECORDED`）；
+    `guard.py elf <v2 ELF> --no-waiver --template-policy` / `--template-policy` 均
+    rc=1 FAIL（`ELF_DEVICE_FAIL_RECORDED`）；`guard.py template <v2 ELF> --no-waiver`
+    与 `--contract tileir_pointwise_v1 --no-waiver` 均 rc=1 FAIL；`--contract
+    multi_tma_pass_v1/v2` 均 argparse exit 2。
+  - `xmnpu_preflight.py pl1_desc_pack_v2.xkg --elf-root artifacts/xmnpu/p2probes`
+    在 `--allow-waiver` 与 `--template-policy` 的全部 4 种组合下均 FAIL（rc=1），
+    errors 含 `PLAN_PL1_DEVICE_FAILED` 与 `ELF_DEVICE_FAIL_RECORDED`；仅 v2 ELF 亦
+    FAIL；新伪造的 v2 plan（指向 v2 ELF）同样被 `ELF_DEVICE_FAIL_RECORDED` +
+    `PLAN_PL1_DEVICE_FAILED` 拒绝，且不再触发任何 `PLAN_PL1_TMA/ARGS/LAUNCH/BUFFER`。
+  - `tools/mlvenv/bin/python tools/test_xmnpu_guard.py` →
+    **ran=122, failures=0, errors=0, skipped=0 → PASS**。测试改动：
+    `TestMultiTmaPassV1` 的 policy-elf 放行循环收缩为 (None, tileir_pointwise_v1)，
+    并对 multi 显式契约断言 `TEMPLATE_CONTRACT_UNKNOWN`（v2 不再在 TEMPLATE_CONTRACTS
+    的断言也已改为 assertNotIn）；`TestMultiTmaPassV2` 由 6 项正例契约改写为 5 项
+    fail-closed/forensic 测试：`test_v2_is_retired_and_fail_closed`（sha 登记/
+    未注册、validate_elf 四种 waiver×template 组合均 ELF 拒绝、policy_elf/
+    template_elf 拒绝、validate_template_words multi→CONTRACT_UNKNOWN、真实 v2 工件
+    直接过 `_multi_tma_pass_v2_check_kernel` forensic 正例）、
+    `test_wrong_contract_is_rejected`（v2 当 tileir / v1 ELF 当 v2 均拒）、
+    `test_negative_word_mutations`（25 个 word 变异 + abi/info/arg 变异经
+    `_multi_tma_pass_v2_check_kernel` 直调全部报 `TEMPLATE_*`；因契约已不可分发，
+    走直接校验器）、`test_plan_and_cli_rejected`（真实 plan/新伪造 plan/全部 CLI 组合
+    拒绝 + argparse exit 2）、`test_preflight_never_releases_v2`（plan/ELF/新伪造 plan
+    在 allow_waiver×template_policy 组合下全部不放行）。
+  - `tools/mlvenv/bin/python tools/test_xmnpu_preflight.py` → **35/35 PASS**。
+  - `tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py` → **26/26 PASS**
+    （36.2s，FAILS: []）。
+- **真机待办/风险**：v2 及整个 multi-pass 单核模板不再上机，无待执行真机窗口。
+  回退“每 pass 独立节点”由 kc-elem 离线实现，新产物须新 ELF/plan sha + 新模板契约
+  静态复核后，再按 lead 放行流程决定是否真机；kc-guard2 保持待命、不触设备。
+  风险：d4c/06 与 sync7/sync3 的真实硬件语义仍未查明，v1/v2 的静态根因假设已被证伪，
+  回退方案同样需以单 pass 已验证路径为基线并保持严格结构/精确 SHA 绑定。
+
+**协调记录**
+- 2026-12-22 08:27 已 `send_message` kc-asm 询问 d4c/06 语义及“仅末段 vs 每段”的约束与
+  回退方案；已 `send_message` kc-elem 确认 v2 ELF/plan sha、d4c/06 语义一致性、p2-probes
+  §4.5 记录。
+- 2026-12-22 08:31 kc-elem 回复（已并入上文）：v2 ELF/plan 文件名与 sha 冻结；d4c/06 在 v2
+  与 v1 为同一 stock 精确 word（v2 word 110、v1 word 112、prefix word 63 同），无自造/中段
+  marker；转述 kc-asm 08:17 初步语义（见“二、d4c/06 语义”）；p2-probes §4.5 为 v2 规格；
+  manifest stage=`stage-4b-pl1-v2-guard-approved-awaiting-device-window`；其复跑 p2_probes
+  136/136 PASS、preflight v2 PASS（waived=24）、v1 被 fail-closed 拒绝。
+- kc-asm 直接回复截至 08:32 未到（agent running）；收到后在此追加/修正本节语义段。
+- 2026-12-22 09:10 kc-asm 直接回复 `d4c/06` 语义（已并入“二、d4c/06 语义”末条：
+  low 仅 subop=0x06、无 s20 目标位、非跳转、更像体/段终止标记而非屏障、不能作为
+  多 TMA 同核 pass 安全分隔、建议新 kernel 复用整段 stock 后缀）。同消息询问
+  int8 GC 节点（`qconv_i8/qlinear_add_u8/qgap_u8/qlinear_matmul_u8/qcast_u8`）的
+  静态登记/validate 白名单与 guard 测试命令；guard 侧答复见下条（09:11）：
+  guard 无硬编码 GC op 白名单，放行取决于节点引用的 ELF 是否通过精确 SHA/模板
+  契约；需 kc-asm 提供 op→ELF 映射、kernel 名、sha256、plan 样例与 args。
+- 2026-12-22 09:11 已回复 kc-asm：guard 为 ELF 级精确 SHA/模板契约校验（GC plan 层
+  不维护 op 白名单）；新 int8 节点接入前需提交 op 清单、每个 op 产生的/引用的 ELF
+  路径+sha256+kernel 名、plan 节点 args/extra 样例；若 ELF 已登记则直接复用，
+  否则静态审阅后加入 `REVIEWED_P1_ELF_SHA256`/模板契约；自测命令
+  `tools/mlvenv/bin/python tools/test_xmnpu_guard.py`、
+  `tools/test_xmnpu_preflight.py`、`tools/xmnpu_guard.py elf|plan ... --summary`、
+  `tools/xmnpu_preflight.py <plan> --elf-root <dir> --summary`。
+- 2026-12-22 08:46 kc-elem 通报 v2 真机 FAIL（见上），请求把 v2 ELF/plan sha 加入
+  fail-closed 并回报错误码/生效文件/测试；guard 08:52 已回复：v2 ELF
+  `1cf3a633…f992e` → `ELF_DEVICE_FAIL_RECORDED`，v2 plan `cdb80be0…f9f2e` →
+  `PLAN_PL1_DEVICE_FAILED`，生效文件 `tools/xmnpu_guard.py`、`tools/test_xmnpu_guard.py`、
+  本 notes §9.31，测试 guard 122/122、preflight 35/35、QA 26/26 PASS。
+
+**复现命令**
+```bash
+cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
+V2ELF=artifacts/xmnpu/p2probes/probe_ProbePackRowF32V2_1cf3a6338f.elf
+V2PLAN=artifacts/xmnpu/p2probes/pl1_desc_pack_v2.xkg
+# fail-closed 拒绝复现（均 rc=1 FAIL；--contract multi_tma_pass_v1/v2 为 argparse rc=2）
+tools/mlvenv/bin/python tools/xmnpu_guard.py elf "$V2ELF" --template-policy --no-waiver --summary
+tools/mlvenv/bin/python tools/xmnpu_guard.py plan "$V2PLAN" --template-policy --no-waiver --summary
+tools/mlvenv/bin/python tools/xmnpu_guard.py plan "$V2PLAN" --no-waiver --summary
+tools/mlvenv/bin/python tools/xmnpu_preflight.py "$V2PLAN" --elf-root artifacts/xmnpu/p2probes --allow-waiver --template-policy --summary
+tools/mlvenv/bin/python tools/test_xmnpu_guard.py
+tools/mlvenv/bin/python tools/test_xmnpu_preflight.py
+tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py
+```
+- 参考：kc-elem 的 v1 真机 FAIL 结论（07:05 单次运行）；kc-elem `tools/xmnpu_p2_probes.py`
+build_multi_tma_pass_v2 / `tools/xmnpu_kernels_p2probe.py` build_pack_row_f32_v2 /
+`notes/xmnpu-p2-probes.md` §4.5（v2 规格；§4.3 是 v1 原模板 spec）、
+`notes/xmnpu-isa-ctrl-sync.md` §2.3（d4c/06 观测不变量）；
+`tools/xmnpu_guard.py` 常量（`PL1_*`/`DEVICE_FAILED_*`）、v2 checker（forensic，约
+L4442+）、`_pl1_plan_node_check`（forensic，约 L6026+）；
+task-85（guard 冻结 v1 + v2 契约）、task-83（kc-elem v2 生成器）。
+
+### 9.32 task-85 后续：task-75 row-fallback 单 pass 产物复核入册与 `tileir_pointwise_v1_rowparam`（2026-12-22 09:50，P2 探针）
+
+**范围与结论**
+- lead 08:38 停用 multi-pass 路线后，kc-elem 改为“每行独立单 pass”回退（未触设备）：
+  复用已验证 `tile_pointwise_f32.elf` 的 `tileir_pointwise_v1`（stock 固定 LAUNCH
+  参数槽、TMA 3 描述符）与行 `subbuf` 别名、serial edges；无新 ISA、无新模板语义。
+- 本次静态复核/入册于 09:50 完成（当时 **device NOT RUN**）；09:51/09:53 在 lead 批准的
+  串行单次窗口中两组合真机 **PASS**（见下“真机验证”，由 kc-elem 执行），不改 kc-elem 文件；
+  改动限于 `tools/xmnpu_guard.py`、`tools/test_xmnpu_guard.py`、本 notes。
+- 结论：scalar row 组合直接符合既有 `tileir_pointwise_v1` 精确 SHA 契约，复核入册；
+  rowparam 组合的 `T=9` 参数描述符载入形态为既有 `tools/xmnpu_tileir.py` rowparam
+  发射路径直出（无自造指令），经**最小规则扩展**纳入同一 v1 模板族并新增独立契约
+  `tileir_pointwise_v1_rowparam`（仅精确 SHA 绑定，任何改动 ELF 仍落入普通 v1 并拒）。
+  `multi_tma_pass_v1/v2` 的 fail-closed 拒绝保持不变。
+
+**入册资产（`artifacts/xmnpu/p2probes/`，sha256 已二次核验）**
+- scalar 组合（既有 v1 契约）：
+  - plan `pl1_row_scalar.xkg` sha `7aaf2bc9bf69d70cc9743ac32821b6d56a29e2ed04844cadd36aa856b812379d`；
+  - ELF `row_affine_f32_w256.elf` sha `d356818794d4d176921dab6b953a794fae00ea3f86348543040986c5e927114c`
+    （2480B，kernel `tile_7c787be4d3`，W=256/R=1，144 words，ps=9/suf=86，body 22 words
+    与 stock affine）。expr `a*p6+p7`；4 节点共享 1 ELF，args 槽 6/7 交换 p6/p7，槽 8=0。
+- rowparam 组合（新增 `tileir_pointwise_v1_rowparam`）：
+  - plan `pl1_row_param.xkg` sha `f853111947ca9d935269d43f34661306d947420d4463187e322aa488092c6f95`；
+  - ELF `row_param_affine_f32_w256.elf` sha `c25b43fba28c74cd3257524aba5a2b985c1caa09b1a4bd54197408245e78cac9`
+    （2352B，kernel `tile_7148b066d6`，W=256/R=1，128 words，ps=0/suf=79，body 24 words）；
+  - p 数据 `pl1_row_param.p.bin` sha `f2341617b871af07b5e9529a60b449a7adfc1a3c11271145359c6aed16cafd5e`；
+    plan 4 节点 + `subbuf p__r{r} p r*8 8`。
+- 两者 stock 固定位 `d4c/06`×2 + `sync` 共 11 个位置（与既有 P1/TileIR v1 模板同源），
+  仍由 `--template-policy`/`REVIEWED_P1_ELF_SHA256` 作为 policy-only WARN 豁免（不静默
+  放行）：row_affine waived=11，row_param waived=13（含 2 组 T=9 参数组 sync4）。
+
+**静态复核依据**
+- row_affine：body 22 words 与 stock affine kernel 逐 word 一致（只换 kernel 名/expr
+  参数槽），属既有 `tileir_pointwise_v1` 精确 SHA 契约，不放松任何检查。
+- row_param：body 24 words（head 2 + offsets 6（uses_a=True/uses_b=False ea=4 ec=4）+
+  expr 10（T=8 tensor load+sync4 加 2 组 param load 四元组）+ tail 6）：
+  `movi_v(9,0x2000)` → `a00 b4=0 T=9 low=0x04109000 reg=3` → `sync4` →
+  `vec602 b4=0 low=0x3101 reg=1`（f32 mul，src_a=1,src_b=3）；
+  `movi_v(9,0x2004)` → `a00 T=9 reg=3` → `sync4` →
+  `vec602 b4=1 low=0x3101 reg=1`（f32 add）；随后 canonical tail
+  `sync_canon, movi_v(11,0), add0, a20, sync7, sync3`。
+  与 `tools/xmnpu_tileir.py` 的 rowparam 发射（`movi_v(9,0x2000+4*idx)` +
+  `A.word(0xA00, f32["b4"], (f32["b3"]<<24)|0x100000|(9<<12), reg=dst, b5l=0)`）逐字吻合；
+  T=9 为内部参数描述符窗口（desc1/box=2），由此前“T 集合仅 {8}”误拒。
+- 未经本契约扩展时现状为 FAIL：`TEMPLATE_BODY: offset setup uses_a=True/uses_b=False
+  disagrees with load T set [8, 9]`（kc-elem 留存
+  `artifacts/xmnpu/p2probes/row_fallback_preflight.txt`）。
+
+**guard 规则扩展（最小、fail-closed、精确 SHA）**
+- 新增契约常量 `TILEIR_V1_ROWPARAM_CONTRACT = "tileir_pointwise_v1_rowparam"`；
+  `TEMPLATE_CONTRACTS` 增加同名字典条目（description/status/evidence）；
+  `TEMPLATE_ELF_CONTRACTS` 仅登记：`d3568187…114c → tileir_pointwise_v1`、
+  `c25b43fb…cac9 → tileir_pointwise_v1_rowparam`；两者加入
+  `REVIEWED_P1_ELF_SHA256`（普通 strict 无 waiver 仍因 ISA_SYNC/ISA_CTRL 等 policy-only
+  findings 拒绝，`--allow-waiver` 才豁免；策略检查用 `--template-policy` 或
+  `validate_template_elf` 且**不依赖** SHA 白名单）。
+- `_validate_elf_with_template_policy` 按 `TEMPLATE_ELF_CONTRACTS[sha]` 自动选契约：
+  登记为 rowparam 才以 rowparam 模式校验并采用 `TILEIR_V1_ROWPARAM_WAIVER_REASON`；
+  其余（含未登记/被篡改 ELF）一律普通 `tileir_pointwise_v1`，T=9 仍被拒（保持
+  fail-closed）；`validate_template_policy_elf` 允许显式传入两契约，未知契约报
+  `TEMPLATE_CONTRACT_UNKNOWN`。
+- 新校验函数 `_tileir_v1_check_rowparam_expr`（v1 body checker 内仅在 rowparam=True
+  时调用）：
+  - body offsets 必须 rowparam 形态（uses_a=True、uses_b=False、ea=ec=4、in_b4=out_b4=0）；
+  - T=8 tensor load 仍按 v1 检查；T 集合 = {8, 9}；
+  - 每个 param 组必须为 `movi_v(9, 0x2000|0x2004)` → `a00 f32 T=9 load`（dst≠9）→
+    `TILEIR_V1_SYNC4` → 紧随 `f32 vec602` 且 src_a/src_b 之一消费该 loaded reg
+    （b4∈{0,1,2,3}=f32 mul/add/min/max，dst≠9）；至少一组；
+  - 任何不在四元组内的 T=9 load、param index≠0/1、move reg≠9、缺 sync4、load 未消费、
+    v9 被其他指令读写、int b4、T=8 tensor load 被改成 T=9 等一律 TEMPLATE_* ERROR；
+  - 普通 `tileir_pointwise_v1` 路径完全不变（仍拒 T=9 / rowparam body）。
+
+**本地验证（主机，无设备）**
+- `tools/mlvenv/bin/python tools/test_xmnpu_guard.py` → **126/126 PASS**（较 §9.31 的 122
+  新增 `TestTileirV1RowparamPolicy` 4 项：registry/正例、plan/CLI、契约错配与
+  retired 契约、11 个 rowparam 变异 + row_affine 变异；全部 fail-closed）。
+- `tools/mlvenv/bin/python tools/test_xmnpu_preflight.py` → **35/35 PASS**。
+- `tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py` → **26/26 PASS**（35.5s，
+  FAILS: []）。
+- `tools/mlvenv/bin/python tools/xmnpu_preflight.py
+  artifacts/xmnpu/p2probes/pl1_row_scalar.xkg artifacts/xmnpu/p2probes/pl1_row_param.xkg
+  --allow-waiver --template-policy --summary` → **PASS** rc=0，
+  `targets=2 (plans=2 elfs=2) unwaived_errors=0 unwaived_warnings=0 waived=24 missing=0`；
+  逐项：scalar plan PASS waived=11、rowparam plan PASS waived=13、row_affine ELF PASS
+  waived=11、row_param ELF PASS waived=13；无 TEMPLATE_* ERROR。
+- CLI 行为：`plan <row plan> --no-waiver --template-policy --summary` rc=0；
+  `plan <row plan> --no-waiver --summary` rc=1（仅 ISA_SYNC/ISA_CTRL policy findings）；
+  `template <row_param> --contract tileir_pointwise_v1_rowparam --no-waiver --summary`
+  rc=0；同一 ELF 用 `--contract tileir_pointwise_v1` rc=1；`--contract multi_tma_pass_v1/v2`
+  argparse exit 2（契约已退休）。
+- 复核确认 rowparam 发端有据：kc-elem 报告两模式 interpret 与
+  `pl1_desc_pack.expected.bin` 逐字节一致、`test_xmnpu_p2_probes.py` 146/146 PASS、
+  QA 26/26 PASS；本 notes 仅记录其证据，不代替其自测。
+
+**限制与风险**
+- `tileir_pointwise_v1_rowparam` 只接受精确 SHA `c25b43fb…cac9` 的该 ELF；rowparam
+  仅支持 f32（b4∈{0,1,2,3}）、仅 2 个 param index（0/1）、且每个 T=9 参数载入必须
+  紧随 sync4 被 f32 ALU 立即消费；若 kc-elem 生成器未来改寄存器分配、增加 rowparam
+  数量/其它 dtype 或跨组复用，须生成新 ELF 并重新提交静态复核（不得复用本 SHA 契约）。
+- guard 无 plan 层 GC op 白名单：plan 放行仍取决于其引用的 ELF 通过精确 SHA/模板契约，
+  以及 plan 结构/TMA/依赖检查；`p.bin`/数值结果不在 guard 静态职责内（由 interpret
+  与真机验证负责）。
+- `d4c/06` 语义仍未由硬件反汇编确认（见 §9.31：kc-asm 判断 low 仅 subop=0x06、无跳转
+  目标位、更像段/体终止标记而非屏障，不能作为多 pass 安全分隔）；row-fallback 为单
+  pass 每行独立节点，沿用 stock 后缀固定位，guard 不对其运行时语义作额外断言。
+- **device 状态（10:07 更新）**：两组合已于 2026-12-22 09:51/09:53 由 kc-elem 在 lead
+  批准的单次串行窗口内各跑一次真机 **PASS**：scalar `pl1_row_scalar.xkg` +
+  `row_affine_f32_w256.elf`（Instantiate 0.788ms，LaunchGraphAsync=0 StreamSync=0
+  DeviceSync=0，1.089ms）、rowparam `pl1_row_param.xkg` +
+  `row_param_affine_f32_w256.elf` + `p.bin`（Instantiate 0.681ms，Launch=0
+  StreamSync=0 DeviceSync=0，1.248ms）；两次 out sha 均为 `5dd41c78…dd8`，
+  1024/1024 f32 bit-exact；健康 before/after boot_id 不变、root uid=0。scalar 与 rowparam
+  各只跑一次、无重启/无重试。guard 契约未因此放宽或改动；v1/v2 multi-pass 继续
+  fail-closed。本次记录不触发 guard 再上机，guard 仍不触设备、不提交 git。
+  风险：`d4c/06` 语义仍无硬件反汇编确认（现仅真机行为符合预期）；若 row-fallback
+  生成器改动（SHA/寄存器分配/param 数量或索引/dtype）须重新静态复核，不能沿用本契约；
+  rowparam 的 desc1 参数窗口语义目前仅对本精确 SHA+plan 真机实证有效。
+
+**协调记录**
+- 2026-12-22 10:06 kc-elem 通报 row-fallback 两组合真机 PASS（scalar 09:51、rowparam
+  09:53；out sha `5dd41c78…dd8`、1024/1024 bit-exact、健康正常），preflight 四文件
+  `targets=4 (plans=2 elfs=2) unwaived_errors=0 unwaived_warnings=0 waived=48 missing=0`
+  （刷新 `artifacts/xmnpu/p2probes/row_fallback_preflight.txt`）；证据
+  `device_rf_scalar_out.bin/.log`、`device_rf_rowparam_out.bin/.log`；manifest
+  `stage-4e-row-fallback-device-pass`、`device_verified` 加两 row 项。guard 侧仅登记
+  追踪记录，契约不变，v1/v2 fail-closed 不变。
+- 2026-12-22 09:29 kc-elem 通报 row-fallback 两组合（scalar/rowparam）资产与 preflight
+  现状（scalar PASS、rowparam 因 T=9 参数载入被 v1 误拒），请求复核入册并评估
+  `tileir_pointwise_v1` rowparam 形态扩展；本回复/实现见上。
+- 截至本节落盘（09:50）未收到 kc-elem/kc-asm 新的 d4c/06 语义更新；若后续收到新语义
+  且影响 row-fallback 可行性，将立即报告 lead 并更新规则/本 notes。
+- 维持 §9.30/§9.31 冻结：`multi_tma_pass_v1/v2` 产物继续 fail-closed 拒绝。
+
+**复现命令**
+```bash
+cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
+tools/mlvenv/bin/python tools/test_xmnpu_guard.py
+tools/mlvenv/bin/python tools/test_xmnpu_preflight.py
+tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py
+tools/mlvenv/bin/python tools/xmnpu_preflight.py \
+  artifacts/xmnpu/p2probes/pl1_row_scalar.xkg artifacts/xmnpu/p2probes/pl1_row_param.xkg \
+  --allow-waiver --template-policy --summary
+tools/mlvenv/bin/python tools/xmnpu_guard.py plan artifacts/xmnpu/p2probes/pl1_row_param.xkg \
+  --no-waiver --template-policy --summary
+```
+
+### 9.33 task-85 后续：GC `row_fallback` 封装 ELF 精确 SHA 入册与 f16→u8 边界（2026-12-22 11:10，P2 探针）
+
+**范围与触发**
+- kc-elem 2026-12-22 10:51 通报：GC `row_fallback` 集成落盘，GC 生成的 row-view ELF
+  与 `xmnpu_p2_rowfallback.py` 探针产物**仅封装不同**（module 名 `tileir.mida` vs
+  `row_fallback_p2.mida`，ELF 小 8B），kernel 名相同；默认无字段路径与 15 个冻结
+  模型 plan sha/bytes 15/15 不变；GC/plan 未用于任何真机。
+- lead 同日指示：复核并登记 GC 新 ELF 精确 SHA，与已真机 PASS 的探针 ELF 作逐字节
+  diff 并作为真机证据映射；f16→u8 仅本地、标 device NOT RUN，谨慎处理；不改
+  kc-elem 文件；跑 guard/preflight/QA 回归并更新本 notes §9.33。
+- 本任务全程离线：未上机、未改 kc-elem 文件、未 git 提交；v1/v2 multi-pass 继续
+  fail-closed（§9.30/§9.31 不变）。
+
+**新资产（GC 离线 emit，用 `tools/test_xmnpu_tileir_rowfallback.py` 构造 IR +
+`xmnpu_graph_compiler.compile_graph` 可重现；sha256 与 kc-elem 通报逐一吻合）**
+
+| 资产 | 文件名 | 大小 | kernel | kernel `.k_text` sha256 (len) |
+|---|---:|---:|---|---|
+| GC scalar row_fallback | `tile_7c787be4d3bf.elf` | 2472 B | `tile_7c787be4d3` | `24c51c94101c88c4…5d6c978e5` (1152 B) |
+| GC rowparam row_fallback | `tile_7148b066d648.elf` | 2344 B | `tile_7148b066d6` | `c140847a420b3b35…04cf09abb` (1024 B) |
+| GC f16→u8 rowparam | `tile_fc6903def60a.elf` | 2472 B | `tile_fc6903def6` | `f27fd926a8567f1e…5c17f4ff9` (1152 B) |
+
+- 文件 sha256（入册值）：
+  - scalar：`9028b0fa9509f2a37da2389824df9b2e499f8407c3bf16ba9fca87ac198583e7`；
+  - rowparam：`c87ec5695e57978c930896f5e5c222276d983aad0ccb76e31184badef60051e9`；
+  - f16→u8：`170d58efa0102dded1311b322d3cd123ae572ca0f683ea38be0234debe3a11b8`。
+- 离线生成 plan（未登记为冻结 plan，不进 DEVICE_FAILED_PLAN_SHA256）：
+  - scalar `plan.xkg` sha256 `7d992626ae5b853e62ddfed60a1bfda94034312ba981c5b978cc882e97f9726b`（4 row 节点）；
+  - rowparam `plan.xkg` sha256 `84d8f0491d95714534308c2b2ac2b3049a991045d4f3a759b56aed3ae4c1db30`（4 row 节点 + 行 subbuf）；
+  - f16→u8 `plan.xkg` sha256 `c4757c358984e6fc7843f29cea6385816f9cedbdd9234d17703e626dc6fb82de`（3 row 节点）。
+- 真实 GC 写出路径（`tools/xmnpu_tileir_ops.py:460-475`）在写 ELF 后调用
+  `xmnpu_tileir_provenance.write_tile_recipe_for_compiled()` 生成同目录
+  `tile_<12hex>.recipe.json`（`RECIPE_FORMAT=xmnpu-tileir-recipe-v1`）；失败会删除
+  半成品 ELF。本次复核的 /tmp 产物也写了 recipe，但入册后 guard 对这三个精确 SHA
+  的 provenance 门按既有 BASELINE 规则跳过（见下）。
+
+**逐字节 diff 结论（make_*_ir 重建 vs 已入册探针/已复核 c31）**
+- scalar：GC `tile_7c787be4d3bf.elf`（2472 B）vs 探针 `row_affine_f32_w256.elf`
+  d3568187…114c（2480 B，真机 PASS 09:51）：
+  - `.k_text.tile_7c787be4d3` 1152 B **逐字节相同**（sha 24c51c94…978e5），
+    `.k_abi`=`201000013026000018000000`、`.k_info`=`000000000000000007000000`、
+    `.k_arg`=`000302030403060207020802` 均相同，`.comment`/`.shstrtab`/程序头相同；
+  - 差异仅 `.strtab`（38 B vs 29 B，module 名 `row_fallback_p2.mida` vs
+    `tileir.mida`；kernel 名相同）、`.symtab` 的 st_name 偏移、e_shoff/节偏移
+    （0x728 vs 0x730，整体少 8 B）。
+- rowparam：GC `tile_7148b066d648.elf`（2344 B）vs 探针
+  `row_param_affine_f32_w256.elf` c25b43fb…cac9（2352 B，真机 PASS 09:53）：
+  - `.k_text.tile_7148b066d6` 1024 B **逐字节相同**（sha c140847a…9abb），
+    abi/info/arg 相同；差异同上仅 module 名、symtab 偏移、e_shoff（0x6a8 vs 0x6b0）。
+- f16→u8：GC `tile_fc6903def60a.elf`（2472 B）vs 已复核 c31 wide
+  `artifacts/xmnpu/tileir/wide/tile_755d2fda1724.elf` 4d0c1f00…6969（2472 B）：
+  - `.k_text` 1152 B **逐字节相同**（sha f27fd926…f4ff9）、abi/info/arg 全相同，
+    文件大小相同，均 module `tileir.mida`；即同一 recipe（f16-in + f32-rowparam +
+    u8-out；756/0c CVT、d40/00 NOP、mixed load b4 0x50/0x0）。c31 的结论（plain
+    `--allow-waiver` PASS，`--template-policy` 仍 TEMPLATE_*，device NOT RUN）同样适用。
+- **真机证据映射**：scalar/rowparam 的 GC 封装与已真机 PASS 的探针仅 module 名/ELF
+  封装差 8 B、kernel 字节相同，按 lead 要求登记为证据映射；**GC 封装本身未单独
+  上机**，module 名对加载器的影响未单独设备验证（仅既存行为推断）。
+
+**guard 改动（`tools/xmnpu_guard.py`，仅精确 SHA 登记/描述更新）**
+- `REVIEWED_P1_ELF_SHA256`：
+  - 更新两条探针描述：`device NOT RUN` → 真机 PASS 09:51/09:53（out sha
+    `5dd41c78…dd8`，1024/1024 bit-exact，证据 `device_rf_scalar_out.bin/.log`、
+    `device_rf_rowparam_out.bin/.log`）；
+  - 新增 GC scalar `9028b0fa…83e7`、GC rowparam `c87ec569…51e9`（注明 kernel
+    `.k_text` 等于 device-PASS probe、GC wrapper NOT RUN、plan sha、waived=11/13）；
+  - 新增 GC f16→u8 `170d58ef…11b8`（注明 kernel `.k_text` 等于 c31 wide
+    4d0c1f00…6969、device NOT RUN、plain waiver 可过但 template-policy 仍
+    TEMPLATE_*、ISA_CTRL x2 + ISA_SYNC x11）。
+- `TEMPLATE_ELF_CONTRACTS`：
+  - 新增 GC scalar `9028b0fa…` → `tileir_pointwise_v1`；
+  - 新增 GC rowparam `c87ec569…` → `tileir_pointwise_v1_rowparam`；
+  - **f16→u8 `170d58ef…` 有意不入表**（配方超出 v1/rowparam 模板语法，与 c31 同一
+    边界；不新增模板规则、不放宽语法）。
+- 未改：`DEVICE_FAILED_ELF_SHA256`/`DEVICE_FAILED_PLAN_SHA256`（v1/v2 fail-closed
+  不变）、模板规则代码、默认阈值、反汇编/语义假设。
+- 安全边界说明：登记到 `REVIEWED_P1_ELF_SHA256` 后 SHA 进入
+  `BASELINE_ELF_SHA256 = frozenset({...}) | frozenset(REVIEWED_P1_ELF_SHA256)`，
+  `validate_elf` 对动态命名 `tile_<12hex>.elf` 的 recipe 重放门（`sha not in
+  BASELINE_ELF_SHA256` 才强制）按既有规则跳过，保留 policy-only 豁免；这是既有
+  评审登记语义，不是放宽模板。任何字段修改都会产生新 SHA：若仍用动态名且无正确
+  recipe，则 hard `ELF_TILEIR_PROVENANCE_MISMATCH`，且模板检查（如适用）拒绝；
+  已用“body 首词改 NOP”的篡改测试验证。
+
+**静态复核 GC 改动（无新 ISA 生成路径）**
+- `tools/xmnpu_graph_compiler.py` 与 row_fallback 相关的 2 处改动：
+  1. `TO.node_nodes(...)` → `TO.node_rows(...)`：`node_rows` 在
+     `_row_fallback_requested(nd)` 为假时直接 `return node_nodes(...)`，默认路径
+     字节级等价；仅显式 `row_fallback: True` 的 `tile_pointwise` v1 节点展开为每行
+     一个节点（tile_pointwise 节点内已有 v1 指令生成，未新增 ISA 生成路径）。
+     `node_rows` 规则：单共享 row-view ELF/kernel（rows=1、width=W、stride*=W）；
+     TMA 仍 3 描述符 + 3 个 u32 参数（rowparam desc1 box=kW）、
+     `block=512 dispatch=1 traversal=0 shared=0x20000`；r=0 用父缓冲、r>=1 建
+     `<nid>__r{r}_a/_b/_p/_c` 行 subbuf 别名；r=0 才列 in_names，GC 串行边
+     row{r}→row{r+1}；warnings/ELF 均由既有 TileIR 后端生成。
+  2. 别名 4 元组：`for al in tn["aliases"]` 取 `(name,parent,off[,size])`，有第 4
+     元就用显式 size（单行字节省略），旧三元组仍按 `bufs[parent]["size"] - off`；
+     `add_alias`/plan `subbuf` 写出逻辑不变，只是把单行大小显式化。无新指令/描述符
+     类型。
+- kc-elem 11:08 追加 `E_ROW_ALIGN`（`tools/xmnpu_tileir_ops.py::_row_view_nd`）：
+  行输入别名 `(W*in_elem)%16!=0` 或行输出别名 `(W*out_elem)%16!=0` 编译期拒绝
+  （如 W=7 f32 行 28B、W=4 u8 行 4B）；p 行参别名 8/16/24B 按 pl1_row_param 真机
+  PASS 证据保留。该检查只拒绝未对齐 shape，已生成 ELF 字节/SHA 不变；本 notes
+  已复核代码存在并对齐规则匹配，kc-elem 报告其本地 `test_xmnpu_tileir_rowfallback.py`
+  16/16、QA 26/26、15 模型 plan 不变（本任务独立复跑该测试见下）。
+- 范围说明：当前 `git diff -- tools/xmnpu_graph_compiler.py` 还包含 kc-asm 的 int8
+  lower 钩子（`import xmnpu_int8_ops as I8OPS`、`op in I8OPS.OPS` 时
+  `I8OPS.compile_node(nd)` / `interpret_gc()`），不属本任务，未审计其语义；它不
+  改变 row_fallback 分支/既有 ELF 生成路径，未用于真机。
+
+**本地验证（主机，2026-12-22 11:09–11:10，无设备）**
+- `tools/mlvenv/bin/python tools/test_xmnpu_guard.py` → **129/129 PASS**（6.5 s；
+  较 §9.32 的 126 新增 `TestRowFallbackGcWrappers` 3 项：registry/kernel 字节映射、
+  GC 封装模板/plan 边界（scalar/rowparam PASS waived=11/13；f16→u8 仅
+  plain-waiver PASS、template-policy FAIL、plan 同）、篡改 body 词丢失 SHA 后
+  provenance 硬拒绝）。
+- `tools/mlvenv/bin/python tools/test_xmnpu_preflight.py` → **35/35 PASS**。
+- `tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py` → **26/26 PASS**
+  （37.6 s，FAILS: []）。
+- `tools/mlvenv/bin/python tools/test_xmnpu_tileir_rowfallback.py` →
+  **16/16 PASS**（含 `neg_row_align`，独立复跑确认 kc-elem 报告）。
+- GC 产物 preflight（在 `/tmp/guard_gc_review/` 重建，命令加 `--elf-root`）：
+  - `scalar/plan.xkg` + ELF，`--allow-waiver --template-policy --summary` → **PASS**
+    rc=0，`targets=1 (plans=1 elfs=1) unwaived_errors=0 unwaived_warnings=0 waive=11
+    missing=0`；plan PASS waived=11（elf_refs=4），ELF PASS warnings=11 waived=11；
+  - `rowparam/plan.xkg` + ELF 同参数 → **PASS** rc=0，waived=13（plan/ELF 均 13，
+    elf_refs=4）；
+  - `f16u8/plan.xkg` + ELF `--allow-waiver --template-policy --summary` → **FAIL**
+    rc=1，unwaived_errors=4（codes：`TEMPLATE_BODY x1, TEMPLATE_CONTROL x1,
+    TEMPLATE_OP x1, TEMPLATE_SYNC x1`；ELF errors=9、waived=13；plan errors=4、
+    waived=13）；
+  - 同一 f16u8 plan 仅 `--allow-waiver --summary` → **PASS** rc=0，waived=13
+    （ELF warnings=13）；与 c31 wide 边界一致。
+- 单元直测（API）：scalar/rowparam GC ELF `validate_elf(strict=True, waiver=False,
+  template_policy=True)` ok 且 waived 分别 11/13；`validate_template_elf` auto 选
+  对契约；`validate_plan(..., elf_root=dir, template_policy=True)` ok；f16u8 GC ELF
+  template_policy 失败（仅 `TEMPLATE_*`，无 device-fail code），plain waiver 成功。
+
+**限制与风险**
+- scalar/rowparam 的真机证据来自 kernel 字节相同的探针封装；GC 封装（module
+  `tileir.mida`、8 B 差异）未单独上机。如 lead 要求“封装级”真机证据，仍需单次窗口。
+- f16→u8 `tile_fc6903def60a.elf` 与 c31 wide 同 recipe，**device NOT RUN** 且
+  template-policy 仍拒绝；若未来要用模板契约放行，必须扩展 v1/rowparam 语法并
+  重新静态评审，不能只加 SHA。其数值语义目前仅有 kc-elem 本地测试/interpret
+  证据（本次未独立验证数值结果）。
+- 登记到 REVIEWED 后这三种精确 SHA 不再强制 recipe 重放（既有 BASELINE 机制）；
+  真实 GC 产物会写 recipe，但手工构造并命中这些 SHA 的 ELF 只能靠 SHA 匹配保证。
+  任何 kernel/plan/args 改动必须走新 SHA 评审。
+- GC 生成的 plan sha 仅为离线 /tmp 证据，不作为冻结 plan；GC 后续若改 plan 注释/顺序，
+  需重新记录。guard 仍无 GC op 级白名单，安全仍由 ELF 精确 SHA/模板 + plan 结构
+  检查承担。
+- `E_ROW_ALIGN` 仅约束 W*elem 16B 对齐；Rowparam 的 p 行别名（8/16/24B）按已通过
+  真机证据豁免，若未来 kW/offset 变化需重新评估。
+
+**协调记录**
+- 2026-12-22 10:51 kc-elem 通报 GC row_fallback 集成与新 SHA（scalar/rowparam/
+  f16→u8，未触设备；详见 `notes/xmnpu-p2-rowfallback.md` §6）。
+- 2026-12-22 10:51 lead 指示复核入册、逐字节 diff + 真机证据映射、f16→u8 标
+  device NOT RUN、静态复核 GC 2 处改动、更新 notes §9.33 并回报。
+- 2026-12-22 11:08 kc-elem 通报 `E_ROW_ALIGN`（不改 guard、不改已生成 ELF SHA）。
+- 本任务未触发设备运行、未改 kc-elem 文件、未 git 提交；v1/v2 fail-closed 保持。
+
+**复现命令**
+```bash
+cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
+tools/mlvenv/bin/python tools/test_xmnpu_guard.py
+tools/mlvenv/bin/python tools/test_xmnpu_preflight.py
+tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py
+tools/mlvenv/bin/python tools/test_xmnpu_tileir_rowfallback.py
+# GC 产物重建/登记验证在 test_xmnpu_guard.py::TestRowFallbackGcWrappers 内完成；
+# 手工 preflight（/tmp/guard_gc_review 由 GC 重建）：
+tools/mlvenv/bin/python tools/xmnpu_preflight.py /tmp/guard_gc_review/scalar/plan.xkg \
+  --elf-root /tmp/guard_gc_review/scalar --allow-waiver --template-policy --summary
+tools/mlvenv/bin/python tools/xmnpu_preflight.py /tmp/guard_gc_review/rowparam/plan.xkg \
+  --elf-root /tmp/guard_gc_review/rowparam --allow-waiver --template-policy --summary
+tools/mlvenv/bin/python tools/xmnpu_preflight.py /tmp/guard_gc_review/f16u8/plan.xkg \
+  --elf-root /tmp/guard_gc_review/f16u8 --allow-waiver --template-policy --summary   # 期望 FAIL rc=1
+```
+
+### 9.34 kc-elem P2 loopgen 设计评审意见（2026-12-22 11:15，仅评审，未实现模板）
+
+评审对象：`notes/xmnpu-p2-loopgen-design.md`（kc-elem 11:10，仅 notes，未改 tools）。
+结论：**接受**两层命名（`tile_loop` IR vs guard 模板）与双模板拆分
+`alu_loop_v1`（P-M1 同构，先离线落）/`tma_loop_v1`（等 P-L2a 语义表与真机 PASS），
+但实现前 guard 契约需按下列收紧；本评审未改 guard 模板或 loopgen，待 lead 派实现。
+
+**`alu_loop_v1` 契约（首版只允许 P-M1 同构）**
+- 基线（已入册 probe-only，`REVIEWED_P1_ELF_SHA256`）：`probe_aluLoopProbe_6502085dd8.elf`，
+  sha `6502085d…22ba2`，1696 B / 48 words，kernel `aluLoopProbe`，
+  `.k_abi=101000002026000018000000`、`.k_info=000000000000000004040000`、
+  `.k_arg=000302030403`（slots 0/2/4 dtype 3）；计划 `pm1_alu_loop.xkg`：
+  `arg=ptr:out arg=ptr:in arg=u64:8`，无 extra（默认 block=128/dispatch=1/traversal=1），
+  `out[0..7]=1..8`、其余 0；06:20 真机单次 PASS。
+- 固定字模（必须逐字节校验）：word0..2 `pre_prologue`（`702/02 reg=4 low=0`、
+  `702/02 reg=12 low=0x3f800000`、`d60/01` sync）；word3..19 copyKernel 前缀/流初始化
+  （含 word11 `d02/13 reg=fa low=0x6004`、word18 `d44/02 reg=f7 low=0x10`）；
+  word20 VMEM load `800/00 reg=0 low=0x04000802`；word25 VMEM store
+  `820/00 reg=0 low=0x04000800`；word26..33 tail（`d20/00 s11=0xa`、`d02/06`×3
+  low `0xa004/0x6000/0x6002`、`d20/00 s12/s13=7`、`d02/13 reg=fa low=0xc004`、
+  `d4c/02 reg=fa low=0xffff3`→target 20）；word34 `d00/21 reg=f7 low=0x80f7`；
+  word35 `d40/01 EXIT`；word36..47 `d40/00` NOP；总长 48 words。
+- 可变区仅 body ALU 钩子（word21..24 的已批准 TileIR f32 ALU/CVT 配方；P-M1 为
+  `602/01 reg=4 low=0xc104`、`d60/01`、`512/00 reg=0 low=0x4000`、`d60/01`）与
+  `pre_prologue` 常量初始化。首版建议先固定为 P-M1 精确 4/3 words；若允许长度变化，
+  必须按结构锚点（load/store/EXIT/尾序列）校验并动态验证：`d4c/02` 的 signed-20
+  `target=i+s20(low)` **必须等于 load/body 入口**（P-M1 33-13=20），`d44/02` target
+  必须等于 epilogue（34）；不得出现其它 `d00`/分支/EXIT。
+- 寄存器/指令约束：ALU 钩子只允许批准的向量目的寄存器（首版 `v4`）与源（`v4/v12`），
+  不得写骨架标量/流寄存器（s0/s2/s4/s6/s10/s11/s12/s13/s247/s250 等），不得生成
+  TMA/描述符/sync7/sync3；sync 只允许 P-M1 的 `d60/01`（`0xd600010100000000`）。
+- plan 契约：`arg=ptr:X arg=ptr:Y arg=u64:<len>`（顺序固定，u64 必须落 slot4/5），
+  无 TMA/额外 u32；`len` 静态上限由 buffer/参考检查（首版文档限 `len<=buffer_len/4`，
+  真机只验过 len=8、block=128；生成器未列入白名单的 (len,block) 必须报错）。
+  与 `row_fallback` 互斥；节点 extra 默认与 P-M1 一致或按模板明确白名单（expr 泛化
+  前不改 block/traversal/dispatch）。
+- 负例（首版测试应覆盖）：word11 low 改 `0x6008` / word32 改 `0xc008`（slot8 count）、
+  arg 改 `u32` 或 slot4→8/dtype 改；任一 d00 自造（word13/14/16/34 改 b4/low 或新增）；
+  `d4c/02` target 改 19/21（非法回跳）、`d44/02` target 改 33/35；sync 改 b4≠01 或
+  sync2/4/7/3（含 body 插入 sync7/3）；body 混入 TMA（`a00/a20/c00`、sync4）；
+  load/store op/b4/reg/low 改动；meta 改（abi/info/arg、arg 截短）；ELF 非 48 words、
+  NOP padding 非零/尾部指令改、kernel 名/metadata 不符；plan 参序错误、多 loop/嵌套、
+  带 TMA 参数、`row_fallback: True` 与 `loop` 同时。guard 对未入册 SHA 一律不自动豁免。
+
+**`tma_loop_v1` 契约（P-L2a 前不实现、不入表）**
+- `supports()` 必须 False 并报 `E_LOOP_UNVERIFIED`，不产生含 TMA 循环/回边的 ELF；
+  不把候选 ABI `[0x0300,0x0302,0x0304,0x0306]`（A@0/B@2/count@4/C@6；C binding
+  low 暂拟 `0x806/0x20806`）当已验证：尤其 `c00/50` reg 不固定、slot→窗口映射
+  在 stock 语料中不可外推（0x4000 只是 C@slot4 的已验证配方）；P-L2a 必须给出
+  精确绑定字/窗口/坐标推进编码与真机对拍，再由 guard 按 P-L2a 序列固化模板。
+- P-L2a 语义表至少要回答：count u64@slot4 与 TMA 描述符槽共存；循环内 TMA load/store
+  顺序、`sync(1,4)` 等每轮同步配方（禁止未验证 sync 组合）；advance 编码/单位
+  （`none` 之外全部 pending 拒绝）；epilogue 仅 `sync7+sync3` 且**紧接** stock suffix
+  `d4c/06`，中段禁止 sync7/sync3；`sink=per_iter` 与 `tail_box` 初始拒绝；`box<=512`、
+  `rows_per_block`/行步长/16B 行对齐（沿用 `E_ROW_ALIGN`）；单循环（禁止多 pass
+  形态）；与 `row_fallback` 互斥；与 `tile_pointwise_v1` 不共享 body 校验器。
+- plan args 契约：A/B/count/C 槽位须与 `.k_arg` 实际类型（TMA dtype2 vs u64 dtype3）
+  一致，候选槽集合 `[0,2,4,6]` 待 P-L2a 证实；负例：count 非 slot4、C 槽 low 仍
+  0x804/0x20804、4+ 描述符/未知窗口、per_iter、中段 sync7/3、多 pass 形态、
+  回跳目标错误、box>512、行未对齐、TMA arg 数/类型不符。
+
+**其他**
+- 设计稿 §7 item 3 的 GC `row_fallback` 三 SHA 已在 §9.33 入册（`9028b0fa…`/
+  `c87ec569…` 进模板；`170d58ef…` 仅 REVIEWED、device NOT RUN）；请 kc-elem 更新
+  设计稿该条（不代改其文件）。
+- `alu_loop_v1` 可先落离线 guard 模板 + 负例（不动真机、不产新 ELF），但需 lead
+  派实现任务并明确“首版是否允许 hook 长度变化/新 kernel 名”；在此之前不修改
+  `TEMPLATE_CONTRACTS`/`TEMPLATE_ELF_CONTRACTS`。真机仍每项单独 lead 窗口。
+
+### 9.35 task-92：P-L2a `tma_loop_v1` 探针 ELF/plan 复核入册（2026-12-22 12:10，P2 探针）
+
+**登记对象（lead 12:00 方案 B 裁决后的最终版，旧 9f5e68ad 作废不登记）**
+
+- ELF：`artifacts/xmnpu/p2tmaloop/probe_ProbeTmaLoopF32_3bc935fea2.elf`
+  sha256 `3bc935fea2056d05cdfce92e67db812aa572fcf470f0c3276a093ed4b80500f6`，
+  2040 B，1 kernel `ProbeTmaLoopF32`，text 64 words = **49 逻辑 + 15 NOP 对齐**
+  （47 words/旧 `9f5e68adb1…` 版保留为历史，**未**入 TEMPLATE_ELF_CONTRACTS /
+  REVIEWED_P1 / DEVICE_FAILED，用 `tma_loop_v1` 显式契约会报
+  `TEMPLATE_SHA_UNKNOWN`）。
+- plan：`artifacts/xmnpu/p2tmaloop/pl2a_tmaloop.xkg` sha256
+  `1630b95a39172dd33333b6029f25c405c43a994679fe6068dd3e500e61ddf5da`
+  （kc-asm 11:48 重写，指向 3bc935fea2 ELF；buf a/c 各 4096 B，2 TMA args
+  `tma:a:3:0:512,2,1:512,2,1,1:512,1,1,1` + `tma:c:3:1:…` + `u64:2`，
+  block=512 dispatch=1 traversal=0 shared=0x20000）。
+- 结构（guard `_tma_loop_v1_check_kernel` 逐字锁定）：stock copyKernel
+  prefix 0..14；idx15 `d44/02` → epilogue idx45（早退不执行 TMA）；idx16..19
+  恰 2 描述符（A slot0 low 0x800/0x20800 reg16/0；C slot2 low 0x802/0x20802
+  reg16/2）；idx20..27 固定 setup（v1=0,v4=0x100,v5=0x2000,v12=0x800,v13=1.0f,
+  RAMP 0x1100）；**idx28 固定 stock `d4c/06`（a00 前）**；idx29..40 单计数循环
+  （a00 T=4 @29、d60/01 b5l=4 stock load wait @30、602/01 f32 add @31、
+  sync canon @32、movi_v11 @33、602/14 v0=v5 @34、a20 T=0 store @35、
+  v4/v5 += 0x800 @36/37、s12=s13=7 @38/39、d02/13 0xc004 @40）；idx41
+  `d4c/02` → idx29；idx42 SYNC7(1,0,0,7)、idx43 SYNC3(2,0,0,3)、**idx44 固定
+  stock `d4c/06`（SYNC3 后、epilogue 前）**、idx45 stock epilogue
+  `d00/21 0x80f7`、idx46 EXIT、idx47/48 NOP、idx49..63 NOP 对齐；
+  `_tma_loop_v1_check_kernel` 为唯一结构验证器（meta 精确 abi/info/arg
+  `201000013026000018000000` / `000000000000000007000000` / `000302030403`）。
+- 负例：`d4c/06` 仅允许 idx28/44 的精确 stock 字形
+  `0xD4C00F0600000000`（lead 裁决 B）；任何其它位置/字形、`d4c/06` 当分支或
+  屏障、`d4c/02` 回跳/早退目标改、`d44/04`、`f00`、`d02/06`、`d54`、
+  `d60` 其他形式、SYNC7/3 出现在循环中段、额外描述符、多 pass（>1 a00 或
+  >1 a20）、>512 box、非规定 TMA 槽/窗口、count 非 slot4 或 1..4 越界、
+  count 与 TMA rows 不一致、缓冲区未声明/不足/同名、launch 属性改动，全部
+  fail-closed（TEMPLATE_* / PLAN_TMA_LOOP_*，非豁免）。
+- **为什么允许两枚 stock `d4c/06`**：kc-asm 最终探针按 stock TMA 体同构把
+  a00/a20 夹在两个固定段终止 marker 之间（stock 语料 727/727 紧跟 sync7+sync3
+  且在仅末段出现），lead 12:00 裁决 B 接受；`d4c/06` 仍是 stock 固定段终止
+  marker 语义（非分支/非屏障），其**位置/语义未真机验证**。
+- guard 改动（`tools/xmnpu_guard.py`；写范围仅 guard/test/notes）：
+  `NONWAIVABLE_CODES` + `PLAN_TMA_LOOP_{ARGS,TMA,COUNT,BUFFER,LAUNCH,ELF}`；
+  `TEMPLATE_CONTRACTS["tma_loop_v1"]`（`status` 含 device NOT RUN）；
+  `TEMPLATE_ELF_CONTRACTS[3bc935fe…] == "tma_loop_v1"`；
+  `REVIEWED_P1_ELF_SHA256` 加 3bc935fe… 条目（旧 SHA 不入）；
+  `_tma_loop_v1_check_kernel` / `_tma_loop_v1_check_elf_raws`；
+  `_validate_elf_with_template_policy` 对 tma_loop 运行结构检查后，把
+  `ISA_SYNC_UNVERIFIED`/`ISA_CTRL_UNVERIFIED`/`ISA_CTRL_FORM_UNEXPECTED`
+  降为 waived WARN 并记 `TMA_LOOP_V1_WAIVER_REASON`（不依赖整块 SHA 入册）；
+  `validate_template_policy_elf`/`_tp_run_contract`/`validate_template_elf`
+
+  - 允许 `tma_loop_v1` 并做**精确 SHA 绑定**（其它文件 `TEMPLATE_SHA_UNKNOWN`）；
+  `_tma_loop_plan_node_check` + `validate_plan` hook（按 `nd.kernel ==
+  ProbeTmaLoopF32` 精确 SHA 绑定；不是该 SHA 报 `PLAN_TMA_LOOP_ELF`）；
+  CLI help 更新。
+- 验证命令/结果（未触设备、未 git 提交、未改 kc-asm/kc-elem 文件）：
+  - `tools/mlvenv/bin/python -m py_compile tools/xmnpu_guard.py` → OK。
+  - `guard elf --no-waiver` 3bc935fe ELF → **FAIL errors=6**
+    （`ISA_CTRL_FORM_UNEXPECTED` x1 + `ISA_CTRL_UNVERIFIED` x2（d4c/06@0xe0）
+    + `ISA_SYNC_UNVERIFIED` x3（d60/01 b5l=4@0xf0 + SYNC7/3））；
+    `guard elf --no-waiver --template-policy` → **PASS errors=0 waived=6**
+    （warnings 6：上述 1+2+3 降级 waived WARN）；默认 waiver（REVIEWED 入册）→
+    PASS errors=0 waived=6。
+  - `guard plan --no-waiver --template-policy` 真实 plan → **PASS errors=0**，
+    waived=6（ELF 侧 policy）；默认 waiver + template-policy 同样 PASS；
+    `guard template --contract tma_loop_v1`（或自动）+ `--no-waiver` → PASS；
+    旧 9f5e68ad 显式契约 → FAIL `TEMPLATE_SHA_UNKNOWN` + ISA_SYNC x3。
+  - `tools/mlvenv/bin/python tools/test_xmnpu_guard.py` → **135/135 PASS**
+    （新增 `TestTmaLoopV1Policy` 6 项：注册/常量、正例+旧探测拒绝、负例
+    19 词变异 + meta/kernel 绑定、有效 plan/CLI、负例 15 项 plan 变异、
+    preflight）；`tools/test_xmnpu_preflight.py` → **35/35 PASS**；
+    `tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py` →
+    **26/26 PASS**（总 38.5 s）。
+  - `xmnpu_preflight.py artifacts/xmnpu/p2tmaloop/pl2a_tmaloop.xkg`
+    默认（strict、无 template-policy）→ 仅 6 个 ISA policy errors（见上），
+    非放行；`--allow-waiver --template-policy` 或 `--template-policy` → PASS
+    `unwaived_errors=0 waived=6`（ELF ref sha=3bc935fea205 核对通过）。
+  - 既有 plan/ELF sha 未改（本任务仅改 `tools/xmnpu_guard.py`、
+    `tools/test_xmnpu_guard.py`、`notes/xmnpu-guard.md`；`git status --short`
+    仅这 3 个文件）。
+- 结论：`tma_loop_v1` 已按 lead 裁决 B 入册（offline-structural，exact SHA
+  binding，`device NOT RUN`），strict 不放行且“默认 fail-closed、显式
+  policy/waiver 才降级”符合本项目既有守卫约定。
+
+- **2026-12-22 12:18 追记：本契约已撤销并冻结** — 3bc935fe ELF + plan
+  1630b95a… 在 12:15 真机单次运行输出全零（FAIL），已加入
+  `DEVICE_FAILED_ELF_SHA256` / `DEVICE_FAILED_PLAN_SHA256`、从
+  `TEMPLATE_ELF_CONTRACTS` / `TEMPLATE_CONTRACTS` / `REVIEWED_P1_ELF_SHA256`
+  移除，测试改为 fail-closed；详见 §9.36。
+
+### 9.36 P-L2a 真机 FAIL 与 fail-closed 冻结（2026-12-22 12:18，未触设备）
+
+- **真机结果（2026-12-22 12:15，lead 批准的修正封装单次窗口）**：
+  - 对象：`artifacts/xmnpu/p2tmaloop/probe_ProbeTmaLoopF32_3bc935fea2.elf`
+    sha256 `3bc935fe…00f6` + `pl2a_tmaloop.xkg` sha256 `1630b95a…f5da`。
+  - runner 安全：`RUNNER_RC=0`、`StreamSync=0`、`DeviceSync=0`、
+    `LaunchGraphAsync=0`、1.241 ms；`boot_id 26dedf3e-08ea-45fa-84f7-a615a0c1101a`
+    前后不变、uptime 375874.42→375874.77（+0.35 s）、`su -c id` root 正常、
+    无崩溃/重启。
+  - **输出 mismatch**：c 缓冲区 4096 B 全零（sha256
+    `ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7`），
+    预期 `26df46c0075df645cd5d6c566b8901072e2b95dbe632f57b9c54e4d8c277eff0`
+    （input `e4a2e576…2615`）；`error: output mismatch got=4096 exp=4096`。
+  - 证据：`/tmp/kc_asm_p2tmaloop_device_r2/result.json`、`c.bin`、
+    `run_p2tmaloop.sh`；kc-asm 已按协议立即停止、不重试、不改 ELF/plan
+    字节，正在离线检查 C 绑定/ABI 与 TMA store。
+  - 说明：先前 §9.36 列出的风险（slot2→0x2000 窗口映射、循环内 TMA 自动
+    推进/排空时序、两枚 `d4c/06` 位置语义）仍未定位为唯一根因，以 kc-asm
+    离线分析为准；runner 本身安全通过，属功能/数据路径 FAIL。
+- **lead 12:18 裁决：立即冻结（按 §9.31 先例）**，已实施：
+  - `DEVICE_FAILED_ELF_SHA256` 加 `3bc935fe…` 条目（FAIL 证据与原因）；
+    `DEVICE_FAILED_PLAN_SHA256` 加 plan `1630b95a…` 条目（新增常量
+    `TMA_LOOP_V1_PLAN_SHA256`）。
+  - 从 `TEMPLATE_ELF_CONTRACTS`、`TEMPLATE_CONTRACTS`（`tma_loop_v1`）、
+    `REVIEWED_P1_ELF_SHA256` 移除；`validate_template_policy_elf`、
+    `_tp_run_contract`、`validate_template_elf` 不再接受 `tma_loop_v1`；
+    `_validate_elf_with_template_policy` 的 tma_loop 降级分支移除；
+    `validate_plan` 的 tma_loop hook 移除（`_tma_loop_v1_check_kernel` /
+    `_tma_loop_plan_node_check` 及常量仅留作取证参考，注释已标 RETIRED）。
+  - 旧 `9f5e68ad…` 探针保持历史未登记、未加入 DEVICE_FAILED（未动）。
+  - `tools/test_xmnpu_guard.py::TestTmaLoopV1Policy` 重写为 fail-closed：
+    静态冻结状态/注册表移除断言；`validate_elf` 全 waiver×template_policy
+    组合报 `ELF_DEVICE_FAIL_RECORDED`；`validate_template_policy_elf` /
+    `validate_template_elf` 各契约（含显式 `tma_loop_v1` →
+    `TEMPLATE_CONTRACT_UNKNOWN`）拒绝；`validate_plan` 真实 plan 全组合报
+    `PLAN_PL1_DEVICE_FAILED` + `ELF_DEVICE_FAIL_RECORDED`，新生成 plan 同样
+    拒绝且无 `PLAN_TMA_LOOP_*`；CLI 全部 rc=1；preflight 全
+    allow_waiver×template_policy 组合拒绝并报两码；保留原取证 checker 的
+    正例/19 词变异/meta 篡改测试与「旧 9f5e68ad 仍历史未登记」测试。
+- **冻结后验证（未触设备、未 git 提交；仅改 guard/test/notes 三文件）**：
+  - `guard elf --no-waiver --template-policy` 3bc935fe → **FAIL** errors=4
+    （`ELF_DEVICE_FAIL_RECORDED` + ISA_CTRL_FORM_UNEXPECTED x1 +
+    ISA_CTRL_UNVERIFIED x2 + ISA_SYNC_UNVERIFIED x3）；默认/`--no-waiver`
+    各种组合均 FAIL 且 `ELF_DEVICE_FAIL_RECORDED` 未豁免。
+  - `guard plan --no-waiver --template-policy` `pl2a_tmaloop.xkg` → **FAIL**
+    errors=6（`PLAN_PL1_DEVICE_FAILED` x2 + `ELF_DEVICE_FAIL_RECORDED` +
+    ISA 三项）；`guard template ...` rc=1；`--contract tma_loop_v1` 被
+    argparse 拒绝（rc=2）。
+  - `xmnpu_preflight.py`：`pl2a_tmaloop.xkg` 与 3bc935fe ELF 在
+    allow_waiver True/False × template_policy True/False 全组合 → **FAIL**，
+    errors codes 含 `PLAN_PL1_DEVICE_FAILED`（plan）与
+    `ELF_DEVICE_FAIL_RECORDED`；新生成 plan 同样 FAIL。
+  - `tools/mlvenv/bin/python tools/test_xmnpu_guard.py` → **136/136 PASS**；
+    `tools/test_xmnpu_preflight.py` → **35/35 PASS**；
+    `tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py` → **26/26 PASS**。
+  - 既有 plan/ELF sha 与 `9f5e68ad` 历史探针未改；仍满足现有 v1 模型/
+    既有 plan 回归（QA 26/26）。
+- **后续**：kc-asm 离线定位 C 绑定/ABI/TMA store 根因后，若产出新 ELF/plan
+  需重新报新 sha 走契约变更（重新设计结构规则、负例、预检与独立真机窗口），
+  严禁复用 3bc935fe/1630b95a 冻结 sha；若根因涉及 ISA/ABI 新语义（如
+  d60/01 b5l=4 或 d4c/06 位置语义），需先经 kc-asm/notes 确认并上报 lead
+  后再评估回退方案（如标量/每行独立节点）。`alu_loop_v1`（kc-elem/task-91）
+  仍待 lead 派任务入册。
+
+### 9.37 P1-d Exact-First int8 ELF 的 builder provenance（task-95，2026-12-22 14:50，未触设备）
+
+- **对象/背景**：P1-d int8 Exact-First 图链的内核不再按手写 SHA 白名单登记，
+  改为“由确定性 builder 重放”的 provenance（`device NOT RUN`）。kc-ir 与
+  kc-conv2 对齐的固定口径：
+  - 文件名固定 `exactconv_int8.elf`（`tools/xmnpu_int8_plan.py::EXACTCONV_ELF`，
+    落盘目标 `artifacts/xmnpu/kernels/exactconv_int8.elf`）；
+  - `module_name` 固定 `exactconv_int8_kernel.mida`
+    （`EXACTCONV_MODULE`；长度影响 ELF 字节，`exactconv_int8.mida` 会得到
+    5280 B 的不同产物）；
+  - `union_specs()` 取两模型 qconv 并集：`EO.ExactConvSpec` 全部
+    `u8×s8→f32、phases=1、phase_base=0、bias=False、post_scale=None、
+    w_scale=1.0、weight_mode=replicated|broadcast`，按 `EO.kernel_name`
+    去重并升序；当前两模型共 37 个 spec，全为 replicated（broadcast 尚未
+    出现在 union）；`arg_raw=[0x0300,0x0302,0x0304]` 计划参数 3 个 `u32:0`。
+  - 模块 `tools/xmnpu_int8_plan.py::exactconv_int8_elf_bytes()` 直接调用
+    `EO.build_elf_bytes(union_specs(), module_name=EXACTCONV_MODULE)`；
+    本地重算 `37 spec → 325192 B, sha256
+    bf2b16917ba24db4814c28afa5ed1d5555d93a7d0195e4429817f1f050b1bac1`
+    （与 kc-ir `/tmp/exactconv_int8_union.elf`、kc-conv2 一致；
+    `--write-elfs` 由 kc-conv2 在 kc-ir 确认 single-spec 差异后落盘）。
+  - 参考单 spec（C=32/OC=16 replicated）：`5288 B, sha256
+    c5b974ef139c7aefc97668a0ef5dff0461c420dc601639947cb2bed8eaece58d`；
+    kc-ir 此前报的 `108fea23…` 对应略有不同的测试 spec（已请双方核对），
+    guard 以重建/重放字节相等为准，不登记单个 SHA。
+  - `tools/xmnpu_int8_kernels.py`（`int8_kernels.elf`，5688 B，含
+    `Int8MergeS32Kernel` 127w / `Int8DdRequantU8Kernel` 358w，
+    `module_name=int8_kernels.mida`）的 int32_merge/dd_requant 规格尚未定稿
+    （等 kc-conv2 v_480 与 ISA）；本任务不登记其 SHA/模板，保持普通
+    strict 策略（文件名不是 `exactconv_int8.elf`，不享受 provenance
+    waiver）。kc-ir 的 DD 数值前置（随机 12M 组 int32 acc+ratio+yzp
+    对 exact64 0 mismatch、精确 .5 tie 0 mismatch）仅作数值证据，设备 ISA
+    序列待验证。
+- **guard 实现（`tools/xmnpu_guard.py`）**：
+  - 常量：`EXACTCONV_INT8_PROV_FILENAME="exactconv_int8.elf"`、
+    `EXACTCONV_INT8_PROV_MODULE_NAME="exactconv_int8_kernel.mida"`、
+    `EXACTCONV_INT8_PROV_WAIVER_NOTE="notes/xmnpu-guard.md §9.37"`、
+    `EXACTCONV_INT8_PROV_KERNEL_RE`（仅
+    `ExactConv_u8_ws8_p1_c(\d+)_o(\d+)_f32(_bc)?Kernel`）。
+  - `_exactconv_int8_parse_kernel_name`：正则 + 十进制规范（拒绝前导零）
+    → `{C,OC,weight_mode}`；`_exactconv_int8_provenance_from_raw`：
+    文件名必须精确匹配；收集 `.k_text.*` 并逐项检查：非空、非重复、
+    严格按 `EO.kernel_name` 升序、名称允许形态（拒绝 p2/p4/bias/scale/
+    f16/其它 kind）、`EO.validate_spec`、`EO.kernel_name(spec)==nm`、
+    text 8B 对齐、`EO.kernel_text(spec)` 逐字节相等；最后
+    `EO.build_elf_bytes(specs, module_name=exactconv_int8_kernel.mida)`与文件长度+全字节一致，任何一步失败
+    返回 fail-closed（含 expected sha 诊断）；成功返回
+    `{"ok":True,"reason":"byte-exact EO.build_elf_bytes replay: N
+    kernel(s), module_name=..., ascending EO.kernel_name order",...,
+    "kernel_meta":[{"C","OC","weight_mode"},...]}`。
+  - `exactconv_int8_builder_provenance(path)` 为公开只读 helper；
+    `_validate_elf_uncached` 在 Elem provenance 之后执行：
+    - 失败 → `report.hard("ELF_EXACTCONV_PROVENANCE_MISMATCH",
+      "ELF %s rejected by exactconv_int8 builder provenance: %s")`；
+      `ELF_EXACTCONV_PROVENANCE_MISMATCH` 已加入 `NONWAIVABLE_CODES`，
+      所有 waiver/strict/lax/template-policy 组合不放宽；
+    - 成功且 `waiver=True` 且尚无 waiver_reason → `set_waiver_reason(...)`
+      把 stock 未验证 ISA 策略 findings（`ISA_SYNC_UNVERIFIED`/
+      `ISA_CTRL_UNVERIFIED`）降为 waived WARN，并在 report.notes 记录
+      provenance 原因；不触碰其它 hard findings。provenance 成功但
+      `waiver=False` 时 stock 策略 findings 仍为 ERROR（不静默放行）。
+  - 修正 `_validate_elf_with_template_policy` 的 TileIR 候选取样：
+    仅 kernel 名以 `tile_` 开头才作为 `_tileir_v1_candidate_words` 候选，
+    避免 exactconv/elem 等非 TileIR 内核被误报
+    `TEMPLATE_SKELETON/BODY/OP/SYNC`。
+  - 实测（14:33–14:48）：union ELF `waiver=True`（strict）→ PASS
+    errors={}，waived=3389（WARN `ISA_SYNC_UNVERIFIED` x3315、
+    `ISA_CTRL_UNVERIFIED` x74）；`waiver=False` → FAIL 仅
+    `ISA_SYNC_UNVERIFIED`/`ISA_CTRL_UNVERIFIED`（无 provenance
+    mismatch、waived=0）；`template_policy=True` + waiver → PASS（无
+    TEMPLATE_*）；`--lax` → PASS；单条 tampered bit / wrong module_name /
+    unsorted / duplicate / p2 / p4 / f16 / 改名为合法形态名 → 全部
+    `ELF_EXACTCONV_PROVENANCE_MISMATCH` ERROR 且 `waived_count=0`；
+    非固定文件名 `exactconv_int8_v2.elf` 不享受 provenance waiver
+    （基础策略 findings 仍报错）。
+  - CLI：`guard elf <union> --summary` rc=0；`--no-waiver` rc=1；
+    `--template-policy` rc=0；tampered → rc=1。
+- **测试新增**：
+  - `tools/test_xmnpu_guard.py`：`import xmnpu_exactconv_ops as EO`；
+    新类 `TestExactConvInt8Provenance(_TmpMixin, unittest.TestCase)` 10 项：
+    sorted union（8264 B/sha b24331c7…，2 kernels）正例与 provenance
+    字段/waiver 降级/template-policy/no-waiver/lax；单 spec（5288 B/sha
+    c5b974ef…）；文件名绑定；kernel-text bitflip；wrong module_name；
+    unsorted；duplicate；disallowed p2/p4/f16；合法形态名
+    （c16→c64）篡改经 `.shstrtab` patch 后 text replay 拒绝；CLI 正负。
+  - `tools/test_xmnpu_preflight.py`：新类
+    `TestExactConvInt8Provenance(PreflightTestBase)` 4 项：plan 在
+    `allow_waiver=True` × `template_policy` 两值均 PASS 且 waived>0；
+    plan no-waiver 仅报 ISA 策略错误、waived=0；tampered/wrong-module
+    对 direct ELF 与 plan（waiver+template-policy）均 FAIL 含
+    `ELF_EXACTCONV_PROVENANCE_MISMATCH`、waived=0；direct ELF
+    waiver PASS / no-waiver FAIL。
+  - 回归结果：`tools/mlvenv/bin/python tools/test_xmnpu_guard.py` →
+    **146/146 PASS (6.9 s)**；`tools/test_xmnpu_preflight.py` →
+    **39/39 PASS (2.8 s)**；
+    `tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py` →
+    **26/26 PASS (37.9 s)**。未改 kc-conv2/kc-ir 文件；未触设备；未 git
+    提交。
+- **限制/待办**：`artifacts/xmnpu/kernels/exactconv_int8.elf` 正式文件由
+  kc-conv2 在 kc-ir 确认后 `--write-elfs` 落盘，届时 guard 按上述 provenance
+  复核并记录最终 SHA；单 spec `108fea23…` 差异由 kc-ir/kc-conv2 对齐。
+  `int8_kernels.elf`（int32_merge/dd_requant）规格/ISA 未定稿，暂不登记
+  SHA 或新模板；其 ELF 当前只能走既有 stock 策略（不含 provenance waiver）。
+  本 provenance 仅本地静态验证，真机前仍需 lead 窗口与 kc-elem/kc-ir 仿真
+  证据。
+
+### 9.38 task-93：P-L2a v2a 探针 `tma_loop_v2a` 精确 SHA 登记与静态复核（2026-12-22 15:34 登记；15:53 真机 FAIL 并冻结）
+
+- **任务/归属**：kc-asm 的 P-L2a v2a 探针（task-93）guard 复核由 kc-guard2 完成，
+  记在 task-93/kc-guard2 名下（lead 15:22 指示）；未单独 claim 任务，未触设备、未 git 提交。
+  仅离线静态登记与复核；真机须 lead 单独放行窗口。
+- **产物（`artifacts/xmnpu/p2tmaloop_v2/`，说明见 `notes/xmnpu-p2-tmaloop-v2.md`）**：
+  - ELF `probe_ProbeTmaLoopV2F32_3c46ba0604.elf`：2568 B，sha256
+    `3c46ba060427d2ebeee44f8611b449e55668f7cd5e821c25a3aada52a25a49fb`，单 kernel
+    `ProbeTmaLoopV2F32`，text 768 B = 96 words（89 逻辑 + 7 NOP pad 到 16-word 对齐）。
+  - plan `pl2a_tmaloop_v2.xkg`：**勘误（2026-12-22 15:41–15:47，kc-asm 15:44 重生成）**：
+    原 sha `3cc7c0dde8c280faf5b2f7bcaf983b61bf1277f78fcbb0bd84491f5514a085eb` 的
+    P3=`512,1,1,1`（box 高 1 行）只装/写 1 行、第 2 行必错，未获批准、未上机即**作废**；
+    现 sha256 `cbfbe116d4230036995bf8abe9a3e0860639563616c228e08fed5f31510887e6`，
+    `buf a/c` 4096 B zero；2 个 `tma` args（A gid0/slot0、C gid1/slot2，fmt3，p1=512,2,1、
+    p2=512,2,1,1、**p3=512,2,1,1**，与 stock unary `512xR` 约定一致）+ `arg=u64:2`（slot4）；
+    `block=512 dispatch=1 traversal=0 shared=0x20000`。旧 plan sha 记入
+    `WITHDRAWN_PLAN_SHA256`（`PLAN_WITHDRAWN` hard/non-waivable，区分于已上机 FAIL 的
+    `DEVICE_FAILED_PLAN_SHA256`）；`TMA_LOOP_V2A_PLAN_SHA256` 已绑定新 sha，
+    `_tma_loop_v2a_plan_node_check` 要求 `p3==[512,p1[1],1,1]` 且 `p1/p2` 行数一致；
+    另新增 `PLAN_TMA_LOOP_V2A_SHA`（exact plan sha 绑定，non-waivable）：仅精确新 plan 可通过，
+    合成/改写 plan 一律拒绝，即使几何正确。
+  - input/expected 各 4096 B（seed 20261222，语义 `out[r,i]=f32(in[r,i]+1.0)`）；meta.json。
+  - 生成/测试：`tools/xmnpu_p2_tmaloop_v2.py`、`tools/test_xmnpu_p2_tmaloop_v2.py`
+    （kc-asm 报 74/74 PASS）；真机脚本 `tools/xmnpu_p2_tmaloop_v2_device.py`
+    （默认 `--check` 纯本地；`--run --confirm-window` 才触设备，目录
+    `/data/local/tmp/fsr4_npu/xmnpu/p2tmaloop_v2`，持 `.devlock`、`timeout 30`、单次）。
+- **结构复核（`TMA_LOOP_V2A_CONTRACT`/`_tma_loop_v2a_check_kernel`）**：
+  - 常量：`TMA_LOOP_V2A_CONTRACT="tma_loop_v2a"`、`TMA_LOOP_V2A_KERNEL="ProbeTmaLoopV2F32"`、
+    `TMA_LOOP_V2A_SHA256=3c46ba06…`、`TMA_LOOP_V2A_PLAN_SHA256=3cc7c0dd…`、`LOGICAL_WORDS=89`、
+    `WORDS=96`、`MARKER_IDX=(41,63)`；逐词绑定 ABI/INFO/ARG 元数据。
+  - words 0..14 = copyKernel stock prologue；15 早退 `d44/02` → idx87（EXIT 前 C cleanup；
+    idx88 EXIT，89..95 NOP）；16..40 = unaryABSFloat stock A setup 原字（f00 仅 idx36）；
+    41 `d4c/06`（stock sync7 邻接）；42..49 循环初始化（v4/v5=0x10000+4i、v6=0x800、v7=1.0f）；
+    50..60 计数循环（a00 T=4 → d60/01 b5l=4 low0 → f32 602/01 v1+=1.0 → a20 T=5 →
+    d60/01 b5l=4 low0x7000 → 2×602/14 int add v4/v5+=v6 → s12/s13 → d02/13 → d4c/02 回跳）；
+    61/62 `SYNC7`+`SYNC3`；63 `d4c/06`（stock sync3 邻接）；64..87 = unaryABSFloat stock
+    C setup 原字（f10 仅 idx85，`0xF10000000000100C`）；无循环内 f00/f10/d4c/06/b5l=1。
+  - 拒绝：额外/移位 d4c/06、d02/06、d54、f00/f10 入循环/非 setup 位、额外 a00/a20、改 A/C
+    setup、改早退/回跳位移、改 stock 独立步进、删 EXIT、NOP pad 破坏、words 数不符、
+    kernel 名/metadata 篡改（负例测试覆盖）。
+- **guard 登记与策略接线**（`tools/xmnpu_guard.py`）：
+  - `TEMPLATE_ELF_CONTRACTS[3c46ba06…]="tma_loop_v2a"`、`TEMPLATE_CONTRACTS["tma_loop_v2a"]`、
+    `REVIEWED_P1_ELF_SHA256` 增 3c46ba06… 注释条目；`DEVICE_FAILED_*` 不含 v2a。
+  - `_validate_elf_with_template_policy`：auto 命中 v2a 对**全部 kernel** 送 v2a checker
+    （不走 `tile_` 前缀过滤）；text 非 8 字节倍数 → hard `TEMPLATE_LAYOUT`；通过并用
+    `TMA_LOOP_V2A_WAIVER_REASON` 记录 reason；`_tp_run_contract`、`validate_template_elf`
+    （auto 列表含 v2a；文件 sha≠3c46ba06… → hard `TEMPLATE_SHA_UNKNOWN`）、
+    `validate_template_policy_elf`（允许 v2a；显式 contract 先校文件 sha）均已接线。
+  - plan：`_tma_loop_v2a_plan_node_check(nd, parsed, bufs, report)` 校验恰 3 args、TMA A/C
+    gid/slot/fmt、p1/p2/p3 shape（count 1..8 且一致、`p3=[512,count,1,1]`）、u64 count@slot4、
+    buf a/c 存在/不同且
+    ≥count*512*4、block/grid/dispatch/traversal/shared；错误码
+    `PLAN_TMA_LOOP_V2A_{ARGS,TMA,COUNT,BUFFER,LAUNCH,SHA}` 已加入 `NONWAIVABLE_CODES`（waiver
+    不放宽）。`validate_plan` hook 仅在 `nd.kernel==ProbeTmaLoopV2F32` 且
+    `_cached_sha(resolved)==3c46ba06…` 时触发；CLI `--template-policy`/`template` help 已更新
+    为 v2a（旧 multi_tma_pass_v1/v2、tma_loop_v1 仍为 retired/fail-closed）。
+- **静态验证结果（15:18–15:34）**：
+  - `guard elf <v2a>` 默认 / `--template-policy` / `--no-waiver --template-policy`：PASS；
+    policy-only findings 为 `ISA_SYNC_UNVERIFIED`×10 + `ISA_CTRL_UNVERIFIED`×2（stock unary
+    A/C setup sync 变体 + 固定 d4c/06 idx41/63），waived=12；`--no-waiver`（无 template-policy）
+    FAIL 仅此两类、waived=0。
+  - `guard plan <v2a 新 sha>` 默认 / `--template-policy` PASS；`--no-waiver` FAIL 同两类；WAIVED 12
+    （15:50 修正后复测）；旧 P3=`512,1,1,1` 合成 plan → `PLAN_TMA_LOOP_V2A_TMA` +
+    `PLAN_TMA_LOOP_V2A_SHA` 双 hard；旧 plan sha `3cc7c0dd…` 在任何模式下被
+    `PLAN_WITHDRAWN` 拒绝。
+    `guard template <ELF>` 与 `--contract tma_loop_v2a` PASS。其他 ELF 用显式 v2a contract
+    → `TEMPLATE_SHA_UNKNOWN`；tampered v2a → 不 ok、无 waive、显式 contract
+    `TEMPLATE_SHA_UNKNOWN`、关联 plan 不触发 v2a hook 且失败。
+  - `PYTHONPATH=tools tools/mlvenv/bin/python tools/xmnpu_p2_tmaloop_v2_device.py --check`
+    → `LOCAL PREFLIGHT PASS (elf/plan/input sha, structure, sim, guard strict)`（dry-run）。
+  - 测试（15:51 修正后）：`tools/test_xmnpu_guard.py` **157/157 PASS**（含新
+    `TestTmaLoopV2APolicy` 7 项 + `TestInt8KernelsProvenance`）；`tools/test_xmnpu_preflight.py`
+    **47/47 PASS**（含 v2a 5 项 + int8 3 项）；
+    `artifacts/xmnpu/qa/run_local_tests.py` **26/26 PASS（38.6 s）**；kc-asm
+    `tools/test_xmnpu_p2_tmaloop_v2.py` **74/74 PASS**。未改 kc-asm/kc-elem 文件/artifact；
+    既有 plan/artifact sha 未变（本轮只改 guard/guard 测试/preflight 测试/notes）。
+- **未验证假设与真机风险（lead 窗口前必须知晓）**：
+  - `slot2 → C 窗口 base 0x10000`（覆盖 8 行×0x800 B）、unary A/C stock setup 放在
+    copyKernel 之后仍自洽（未借用 unary 0..8 prologue 的 s0/s1 初值）、TMA 计数循环内
+    a00/a20 不自动推进全局坐标——均来自 kc-asm notes，尚未真机验证；本次 guard 仅静态
+    精确绑定该 ELF/plan，不代表语义已验证。
+  - 真机单次（lead 放行后）：`--run --confirm-window`，持 `.devlock`、`timeout 30`，预期
+    rc0/StreamSync=0/DeviceSync=0，输出 4096 B 非零、两行不同、逐位 `f32(a+1.0)`；
+    失败即停、不重试、离线分析，不改旧冻结文件。
+- **限制**：`tma_loop_v2a` 是精确 SHA 单探针契约（非通用代码生成后端）；已登记 `REVIEWED_P1`
+  的 `slot2` 窗口等假设仅待真机窗口确认；未放行前不得推设备。
+- **⚠️ 真机 FAIL 与 fail-closed 冻结（2026-12-22 15:53，lead 15:55 指示；上文的"登记/未上机"
+  是 15:34 当时状态，以下为最新状态）**：
+  - 单次真机（lead 批准窗口，持 `.devlock`/timeout，无重试）**FAILED**：输出 `c` 4096 B 全零，
+    `c.bin` sha256 `ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7`
+    = `zero[4096]`，expected `26df46c0…`；runner 安全退出 **rc=0、StreamSync=0、
+    DeviceSync=0、0.999 ms**；设备健康（boot_id `26dedf3e` 不变、uptime
+    `388961.85 → 388962.25 s`、`su -c id` uid=0、无重启）。证据：kc-asm
+    `/tmp/kc_asm_p2tmaloop_v2_device/result.json` + `c.bin`，`notes/xmnpu-p2-tmaloop-v2.md §6`。
+  - 冻结（按 §9.31 流程）：ELF `3c46ba06…` 与 plan `cbfbe116…` 加入
+    `DEVICE_FAILED_ELF_SHA256` / `DEVICE_FAILED_PLAN_SHA256`，hard/non-waivable
+    `ELF_DEVICE_FAIL_RECORDED` / `PLAN_PL1_DEVICE_FAILED`，`--template-policy`、
+    `--allow-waiver`、preflight 均不得放行；从 `REVIEWED_P1_ELF_SHA256`、
+    `TEMPLATE_ELF_CONTRACTS`、`TEMPLATE_CONTRACTS` 移除；`TMA_LOOP_V2A_CONTRACT` 常量与
+    `_tma_loop_v2a_check_kernel` / `_tma_loop_v2a_plan_node_check` 保留为 **forensic**（不再
+    被任何校验路径调用；`validate_template_policy_elf`/`validate_template_elf` 显式
+    `--contract tma_loop_v2a` 报 `TEMPLATE_CONTRACT_UNKNOWN`，CLI `--contract` 也不再把
+    `tma_loop_v2a` 列为选项）。旧 plan `3cc7c0dd…` 仍在 `WITHDRAWN_PLAN_SHA256`
+    （`PLAN_WITHDRAWN`）。**不得再登记/放行该 ELF 或 plan；证据文件保留不删**。
+  - 根因未定（kc-asm 离线分析中）；不得把"登记成功/离线通过"当作当前状态。任何修复须新
+    ELF/新 SHA、重新登记与复核，并经 lead 新窗口。
+  - 测试改写：guard `TestTmaLoopV2APolicy` 改为 fail-closed（`test_elf_fail_closed_all_modes`、
+    `test_plan_fail_closed_all_modes`、`test_cli_and_preflight` 等；forensic word 负例保留），
+    **157/157 PASS**；preflight `TestTmaLoopV2APolicy` 改为 fail-closed，
+    **47/47 PASS**；QA **26/26 PASS（38.3 s）**；v480 int8 preflight（kc-conv2 路径
+    `/tmp/kc_ir_v480/plan.xkg` + `--allow-waiver --elf-root /tmp/kc_ir_v480`）**PASS errors=0
+    waived=3411**；kc-asm `tools/test_xmnpu_p2_tmaloop_v2.py` 77/77 PASS；
+    kc-p3 `test_xmnpu_p3_autosplit.py` 16/16 PASS、`test_xmnpu_lowering.py` 99 passed。
+  - 修复 import 顺序事故（15:56–15:58）：新增 v2a device-fail 注记时曾使
+    `DEVICE_FAILED_PLAN_SHA256` 引用尚未定义的 `TMA_LOOP_V2A_PLAN_SHA256` → `NameError`；
+    已把常量前移至字典之前（值不变），`import xmnpu_guard` 恢复；已通知 kc-conv2/kc-p3/lead。
+    kc-conv2 的 v480 真机随后单次 **PASS**（ndiff=0，输出 200704 B sha256 `76572381…` == golden，
+    设备健康；证据 `/tmp/kc_conv2_int8/v480_device_evidence_20261222_155920/`，
+    `notes/xmnpu-int8-lowering.md §7.3`）。
+
+### 9.39 task-95：`int8_kernels.elf`（v480 merge+DD）builder provenance 与登记（2026-12-22 15:50，未触设备）
+
+- **产物**：`artifacts/xmnpu/kernels/int8_kernels.elf`（5768 B，sha256
+  `1e69227d7b402b272fd4f4a1399737826e2b71edcb22f86e8b64ac3718ec3e71`，
+  module_name=`int8_kernels.mida`，kernel `Int8MergeS32Kernel` text 1024 B=128 words +
+  `Int8DdRequantU8Kernel` text 2944 B=368 words，均 128 B 对齐、尾部 NOP 填充；生成器
+  `tools/xmnpu_int8_kernels.py:build_elf_bytes()`，kc-conv2/kc-ir 定稿）。同目录
+  `exactconv_int8.elf` 325192 B sha256 `bf2b16917ba24db4814c28afa5ed1d5555d93a7d0195e4429817f1f050b1bac1`
+  （37 specs，module_name=`exactconv_int8_kernel.mida`，§9.37 路径已实测 PASS waived 42）。
+- **guard 实现**（`tools/xmnpu_guard.py`，task-95）：
+  - 固定文件名/模块名常量（`INT8_KERNELS_PROV_*`）：仅 basename=`int8_kernels.elf`、
+    module_name=`int8_kernels.mida`；从 ELF kernel 名反解、校验非空且严格升序、恰为
+    `Int8MergeS32Kernel`+`Int8DdRequantU8Kernel`、text 长度 1024/2944 B；调用
+    `tools/xmnpu_int8_kernels.build_elf_bytes()` 重建并逐字节比对，SHA 必须等于上值；
+    任何失败 → hard/non-waivable `ELF_INT8_KERNELS_PROVENANCE_MISMATCH`（reason 含
+    `builder module_name=int8_kernels.mida` 等），且**不**降级 ISA findings。
+  - 成功时把 stock 模板 policy findings（DD: `ISA_CTRL_UNVERIFIED d4c/06`×4 +
+    `ISA_SYNC_UNVERIFIED d60 b5l=2`×18；merge 另有 2 项 stock `ISA_SYNC`）按
+    builder-provenance 降级为 waived（与 `--allow-waiver` 无关；`--no-waiver` 仍 FAIL；
+    篡改/改名→不可豁免 error）。
+  - 新 code `ELF_INT8_KERNELS_PROVENANCE_MISMATCH` 加入 `NONWAIVABLE_CODES`；
+    `validate_elf` / `--template-policy` / `validate_plan` 节点路径自动生效（plan 中 ELF 路径
+    按 basename 精确匹配）。
+- **验证**（15:43–15:51）：
+  - `guard elf int8_kernels.elf --summary`：严格模式（含 waiver）PASS errors=0 waived=22；
+    `--no-waiver` FAIL errors=22 waived=0；篡改 DD 1 字节 → `ELF_INT8_KERNELS_PROVENANCE_MISMATCH`
+    errors=23 waived=0（不可豁免）；改文件名 `int8_kernels_v2.elf` → 无 provenance，仅 ISA
+    两类 unwaived。
+  - 模拟 v480 plan（`exactconv_int8.elf`+`int8_kernels.elf`）：`preflight --allow-waiver
+    --template-policy` PASS errors=0 waived=3411（3389+22）；无 `--allow-waiver` FAIL
+    （ISA_SYNC/ISA_CTRL）；kc-conv2/kc-ir/lead 复测一致（15:52 kc-ir 报 guard 157/157、
+    preflight 47/47、v480 preflight PASS waived 3411）。
+  - 测试：`tools/test_xmnpu_guard.py` **157/157 PASS**（`TestInt8KernelsProvenance` 4 项）；
+    `tools/test_xmnpu_preflight.py` **47/47 PASS**（`TestInt8KernelsProvenance` 3 项）；
+    `artifacts/xmnpu/qa/run_local_tests.py` **26/26 PASS**（见下）。
+- **未验证/限制**：int32_merge/dd 的设备 ISA 语义尚未真机验证（仅 kc-ir 本地 DD 12M 组
+  int32 数值压测 0 mismatch，属数值前置证据）；本轮未触设备、未上机；provenance 仅覆盖
+  这两个固定内核集合（非通用后端）；`int8_kernels.elf` 旧 sha 5688 B `f32c45fa…`
+  （无 NOP 对齐，24 errors）未登记、已被 5768 B 版取代。真机须 lead 放行窗口，跑
+  `xmnpu_int8_kernels` / v480 验证后回填结果。
+
+### 9.40 task-98：kc-elem task-97 `reduce_anyd_v1` 8 个探针 ELF 精确 SHA 入册（2026-12-22 16:35，未触设备）
+
+- **产物**：`artifacts/xmnpu/p2reduce/device_candidates/`（8 套 plan `*.xkg` + 输入/期望
+  + `manifest.json` + 8 个 `tile_<12hex>.elf` + 8 个 `*.recipe.json`）。manifest 的
+  `unique_elfs`/`cases` 均 8 项，`unique_kernels` 16 项（11 个唯一 `.k_text`）。
+- **8 个 ELF → SHA-256（精确入册 `REVIEWED_P1_ELF_SHA256`，自动并入 `BASELINE_ELF_SHA256`）**：
+  - `tile_01030a01da8b.elf` 6016 B `4a0e22feeaa3446e1a5d7d7230411b23a18bfa34b8ad8137d362bef654673afa`
+    （c1_min_f16_tail：R=3,D=104,f16,min→f32,C=1,tail=408；kernel `tile_66684bb135` +
+    `tile_4f37ccd753` + `tile_9d0ad85acd`）
+  - `tile_63ea5a9f2029.elf` 6016 B `2405efb07e5b4f2097065800e4e2e10b0639954263d1af6b46648f389317c0a2`
+    （c2_sum_f32：R=4,D=1024,f32,sum→f32,C=2；`tile_f1f6acc849` + `tile_c5a3e68e98` + `tile_9d0ad85acd`）
+  - `tile_75c5e1414e8a.elf` 6016 B `52ee9fdbb8d769bf150a35e8fffbd5bc9687a09a131868b5f53d934c6f82c609`
+    （c2_sum_tail_outf16：R=2,D=513,f32,sum→f16,tail=511；`tile_013d70f524` + `tile_c5a3e68e98` + `tile_6403072d5f`）
+  - `tile_9f61fa0300b5.elf` 4568 B `7f994669a3cb8321879af787dc82f80b489a4f0bbb70e4ab8c44e2c8f81613e3`
+    （c1_sum_f32：R=1,D=512,f32,sum→f32,C=1；`tile_94dc34bd49` + `tile_9d0ad85acd`）
+  - `tile_9c3cf5b0eef5.elf` 4568 B `8de7d554af8ece6933a15b02c39319800781f05b7bb46aae838909aaaea9e2a7`
+    （c1_f16in_sum：R=4,D=512,f16,sum→f32,C=1；`tile_789a7113b1` + `tile_9d0ad85acd`）
+  - `tile_b95fe694f94b.elf` 7464 B `99b9febe8d9ddc001fe749d37c25402163ee266b2f0e822801d64ed92084a486`
+    （c2_max_f32_tail24：R=4,D=1000,f32,max→f32,C=2,tail=24+fill；`tile_a09ba07e00` +
+    `tile_0506e13125` + `tile_83815a1259` + `tile_9d0ad85acd`；tail copy2d dst off=1952 B）
+  - `tile_fbc672974f9b.elf` 6016 B `f42c6864c59b44ca776d22589245e094827e4dab9f3d88681df92ac9976b453a`
+    （c2_mean_f16：R=7,D=1024,f16,mean→f32,C=2；`tile_e5baa9bb81` + `tile_c5a3e68e98` + `tile_f5959df29c`）
+  - `tile_69281184bb4f.elf` 4568 B `21a181abb58e30d09e685a3ad150eb3b34af019cf5548932636e596bdbe9fe38`
+    （rb2_sum_f32：R=600>512,D=512,f32,sum→f32,Rb=2；`tile_d9d265f3b7` + `tile_b9deadd777`）
+  - 8 个 plan sha256（未单独登记，guard 的 plan 无 SHA 策略豁免）：c1_sum_f32 `5e8787e2…`、
+    c1_f16in_sum `97cc7293…`、c2_sum_f32 `867e49c5…`、c2_sum_tail_outf16 `9bd573f2…`、
+    c2_max_f32_tail24 `ff4026b6…`、c1_min_f16_tail `1e324c14…`、c2_mean_f16 `fee91805…`、
+    rb2_sum_f32 `d0090cf0…`。
+- **复核证据**（16:17–16:25，离线）：
+  - 8 个 ELF 文件 SHA、manifest `unique_elfs`、16 个 kernel `.k_text` 的 SHA/长度均一致；
+    7/16 个 kernel 名（3 个唯一文本 `55765b18…`/`15f2b548…`/`616f0b10…`）与已入册旧
+    task-56 `tile_reduce` 核逐字节相同；其余 9 个 kernel 名（8 个唯一文本）为已审
+    `tile_reduce` 生成器的 final load/fill/combine 输出，无新增 ISA 编码（opcode 全覆盖
+    既有指令，见 `notes/xmnpu-reduce-anyd.md`）。
+  - 8 个 ELF 的 `_tileir_recipe_provenance` 全部 ok：`byte-exact xmnpu_tileir.elf_bytes_for_funcs
+    replay`；`test_xmnpu_reduce_anyd.py --emit-device-subset /tmp/kg2_reduce_reemit` 重生成
+    49 文件与候选目录 **diff 0**（含 plans/inputs/expected/recipes）。
+  - 复核时确认既有 task-56 reduce ELF（`tile_013d70f52485.elf` sha `1468a80c…`）仍在
+    `REVIEWED_P1_ELF_SHA256`/`BASELINE_ELF_SHA256`（本次插入保持原条目不变）。
+- **guard 改动**（最小 hunk）：仅在 `tools/xmnpu_guard.py` 的 `REVIEWED_P1_ELF_SHA256` 中、
+  GC row_fallback 条目后与 REVOKED 注释前插入 task-98 注释块 + 8 条描述（每条含文件名/
+  大小/case/kernel 列表/重生成与 recipe 重放证据/`device NOT RUN`/本 notes 节号）。
+  `BASELINE_ELF_SHA256` 自动 union；未改 plan sha 列表、未改既有 15 模型/plan 任何 SHA、
+  未加新 ISA 规则或放宽 `--no-waiver`。
+- **行为验证**：
+  - `guard elf <8 ELF> --template-policy`（waiver 默认）：PASS errors=0；
+    `--no-waiver`：FAIL，仅 policy finding（`ISA_SYNC_UNVERIFIED` d60 b4=2 变体 +
+    `ISA_CTRL_UNVERIFIED` d4c/06，无 TEMPLATE）；
+  - `guard plan <8 plan>` 默认 + `preflight --allow-waiver`：**8/8 PASS** errors=0
+    （waived 60/71/82 等，plan 的 ELF policy findings 继承入册豁免；stock
+    `demo_add_f32_copy.elf` 已有 baseline 豁免）；`--no-waiver` FAIL（仅 ISA_SYNC/ISA_CTRL）；
+  - `preflight --allow-waiver --template-policy`：**8/8 仍 FAIL**（`TEMPLATE_BODY`×1~10 +
+    `TEMPLATE_SYNC`×1；`tileir_pointwise_v1` 不覆盖 reduce 核的 offset/尾形式，旧 task-56
+    reduce 核亦未入 template 契约）——这是**产品化缺口**（`notes/xmnpu-reduce-anyd.md §7.1`），
+    本次按精确 SHA 入册不声称 template-policy 通过；后续如加 reduce 结构模板再放开；
+  - 篡改 ELF 1 字节（带 recipe）→ `ELF_TILEIR_PROVENANCE_MISMATCH`（`E_TILE_PROV_SHA`，
+    unwaived、waived=0）；篡改且无 recipe → `E_TILE_PROV_MISSING` unwaived；未篡改副本
+    （即使目录无 recipe）仍按内容 SHA 命中 baseline 豁免 PASS——入册是**按内容 SHA**、
+    不按路径；改名/改内容即失去豁免并触发动态 `tile_<12hex>.elf` provenance fail-closed。
+  - 注意：8 个 plan 未登记 plan SHA；篡改 plan 若仍语法/引用合法且引用同一批已入册 ELF
+    则预检仍可 PASS（与既有非源码/plan 的按 ELF SHA 口径一致）；需要 plan 级绑定需另设
+    plan SHA 白名单（本次未要求）。
+- **测试**（16:30–16:34，host-only，未触设备）：
+  - `tools/test_xmnpu_guard.py` 新增 `TestReduceAnydEnrollment` 6 项（registry+manifest+
+    kernel 映射、recipe 逐字节重放、allow-waiver 正例/no-waiver 负例 8 ELF+8 plan、
+    `--template-policy` 缺口保持 fail-closed、篡改/缺 recipe/未篡改副本、CLI rc）→
+    全套 **163/163 PASS**（failures=0 errors=0 skipped=0）。
+  - `tools/test_xmnpu_preflight.py` 新增 `TestReduceAnydEnrollment` 4 项（8 plan
+    `--allow-waiver` PASS、`--no-waiver`/`--template-policy` FAIL、篡改 ELF 不可豁免、
+    CLI rc）→ **51/51 PASS**。
+  - `tools/test_xmnpu_reduce_anyd.py` **360/360 PASS**；`artifacts/xmnpu/qa/run_local_tests.py`
+    **26/26 PASS（39.9s，FAILS: []）**。
+- **未验证/待办/风险**：device **NOT RUN**（等 lead 放行窗口；不得自行上机）；tail copy2d
+  目标偏移 1952 B（max f32 tail=24）与 208 B（min f16 tail）编译期由 kc-elem `E_ALIGN`
+  保证 16 B 对齐，但设备行为未验证；`--template-policy` 的 reduce 结构覆盖仍缺（§7.1）；
+  d4c/06（结束/回跳语义）与 d60 sync 变体仍为 stock policy findings（waived，未解码）；
+  8 个 ELF 为 `tile_reduce` 生成器的确定性产物，若生成器/公式后续变更必须重新生成并
+  重新入册；本次未改 `notes/xmnpu-reduce-anyd.md` 与 kc-elem 文件，未 git 提交。
+
+### 9.41 task-101：reduce_anyd 行带切分新 ELF 入册 + rb2 大 R 旧产物 fail-closed（2026-12-22 18:35，未触设备）
+
+- **背景**：kc-elem P2 reduce 真机 8 例中 7/8 PASS，`rb2_sum_f32`（R=600,D=512,f32,sum）
+  FAIL；根因：单 `tile_reduce` rows=600 过大。kc-elem 按 lead 12:08 决定保守行带切分
+  （每生成核 rows<=4、dispatch<=7；R<=7 legacy 不变），重生成候选：
+  `artifacts/xmnpu/p2reduce/device_candidates/`（`emit_banded.log`）。
+- **新入册 ELF**：`tile_1179fe1d8031.elf`，4568 B，sha256
+  `63c97285577acb46b827ffc2f7cd66e25f09cf77c083796797497a72467b670f`；2 kernels：
+  `tile_f1f6acc849`（reduce rows=4 f32 sum，文本与已入册 `tile_63ea5a9f2029.elf` 相同）+
+  `tile_b9deadd777`（final pointwise rows=2，文本与旧 rb2 ELF 内文本逐字节相同）；recipe
+  `tile_1179fe1d8031.recipe.json` 经 `T.TileFunc.from_dict`+`T.elf_bytes_for_funcs`
+  重放逐字节一致（sha 一致）。新 banded plan `rb2_sum_f32.xkg` sha256
+  `899e2b8ef783b1c430c3e21927dca60b0632ba8d1a106d8dc22d81cb15a4553b`（169012 B，452
+  节点，298 subbuf，全部 off%16==0；其余 7 个 plan sha 不变）。入册（精确内容 SHA）：
+  `REVIEWED_P1_ELF_SHA256` 新增条目（`BASELINE_ELF_SHA256` 自动 union）；`device NOT RUN`，
+  待 lead 真机窗口。
+- **旧 rb2 冻结**：旧 ELF `tile_69281184bb4f.elf`（4568 B，sha
+  `21a181abb58e30d09e685a3ad150eb3b34af019cf5548932636e596bdbe9fe38`，含 rows=600
+  `tile_d9d265f3b7`）从 `REVIEWED_P1_ELF_SHA256` 移除并加入 `DEVICE_FAILED_ELF_SHA256`；
+  旧 plan `rb2_sum_f32.xkg`（1015 B，sha
+  `d0090cf008dc72d17f64ec071254531e5089493e6acb61e970a5c2a12aebaae4`，3 节点单步
+  n1_tile_reduce dispatch=600）加入 `DEVICE_FAILED_PLAN_SHA256`（新常量
+  `RB2_UNBANDED_PLAN_SHA256`）。两者均报 `ELF_DEVICE_FAIL_RECORDED`（unwaived）与
+  `PLAN_PL1_DEVICE_FAILED`。
+- **新规则**：`TILE_REDUCE_MAX_DISPATCH = 7`；`validate_plan` 对节点 id 为 `tile_reduce`
+  或 `*_tile_reduce` 且 `dispatch[0] > 7` 报 `PLAN_TILE_REDUCE_DISPATCH`（`NONWAIVABLE_CODES`，
+  waiver 不能降级）；仅限 tile_reduce 节点，不影响其它 dispatch>7 的 dense/elem/quant/
+  copy2d 节点（全 artifacts 计划实测无 tile_reduce>7，旧 rb2 为 600）。
+- **验证（host-only）**：
+  - `tools/mlvenv/bin/python tools/test_xmnpu_guard.py` → **166/166 PASS**；
+  - `tools/mlvenv/bin/python tools/test_xmnpu_preflight.py` → **53/53 PASS**；
+  - `preflight artifacts/xmnpu/p2reduce/device_candidates/*.xkg *.elf --allow-waiver
+    --summary` → **PASS**：targets=16（plans=8 elfs=10），unwaived_errors=0，waived=1004；
+    新 banded plan `rb2_sum_f32.xkg` PASS errors=0 waived=60；新 ELF `tile_1179fe…`
+    PASS waived=49；日志 `artifacts/xmnpu/p2reduce/preflight_guard_banded.log`；
+  - `artifacts/xmnpu/qa/run_local_tests.py` → **26/26 PASS**（40.0s，FAILS: []）。
+  - 新测试：`TestReduceAnydBandingAndDeviceFail`（guard）5 项：旧 ELF/plan 在
+    waiver×template_policy 4 组合均 fail-closed 且错误 unwaived、旧 sha 不在此白名单、
+    dispatch=8 突变计划（含名为 `tile_reduce` 的节点）报 `PLAN_TILE_REDUCE_DISPATCH`
+    且无其它 ERROR、dispatch=7 的 `c2_mean_f16.xkg` 仍允许、新 ELF recipe 重放；
+    preflight 新增 2 项（旧 ELF/plan fail-closed、dispatch=8 计划拒绝）。
+- **待验证/风险**：新行带计划 device **NOT RUN**（需 lead 放行窗口，单次最小用例+持锁）；
+  行带切分（每行带 4 行/150 带）及 8 个 reduce ELF 的 `--template-policy` 结构模板仍缺
+  （TEMPLATE_BODY/TEMPLATE_SYNC 既有缺口，未因本任务放宽，见 §9.40）；旧 rb2 真机 FAIL
+  输出/证据保留在 `artifacts/xmnpu/p2reduce/device_run.log` 与 device_results；
+  本次未改 `notes/xmnpu-reduce-anyd.md`、kc-elem 文件，未 git 提交。

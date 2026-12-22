@@ -43,6 +43,7 @@ if HERE not in sys.path:
 import xmnpu_guard as G  # noqa: E402
 import xmnpu_conv_geometry as CG  # noqa: E402
 import xmnpu_conv_ops as CO  # noqa: E402
+import xmnpu_exactconv_ops as EO  # noqa: E402
 import xmnpu_kernels_elem as KE  # noqa: E402
 import xmnpu_tileir as T  # noqa: E402
 import xmnpu_tileir_provenance as TP  # noqa: E402
@@ -2439,6 +2440,524 @@ GOOGLENET_CONFIG_BITS = (
 )
 
 
+class TestTileirV1RowparamPolicy(_TmpMixin, unittest.TestCase):
+    """task-85 follow-up: task-75 row-fallback single-pass ELF review.
+
+    Offline structural review plus the lead-approved single device runs of
+    the probe wrappers (2026-12-22 09:51/09:53 PASS, notes §9.32): the
+    rowparam extension is bound to the exact SHA c25b43fb…; any modified ELF
+    falls back to plain tileir_pointwise_v1 and is rejected for its T=9
+    param loads.
+    """
+
+    ROW_DIR = P("artifacts", "xmnpu", "p2probes")
+    ROW_AFFINE = os.path.join(ROW_DIR, "row_affine_f32_w256.elf")
+    ROW_PARAM = os.path.join(ROW_DIR, "row_param_affine_f32_w256.elf")
+    SCALAR_PLAN = os.path.join(ROW_DIR, "pl1_row_scalar.xkg")
+    PARAM_PLAN = os.path.join(ROW_DIR, "pl1_row_param.xkg")
+    ROW_AFFINE_SHA = (
+        "d356818794d4d176921dab6b953a794fae00ea3f86348543040986c5e927114c")
+    ROW_PARAM_SHA = (
+        "c25b43fba28c74cd3257524aba5a2b985c1caa09b1a4bd54197408245e78cac9")
+    SCALAR_PLAN_SHA = (
+        "7aaf2bc9bf69d70cc9743ac32821b6d56a29e2ed04844cadd36aa856b812379d")
+    PARAM_PLAN_SHA = (
+        "f853111947ca9d935269d43f34661306d947420d4463187e322aa488092c6f95")
+
+    @staticmethod
+    def _kernel_raws(path: str) -> Tuple[str, Dict[str, Any], List[int]]:
+        raws = G._extract_kernel_raws(os.path.abspath(path))
+        name = sorted(raws)[0]
+        text = raws[name]["text"]
+        n = len(text) // 8
+        return name, raws[name], list(struct.unpack("<%dQ" % n, text[:n * 8]))
+
+    def _body_start(self, path: str, kernel: str,
+                    words: List[int]) -> int:
+        rep = G.Report(path, "elf", True)
+        ps, _suf, mode = G._tileir_v1_check_layout(kernel, words, rep)
+        self.assertEqual(mode, "ok", rep.text())
+        return ps + 55
+
+    def _replace_abs(self, src: str, name: str, kernel: str,
+                     abs_idx: int, word: int) -> str:
+        secs = _sections(src)
+        off = _ktext_word_off(secs, kernel, abs_idx)
+        return _copy_patch(src, self.tmpfile(name),
+                           [(off, struct.pack("<Q", word))])
+
+    def _assert_template_words_rejected(self, words: List[int],
+                                        raw: Dict[str, Any], kernel: str,
+                                        label: str, contract: str) -> None:
+        rep = G.validate_template_words(
+            words, contract, name=kernel,
+            abi_raw=raw["abi"], info_raw=raw["info"], arg_raw=raw["arg"])
+        self.assertFalse(rep.ok, "%s: %s unexpectedly passed\n%s"
+                         % (label, contract, rep.text()))
+        self.assertTrue(any(f.code.startswith("TEMPLATE_")
+                            and f.severity == "ERROR" for f in rep.findings),
+                        "%s: missing TEMPLATE_* error: %s"
+                        % (label, rep.text()))
+
+    def test_registry_and_positive_contracts(self) -> None:
+        self.assertEqual(G.TILEIR_V1_ROWPARAM_CONTRACT,
+                         "tileir_pointwise_v1_rowparam")
+        self.assertIn(G.TILEIR_V1_ROWPARAM_CONTRACT, G.TEMPLATE_CONTRACTS)
+        self.assertEqual(G.TEMPLATE_ELF_CONTRACTS[self.ROW_AFFINE_SHA],
+                         "tileir_pointwise_v1")
+        self.assertEqual(G.TEMPLATE_ELF_CONTRACTS[self.ROW_PARAM_SHA],
+                         G.TILEIR_V1_ROWPARAM_CONTRACT)
+        for sha in (self.ROW_AFFINE_SHA, self.ROW_PARAM_SHA):
+            self.assertIn(sha, G.REVIEWED_P1_ELF_SHA256)
+            self.assertNotIn(sha, G.DEVICE_FAILED_ELF_SHA256)
+        for sha in (self.SCALAR_PLAN_SHA, self.PARAM_PLAN_SHA):
+            self.assertNotIn(sha, G.DEVICE_FAILED_PLAN_SHA256)
+        cases = (
+            (self.ROW_AFFINE, "tileir_pointwise_v1", 11),
+            (self.ROW_PARAM, G.TILEIR_V1_ROWPARAM_CONTRACT, 13),
+        )
+        for path, contract, waived in cases:
+            with self.subTest(elf=os.path.basename(path)):
+                # Plain strict/no-waiver still rejects the policy-only
+                # d4c/06 + sync findings, and no TEMPLATE_* is involved.
+                plain = G.validate_elf(path, strict=True, waiver=False)
+                self.assertFalse(plain.ok)
+                self.assertTrue(plain.has_code("ISA_SYNC_UNVERIFIED", "ERROR"))
+                self.assertTrue(plain.has_code("ISA_CTRL_UNVERIFIED", "ERROR"))
+                self.assertFalse([f for f in plain.findings
+                                  if f.code.startswith("TEMPLATE_")])
+                self.assertTrue(G.validate_elf(path, strict=True,
+                                               waiver=True).ok)
+                pol = G.validate_elf(path, strict=True, waiver=False,
+                                     template_policy=True)
+                self.assertTrue(pol.ok, pol.text())
+                self.assertEqual(pol.waived_count, waived)
+                self.assertTrue(pol.has_code("ISA_SYNC_UNVERIFIED", "WARN",
+                                             waived=True))
+                self.assertTrue(pol.has_code("ISA_CTRL_UNVERIFIED", "WARN",
+                                             waived=True))
+                self.assertFalse([f for f in pol.findings
+                                  if f.code.startswith("TEMPLATE_")
+                                  and f.severity == "ERROR"])
+                auto = G.validate_template_elf(path, strict=True,
+                                               waiver=False)
+                self.assertTrue(auto.ok, auto.text())
+                self.assertEqual(auto.kind, "template")
+                tpl = G.validate_template_elf(path, contract=contract,
+                                              strict=True, waiver=False)
+                self.assertTrue(tpl.ok, tpl.text())
+                pe = G.validate_template_policy_elf(
+                    path, strict=True, waiver=False, contract=contract)
+                self.assertTrue(pe.ok, pe.text())
+                self.assertTrue(G.validate_template_policy_elf(
+                    path, strict=True, waiver=False).ok)
+                kernel, raw, words = self._kernel_raws(path)
+                tw = G.validate_template_words(
+                    words, contract, name=kernel,
+                    abi_raw=raw["abi"], info_raw=raw["info"],
+                    arg_raw=raw["arg"])
+                self.assertTrue(tw.ok, tw.text())
+        # Cross-contract: the rowparam ELF is not plain v1, and the scalar
+        # row ELF is not a rowparam kernel.
+        kernel, raw, words = self._kernel_raws(self.ROW_PARAM)
+        self._assert_template_words_rejected(
+            words, raw, kernel, "row_param_as_v1", "tileir_pointwise_v1")
+        kernel, raw, words = self._kernel_raws(self.ROW_AFFINE)
+        self._assert_template_words_rejected(
+            words, raw, kernel, "row_affine_as_rowparam",
+            G.TILEIR_V1_ROWPARAM_CONTRACT)
+
+    def test_plans_positive_and_cli(self) -> None:
+        for plan in (self.SCALAR_PLAN, self.PARAM_PLAN):
+            with self.subTest(plan=os.path.basename(plan)):
+                r = G.validate_plan(plan, strict=True, waiver=False,
+                                    template_policy=True)
+                self.assertTrue(r.ok, r.text())
+                self.assertFalse([f for f in r.findings
+                                  if f.code.startswith("TEMPLATE_")
+                                  and f.severity == "ERROR"])
+                r_base = G.validate_plan(plan, strict=True, waiver=False)
+                self.assertFalse(r_base.ok)
+                self.assertTrue(r_base.has_code("ISA_SYNC_UNVERIFIED",
+                                                "ERROR"))
+                self.assertFalse([f for f in r_base.findings
+                                  if f.code.startswith("TEMPLATE_")
+                                  and f.severity == "ERROR"])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["plan", self.SCALAR_PLAN, "--no-waiver",
+                         "--template-policy", "--summary"])
+        self.assertEqual(rc, 0, buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["plan", self.PARAM_PLAN, "--no-waiver",
+                         "--template-policy", "--summary"])
+        self.assertEqual(rc, 0, buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["plan", self.PARAM_PLAN, "--no-waiver", "--summary"])
+        self.assertEqual(rc, 1, buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["elf", self.ROW_PARAM, "--no-waiver",
+                         "--template-policy", "--summary"])
+        self.assertEqual(rc, 0, buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["template", self.ROW_PARAM, "--contract",
+                         G.TILEIR_V1_ROWPARAM_CONTRACT, "--no-waiver",
+                         "--summary"])
+        self.assertEqual(rc, 0, buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["template", self.ROW_PARAM, "--contract",
+                         "tileir_pointwise_v1", "--no-waiver", "--summary"])
+        self.assertEqual(rc, 1, buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["template", self.ROW_AFFINE, "--contract",
+                         G.TILEIR_V1_ROWPARAM_CONTRACT, "--no-waiver",
+                         "--summary"])
+        self.assertEqual(rc, 1, buf.getvalue())
+
+    def test_explicit_contract_mismatches_and_retired(self) -> None:
+        for path, contract in (
+                (self.ROW_PARAM, "tileir_pointwise_v1"),
+                (self.ROW_AFFINE, G.TILEIR_V1_ROWPARAM_CONTRACT)):
+            with self.subTest(elf=os.path.basename(path), contract=contract):
+                rep = G.validate_template_policy_elf(
+                    path, strict=True, waiver=False, contract=contract)
+                self.assertFalse(rep.ok, rep.text())
+                self.assertTrue(any(f.code.startswith("TEMPLATE_")
+                                    and f.severity == "ERROR"
+                                    for f in rep.findings), rep.text())
+        kernel, raw, words = self._kernel_raws(self.ROW_PARAM)
+        for contract in ("multi_tma_pass_v1", "multi_tma_pass_v2",
+                         "tileir_pointwise_v1_nope"):
+            rep = G.validate_template_policy_elf(
+                self.ROW_PARAM, contract=contract)
+            self.assertTrue(
+                rep.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"), rep.text())
+            repw = G.validate_template_words(words, contract, name=kernel)
+            self.assertTrue(
+                repw.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"),
+                repw.text())
+
+    def test_negative_rowparam_mutations(self) -> None:
+        kernel, raw, words = self._kernel_raws(self.ROW_PARAM)
+        n = len(words)
+        bstart = self._body_start(self.ROW_PARAM, kernel, words)
+        self.assertEqual(bstart, 55)
+        movi9 = next(
+            i for i, w in enumerate(words)
+            if G._decode_word(w)["op"] == 0x702
+            and G._decode_word(w)["b4"] == 0x02
+            and G._decode_word(w)["reg"] == 9
+            and G._decode_word(w)["low"] == 0x2000)
+        self.assertEqual(movi9, bstart + 10)
+        self.assertEqual(G._decode_word(words[movi9 + 1])["op"], 0xA00)
+        self.assertEqual(words[movi9 + 2], G.TILEIR_V1_SYNC4)
+        tensor_load = next(
+            i for i, w in enumerate(words)
+            if G._decode_word(w)["op"] == 0xA00
+            and ((G._decode_word(w)["low"] >> 12) & 0xF) == 8)
+        cases = [
+            ("bad_param_index.elf", movi9,
+             G._tp_word(0x702, 0x02, 0x2008, reg=9, b5l=0xF)),
+            ("bad_param_movi_reg.elf", movi9,
+             G._tp_word(0x702, 0x02, 0x2000, reg=3, b5l=0xF)),
+            ("bad_param_sync.elf", movi9 + 2, G.TILEIR_V1_NOP),
+            ("bad_param_alu_unconsumed.elf", movi9 + 3,
+             G._tp_word(0x602, 0x00, 0x1101, reg=1, b5l=0xF)),
+            ("bad_param_alu_reads_v9.elf", movi9 + 3,
+             G._tp_word(0x602, 0x00, 0x1109, reg=1, b5l=0xF)),
+            ("bad_param_alu_dst_v9.elf", movi9 + 3,
+             G._tp_word(0x602, 0x00, 0x3101, reg=9, b5l=0xF)),
+            ("bad_param_alu_int_b4.elf", movi9 + 3,
+             G._tp_word(0x602, 0x14, 0x3101, reg=1, b5l=0xF)),
+            ("bad_param_load_dst_v9.elf", movi9 + 1,
+             G._tp_word(0xA00, 0x00, 0x04109000, reg=9, b5l=0)),
+            ("bad_param_load_T8.elf", movi9 + 1,
+             G._tp_word(0xA00, 0x00, 0x04108000, reg=3, b5l=0)),
+            ("tensor_load_as_T9.elf", tensor_load,
+             G._tp_word(0xA00, 0x00, 0x04109000, reg=1, b5l=0)),
+            ("param_groups_removed.elf", movi9 + 1, G.TILEIR_V1_NOP),
+        ]
+        for name, abs_idx, word in cases:
+            with self.subTest(case=name):
+                words2 = list(words)
+                words2[abs_idx] = word
+                self._assert_template_words_rejected(
+                    words2, raw, kernel, name,
+                    G.TILEIR_V1_ROWPARAM_CONTRACT)
+                p = self._replace_abs(self.ROW_PARAM, name, kernel,
+                                      abs_idx, word)
+                self.assertNotEqual(G._sha256_file(p), self.ROW_PARAM_SHA)
+                rep = G.validate_elf(p, strict=True, waiver=False,
+                                     template_policy=True)
+                self.assertFalse(rep.ok, "%s: policy unexpectedly passed\n%s"
+                                 % (name, rep.text()))
+                self.assertTrue(any(f.code.startswith("TEMPLATE_")
+                                    and f.severity == "ERROR"
+                                    for f in rep.findings),
+                                "%s: missing TEMPLATE_* error: %s"
+                                % (name, rep.text()))
+                rep2 = G.validate_template_elf(
+                    p, contract=G.TILEIR_V1_ROWPARAM_CONTRACT,
+                    strict=True, waiver=False)
+                self.assertFalse(rep2.ok, "%s: explicit rowparam passed"
+                                 % name)
+                self.assertTrue(any(f.code.startswith("TEMPLATE_")
+                                    and f.severity == "ERROR"
+                                    for f in rep2.findings), rep2.text())
+                rep3 = G.validate_template_elf(p, strict=True, waiver=False)
+                self.assertFalse(rep3.ok, "%s: auto contract passed" % name)
+        # A modified row_affine ELF loses the registered SHA and is checked as
+        # plain v1; the rowparam contract must reject it too.
+        akernel, araw, awords = self._kernel_raws(self.ROW_AFFINE)
+        astart = self._body_start(self.ROW_AFFINE, akernel, awords)
+        p = self._replace_abs(self.ROW_AFFINE, "bad_row_affine.elf",
+                              akernel, astart, G.TILEIR_V1_NOP)
+        rep = G.validate_elf(p, strict=True, waiver=False,
+                             template_policy=True)
+        self.assertFalse(rep.ok)
+        self.assertTrue(any(f.code.startswith("TEMPLATE_")
+                            for f in rep.findings
+                            if f.severity == "ERROR"), rep.text())
+        rep2 = G.validate_template_elf(
+            p, contract=G.TILEIR_V1_ROWPARAM_CONTRACT, strict=True,
+            waiver=False)
+        self.assertFalse(rep2.ok)
+        self.assertTrue(any(f.code.startswith("TEMPLATE_")
+                            for f in rep2.findings
+                            if f.severity == "ERROR"), rep2.text())
+
+
+class TestRowFallbackGcWrappers(_TmpMixin, unittest.TestCase):
+    """task-85 follow-up: GC row_fallback wrapper review (notes §9.33).
+
+    GC emits the same row-view TileIR kernels as the device-PASSed probe
+    wrappers, but with module name ``tileir.mida`` (vs ``row_fallback_p2.mida``),
+    which makes the ELF 8 B smaller.  Guard enrolls these exact SHAs:
+      * scalar + rowparam -> REVIEWED_P1_ELF_SHA256 + TEMPLATE_ELF_CONTRACTS
+        (kernel bytes equal the device-PASS probes; evidence mapping only --
+        the GC wrapper itself was not separately run);
+      * f16->u8 rowparam -> REVIEWED_P1_ELF_SHA256 only (device NOT RUN;
+        TEMPLATE_* boundary identical to c31 wide, no template contract).
+    """
+
+    SCALAR_SHA = (
+        "9028b0fa9509f2a37da2389824df9b2e499f8407c3bf16ba9fca87ac198583e7")
+    PARAM_SHA = (
+        "c87ec5695e57978c930896f5e5c222276d983aad0ccb76e31184badef60051e9")
+    F16U8_SHA = (
+        "170d58efa0102dded1311b322d3cd123ae572ca0f683ea38be0234debe3a11b8")
+    PROBE_SCALAR_SHA = (
+        "d356818794d4d176921dab6b953a794fae00ea3f86348543040986c5e927114c")
+    PROBE_PARAM_SHA = (
+        "c25b43fba28c74cd3257524aba5a2b985c1caa09b1a4bd54197408245e78cac9")
+    C31_WIDE_SHA = (
+        "4d0c1f0029ee6a1e8780ac2467fee0287b032d4ff8b8b5f36fce00e0ddfe6969")
+    PROBE_DIR = P("artifacts", "xmnpu", "p2probes")
+    C31_WIDE = P("artifacts", "xmnpu", "tileir", "wide",
+                 "tile_755d2fda1724.elf")
+
+    def _build(self, case: str) -> Tuple[str, str, str, bytes]:
+        import xmnpu_graph_compiler as GC
+        import test_xmnpu_tileir_rowfallback as RF
+        if case == "scalar":
+            ir = RF.make_scalar_ir(rows=4, width=256, row_fallback=True)[0]
+        elif case == "rowparam":
+            ir = RF.make_rowparam_ir(rows=4, width=256, kw=2,
+                                     row_fallback=True)[0]
+        elif case == "f16u8":
+            ir = RF.make_f16u8_ir(rows=3, width=128, row_fallback=True)[0]
+        else:
+            raise AssertionError(case)
+        comp = GC.compile_graph(ir)
+        data = T.elf_bytes_for_funcs(list(comp["tile_funcs"].values()))
+        d = os.path.join(self.tmp, case)
+        os.makedirs(d, exist_ok=True)
+        elf = os.path.join(d, comp["tile_elf"])
+        with open(elf, "wb") as fh:
+            fh.write(data)
+        TP.write_tile_recipe_for_compiled(comp, d, data)
+        plan = os.path.join(d, "plan.xkg")
+        with open(plan, "w") as fh:
+            fh.write(comp["plan"])
+        return d, elf, plan, data
+
+    @staticmethod
+    def _kernel_raw(path: str) -> Tuple[str, Dict[str, Any]]:
+        raws = G._extract_kernel_raws(os.path.abspath(path))
+        name = sorted(raws)[0]
+        return name, raws[name]
+
+    @staticmethod
+    def _strtab(path: str) -> bytes:
+        with open(path, "rb") as fh:
+            raw = G._parse_elf_raw(fh.read(), path)
+        for sec in raw.sections:
+            if sec.name == ".strtab":
+                return sec.data or b""
+        raise AssertionError("no .strtab in " + path)
+
+    def test_registry_and_kernel_byte_mapping(self) -> None:
+        expected = (
+            ("scalar", self.SCALAR_SHA, "tileir_pointwise_v1", 11,
+             self.PROBE_SCALAR_SHA, 2472),
+            ("rowparam", self.PARAM_SHA, G.TILEIR_V1_ROWPARAM_CONTRACT, 13,
+             self.PROBE_PARAM_SHA, 2344),
+        )
+        for case, sha, contract, waived, probe_sha, size in expected:
+            with self.subTest(case=case):
+                self.assertEqual(G.TEMPLATE_ELF_CONTRACTS.get(sha), contract)
+                self.assertIn(sha, G.REVIEWED_P1_ELF_SHA256)
+                self.assertIn(probe_sha, G.REVIEWED_P1_ELF_SHA256)
+                self.assertNotIn(sha, G.DEVICE_FAILED_ELF_SHA256)
+                desc = G.REVIEWED_P1_ELF_SHA256[sha]
+                self.assertIn("device-PASS probe", desc)
+                self.assertIn("GC wrapper NOT RUN", desc)
+                _d, elf, _p, data = self._build(case)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), sha)
+                self.assertEqual(os.path.getsize(elf), size)
+                gk, graw = self._kernel_raw(elf)
+                pk, praw = self._kernel_raw(
+                    os.path.join(self.PROBE_DIR,
+                                 "row_affine_f32_w256.elf" if case == "scalar"
+                                 else "row_param_affine_f32_w256.elf"))
+                self.assertEqual((gk, graw["text"], graw["abi"],
+                                  graw["info"], graw["arg"]),
+                                 (pk, praw["text"], praw["abi"],
+                                  praw["info"], praw["arg"]))
+                self.assertEqual(praw["text"], graw["text"])
+                self.assertIn(b"tileir.mida\x00", self._strtab(elf))
+                self.assertIn(b"row_fallback_p2.mida\x00",
+                              self._strtab(os.path.join(
+                                  self.PROBE_DIR,
+                                  "row_affine_f32_w256.elf"
+                                  if case == "scalar"
+                                  else "row_param_affine_f32_w256.elf")))
+        # f16->u8: exact SHA enrolled like c31 wide, kernel text equal to c31,
+        # but deliberately outside the template contract mapping.
+        self.assertIn(self.F16U8_SHA, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn(self.F16U8_SHA, G.TEMPLATE_ELF_CONTRACTS)
+        self.assertIn(self.C31_WIDE_SHA, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn(self.C31_WIDE_SHA, G.TEMPLATE_ELF_CONTRACTS)
+        self.assertIn("device NOT RUN", G.REVIEWED_P1_ELF_SHA256[self.F16U8_SHA])
+        _d, elf, _p, data = self._build("f16u8")
+        self.assertEqual(hashlib.sha256(data).hexdigest(), self.F16U8_SHA)
+        gk, graw = self._kernel_raw(elf)
+        ck, craw = self._kernel_raw(self.C31_WIDE)
+        self.assertEqual(gk, "tile_fc6903def6")
+        self.assertEqual(ck, "tile_755d2fda17")
+        self.assertEqual(graw["text"], craw["text"])
+        self.assertEqual((graw["abi"], graw["info"], graw["arg"]),
+                         (craw["abi"], craw["info"], craw["arg"]))
+
+    def test_gc_wrappers_validate_with_same_boundary(self) -> None:
+        for case, contract, waived in (
+                ("scalar", "tileir_pointwise_v1", 11),
+                ("rowparam", G.TILEIR_V1_ROWPARAM_CONTRACT, 13)):
+            with self.subTest(case=case):
+                d, elf, plan, _data = self._build(case)
+                plain = G.validate_elf(elf, strict=True, waiver=False)
+                self.assertFalse(plain.ok)
+                self.assertTrue(plain.has_code("ISA_SYNC_UNVERIFIED", "ERROR"))
+                self.assertTrue(plain.has_code("ISA_CTRL_UNVERIFIED", "ERROR"))
+                self.assertFalse([f for f in plain.findings
+                                  if f.code.startswith("TEMPLATE_")])
+                pol = G.validate_elf(elf, strict=True, waiver=False,
+                                     template_policy=True)
+                self.assertTrue(pol.ok, pol.text())
+                self.assertEqual(pol.waived_count, waived)
+                auto = G.validate_template_elf(elf, strict=True,
+                                               waiver=False)
+                self.assertTrue(auto.ok, auto.text())
+                self.assertFalse([f for f in pol.findings
+                                  if f.code.startswith("TEMPLATE_")
+                                  and f.severity == "ERROR"])
+                r = G.validate_plan(plan, strict=True, waiver=False,
+                                    template_policy=True, elf_root=d)
+                self.assertTrue(r.ok, r.text())
+                self.assertEqual(r.waived_count, waived)
+                rb = G.validate_plan(plan, strict=True, waiver=False,
+                                     elf_root=d)
+                self.assertFalse(rb.ok)
+                self.assertTrue(rb.has_code("ISA_SYNC_UNVERIFIED", "ERROR"))
+                self.assertFalse([f for f in rb.findings
+                                  if f.code.startswith("TEMPLATE_")
+                                  and f.severity == "ERROR"])
+                for rep in (plain, rb):
+                    self.assertFalse(rep.has_code("ELF_DEVICE_FAIL_RECORDED"))
+                    self.assertFalse(rep.has_code("PLAN_PL1_DEVICE_FAILED"))
+        # f16->u8: policy-only waiver passes, template policy still rejects.
+        d, elf, plan, _data = self._build("f16u8")
+        ok = G.validate_elf(elf, strict=True, waiver=True,
+                            template_policy=False)
+        self.assertTrue(ok.ok, ok.text())
+        self.assertEqual(ok.waived_count, 13)
+        self.assertFalse(G.validate_elf(elf, strict=True, waiver=False,
+                                        template_policy=True).ok)
+        tpl = G.validate_elf(elf, strict=True, waiver=True,
+                             template_policy=True)
+        self.assertFalse(tpl.ok, tpl.text())
+        self.assertTrue([f for f in tpl.findings
+                         if f.code.startswith("TEMPLATE_")
+                         and f.severity == "ERROR"], tpl.text())
+        auto = G.validate_template_elf(elf, strict=True, waiver=False)
+        self.assertFalse(auto.ok)
+        self.assertTrue([f for f in auto.findings
+                         if f.code.startswith("TEMPLATE_")
+                         and f.severity == "ERROR"], auto.text())
+        rp = G.validate_plan(plan, strict=True, waiver=True,
+                             template_policy=False, elf_root=d)
+        self.assertTrue(rp.ok, rp.text())
+        self.assertEqual(rp.waived_count, 13)
+        rt = G.validate_plan(plan, strict=True, waiver=True,
+                             template_policy=True, elf_root=d)
+        self.assertFalse(rt.ok, rt.text())
+        self.assertTrue([f for f in rt.findings
+                         if f.code.startswith("TEMPLATE_")
+                         and f.severity == "ERROR"], rt.text())
+        for rep in (ok, rp):
+            self.assertFalse(rep.has_code("ELF_DEVICE_FAIL_RECORDED"))
+            self.assertFalse(rep.has_code("PLAN_PL1_DEVICE_FAILED"))
+
+    def test_tampered_gc_wrapper_loses_sha_and_provenance(self) -> None:
+        _d, elf, _plan, _data = self._build("scalar")
+        kernel, _raw = self._kernel_raw(elf)
+        os.makedirs(os.path.join(self.tmp, "tamper"), exist_ok=True)
+        p = _copy_patch(elf, os.path.join(self.tmp, "tamper",
+                                          os.path.basename(elf)),
+                        [(_ktext_word_off(_sections(elf), kernel,
+                                          self._body_start(elf, kernel)),
+                          struct.pack("<Q", G.TILEIR_V1_NOP))])
+        self.assertNotEqual(G._sha256_file(p), self.SCALAR_SHA)
+        rep = G.validate_elf(p, strict=True, waiver=True,
+                             template_policy=False)
+        self.assertFalse(rep.ok, rep.text())
+        self.assertTrue(rep.has_code("ELF_TILEIR_PROVENANCE_MISMATCH",
+                                     "ERROR"), rep.text())
+        pol = G.validate_elf(p, strict=True, waiver=True,
+                             template_policy=True)
+        self.assertFalse(pol.ok, pol.text())
+        self.assertTrue(pol.has_code("ELF_TILEIR_PROVENANCE_MISMATCH",
+                                     "ERROR"), pol.text())
+
+    @staticmethod
+    def _body_start(elf: str, kernel: str) -> int:
+        raws = G._extract_kernel_raws(os.path.abspath(elf))
+        text = raws[kernel]["text"]
+        n = len(text) // 8
+        words = list(struct.unpack("<%dQ" % n, text[:n * 8]))
+        rep = G.Report(elf, "elf", True)
+        ps, _suf, mode = G._tileir_v1_check_layout(kernel, words, rep)
+        if mode != "ok":
+            raise AssertionError(rep.text())
+        return ps + 55
+
+
 class TestElemProvenance(_TmpMixin, unittest.TestCase):
     """task-72: dynamic elem_*.elf builder provenance (fail-closed)."""
 
@@ -2824,6 +3343,227 @@ class TestVecpointPlanContract(_TmpMixin, unittest.TestCase):
                                 r.text())
 
 
+class TestExactConvInt8Provenance(_TmpMixin, unittest.TestCase):
+    """task-95: Exact-First int8 union ELF (exactconv_int8.elf) provenance."""
+
+    SPEC_REP = EO.ExactConvSpec(
+        in_kind="u8", w_kind="s8", out_kind="f32", C=32, OC=16,
+        phases=1, phase_base=0, bias=False, post_scale=None,
+        w_scale=1.0, weight_mode="replicated")
+    SPEC_BC = EO.ExactConvSpec(
+        in_kind="u8", w_kind="s8", out_kind="f32", C=16, OC=8,
+        phases=1, phase_base=0, bias=False, post_scale=None,
+        w_scale=1.0, weight_mode="broadcast")
+    MODULE = "exactconv_int8_kernel.mida"
+
+    def _build(self, specs, module_name=None,
+               name="exactconv_int8.elf"):
+        data = EO.build_elf_bytes(
+            list(specs), module_name=module_name or self.MODULE)
+        return self.tmpfile(name, data), data
+
+    def _assert_hard_mismatch(self, path, label,
+                              reason_part=None):
+        prov = G.exactconv_int8_builder_provenance(path)
+        self.assertFalse(prov["ok"], "%s: provenance ok: %r" % (label, prov))
+        if reason_part is not None:
+            self.assertIn(reason_part, prov["reason"], prov)
+        for kw in (dict(strict=True, waiver=True),
+                   dict(strict=True, waiver=True, template_policy=True),
+                   dict(strict=False, waiver=True)):
+            rep = G.validate_elf(path, **kw)
+            self.assertFalse(rep.ok, "%s: passed %r\n%s"
+                             % (label, kw, rep.text()))
+            self.assertTrue(
+                rep.has_code("ELF_EXACTCONV_PROVENANCE_MISMATCH", "ERROR"),
+                "%s: missing hard provenance error %r\n%s"
+                % (label, kw, rep.text()))
+            self.assertEqual(rep.waived_count, 0, label)
+        self.assertIn("ELF_EXACTCONV_PROVENANCE_MISMATCH",
+                      G.NONWAIVABLE_CODES)
+
+    def test_positive_sorted_union_passes_and_waives_policy(self):
+        self.assertEqual(G.EXACTCONV_INT8_PROV_FILENAME,
+                         "exactconv_int8.elf")
+        self.assertEqual(G.EXACTCONV_INT8_PROV_MODULE_NAME,
+                         "exactconv_int8_kernel.mida")
+        specs = [self.SPEC_BC, self.SPEC_REP]
+        names = [EO.kernel_name(s) for s in specs]
+        self.assertEqual(names, sorted(names))
+        p, data = self._build(specs)
+        self.assertEqual(len(data), 8264)
+        self.assertEqual(
+            hashlib.sha256(data).hexdigest(),
+            "b24331c7511e0f4af90f40d91a6a773329c01afa5a8803121a00d2ff6273b5ee")
+        prov = G.exactconv_int8_builder_provenance(p)
+        self.assertTrue(prov["ok"], prov)
+        self.assertEqual(prov["kind"], "exactconv_int8")
+        self.assertEqual(prov["kernels"], 2)
+        self.assertEqual(prov["kernel_names"], names)
+        self.assertEqual(prov["module_name"], self.MODULE)
+        self.assertEqual(prov["sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(
+            [(m["C"], m["OC"], m["weight_mode"])
+             for m in prov["kernel_meta"]],
+            [(16, 8, "broadcast"), (32, 16, "replicated")])
+        self.assertIn("byte-exact EO.build_elf_bytes replay", prov["reason"])
+
+        rep = G.validate_elf(p, strict=True, waiver=True)
+        self.assertTrue(rep.ok, rep.text())
+        self.assertEqual(rep.codes("ERROR"), {})
+        self.assertEqual(set(rep.codes("WARN")),
+                         {"ISA_SYNC_UNVERIFIED", "ISA_CTRL_UNVERIFIED"})
+        self.assertGreater(rep.waived_count, 0)
+        self.assertTrue((rep.waiver_reason or "").startswith(
+            "exactconv_int8 builder provenance:"), rep.waiver_reason)
+        self.assertTrue(any("exactconv_int8 builder provenance" in n
+                            for n in rep.notes), rep.notes)
+        self.assertFalse(rep.has_code("ELF_EXACTCONV_PROVENANCE_MISMATCH"))
+
+        # --template-policy must not misclassify exactconv kernels as TileIR.
+        rept = G.validate_elf(p, strict=True, waiver=True,
+                              template_policy=True)
+        self.assertTrue(rept.ok, rept.text())
+        self.assertFalse([f for f in rept.findings
+                          if f.code.startswith("TEMPLATE_")])
+
+        # No waiver: stock policy findings stay ERROR, provenance is not the
+        # reason, and hard findings are not relaxed.
+        rep0 = G.validate_elf(p, strict=True, waiver=False)
+        self.assertFalse(rep0.ok)
+        self.assertEqual(rep0.waived_count, 0)
+        self.assertEqual(set(rep0.codes("ERROR")),
+                         {"ISA_SYNC_UNVERIFIED", "ISA_CTRL_UNVERIFIED"})
+        self.assertFalse(rep0.has_code("ELF_EXACTCONV_PROVENANCE_MISMATCH",
+                                       "ERROR"))
+        rep0t = G.validate_elf(p, strict=True, waiver=False,
+                               template_policy=True)
+        self.assertFalse(rep0t.ok)
+        self.assertEqual(set(rep0t.codes("ERROR")),
+                         {"ISA_SYNC_UNVERIFIED", "ISA_CTRL_UNVERIFIED"})
+        replax = G.validate_elf(p, strict=False, waiver=False)
+        self.assertTrue(replax.ok, replax.text())
+        self.assertEqual(replax.codes("ERROR"), {})
+
+    def test_any_nonempty_sorted_spec_set_passes(self):
+        p, data = self._build([self.SPEC_REP])
+        self.assertEqual(len(data), 5288)
+        self.assertEqual(
+            hashlib.sha256(data).hexdigest(),
+            "c5b974ef139c7aefc97668a0ef5dff0461c420dc601639947cb2bed8eaece58d")
+        self.assertTrue(G.exactconv_int8_builder_provenance(p)["ok"])
+        rep = G.validate_elf(p, strict=True, waiver=True)
+        self.assertTrue(rep.ok, rep.text())
+        self.assertEqual(rep.codes("ERROR"), {})
+
+    def test_filename_is_bound(self):
+        p, data = self._build([self.SPEC_REP],
+                              name="exactconv_int8_v2.elf")
+        prov = G.exactconv_int8_builder_provenance(p)
+        self.assertFalse(prov["ok"])
+        self.assertIn("not an exactconv int8 ELF name", prov["reason"])
+        # Not the fixed name: base policy has no provenance waiver, so
+        # strict+waiver still fails closed on the stock policy findings.
+        rep = G.validate_elf(p, strict=True, waiver=True)
+        self.assertFalse(rep.ok)
+        self.assertFalse(rep.has_code("ELF_EXACTCONV_PROVENANCE_MISMATCH",
+                                      "ERROR"))
+        self.assertEqual(rep.waived_count, 0)
+
+    def test_tampered_kernel_text_is_hard_even_with_waiver(self):
+        p, _data = self._build([self.SPEC_BC])
+        secs = _sections(p)
+        nm = EO.kernel_name(self.SPEC_BC)
+        off = _ktext_word_off(secs, nm, 10)
+        p2 = _copy_patch(p, self.tmpfile("exactconv_int8.elf"),
+                         [(off, b"\xff")])
+        self._assert_hard_mismatch(p2, "kernel-text-bitflip",
+                                   "kernel text")
+
+    def test_wrong_module_name_is_hard(self):
+        p, data = self._build([self.SPEC_REP],
+                              module_name="exactconv_int8.mida")
+        self.assertEqual(len(data), 5280)
+        self._assert_hard_mismatch(p, "wrong-module-name",
+                                   "module_name=exactconv_int8_kernel.mida")
+
+    def test_unsorted_kernel_sections_are_hard(self):
+        p, _data = self._build([self.SPEC_REP, self.SPEC_BC])
+        self._assert_hard_mismatch(p, "unsorted-kernels",
+                                   "not in ascending EO.kernel_name order")
+
+    def test_duplicate_kernel_section_is_hard(self):
+        p, _data = self._build([self.SPEC_BC, self.SPEC_BC])
+        self._assert_hard_mismatch(p, "duplicate-kernel",
+                                   "duplicate kernel section")
+
+    def test_disallowed_kernel_forms_are_hard(self):
+        cases = {
+            "p2": EO.ExactConvSpec(
+                in_kind="u8", w_kind="s8", out_kind="f32", C=32, OC=16,
+                phases=2, phase_base=0, bias=False, post_scale=None,
+                w_scale=1.0, weight_mode="replicated"),
+            "p4-bias-scale": EO.ExactConvSpec(
+                in_kind="u8", w_kind="s8", out_kind="f32", C=32, OC=16,
+                phases=4, phase_base=0, bias=True, post_scale=0.5,
+                w_scale=1.0, weight_mode="replicated"),
+            "f16-input": EO.ExactConvSpec(
+                in_kind="f16", w_kind="f16", out_kind="f32", C=32, OC=16,
+                phases=1, phase_base=0, bias=False, post_scale=None,
+                w_scale=None, weight_mode="replicated"),
+        }
+        for label, spec in cases.items():
+            with self.subTest(label=label):
+                p, _data = self._build([spec],
+                                       name="bad_%s.elf" % label)
+                # rebuild under the fixed name
+                data = EO.build_elf_bytes([spec], module_name=self.MODULE)
+                p = self.tmpfile("exactconv_int8.elf", data)
+                self._assert_hard_mismatch(
+                    p, label,
+                    "kernel name is not an allowed "
+                    "ExactConv_u8_ws8_p1_c<C>_o<OC>_f32[_bc]Kernel")
+
+    def test_valid_shaped_name_tamper_fails_text_replay(self):
+        p, data = self._build([self.SPEC_BC])
+        secs = _sections(p)
+        sh = secs[".shstrtab"]
+        blob = sh["data"]
+        old = b"c16_o8_f32_bcKernel"
+        idx = blob.find(old)
+        self.assertGreaterEqual(idx, 0, blob)
+        new = b"c64_o8_f32_bcKernel"
+        self.assertEqual(len(old), len(new))
+        p2 = _copy_patch(p, self.tmpfile("exactconv_int8.elf"),
+                         [(sh["offset"] + idx, new)])
+        self._assert_hard_mismatch(p2, "renamed-c16-to-c64",
+                                   "kernel text is not a byte-exact")
+
+    def test_cli_and_preflight_outcomes(self):
+        p, data = self._build([self.SPEC_BC, self.SPEC_REP])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["elf", p, "--summary"])
+        self.assertEqual(rc, 0, buf.getvalue())
+        self.assertIn("PASS", buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["elf", p, "--no-waiver", "--summary"])
+        self.assertEqual(rc, 1, buf.getvalue())
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["elf", p, "--template-policy", "--summary"])
+        self.assertEqual(rc, 0, buf.getvalue())
+
+        bad = bytearray(data)
+        bad[len(bad) // 2] ^= 1
+        pb = self.tmpfile("exactconv_int8.elf", bytes(bad))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = G.main(["elf", pb, "--template-policy", "--summary"])
+        self.assertEqual(rc, 1, buf.getvalue())
+
+
 class TestTileirProvenance(_TmpMixin, unittest.TestCase):
     """task-77: dynamic TileIR ELF builder-provenance contract."""
 
@@ -3008,6 +3748,1735 @@ class TestTileirProvenance(_TmpMixin, unittest.TestCase):
         self.assertFalse(
             r3.has_code("ELF_TILEIR_PROVENANCE_MISMATCH", "ERROR"),
             r3.text())
+
+
+# ---------------------------------------------------------------------------
+# P-L1 multi_tma_pass_v1 (retired, device FAIL 2026-12-22 07:05) and
+# multi_tma_pass_v2 (retired, device FAIL 2026-12-22 08:32) fail-closed
+# rejection (notes §9.30/§9.31).  Both structural checkers are kept only as
+# forensic references and must never be accepted by template policy/preflight.
+# ---------------------------------------------------------------------------
+
+class _MultiTmaPassBase(_TmpMixin):
+    ELF = ""
+    PLAN = ""
+    KERNEL = ""
+    V1_ELF = os.path.join(TILEIR_DIR, "v1", "tile_14688a7f55ad.elf")
+    P1_TMA = "512,2,1:512,2,1,1:512,1,1,1"
+
+    def _raw_words(self) -> Tuple[Dict[str, Any], List[int]]:
+        raws = G._extract_kernel_raws(os.path.abspath(self.ELF))
+        raw = raws[self.KERNEL]
+        text = raw["text"]
+        n = len(text) // 8
+        return raw, list(struct.unpack("<%dQ" % n, text[:n * 8]))
+
+    def _replace_word(self, name: str, idx: int, word: int) -> str:
+        secs = _sections(self.ELF)
+        off = _ktext_word_off(secs, self.KERNEL, idx)
+        return _copy_patch(self.ELF, self.tmpfile(name),
+                           [(off, struct.pack("<Q", word))])
+
+    def _reject_words(self, label: str, words: List[int],
+                      raw: Optional[Dict[str, Any]] = None) -> None:
+        if raw is None:
+            raw, _ = self._raw_words()
+        # The retired contract is not dispatchable any more; exercise the
+        # forensic v2 structural checker directly.
+        rep = G.Report(self.KERNEL, "template", True)
+        G._multi_tma_pass_v2_check_kernel(
+            self.KERNEL, words, raw, rep, require_meta=True)
+        self.assertFalse(rep.ok, "%s unexpectedly passed\n%s"
+                         % (label, rep.text()))
+        errs = [f.code for f in rep.findings if f.severity == "ERROR"]
+        self.assertTrue(any(c.startswith("TEMPLATE_") for c in errs),
+                        "%s missing TEMPLATE_* error: %s" % (label, errs))
+
+    def _plan(self, *, bufs: Optional[List[Tuple[str, int, str]]] = None,
+              args: Optional[List[str]] = None,
+              extra: str = "block=512 dispatch=2 traversal=0 shared=0x20000"
+              ) -> str:
+        if bufs is None:
+            bufs = [("t", 4096, "zero")]
+        if args is None:
+            args = [
+                "arg=tma:t:3:0:%s" % self.P1_TMA,
+                "arg=tma:t:3:1:%s" % self.P1_TMA,
+                "arg=tma:t:3:2:%s" % self.P1_TMA,
+                "arg=u32:1069547520", "arg=u32:3196059648", "arg=u32:0",
+            ]
+        lines = ["buf %s %d %s" % b for b in bufs]
+        lines.append("node n0 %s %s %s %s"
+                     % (os.path.basename(self.ELF), self.KERNEL,
+                        " ".join(args), extra))
+        return self.tmpfile("pl1.plan",
+                            ("\n".join(lines) + "\n").encode())
+
+
+class TestMultiTmaPassV1(_MultiTmaPassBase, unittest.TestCase):
+    """v1 (f339c713...) device-FAILED: rejected fail-closed everywhere."""
+
+    ELF = P("artifacts", "xmnpu", "p2probes",
+            "probe_ProbePackRowF32_f339c7137e.elf")
+    PLAN = P("artifacts", "xmnpu", "p2probes", "pl1_desc_pack.xkg")
+    KERNEL = "ProbePackRowF32"
+
+    def _assert_device_failed(self, rep: Any, label: str) -> None:
+        self.assertFalse(rep.ok, "%s unexpectedly passed\n%s"
+                         % (label, rep.text()))
+        self.assertTrue(rep.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                     waived=False),
+                        "%s missing unwaived ELF_DEVICE_FAIL_RECORDED\n%s"
+                        % (label, rep.text()))
+
+    def test_v1_is_retired_and_fail_closed(self) -> None:
+        raw, words = self._raw_words()
+        sha = G._sha256_file(self.ELF)
+        self.assertEqual(
+            sha,
+            "f339c7137e58a00b0b27004245f0a764f33bb5a5dbc9571fab15bd4acb5a3481")
+        self.assertIn(sha, G.DEVICE_FAILED_ELF_SHA256)
+        self.assertNotIn(sha, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn(sha, G.TEMPLATE_ELF_CONTRACTS)
+        self.assertNotIn(G.MULTI_TMA_PASS_V1_CONTRACT, G.TEMPLATE_CONTRACTS)
+        self.assertNotIn(G.MULTI_TMA_PASS_CONTRACT, G.TEMPLATE_CONTRACTS)
+        self.assertNotIn(G.MULTI_TMA_PASS_CONTRACT,
+                         G.TEMPLATE_ELF_CONTRACTS.values())
+
+        for kw in (dict(waiver=False), dict(waiver=True),
+                   dict(waiver=False, template_policy=True),
+                   dict(waiver=True, template_policy=True)):
+            rep = G.validate_elf(self.ELF, strict=True, **kw)
+            self._assert_device_failed(rep, "validate_elf(%r)" % (kw,))
+
+        for contract in (None, "tileir_pointwise_v1"):
+            for waiver in (False, True):
+                r = G.validate_template_policy_elf(
+                    self.ELF, strict=True, waiver=waiver, contract=contract)
+                self._assert_device_failed(
+                    r, "policy contract=%r waiver=%r" % (contract, waiver))
+        for contract in (G.MULTI_TMA_PASS_CONTRACT,
+                         G.MULTI_TMA_PASS_V1_CONTRACT):
+            r = G.validate_template_policy_elf(
+                self.ELF, strict=True, waiver=False, contract=contract)
+            self.assertFalse(r.ok, r.text())
+            self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"),
+                            r.text())
+        r = G.validate_template_policy_elf(
+            self.ELF, strict=True, waiver=False,
+            contract=G.MULTI_TMA_PASS_V1_CONTRACT)
+        self.assertFalse(r.ok)
+        self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"),
+                        r.text())
+
+        for contract in (None, G.MULTI_TMA_PASS_CONTRACT):
+            for waiver in (False, True):
+                r = G.validate_template_elf(
+                    self.ELF, contract=contract, strict=True, waiver=waiver)
+                self._assert_device_failed(
+                    r, "template contract=%r waiver=%r" % (contract, waiver))
+        r = G.validate_template_elf(
+            self.ELF, contract=G.MULTI_TMA_PASS_V1_CONTRACT,
+            strict=True, waiver=False)
+        self.assertFalse(r.ok)
+        self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"),
+                        r.text())
+
+        rw = G.validate_template_words(
+            words, G.MULTI_TMA_PASS_CONTRACT, name=self.KERNEL,
+            abi_raw=raw.get("abi"), info_raw=raw.get("info"),
+            arg_raw=raw.get("arg"))
+        self.assertFalse(rw.ok, rw.text())
+        self.assertTrue(any(f.code.startswith("TEMPLATE_")
+                            for f in rw.findings if f.severity == "ERROR"),
+                        rw.text())
+        rw1 = G.validate_template_words(
+            words, G.MULTI_TMA_PASS_V1_CONTRACT, name=self.KERNEL,
+            abi_raw=raw.get("abi"), info_raw=raw.get("info"),
+            arg_raw=raw.get("arg"))
+        self.assertFalse(rw1.ok, rw1.text())
+        self.assertTrue(rw1.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"),
+                        rw1.text())
+
+    def test_v1_plan_and_cli_rejected(self) -> None:
+        for kw in (dict(waiver=True), dict(waiver=False),
+                   dict(waiver=True, template_policy=True),
+                   dict(waiver=False, template_policy=True)):
+            r = G.validate_plan(self.PLAN, strict=True, **kw)
+            self.assertFalse(r.ok, "pl1 v1 plan accepted with %r\n%s"
+                             % (kw, r.text()))
+            self.assertTrue(r.has_code("PLAN_PL1_DEVICE_FAILED", "ERROR"),
+                            "%r missing PLAN_PL1_DEVICE_FAILED\n%s"
+                            % (kw, r.text()))
+            self.assertTrue(r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR"),
+                            r.text())
+
+        for argv in (
+                ["plan", self.PLAN, "--template-policy", "--summary"],
+                ["plan", self.PLAN, "--template-policy", "--no-waiver",
+                 "--summary"],
+                ["elf", self.ELF, "--template-policy", "--summary"],
+                ["elf", self.ELF, "--no-waiver", "--template-policy",
+                 "--summary"],
+                ["template", self.ELF, "--no-waiver", "--summary"]):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = G.main(argv)
+            self.assertEqual(rc, 1, "%s\n%s" % (argv, buf.getvalue()))
+            self.assertIn("FAIL", buf.getvalue(), argv)
+        # Both retired contracts are no longer accepted --contract choices.
+        from contextlib import redirect_stderr
+        for contract in (G.MULTI_TMA_PASS_V1_CONTRACT,
+                         G.MULTI_TMA_PASS_CONTRACT):
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                with self.assertRaises(SystemExit) as cm:
+                    G.main(["template", self.ELF, "--contract",
+                            contract, "--no-waiver", "--summary"])
+            self.assertEqual(cm.exception.code, 2, err.getvalue())
+            self.assertIn(contract, err.getvalue())
+
+    def test_preflight_never_releases_v1(self) -> None:
+        import xmnpu_preflight as PF
+        for allow_waiver in (False, True):
+            res = PF.preflight([self.PLAN], allow_waiver=allow_waiver,
+                               template_policy=True)
+            self.assertFalse(res.ok, "preflight released v1 plan\n%s"
+                             % res.text())
+            codes = {e["code"] for e in res.errors}
+            self.assertIn("PLAN_PL1_DEVICE_FAILED", codes)
+            self.assertIn("ELF_DEVICE_FAIL_RECORDED", codes)
+        res = PF.preflight([self.ELF], allow_waiver=True,
+                           template_policy=True)
+        self.assertFalse(res.ok, res.text())
+        self.assertIn("ELF_DEVICE_FAIL_RECORDED",
+                      {e["code"] for e in res.errors})
+
+
+class TestMultiTmaPassV2(_MultiTmaPassBase, unittest.TestCase):
+    """multi_tma_pass_v2 (1cf3a633...): device-FAILED 2026-12-22 08:32.
+
+    The v2 "sync7/sync3 only in the final pass" hypothesis did not fix the
+    pass1-not-applied failure (out sha e5c991de… identical to v1), so the
+    contract is retired from template policy and both the ELF and plan are
+    hard, non-waivable rejections.  The structural checker and word-mutation
+    tests remain only as forensic coverage of the reviewed artifact.
+    """
+
+    ELF = P("artifacts", "xmnpu", "p2probes",
+            "probe_ProbePackRowF32V2_1cf3a6338f.elf")
+    PLAN = P("artifacts", "xmnpu", "p2probes", "pl1_desc_pack_v2.xkg")
+    KERNEL = "ProbePackRowF32V2"
+    V2_SHA = ("1cf3a6338f01ae4824c781b3632e00ff2ca549844beacb40e93fb777"
+              "674f992e")
+    V2_PLAN_SHA = ("cdb80be06e3b1d8c69bfd9718e2cb77e5ced929ea5614ee075d8bc"
+                   "4effef9f2e")
+
+    def _assert_device_failed(self, rep: Any, label: str) -> None:
+        self.assertFalse(rep.ok, "%s unexpectedly passed\n%s"
+                         % (label, rep.text()))
+        self.assertTrue(rep.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                     waived=False),
+                        "%s missing unwaived ELF_DEVICE_FAIL_RECORDED\n%s"
+                        % (label, rep.text()))
+
+    def test_v2_is_retired_and_fail_closed(self) -> None:
+        raw, words = self._raw_words()
+        sha = G._sha256_file(self.ELF)
+        self.assertEqual(sha, self.V2_SHA)
+        self.assertIn(sha, G.DEVICE_FAILED_ELF_SHA256)
+        self.assertNotIn(sha, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn(sha, G.TEMPLATE_ELF_CONTRACTS)
+        self.assertEqual(G.MULTI_TMA_PASS_CONTRACT, "multi_tma_pass_v2")
+        self.assertNotIn("multi_tma_pass_v2", G.TEMPLATE_CONTRACTS)
+        self.assertNotIn("multi_tma_pass_v1", G.TEMPLATE_CONTRACTS)
+        self.assertNotIn("multi_tma_pass_v1",
+                         G.TEMPLATE_ELF_CONTRACTS.values())
+        self.assertNotIn("multi_tma_pass_v2",
+                         G.TEMPLATE_ELF_CONTRACTS.values())
+        self.assertEqual(G._sha256_file(self.PLAN), self.V2_PLAN_SHA)
+        self.assertIn(self.V2_PLAN_SHA, G.DEVICE_FAILED_PLAN_SHA256)
+
+        for kw in (dict(waiver=False), dict(waiver=True),
+                   dict(waiver=False, template_policy=True),
+                   dict(waiver=True, template_policy=True)):
+            rep = G.validate_elf(self.ELF, strict=True, **kw)
+            self._assert_device_failed(rep, "validate_elf(%r)" % (kw,))
+
+        for contract in (None, "tileir_pointwise_v1"):
+            for waiver in (False, True):
+                r = G.validate_template_policy_elf(
+                    self.ELF, strict=True, waiver=waiver, contract=contract)
+                self._assert_device_failed(
+                    r, "policy contract=%r waiver=%r" % (contract, waiver))
+        for contract in (G.MULTI_TMA_PASS_CONTRACT,
+                         G.MULTI_TMA_PASS_V1_CONTRACT):
+            r = G.validate_template_policy_elf(
+                self.ELF, strict=True, waiver=False, contract=contract)
+            self.assertFalse(r.ok, r.text())
+            self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"),
+                            r.text())
+
+        for waiver in (False, True):
+            r = G.validate_template_elf(self.ELF, contract=None,
+                                        strict=True, waiver=waiver)
+            self._assert_device_failed(r, "template None waiver=%r" % waiver)
+            r2 = G.validate_template_elf(
+                self.ELF, contract="tileir_pointwise_v1",
+                strict=True, waiver=waiver)
+            self._assert_device_failed(
+                r2, "template tileir waiver=%r" % waiver)
+        for contract in (G.MULTI_TMA_PASS_CONTRACT,
+                         G.MULTI_TMA_PASS_V1_CONTRACT):
+            r = G.validate_template_elf(
+                self.ELF, contract=contract, strict=True, waiver=False)
+            self.assertFalse(r.ok, r.text())
+            self.assertTrue(r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                       waived=False), r.text())
+            self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"),
+                            r.text())
+
+        rw = G.validate_template_words(
+            words, G.MULTI_TMA_PASS_CONTRACT, name=self.KERNEL,
+            abi_raw=raw["abi"], info_raw=raw["info"], arg_raw=raw["arg"])
+        self.assertFalse(rw.ok, rw.text())
+        self.assertTrue(rw.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"),
+                        rw.text())
+
+        # Forensic: the reviewed v2 artifact still satisfies its retired
+        # structural checker, so word mutations below test real structure.
+        rep = G.Report("memory", "template", True)
+        G._multi_tma_pass_v2_check_kernel(
+            self.KERNEL, words, raw, rep, require_meta=True)
+        self.assertTrue(rep.ok, rep.text())
+        self.assertEqual(rep.codes("ERROR"), {})
+
+    def test_wrong_contract_is_rejected(self) -> None:
+        r = G.validate_template_policy_elf(
+            self.ELF, strict=True, waiver=False,
+            contract="tileir_pointwise_v1")
+        self.assertFalse(r.ok, "v2 accepted as tileir_pointwise_v1\n%s"
+                         % r.text())
+        self.assertTrue(r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                   waived=False), r.text())
+        r2 = G.validate_template_elf(
+            self.ELF, contract="tileir_pointwise_v1", strict=True,
+            waiver=False)
+        self.assertFalse(r2.ok, "v2 template accepted as tileir\n%s"
+                         % r2.text())
+        self.assertTrue(r2.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                    waived=False), r2.text())
+        r3 = G.validate_template_elf(
+            P("artifacts", "xmnpu", "p2probes",
+              "probe_ProbePackRowF32_f339c7137e.elf"),
+            contract=G.MULTI_TMA_PASS_CONTRACT,
+            strict=True, waiver=False)
+        self.assertFalse(r3.ok, "v1 ELF accepted as multi_tma_pass_v2\n%s"
+                         % r3.text())
+        self.assertTrue(r3.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                    waived=False), r3.text())
+        self.assertTrue(r3.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR"),
+                        r3.text())
+
+    def test_negative_word_mutations(self) -> None:
+        raw, base = self._raw_words()
+        cases: List[Tuple[str, List[int]]] = []
+
+        w = list(base); w[82] = G.TILEIR_V1_SYNC7; w[83] = G.TILEIR_V1_SYNC3
+        cases.append(("v1_pass0_sync7_sync3", w))
+        w = list(base); w[84] = G.TILEIR_V1_SYNC7; w[85] = G.TILEIR_V1_SYNC3
+        cases.append(("pass1_head_sync7_sync3", w))
+        w = list(base); w[108] = G.TILEIR_V1_SYNC_CANON
+        cases.append(("missing_final_sync7", w))
+        w = list(base); w[109] = G.TILEIR_V1_SYNC7
+        cases.append(("missing_final_sync3", w))
+        w = list(base); w[72], w[83] = w[83], w[72]
+        cases.append(("a20_before_a00", w))
+        w = list(base); w[80] = G.MULTI_TMA_PASS_STORE
+        cases.append(("duplicate_a20", w))
+        w = list(base); w[92] = G._tileir_v1_movi_v(11, 0x600)
+        cases.append(("base_1536", w))
+        w = list(base); w[92] = G._tileir_v1_movi_v(11, 0x800)
+        cases.append(("base_2048", w))
+        w = list(base); w[93] = G._tileir_v1_add(9, 9, 11)
+        cases.append(("base_modifies_v9", w))
+        w = list(base)
+        w[92] = G._tileir_v1_movi_v(11, 0)
+        w[93] = G._tileir_v1_add(8, 8, 11)
+        w[94] = G._tileir_v1_movi_v(11, 0)
+        w[95] = G._tileir_v1_add(10, 10, 11)
+        cases.append(("missing_1024_base", w))
+        w = list(base)
+        w[102] = G._tileir_v1_add(3, 13, 3)
+        w[106] = G._tileir_v1_add(3, 14, 3)
+        cases.append(("pass1_no_p6_p7_swap", w))
+        w = list(base); w[159] = G.MULTI_TMA_PASS_LOAD
+        cases.append(("pad_not_nop", w))
+        w = list(base)
+        w[72] = G._tp_word(0xA00, 0x00, 0x04108000, reg=1, b5l=1)
+        cases.append(("a00_wrong_T", w))
+        w = list(base)
+        w[107] = G._tp_word(0xA20, 0x00, 0x04100000, reg=1, b5l=1)
+        cases.append(("a20_wrong_T", w))
+        w = list(base); w[76] = G._tp_word(0xC00, 0, 0)
+        cases.append(("unknown_body_op", w))
+        w = list(base); w[110] ^= 1
+        cases.append(("suffix_word_mutated", w))
+        w = list(base); w[113] ^= 1
+        cases.append(("suffix_second_word_mutated", w))
+        w = list(base); w[20] ^= 1
+        cases.append(("prefix_word_mutated", w))
+        w = list(base) + [G.TILEIR_V1_NOP] * 16
+        cases.append(("extra_nop_words_176", w))
+        w = base[:-6]
+        cases.append(("truncated_154", w))
+        w = base + base[84:110]
+        w += [G.TILEIR_V1_NOP] * ((16 - len(w) % 16) % 16)
+        cases.append(("three_passes", w))
+        v1_path = P("artifacts", "xmnpu", "p2probes",
+                    "probe_ProbePackRowF32_f339c7137e.elf")
+        v1_raw = G._extract_kernel_raws(os.path.abspath(v1_path))[
+            "ProbePackRowF32"]
+        v1_text = v1_raw["text"]
+        v1_n = len(v1_text) // 8
+        v1_words = list(struct.unpack("<%dQ" % v1_n, v1_text[:v1_n * 8]))
+        cases.append(("retired_v1_48word_layout", v1_words))
+
+        for label, words in cases:
+            with self.subTest(case=label):
+                self._reject_words(label, words)
+
+        # Metadata checks: mutated .k_abi / .k_info / .k_arg must be rejected.
+        for key in ("abi", "info", "arg"):
+            bad = dict(raw)
+            blob = bytearray(raw[key]); blob[-1] ^= 1
+            bad[key] = bytes(blob)
+            with self.subTest(case="bad_" + key):
+                self._reject_words("bad_" + key, base, raw=bad)
+
+    def test_plan_and_cli_rejected(self) -> None:
+        for kw in (dict(waiver=True), dict(waiver=False),
+                   dict(waiver=True, template_policy=True),
+                   dict(waiver=False, template_policy=True)):
+            r = G.validate_plan(self.PLAN, strict=True, **kw)
+            self.assertFalse(r.ok, "pl1 v2 plan accepted with %r\n%s"
+                             % (kw, r.text()))
+            self.assertTrue(r.has_code("PLAN_PL1_DEVICE_FAILED", "ERROR"),
+                            "%r missing PLAN_PL1_DEVICE_FAILED\n%s"
+                            % (kw, r.text()))
+            self.assertTrue(r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                       waived=False), r.text())
+
+        elf_root = os.path.dirname(self.ELF)
+        for kw in (dict(waiver=False, template_policy=True),
+                   dict(waiver=True, template_policy=True),
+                   dict(waiver=True, template_policy=False)):
+            r = G.validate_plan(self._plan(), strict=True, waiver=kw["waiver"],
+                                template_policy=kw["template_policy"],
+                                elf_root=elf_root)
+            self.assertFalse(r.ok, "fresh v2 plan accepted with %r\n%s"
+                             % (kw, r.text()))
+            self.assertTrue(r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                       waived=False), r.text())
+            self.assertTrue(r.has_code("PLAN_PL1_DEVICE_FAILED", "ERROR"),
+                            r.text())
+            other = {f.code for f in r.errors
+                     if f.code.startswith("PLAN_PL1")
+                     and f.code != "PLAN_PL1_DEVICE_FAILED"}
+            self.assertEqual(other, set(),
+                             "retired plan contract still runs: %r" % other)
+
+        for argv in (
+                ["plan", self.PLAN, "--template-policy", "--summary"],
+                ["plan", self.PLAN, "--template-policy", "--no-waiver",
+                 "--summary"],
+                ["plan", self.PLAN, "--no-waiver", "--summary"],
+                ["elf", self.ELF, "--no-waiver", "--template-policy",
+                 "--summary"],
+                ["elf", self.ELF, "--template-policy", "--summary"],
+                ["template", self.ELF, "--no-waiver", "--summary"],
+                ["template", self.ELF, "--contract", "tileir_pointwise_v1",
+                 "--no-waiver", "--summary"]):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = G.main(argv)
+            self.assertEqual(rc, 1, "%s\n%s" % (argv, buf.getvalue()))
+            self.assertIn("FAIL", buf.getvalue(), argv)
+        from contextlib import redirect_stderr
+        for contract in (G.MULTI_TMA_PASS_V2_CONTRACT,
+                         G.MULTI_TMA_PASS_V1_CONTRACT):
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                with self.assertRaises(SystemExit) as cm:
+                    G.main(["template", self.ELF, "--contract", contract,
+                            "--no-waiver", "--summary"])
+            self.assertEqual(cm.exception.code, 2, err.getvalue())
+            self.assertIn(contract, err.getvalue())
+
+    def test_preflight_never_releases_v2(self) -> None:
+        import xmnpu_preflight as PF
+        for allow_waiver in (False, True):
+            for template_policy in (True, False):
+                res = PF.preflight([self.PLAN], allow_waiver=allow_waiver,
+                                   template_policy=template_policy)
+                self.assertFalse(
+                    res.ok,
+                    "preflight released v2 plan (allow_waiver=%r, "
+                    "template_policy=%r)\n%s"
+                    % (allow_waiver, template_policy, res.text()))
+                codes = {e["code"] for e in res.errors}
+                self.assertIn("PLAN_PL1_DEVICE_FAILED", codes)
+                self.assertIn("ELF_DEVICE_FAIL_RECORDED", codes)
+        res = PF.preflight([self.ELF], allow_waiver=True,
+                           template_policy=True)
+        self.assertFalse(res.ok, res.text())
+        self.assertIn("ELF_DEVICE_FAIL_RECORDED",
+                      {e["code"] for e in res.errors})
+        res = PF.preflight([self._plan()], allow_waiver=True,
+                           template_policy=True)
+        self.assertFalse(res.ok, "preflight released fresh v2 plan\n%s"
+                         % res.text())
+        self.assertIn("ELF_DEVICE_FAIL_RECORDED",
+                      {e["code"] for e in res.errors})
+
+
+class TestTmaLoopV1Policy(_TmpMixin, unittest.TestCase):
+    """task-92 follow-up: P-L2a tma_loop_v1 probe frozen fail-closed.
+
+    The registered 3bc935fe… ELF (49 logical / 64 aligned words, two fixed
+    stock d4c/06 body markers at idx28/44) plus plan 1630b95a… was run once
+    on device 2026-12-22 12:15: the runner was healthy (rc0, StreamSync=0,
+    DeviceSync=0, 1.241 ms, boot_id 26dedf3e unchanged, uptime +0.35 s, no
+    reboot) but c was 4096 zero bytes (sha ad7facb2…), expected sha
+    26df46c0….  Both digests are now in DEVICE_FAILED_* and the tma_loop_v1
+    template contract is retired; constants/checkers stay only as forensic
+    references.  The earlier ..._9f5e68adb1.elf probe is historical and was
+    never registered.
+    """
+
+    ELF = P("artifacts", "xmnpu", "p2tmaloop",
+            "probe_ProbeTmaLoopF32_3bc935fea2.elf")
+    OLD_ELF = P("artifacts", "xmnpu", "p2tmaloop",
+                "probe_ProbeTmaLoopF32_9f5e68adb1.elf")
+    PLAN = P("artifacts", "xmnpu", "p2tmaloop", "pl2a_tmaloop.xkg")
+    KERNEL = "ProbeTmaLoopF32"
+    SHA = "3bc935fea2056d05cdfce92e67db812aa572fcf470f0c3276a093ed4b80500f6"
+    PLAN_SHA = (
+        "1630b95a39172dd33333b6029f25c405c43a994679fe6068dd3e500e61ddf5da")
+    TMA_A = "512,2,1:512,2,1,1:512,1,1,1"
+    ARGS = [
+        "arg=tma:a:3:0:%s" % TMA_A,
+        "arg=tma:c:3:1:%s" % TMA_A,
+        "arg=u64:2",
+    ]
+
+    def _raw_words(self) -> Tuple[Dict[str, Any], List[int]]:
+        raws = G._extract_kernel_raws(os.path.abspath(self.ELF))
+        raw = raws[self.KERNEL]
+        text = raw["text"]
+        n = len(text) // 8
+        return raw, list(struct.unpack("<%dQ" % n, text[:n * 8]))
+
+    def _check_words(self, words: List[int],
+                     raw: Optional[Dict[str, Any]] = None,
+                     kernel: str = KERNEL) -> "G.Report":
+        if raw is None:
+            raw, _ = self._raw_words()
+        rep = G.Report(self.KERNEL, "template", True)
+        G._tma_loop_v1_check_kernel(kernel, words, raw, rep,
+                                    require_meta=True)
+        return rep
+
+    def _reject_words(self, label: str, words: List[int],
+                      raw: Optional[Dict[str, Any]] = None) -> None:
+        rep = self._check_words(words, raw)
+        self.assertFalse(rep.ok, "%s unexpectedly passed\n%s"
+                         % (label, rep.text()))
+        errs = [f.code for f in rep.findings if f.severity == "ERROR"]
+        self.assertTrue(any(c.startswith("TEMPLATE_") for c in errs),
+                        "%s missing TEMPLATE_* error: %s" % (label, errs))
+
+    def _plan(self, *, bufs: Optional[List[Tuple[str, int, str]]] = None,
+              args: Optional[List[str]] = None,
+              extra: Optional[str] = None,
+              elf: Optional[str] = None) -> str:
+        if bufs is None:
+            bufs = [("a", 4096, "zero"), ("c", 4096, "zero")]
+        if args is None:
+            args = list(self.ARGS)
+        if extra is None or extra == "None":
+            extra = "block=512 dispatch=1 traversal=0 shared=0x20000"
+        if elf is None:
+            elf = os.path.basename(self.ELF)
+        lines = ["buf %s %d %s" % b for b in bufs]
+        lines.append("node n0 %s %s %s %s"
+                     % (elf, self.KERNEL, " ".join(args), extra))
+        return self.tmpfile("tmaloop.plan",
+                            ("\n".join(lines) + "\n").encode())
+
+    def _elf_root(self) -> str:
+        return os.path.dirname(self.ELF)
+
+    def _plan_codes(self, *, bufs=None, args=None, extra=None,
+                    elf=None, waiver: bool = False) -> "G.Report":
+        return G.validate_plan(
+            self._plan(bufs=bufs, args=args, extra=extra, elf=elf),
+            strict=True, waiver=waiver, template_policy=True,
+            elf_root=self._elf_root())
+
+    def test_frozen_state_and_registry_removed(self) -> None:
+        self.assertEqual(G._sha256_file(self.ELF), self.SHA)
+        self.assertEqual(G._sha256_file(self.PLAN), self.PLAN_SHA)
+        self.assertEqual(G.TMA_LOOP_V1_SHA256, self.SHA)
+        self.assertEqual(G.TMA_LOOP_V1_PLAN_SHA256, self.PLAN_SHA)
+        self.assertEqual(G.TMA_LOOP_V1_CONTRACT, "tma_loop_v1")
+        self.assertEqual(G.TMA_LOOP_V1_LOGICAL_WORDS, 49)
+        self.assertEqual(G.TMA_LOOP_V1_WORDS, 64)
+        self.assertEqual(G.TMA_LOOP_V1_MARKER_IDX, (28, 44))
+        # Frozen as recorded device failures (2026-12-22 12:15; notes §9.36).
+        self.assertIn(self.SHA, G.DEVICE_FAILED_ELF_SHA256)
+        self.assertIn(self.PLAN_SHA, G.DEVICE_FAILED_PLAN_SHA256)
+        # No template policy / reviewed / baseline enrollment survives.
+        self.assertNotIn(self.SHA, G.TEMPLATE_ELF_CONTRACTS)
+        self.assertNotIn(self.SHA, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn(self.SHA, G.BASELINE_ELF_SHA256)
+        self.assertNotIn("tma_loop_v1", G.TEMPLATE_CONTRACTS)
+        self.assertNotIn("tma_loop_v1",
+                         set(G.TEMPLATE_ELF_CONTRACTS.values()))
+        self.assertNotIn(self.PLAN_SHA, G.BASELINE_PLAN_SHA256)
+        # Historical 9f5e68ad probe is untouched: never registered, not frozen.
+        old_sha = G._sha256_file(self.OLD_ELF)
+        self.assertNotIn(old_sha, G.TEMPLATE_ELF_CONTRACTS)
+        self.assertNotIn(old_sha, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn(old_sha, G.DEVICE_FAILED_ELF_SHA256)
+
+    def test_elf_fail_closed_all_modes(self) -> None:
+        for waiver in (False, True):
+            for tp in (False, True):
+                r = G.validate_elf(self.ELF, strict=True, waiver=waiver,
+                                   template_policy=tp)
+                self.assertFalse(
+                    r.ok, "released frozen ELF (waiver=%r template_policy=%r)"
+                    "\n%s" % (waiver, tp, r.text()))
+                self.assertTrue(r.has_code("ELF_DEVICE_FAIL_RECORDED",
+                                           "ERROR", waived=False), r.text())
+        for waiver in (False, True):
+            for contract in (None, "tileir_pointwise_v1",
+                             G.TILEIR_V1_ROWPARAM_CONTRACT):
+                r = G.validate_template_policy_elf(
+                    self.ELF, strict=True, waiver=waiver, contract=contract)
+                self.assertFalse(
+                    r.ok, "template-policy released frozen ELF (%r, waiver=%r)"
+                    "\n%s" % (contract, waiver, r.text()))
+                self.assertTrue(r.has_code("ELF_DEVICE_FAIL_RECORDED",
+                                           "ERROR", waived=False), r.text())
+                r = G.validate_template_elf(
+                    self.ELF, contract=contract, strict=True, waiver=waiver)
+                self.assertFalse(
+                    r.ok, "template-elf released frozen ELF (%r, waiver=%r)"
+                    "\n%s" % (contract, waiver, r.text()))
+                self.assertTrue(r.has_code("ELF_DEVICE_FAIL_RECORDED",
+                                           "ERROR", waived=False), r.text())
+        # The retired contract name is unknown, never reactivated.
+        r = G.validate_template_policy_elf(self.ELF, contract="tma_loop_v1",
+                                           strict=True, waiver=False)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR",
+                                   waived=False), r.text())
+        r = G.validate_template_elf(self.ELF, contract="tma_loop_v1",
+                                    strict=True, waiver=False)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR",
+                                   waived=False), r.text())
+        raw, words = self._raw_words()
+        r = G.validate_template_words(words, "tma_loop_v1", name=self.KERNEL,
+                                      abi_raw=raw["abi"],
+                                      info_raw=raw["info"],
+                                      arg_raw=raw["arg"])
+        self.assertFalse(r.ok)
+        self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR",
+                                   waived=False), r.text())
+
+    def test_old_probe_stays_historical(self) -> None:
+        r = G.validate_elf(self.OLD_ELF, strict=True, waiver=False)
+        self.assertFalse(r.ok)
+        self.assertNotIn("ELF_DEVICE_FAIL_RECORDED", r.codes("ERROR"))
+        self.assertIn("ISA_SYNC_UNVERIFIED", r.codes("ERROR"))
+        r = G.validate_template_elf(self.OLD_ELF, contract="tma_loop_v1",
+                                    strict=True, waiver=False)
+        self.assertFalse(r.ok)
+        self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR",
+                                   waived=False), r.text())
+        from contextlib import redirect_stderr
+        err = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            with self.assertRaises(SystemExit) as cm:
+                G.main(["template", self.OLD_ELF, "--contract",
+                        "tma_loop_v1", "--no-waiver", "--summary"])
+        self.assertEqual(cm.exception.code, 2, err.getvalue())
+        self.assertIn("tma_loop_v1", err.getvalue())
+
+    def test_forensic_checker_positive(self) -> None:
+        # Constants/checker stay valid forensic references for the frozen ELF.
+        raw, base = self._raw_words()
+        rep = self._check_words(base)
+        self.assertTrue(rep.ok, rep.text())
+        self.assertEqual([f for f in rep.findings if f.severity == "ERROR"],
+                         [])
+
+    def test_negative_word_mutations(self) -> None:
+        raw, base = self._raw_words()
+        cases: List[Tuple[str, List[int]]] = []
+
+        w = list(base); w[28] = G.TEMPLATE_NOP_WORD
+        cases.append(("missing_pre_a00_marker", w))
+        w = list(base); w[44] = G.TEMPLATE_NOP_WORD
+        cases.append(("missing_post_sync3_marker", w))
+        w = list(base); w[27] = G.TMA_LOOP_V1_MARKER_WORD
+        cases.append(("extra_marker_before_a00", w))
+        w = list(base); w[29] = G.TMA_LOOP_V1_MARKER_WORD
+        cases.append(("marker_in_place_of_a00", w))
+        w = list(base); w[45] = G.TMA_LOOP_V1_MARKER_WORD
+        cases.append(("marker_at_epilogue", w))
+        w = list(base); w[44] = 0xD4C00F0600000001
+        cases.append(("noncanonical_marker_form", w))
+        w = list(base); w[15] = 0xD44F7F020000001C
+        cases.append(("early_exit_targets_old_epilogue", w))
+        w = list(base); w[41] = 0xD4CFAF02000FFFF3
+        cases.append(("back_edge_target_28", w))
+        w = list(base); w[42], w[43] = w[43], w[42]
+        cases.append(("sync3_before_sync7", w))
+        w = list(base); w[30] = G.TMA_LOOP_V1_STORE_READY
+        cases.append(("load_wait_b5l1", w))
+        w = list(base); w[32] = G.TMA_LOOP_V1_LOAD_WAIT
+        cases.append(("store_sync_b5l4", w))
+        w = list(base); w[31] = G._tp_word(0xF00, 0x00, 0)
+        cases.append(("f00_forbidden", w))
+        w = list(base); w[40] = G._tp_word(0xD02, 0x06, 0)
+        cases.append(("d02_06_forbidden", w))
+        w = list(base); w[31] = G._tp_word(0xD54, 0x00, 0)
+        cases.append(("d54_forbidden", w))
+        w = list(base); w[30] = G.TMA_LOOP_V1_STORE_WORD
+        cases.append(("extra_a20_multi_pass", w))
+        w = list(base); w[31] = G.TMA_LOOP_V1_DESCRIPTORS[0]
+        cases.append(("extra_descriptor_word", w))
+        w = list(base); w[36] = 0x60204F140000C104
+        w[35] = G.TMA_LOOP_V1_LOAD_WORD
+        cases.append(("two_a00_loads", w))
+        w = list(base)[:48]
+        cases.append(("truncated_word_count", w))
+        w = list(base); w[50] = G.TMA_LOOP_V1_LOAD_WORD
+        cases.append(("nop_pad_corrupted", w))
+        for label, w in cases:
+            self._reject_words(label, w)
+
+        # Metadata / kernel binding tampering via direct checker.
+        bad = dict(raw)
+        bad["arg"] = raw["arg"][:-1] + bytes([raw["arg"][-1] ^ 1])
+        self._reject_words("metadata_arg_tamper", base, raw=bad)
+        rep = self._check_words(base, kernel="OtherKernel")
+        self.assertFalse(rep.ok)
+        self.assertTrue(rep.has_code("TEMPLATE_NAME", "ERROR"), rep.text())
+
+    def test_plan_and_cli_fail_closed(self) -> None:
+        for waiver in (False, True):
+            for tp in (False, True):
+                r = G.validate_plan(self.PLAN, strict=True, waiver=waiver,
+                                    template_policy=tp,
+                                    elf_root=self._elf_root())
+                self.assertFalse(
+                    r.ok, "released frozen plan (waiver=%r template_policy=%r)"
+                    "\n%s" % (waiver, tp, r.text()))
+                self.assertTrue(r.has_code("PLAN_PL1_DEVICE_FAILED", "ERROR",
+                                           waived=False), r.text())
+                self.assertTrue(r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                           waived=False), r.text())
+                # A fresh plan referencing the frozen ELF is also rejected and
+                # the retired tma_loop plan contract hook no longer runs.
+                r2 = G.validate_plan(self._plan(), strict=True,
+                                     waiver=waiver, template_policy=tp,
+                                     elf_root=self._elf_root())
+                self.assertFalse(r2.ok, r2.text())
+                self.assertTrue(r2.has_code("PLAN_PL1_DEVICE_FAILED", "ERROR",
+                                            waived=False), r2.text())
+                self.assertTrue(r2.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                            waived=False), r2.text())
+                self.assertFalse(any(f.code.startswith("PLAN_TMA_LOOP_")
+                                     for f in r2.findings), r2.text())
+        for argv in (
+                ["plan", self.PLAN, "--template-policy", "--summary"],
+                ["plan", self.PLAN, "--template-policy", "--no-waiver",
+                 "--summary"],
+                ["plan", self.PLAN, "--no-waiver", "--summary"],
+                ["elf", self.ELF, "--no-waiver", "--template-policy",
+                 "--summary"],
+                ["elf", self.ELF, "--template-policy", "--summary"],
+                ["template", self.ELF, "--no-waiver", "--summary"],
+                ["template", self.ELF, "--contract", "tileir_pointwise_v1",
+                 "--no-waiver", "--summary"]):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = G.main(argv)
+            self.assertEqual(rc, 1, "%s\n%s" % (argv, buf.getvalue()))
+            self.assertIn("FAIL", buf.getvalue(), argv)
+
+    def test_preflight_never_releases_tma_loop(self) -> None:
+        import xmnpu_preflight as PF
+        for allow_waiver in (False, True):
+            for template_policy in (False, True):
+                for target, extra_code in (
+                        (self.PLAN, "PLAN_PL1_DEVICE_FAILED"),
+                        (self.ELF, None),
+                        (self._plan(), "PLAN_PL1_DEVICE_FAILED")):
+                    res = PF.preflight([target], allow_waiver=allow_waiver,
+                                       template_policy=template_policy)
+                    self.assertFalse(
+                        res.ok, "preflight released %s (allow_waiver=%r, "
+                        "template_policy=%r)\n%s"
+                        % (target, allow_waiver, template_policy, res.text()))
+                    codes = {e["code"] for e in res.errors}
+                    self.assertIn("ELF_DEVICE_FAIL_RECORDED", codes)
+                    if extra_code is not None:
+                        self.assertIn(extra_code, codes)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(PF.main([self.PLAN, "--allow-waiver",
+                                      "--template-policy", "--summary"]), 1)
+            self.assertEqual(PF.main([self.ELF, "--allow-waiver",
+                                      "--template-policy", "--summary"]), 1)
+
+
+class TestTmaLoopV2APolicy(_TmpMixin, unittest.TestCase):
+    """task-93 P-L2a v2a probe tma_loop_v2a: exact-SHA enrollment + policy.
+
+    ELF 3c46ba06… (96 words = 89 logical + 7 NOP pad, kernel
+    ProbeTmaLoopV2F32, stock unary A/C setup + counted loop) and the
+    corrected plan cbfbe116… (count=2, P3=[512,2,1,1]; old plan 3cc7c0dd…
+    with P3=[512,1,1,1] withdrawn before any device run) are registered for
+    offline structural review only.
+
+    **FROZEN 2026-12-22 15:53**: the single lead-approved device run FAILED
+    (runner rc=0/StreamSync=0/DeviceSync=0, device healthy; c buffer 4096 B
+    all zero sha ad7facb2… = zero[4096], expected 26df46c0…; notes §9.38).
+    Both ELF and plan are recorded device failures: they are rejected
+    fail-closed via ELF_DEVICE_FAIL_RECORDED / PLAN_PL1_DEVICE_FAILED, are
+    NOT in REVIEWED_P1_ELF_SHA256 / TEMPLATE_ELF_CONTRACTS / TEMPLATE_CONTRACTS,
+    and must never be re-enrolled.  The structural checker is kept only as
+    a forensic reference and is exercised directly by the negative-word
+    tests (stock sync variants were policy-only findings before the RUN).
+    """
+
+    ELF = P("artifacts", "xmnpu", "p2tmaloop_v2",
+            "probe_ProbeTmaLoopV2F32_3c46ba0604.elf")
+    PLAN = P("artifacts", "xmnpu", "p2tmaloop_v2", "pl2a_tmaloop_v2.xkg")
+    OTHER_ELF = P("artifacts", "xmnpu", "kernels", "tile_pointwise_f32.elf")
+    KERNEL = "ProbeTmaLoopV2F32"
+    SHA = "3c46ba060427d2ebeee44f8611b449e55668f7cd5e821c25a3aada52a25a49fb"
+    PLAN_SHA = (
+        "cbfbe116d4230036995bf8abe9a3e0860639563616c228e08fed5f31510887e6")
+    TMA_A = "512,2,1:512,2,1,1:512,2,1,1"
+    ARGS = [
+        "arg=tma:a:3:0:%s" % TMA_A,
+        "arg=tma:c:3:1:%s" % TMA_A,
+        "arg=u64:2",
+    ]
+
+    def _raw_words(self) -> Tuple[Dict[str, Any], List[int]]:
+        raws = G._extract_kernel_raws(os.path.abspath(self.ELF))
+        raw = raws[self.KERNEL]
+        text = raw["text"]
+        n = len(text) // 8
+        return raw, list(struct.unpack("<%dQ" % n, text[:n * 8]))
+
+    def _check_words(self, words: List[int],
+                     raw: Optional[Dict[str, Any]] = None,
+                     kernel: str = KERNEL) -> "G.Report":
+        if raw is None:
+            raw, _ = self._raw_words()
+        rep = G.Report(self.KERNEL, "template", True)
+        G._tma_loop_v2a_check_kernel(kernel, words, raw, rep,
+                                     require_meta=True)
+        return rep
+
+    def _reject_words(self, label: str, words: List[int],
+                      raw: Optional[Dict[str, Any]] = None) -> None:
+        rep = self._check_words(words, raw)
+        self.assertFalse(rep.ok, "%s unexpectedly passed\n%s"
+                         % (label, rep.text()))
+        errs = [f.code for f in rep.findings if f.severity == "ERROR"]
+        self.assertTrue(any(c.startswith("TEMPLATE_") for c in errs),
+                        "%s missing TEMPLATE_* error: %s" % (label, errs))
+
+    def _plan(self, *, bufs: Optional[List[Tuple[str, int, str]]] = None,
+              args: Optional[List[str]] = None,
+              extra: Optional[str] = None,
+              elf: Optional[str] = None,
+              name: str = "tmaloop_v2a.plan") -> str:
+        if bufs is None:
+            bufs = [("a", 4096, "zero"), ("c", 4096, "zero")]
+        if args is None:
+            args = list(self.ARGS)
+        if extra is None or extra == "None":
+            extra = "block=512 dispatch=1 traversal=0 shared=0x20000"
+        if elf is None:
+            elf = os.path.basename(self.ELF)
+        lines = ["buf %s %d %s" % b for b in bufs]
+        lines.append("node n0 %s %s %s %s"
+                     % (elf, self.KERNEL, " ".join(args), extra))
+        return self.tmpfile(name, ("\n".join(lines) + "\n").encode())
+
+    def _elf_root(self) -> str:
+        return os.path.dirname(self.ELF)
+
+    def test_registered_state(self) -> None:
+        self.assertEqual(G._sha256_file(self.ELF), self.SHA)
+        self.assertEqual(G._sha256_file(self.PLAN), self.PLAN_SHA)
+        self.assertEqual(G.TMA_LOOP_V2A_SHA256, self.SHA)
+        self.assertEqual(G.TMA_LOOP_V2A_PLAN_SHA256, self.PLAN_SHA)
+        self.assertEqual(G.TMA_LOOP_V2A_CONTRACT, "tma_loop_v2a")
+        self.assertEqual(G.TMA_LOOP_V2A_KERNEL, "ProbeTmaLoopV2F32")
+        self.assertEqual(G.TMA_LOOP_V2A_LOGICAL_WORDS, 89)
+        self.assertEqual(G.TMA_LOOP_V2A_WORDS, 96)
+        self.assertEqual(G.TMA_LOOP_V2A_MARKER_IDX, (41, 63))
+        self.assertIn(self.SHA, G.DEVICE_FAILED_ELF_SHA256)
+        self.assertIn(self.PLAN_SHA, G.DEVICE_FAILED_PLAN_SHA256)
+        self.assertNotIn(self.SHA, G.REVIEWED_P1_ELF_SHA256)
+        self.assertIsNone(G.TEMPLATE_ELF_CONTRACTS.get(self.SHA))
+        self.assertNotIn("tma_loop_v2a", G.TEMPLATE_CONTRACTS)
+        for code in ("PLAN_TMA_LOOP_V2A_ARGS", "PLAN_TMA_LOOP_V2A_TMA",
+                     "PLAN_TMA_LOOP_V2A_COUNT", "PLAN_TMA_LOOP_V2A_BUFFER",
+                     "PLAN_TMA_LOOP_V2A_LAUNCH", "PLAN_TMA_LOOP_V2A_SHA",
+                     "PLAN_WITHDRAWN"):
+            self.assertIn(code, G.NONWAIVABLE_CODES)
+        self.assertIn(
+            "3cc7c0dde8c280faf5b2f7bcaf983b61bf1277f78fcbb0bd84491f5514a085eb",
+            G.WITHDRAWN_PLAN_SHA256)
+        self.assertNotIn(self.PLAN_SHA, G.WITHDRAWN_PLAN_SHA256)
+        self.assertNotIn(self.SHA, G.DEVICE_FAILED_PLAN_SHA256)
+        self.assertNotIn(self.PLAN_SHA, G.DEVICE_FAILED_ELF_SHA256)
+
+    def test_elf_fail_closed_all_modes(self) -> None:
+        for waiver in (False, True):
+            for tp in (False, True):
+                r = G.validate_elf(self.ELF, strict=True, waiver=waiver,
+                                   template_policy=tp)
+                self.assertFalse(
+                    r.ok, "device-FAILED v2a ELF released (waiver=%r "
+                    "template_policy=%r)\n%s" % (waiver, tp, r.text()))
+                codes = set(r.codes("ERROR"))
+                self.assertIn("ELF_DEVICE_FAIL_RECORDED", codes, r.text())
+                self.assertTrue(
+                    r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                               waived=False), r.text())
+                self.assertIn("ISA_SYNC_UNVERIFIED", codes, r.text())
+                self.assertIn("ISA_CTRL_UNVERIFIED", codes, r.text())
+                self.assertFalse(any(f.waived for f in r.findings), r.text())
+                self.assertFalse(
+                    any(f.code.startswith("TEMPLATE_") for f in r.findings),
+                    r.text())
+        for waiver in (False, True):
+            for contract in (None, "tma_loop_v2a"):
+                for fn in (G.validate_template_policy_elf,
+                           G.validate_template_elf):
+                    r = fn(self.ELF, strict=True, waiver=waiver,
+                           contract=contract)
+                    self.assertFalse(
+                        r.ok, "%s released device-FAILED v2a ELF "
+                        "(contract=%r waiver=%r)\n%s"
+                        % (fn.__name__, contract, waiver, r.text()))
+                    self.assertFalse(any(f.waived for f in r.findings),
+                                     r.text())
+                    if contract == "tma_loop_v2a":
+                        # Retired contract name -> unknown, no structural pass.
+                        self.assertTrue(
+                            r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR",
+                                       waived=False), r.text())
+                    else:
+                        self.assertTrue(
+                            r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                                       waived=False), r.text())
+        raw, words = self._raw_words()
+        r = G.validate_template_words(words, "tma_loop_v2a",
+                                      name=self.KERNEL,
+                                      abi_raw=raw["abi"],
+                                      info_raw=raw["info"],
+                                      arg_raw=raw["arg"])
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR",
+                                   waived=False), r.text())
+
+    def test_forensic_checker_and_negative_words(self) -> None:
+        raw, base = self._raw_words()
+        rep = self._check_words(base)
+        self.assertTrue(rep.ok, rep.text())
+        self.assertEqual([f for f in rep.findings
+                          if f.severity == "ERROR"], [])
+        cases: List[Tuple[str, List[int]]] = []
+        w = list(base); w[20] ^= 1
+        cases.append(("stock_A_setup_mutated", w))
+        w = list(base); w[84] ^= 1
+        cases.append(("stock_C_setup_mutated", w))
+        w = list(base); w[41] = G.TEMPLATE_NOP_WORD
+        cases.append(("missing_pre_a00_marker", w))
+        w = list(base); w[63] = G.TEMPLATE_NOP_WORD
+        cases.append(("missing_post_sync3_marker", w))
+        w = list(base); w[42] = G.TMA_LOOP_V2A_MARKER_WORD
+        cases.append(("extra_marker_in_loop", w))
+        w = list(base); w[15] = 0xD44F7F0200000040
+        cases.append(("early_exit_target_changed", w))
+        w = list(base); w[60] = 0xD4CFAF02000FFFF5
+        cases.append(("back_edge_target_changed", w))
+        w = list(base); w[52] = G._tp_word(0xF00, 0x00, 0)
+        cases.append(("f00_in_loop", w))
+        w = list(base); w[52] = G._tp_word(0xF10, 0x010, 0x1000)
+        cases.append(("f10_in_loop", w))
+        w = list(base); w[52] = G._tp_word(0xD02, 0x06, 0)
+        cases.append(("d02_06_forbidden", w))
+        w = list(base); w[52] = G._tp_word(0xD54, 0x00, 0)
+        cases.append(("d54_forbidden", w))
+        w = list(base); w[51] = G.TMA_LOOP_V2A_LOAD_WORD
+        cases.append(("extra_a00_load", w))
+        w = list(base); w[54] = G.TMA_LOOP_V2A_STORE_WORD
+        cases.append(("extra_a20_store", w))
+        w = list(base); w[52] = G._tp_word(0xD60, 0x01, 0, reg=0, b5l=1)
+        cases.append(("b5l1_sync_in_loop", w))
+        w = list(base); w[51] = G.TMA_LOOP_V2A_STORE_WAIT
+        cases.append(("load_wait_low0x7000", w))
+        w = list(base); w[54] = G.TMA_LOOP_V2A_LOAD_WAIT
+        cases.append(("store_wait_low0", w))
+        w = list(base); w[61], w[62] = w[62], w[61]
+        cases.append(("sync3_before_sync7", w))
+        w = list(base); w[90] = G.TMA_LOOP_V2A_LOAD_WORD
+        cases.append(("nop_pad_corrupted", w))
+        cases.append(("truncated_pre_pad", list(base)[:88]))
+        cases.append(("truncated_pad", list(base)[:95]))
+        cases.append(("extra_word", list(base) + [G.TEMPLATE_NOP_WORD]))
+        for label, w in cases:
+            self._reject_words(label, w)
+        bad = dict(raw)
+        bad["arg"] = raw["arg"][:-1] + bytes([raw["arg"][-1] ^ 1])
+        self._reject_words("metadata_arg_tamper", base, raw=bad)
+        rep = self._check_words(base, kernel="OtherKernel")
+        self.assertFalse(rep.ok)
+        self.assertTrue(rep.has_code("TEMPLATE_NAME", "ERROR"), rep.text())
+
+    def test_plan_fail_closed_all_modes(self) -> None:
+        for waiver in (False, True):
+            for tp in (False, True):
+                r = G.validate_plan(self.PLAN, strict=True, waiver=waiver,
+                                    template_policy=tp,
+                                    elf_root=self._elf_root())
+                self.assertFalse(
+                    r.ok, "device-FAILED v2a plan released (waiver=%r "
+                    "template_policy=%r)\n%s" % (waiver, tp, r.text()))
+                self.assertTrue(
+                    r.has_code("PLAN_PL1_DEVICE_FAILED", "ERROR",
+                               waived=False), r.text())
+                self.assertTrue(
+                    r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                               waived=False), r.text())
+                self.assertFalse(any(f.waived for f in r.findings), r.text())
+                self.assertFalse(
+                    any(c.startswith("PLAN_TMA_LOOP_V2A_")
+                        for c in r.codes("ERROR")), r.text())
+                r2 = G.validate_plan(
+                    self._plan(), strict=True, waiver=waiver,
+                    template_policy=tp, elf_root=self._elf_root())
+                # A synthetic plan is not the pinned corrected artifact: it
+                # gets both the forensic SHA finding and the node-level
+                # device-failed ELF rejection, never a pass.
+                self.assertFalse(r2.ok, r2.text())
+                self.assertTrue(
+                    r2.has_code("PLAN_TMA_LOOP_V2A_SHA", "ERROR",
+                                waived=False), r2.text())
+                self.assertTrue(
+                    r2.has_code("PLAN_PL1_DEVICE_FAILED", "ERROR",
+                                waived=False), r2.text())
+                self.assertFalse(any(f.waived for f in r2.findings), r2.text())
+                self.assertFalse(
+                    any(c in r2.codes("ERROR") for c in
+                        ("PLAN_TMA_LOOP_V2A_ARGS", "PLAN_TMA_LOOP_V2A_TMA",
+                         "PLAN_TMA_LOOP_V2A_COUNT",
+                         "PLAN_TMA_LOOP_V2A_BUFFER",
+                         "PLAN_TMA_LOOP_V2A_LAUNCH")), r2.text())
+
+    def test_plan_negative_rejections(self) -> None:
+        def bad(label: str, code: str, **kw: Any) -> None:
+            r = G.validate_plan(
+                self._plan(**kw), strict=True, waiver=True,
+                template_policy=True, elf_root=self._elf_root())
+            self.assertFalse(r.ok, "%s unexpectedly passed\n%s"
+                             % (label, r.text()))
+            self.assertTrue(r.has_code(code, "ERROR", waived=False),
+                            "%s missing %s: %s" % (label, code, r.text()))
+
+        A = self.ARGS[0]
+        C = self.ARGS[1]
+        U = self.ARGS[2]
+        bad("missing_u64_count", "PLAN_TMA_LOOP_V2A_ARGS", args=[A, C])
+        bad("extra_arg", "PLAN_TMA_LOOP_V2A_ARGS",
+            args=[A, C, U, "arg=u32:0"])
+        bad("tma_A_gid_wrong", "PLAN_TMA_LOOP_V2A_TMA",
+            args=["arg=tma:a:3:1:%s" % self.TMA_A, C, U])
+        bad("tma_box_1024", "PLAN_TMA_LOOP_V2A_TMA",
+            args=["arg=tma:a:3:0:512,2,1:512,2,1,1:1024,1,1,1", C, U])
+        bad("tma_p3_height_1_old_geometry", "PLAN_TMA_LOOP_V2A_TMA",
+            args=["arg=tma:a:3:0:512,2,1:512,2,1,1:512,1,1,1", C, U])
+        bad("tma_p3_rows_mismatch", "PLAN_TMA_LOOP_V2A_TMA",
+            args=["arg=tma:a:3:0:512,2,1:512,2,1,1:512,3,1,1", C, U])
+        bad("tma_rows_9", "PLAN_TMA_LOOP_V2A_TMA",
+            args=["arg=tma:a:3:0:512,9,1:512,9,1,1:512,1,1,1", C,
+                  "arg=u64:9"])
+        bad("tma_p1_p2_row_mismatch", "PLAN_TMA_LOOP_V2A_TMA",
+            args=["arg=tma:a:3:0:512,2,1:512,3,1,1:512,1,1,1", C, U])
+        bad("u32_count_not_u64", "PLAN_TMA_LOOP_V2A_COUNT",
+            args=[A, C, "arg=u32:2"])
+        bad("count_mismatch_with_tma", "PLAN_TMA_LOOP_V2A_COUNT",
+            args=[A, C, "arg=u64:3"])
+        bad("same_buffer_for_A_C", "PLAN_TMA_LOOP_V2A_BUFFER",
+            bufs=[("a", 4096, "zero")],
+            args=["arg=tma:a:3:0:%s" % self.TMA_A,
+                  "arg=tma:a:3:1:%s" % self.TMA_A, U])
+        bad("buffer_too_small", "PLAN_TMA_LOOP_V2A_BUFFER",
+            bufs=[("a", 2048, "zero"), ("c", 4096, "zero")])
+        bad("block_256", "PLAN_TMA_LOOP_V2A_LAUNCH",
+            extra="block=256 dispatch=1 traversal=0 shared=0x20000")
+        bad("dispatch_2", "PLAN_TMA_LOOP_V2A_LAUNCH",
+            extra="block=512 dispatch=2 traversal=0 shared=0x20000")
+        bad("traversal_1", "PLAN_TMA_LOOP_V2A_LAUNCH",
+            extra="block=512 dispatch=1 traversal=1 shared=0x20000")
+        bad("shared_0x10000", "PLAN_TMA_LOOP_V2A_LAUNCH",
+            extra="block=512 dispatch=1 traversal=0 shared=0x10000")
+        # Unpinned synthetic plan: rejected fail-closed, never treated as the
+        # registered v2a plan.
+        r = G.validate_plan(self._plan(name="unpinned.plan"), strict=True,
+                            waiver=True, template_policy=True,
+                            elf_root=self._elf_root())
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("PLAN_TMA_LOOP_V2A_SHA", "ERROR",
+                                   waived=False), r.text())
+
+    def test_sha_binding_and_template_rejection(self) -> None:
+        # Explicit retired tma_loop_v2a contract on another ELF is unknown.
+        for fn in (G.validate_template_policy_elf, G.validate_template_elf):
+            r = fn(self.OTHER_ELF, contract="tma_loop_v2a", strict=True,
+                   waiver=False)
+            self.assertFalse(r.ok, "%s released non-v2a ELF\n%s"
+                             % (fn.__name__, r.text()))
+            self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR",
+                                       waived=False), r.text())
+        # Tampered v2a copy: digest changes -> base policy findings are no
+        # longer licensed by the SHA enrollment and explicit contract rejects.
+        raw, _words = self._raw_words()
+        data = open(self.ELF, "rb").read()
+        pos = data.find(raw["text"])
+        self.assertGreater(pos, 0)
+        tampered_bytes = bytearray(data)
+        tampered_bytes[pos + len(raw["text"]) - 1] ^= 1
+        tampered_bytes = bytes(tampered_bytes)
+        self.assertNotEqual(hashlib.sha256(tampered_bytes).hexdigest(),
+                            self.SHA)
+        tp = self.tmpfile("tampered_v2a.elf", tampered_bytes)
+        r = G.validate_elf(tp, strict=True, waiver=True, template_policy=True)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.codes("ERROR"), r.text())
+        self.assertFalse(any(f.waived for f in r.findings), r.text())
+        r = G.validate_template_policy_elf(tp, contract="tma_loop_v2a",
+                                           strict=True, waiver=False)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR",
+                                   waived=False), r.text())
+        r = G.validate_template_elf(tp, contract="tma_loop_v2a",
+                                    strict=True, waiver=False)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("TEMPLATE_CONTRACT_UNKNOWN", "ERROR",
+                                   waived=False), r.text())
+        # A plan referencing the tampered ELF cannot borrow the v2a hook.
+        plan = self._plan(elf=os.path.basename(tp),
+                          name="tampered.plan")
+        r = G.validate_plan(plan, strict=True, waiver=True,
+                            template_policy=True,
+                            elf_root=os.path.dirname(tp))
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("ISA_UNKNOWN_OP", "ERROR", waived=False),
+                        r.text())
+        self.assertFalse(any(f.waived for f in r.findings), r.text())
+        self.assertFalse(any(c.startswith("PLAN_TMA_LOOP_V2A_")
+                             for c in r.codes("ERROR")), r.text())
+
+    def test_cli_and_preflight(self) -> None:
+        cases_bad = (
+            ["plan", self.PLAN, "--json"],
+            ["plan", self.PLAN, "--template-policy", "--summary"],
+            ["plan", self.PLAN, "--no-waiver", "--template-policy",
+             "--summary"],
+            ["plan", self.PLAN, "--no-waiver", "--summary"],
+            ["elf", self.ELF, "--template-policy", "--summary"],
+            ["elf", self.ELF, "--no-waiver", "--template-policy",
+             "--summary"],
+            ["elf", self.ELF, "--no-waiver", "--summary"],
+            ["template", self.ELF, "--no-waiver", "--summary"],
+        )
+        for argv in cases_bad:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = G.main(argv)
+            self.assertEqual(rc, 1, "%s\n%s" % (argv, buf.getvalue()))
+        # Retired tma_loop_v1 / tma_loop_v2a contract names are no longer
+        # argparse choices.
+        from contextlib import redirect_stderr
+        for contract in ("tma_loop_v1", "tma_loop_v2a"):
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                with self.assertRaises(SystemExit) as cm:
+                    G.main(["template", self.ELF, "--contract", contract])
+            self.assertEqual(cm.exception.code, 2, err.getvalue())
+        # Preflight: neither allow_waiver nor template_policy releases the
+        # device-FAILED v2a artifacts.
+        import xmnpu_preflight as PF
+        for aw, tp in ((False, False), (True, False), (False, True),
+                       (True, True)):
+            res = PF.preflight([self.PLAN], allow_waiver=aw,
+                               template_policy=tp, elf_root=self._elf_root())
+            self.assertFalse(res.ok,
+                             "preflight released FAILED plan (aw=%r tp=%r)\n%s"
+                             % (aw, tp, res.text()))
+            self.assertIn("PLAN_PL1_DEVICE_FAILED", res.codes("ERROR"))
+            self.assertIn("ELF_DEVICE_FAIL_RECORDED", res.codes("ERROR"))
+            self.assertEqual(res.counts()["waived"], 0)
+            res_e = PF.preflight([self.ELF], allow_waiver=aw,
+                                 template_policy=tp,
+                                 elf_root=self._elf_root())
+            self.assertFalse(res_e.ok,
+                             "preflight released FAILED ELF (aw=%r tp=%r)\n%s"
+                             % (aw, tp, res_e.text()))
+            self.assertIn("ELF_DEVICE_FAIL_RECORDED", res_e.codes("ERROR"))
+            self.assertEqual(res_e.counts()["waived"], 0)
+        bad = self._plan(args=[self.ARGS[0], self.ARGS[1],
+                               "arg=u64:3"], name="bad_count.plan")
+        res = PF.preflight([bad], allow_waiver=True, template_policy=True,
+                           elf_root=self._elf_root())
+        self.assertFalse(res.ok, res.text())
+        self.assertIn("PLAN_TMA_LOOP_V2A_COUNT", res.codes("ERROR"))
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", res.codes("ERROR"))
+        self.assertGreaterEqual(res.counts()["errors"], 1)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(PF.main([self.PLAN, "--allow-waiver",
+                                      "--template-policy", "--summary",
+                                      "--elf-root", self._elf_root()]), 1)
+            self.assertEqual(PF.main([bad, "--allow-waiver",
+                                      "--template-policy", "--summary",
+                                      "--elf-root", self._elf_root()]), 1)
+
+
+class TestInt8KernelsProvenance(_TmpMixin, unittest.TestCase):
+    """task-95: builder provenance + reviewed SHA pin for int8_kernels.elf.
+
+    ELF = artifacts/xmnpu/kernels/int8_kernels.elf: 5768 B, sha256
+    1e69227d…, module_name=int8_kernels.mida, kernels
+    Int8MergeS32Kernel (1024 B) + Int8DdRequantU8Kernel (2944 B).
+    Device NOT RUN; v480 plan integration is exercised in
+    test_xmnpu_preflight.py.
+    """
+
+    ELF = P("artifacts", "xmnpu", "kernels", "int8_kernels.elf")
+    EXACTCONV = P("artifacts", "xmnpu", "kernels", "exactconv_int8.elf")
+    SHA = "1e69227d7b402b272fd4f4a1399737826e2b71edcb22f86e8b64ac3718ec3e71"
+    MERGE = "Int8MergeS32Kernel"
+    DD = "Int8DdRequantU8Kernel"
+
+    def test_positive_provenance_and_policy_modes(self) -> None:
+        self.assertEqual(G._sha256_file(self.ELF), self.SHA)
+        self.assertEqual(os.path.getsize(self.ELF), 5768)
+        self.assertEqual(G.INT8_KERNELS_PROV_SHA256, self.SHA)
+        self.assertEqual(G.INT8_KERNELS_PROV_MODULE_NAME,
+                         "int8_kernels.mida")
+        self.assertEqual(G.INT8_KERNELS_PROV_KERNELS, (self.MERGE, self.DD))
+        self.assertEqual(G.INT8_KERNELS_PROV_TEXT_SIZES,
+                         {self.MERGE: 1024, self.DD: 2944})
+        self.assertIn("ELF_INT8_KERNELS_PROVENANCE_MISMATCH",
+                      G.NONWAIVABLE_CODES)
+        prov = G.int8_kernels_builder_provenance(self.ELF)
+        self.assertTrue(prov["ok"], prov)
+        self.assertEqual(prov["kernels"], 2)
+        self.assertEqual(prov["kernel_names"], [self.MERGE, self.DD])
+        self.assertEqual(prov["module_name"], "int8_kernels.mida")
+        self.assertEqual(prov["sha256"], self.SHA)
+        self.assertIn("byte-exact IK.build_elf_bytes replay", prov["reason"])
+        # wrong filename / other ELF type must fail closed
+        bad = G.int8_kernels_builder_provenance(self.EXACTCONV)
+        self.assertFalse(bad["ok"])
+        self.assertIn("not an int8_kernels ELF name", bad["reason"])
+        for waiver in (True, False):
+            for tp in (True, False):
+                r = G.validate_elf(self.ELF, strict=True, waiver=waiver,
+                                   template_policy=tp)
+                if waiver:
+                    self.assertTrue(r.ok, "(waiver=%r tp=%r)\n%s"
+                                    % (waiver, tp, r.text()))
+                    self.assertEqual(r.codes("ERROR"), {}, r.text())
+                    self.assertFalse(any(f.code.startswith("TEMPLATE_")
+                                         for f in r.findings), r.text())
+                    self.assertEqual(r.codes("WARN"),
+                                     {"ISA_SYNC_UNVERIFIED": 18,
+                                      "ISA_CTRL_UNVERIFIED": 4}, r.text())
+                    self.assertTrue(all(f.waived for f in r.findings
+                                        if f.severity == "WARN"), r.text())
+                else:
+                    self.assertFalse(r.ok, r.text())
+                    self.assertEqual(set(r.codes("ERROR")),
+                                     {"ISA_SYNC_UNVERIFIED",
+                                      "ISA_CTRL_UNVERIFIED"}, r.text())
+                    self.assertFalse(any(f.waived for f in r.findings),
+                                     r.text())
+                    self.assertEqual(r.waived_count, 0)
+        # lax: policy findings become warnings; still no provenance error
+        r = G.validate_elf(self.ELF, strict=False, waiver=True)
+        self.assertTrue(r.ok, r.text())
+        self.assertEqual(r.codes("ERROR"), {}, r.text())
+
+    def test_tampered_rejected_nonwaivable(self) -> None:
+        data = open(self.ELF, "rb").read()
+        # flip a byte inside the DD kernel text (last byte before padding)
+        raw = G._parse_elf_raw(data, os.path.abspath(self.ELF))
+        dd = [s for s in raw.sections
+              if s.name == ".k_text." + self.DD][0]
+        pos = data.find(dd.data)
+        self.assertGreater(pos, 0)
+        mutated = bytearray(data)
+        mutated[pos + 40] ^= 0x01
+        tp = self.tmpfile("int8_kernels.elf", bytes(mutated))
+        prov = G.int8_kernels_builder_provenance(tp)
+        self.assertFalse(prov["ok"], prov)
+        self.assertTrue("IK.build_elf_bytes replay" in prov["reason"]
+                        or "replay length" in prov["reason"], prov)
+        for waiver in (True, False):
+            for tp_mode in (True, False):
+                r = G.validate_elf(tp, strict=True, waiver=waiver,
+                                   template_policy=tp_mode)
+                self.assertFalse(r.ok, r.text())
+                self.assertTrue(
+                    r.has_code("ELF_INT8_KERNELS_PROVENANCE_MISMATCH",
+                               "ERROR", waived=False), r.text())
+                self.assertFalse(any(f.waived for f in r.findings), r.text())
+                self.assertEqual(r.waived_count, 0)
+        # wrong filename: no provenance waiver; stock policy stays unwaived
+        other = self.tmpfile("int8_kernels_v2.elf", data)
+        r = G.validate_elf(other, strict=True, waiver=True)
+        self.assertFalse(r.ok, r.text())
+        self.assertFalse(
+            r.has_code("ELF_INT8_KERNELS_PROVENANCE_MISMATCH", "ERROR",
+                       waived=False), r.text())
+        self.assertEqual(set(r.codes("ERROR")),
+                         {"ISA_SYNC_UNVERIFIED", "ISA_CTRL_UNVERIFIED"},
+                         r.text())
+
+    def test_builder_module_name_is_bound(self) -> None:
+        from unittest import mock
+        import xmnpu_int8_kernels as IK
+        with mock.patch.object(IK, "MODULE_NAME", "other_int8.mida"):
+            rebuilt = IK.build_elf_bytes()
+        tp = self.tmpfile("int8_kernels.elf", rebuilt)
+        self.assertNotEqual(hashlib.sha256(rebuilt).hexdigest(), self.SHA)
+        prov = G.int8_kernels_builder_provenance(tp)
+        self.assertFalse(prov["ok"], prov)
+        self.assertIn("builder module_name", prov["reason"])
+        r = G.validate_elf(tp, strict=True, waiver=True,
+                           template_policy=True)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("ELF_INT8_KERNELS_PROVENANCE_MISMATCH",
+                                   "ERROR", waived=False), r.text())
+        self.assertEqual(r.waived_count, 0)
+
+    def test_cli(self) -> None:
+        for argv, want in (
+                (["elf", self.ELF, "--summary"], 0),
+                (["elf", self.ELF, "--template-policy", "--summary"], 0),
+                (["elf", self.ELF, "--no-waiver", "--summary"], 1),
+                (["elf", self.ELF, "--no-waiver", "--template-policy",
+                  "--summary"], 1)):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = G.main(argv)
+            self.assertEqual(rc, want, "%s\n%s" % (argv, buf.getvalue()))
+
+
+class TestReduceAnydEnrollment(_TmpMixin, unittest.TestCase):
+    """task-98: exact-SHA enrollment of the 8 reduce_anyd_v1 device
+    candidates (kc-elem task-97; notes/xmnpu-guard.md §9.40).
+
+    Plain --allow-waiver PASS; --no-waiver fail-closed; --template-policy
+    still FAILs with TEMPLATE_BODY/TEMPLATE_SYNC (documented productization
+    gap -- tileir_pointwise_v1 does not cover reduce kernels).  A modified
+    ELF loses the baseline exemption and fails the dynamic TileIR recipe
+    provenance gate.  Plans are not separately SHA-pinned.
+    """
+
+    DIR = P("artifacts", "xmnpu", "p2reduce", "device_candidates")
+    ELVES = {
+        "tile_01030a01da8b.elf":
+            "4a0e22feeaa3446e1a5d7d7230411b23a18bfa34b8ad8137d362bef654673afa",
+        "tile_63ea5a9f2029.elf":
+            "2405efb07e5b4f2097065800e4e2e10b0639954263d1af6b46648f389317c0a2",
+        "tile_75c5e1414e8a.elf":
+            "52ee9fdbb8d769bf150a35e8fffbd5bc9687a09a131868b5f53d934c6f82c609",
+        "tile_9f61fa0300b5.elf":
+            "7f994669a3cb8321879af787dc82f80b489a4f0bbb70e4ab8c44e2c8f81613e3",
+        "tile_9c3cf5b0eef5.elf":
+            "8de7d554af8ece6933a15b02c39319800781f05b7bb46aae838909aaaea9e2a7",
+        "tile_b95fe694f94b.elf":
+            "99b9febe8d9ddc001fe749d37c25402163ee266b2f0e822801d64ed92084a486",
+        "tile_fbc672974f9b.elf":
+            "f42c6864c59b44ca776d22589245e094827e4dab9f3d88681df92ac9976b453a",
+        "tile_1179fe1d8031.elf":
+            "63c97285577acb46b827ffc2f7cd66e25f09cf77c083796797497a72467b670f",
+    }
+    PLANS = {
+        "c1_sum_f32.xkg": "5e8787e223427e9d",
+        "c1_f16in_sum.xkg": "97cc72937f39d890",
+        "c2_sum_f32.xkg": "867e49c5445d408e",
+        "c2_sum_tail_outf16.xkg": "9bd573f20a7517e8",
+        "c2_max_f32_tail24.xkg": "ff4026b6dc53016c",
+        "c1_min_f16_tail.xkg": "1e324c1494256369",
+        "c2_mean_f16.xkg": "fee9180579100748",
+        "rb2_sum_f32.xkg": "899e2b8ef783b1c4",
+    }
+
+    def _path(self, name: str) -> str:
+        return os.path.join(self.DIR, name)
+
+    def _manifest(self) -> Dict[str, Any]:
+        with open(self._path("manifest.json"), "r", encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_registry_and_manifest_kernel_mapping(self) -> None:
+        man = self._manifest()
+        self.assertEqual(len(man["unique_elfs"]), len(self.ELVES))
+        self.assertEqual(len(man["cases"]), len(self.ELVES))
+        self.assertEqual(len(self.ELVES), 8)
+        self.assertEqual(len(self.PLANS), 8)
+        self.assertEqual(man["counts"]["unique_kernels"], 15)
+        for name, sha in self.ELVES.items():
+            path = self._path(name)
+            self.assertTrue(os.path.isfile(path), path)
+            self.assertEqual(G._sha256_file(path), sha, name)
+            self.assertEqual(man["unique_elfs"][name]["sha256"], sha, name)
+            self.assertIn(sha, G.REVIEWED_P1_ELF_SHA256, name)
+            self.assertIn(sha, G.BASELINE_ELF_SHA256, name)
+            self.assertNotIn(sha, G.DEVICE_FAILED_ELF_SHA256, name)
+            desc = G.REVIEWED_P1_ELF_SHA256[sha]
+            self.assertIn("kc-guard2", desc)
+            self.assertIn("§9.41" if name == "tile_1179fe1d8031.elf"
+                          else "§9.40", desc)
+            self.assertIn(name, desc)
+            # Kernel .k_text hashes must equal the manifest's unique_kernels.
+            raws = G._extract_kernel_raws(path)
+            self.assertEqual(
+                set(raws), set(man["unique_elfs"][name]["kernels"]), name)
+            for kn, rec in man["unique_kernels"].items():
+                if rec["elf"] != name:
+                    continue
+                self.assertIn(kn, raws)
+                self.assertEqual(
+                    hashlib.sha256(raws[kn]["text"]).hexdigest(),
+                    rec["text_sha256"], kn)
+                self.assertEqual(len(raws[kn]["text"]),
+                                 rec["text_bytes"], kn)
+        for pname, sha16 in self.PLANS.items():
+            path = self._path(pname)
+            self.assertTrue(os.path.isfile(path), path)
+            self.assertTrue(G._sha256_file(path).startswith(sha16), pname)
+        # The old task-56 reduce ELFs stay enrolled (regression guard).
+        self.assertIn(G._sha256_file(P("artifacts", "xmnpu", "tileir",
+                                       "reduce", "tile_013d70f52485.elf")),
+                      G.REVIEWED_P1_ELF_SHA256)
+        # task-101: the old unbanded rb2 ELF is frozen device-failed, not
+        # enrolled; its replacement banded ELF is enrolled above.
+        old_sha = ("21a181abb58e30d09e685a3ad150eb3b34af019cf5548932636e596b"
+                   "dbe9fe38")
+        self.assertIn(old_sha, G.DEVICE_FAILED_ELF_SHA256)
+        self.assertNotIn(old_sha, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn(old_sha, G.BASELINE_ELF_SHA256)
+
+    def test_recipe_provenance_replays_byte_exact(self) -> None:
+        for name in self.ELVES:
+            prov = G._tileir_recipe_provenance(self._path(name))
+            self.assertTrue(prov["ok"], "%s: %s" % (name, prov))
+            self.assertIn("byte-exact", prov["reason"], name)
+            self.assertIn("elf_bytes_for_funcs", prov["reason"], name)
+
+    def test_allow_waiver_passes_and_no_waiver_fails_closed(self) -> None:
+        for name in self.ELVES:
+            r = G.validate_elf(self._path(name), strict=True, waiver=True,
+                               template_policy=False)
+            self.assertTrue(r.ok, "%s:\n%s" % (name, r.text()))
+            self.assertEqual(r.codes("ERROR"), {}, name)
+            self.assertGreater(r.waived_count, 0, name)
+            r2 = G.validate_elf(self._path(name), strict=True, waiver=False,
+                                template_policy=False)
+            self.assertFalse(r2.ok, name)
+            self.assertIn("ISA_SYNC_UNVERIFIED", r2.codes("ERROR"), name)
+            self.assertIn("ISA_CTRL_UNVERIFIED", r2.codes("ERROR"), name)
+            self.assertNotIn("TEMPLATE_BODY", r2.codes("ERROR"), name)
+            self.assertEqual(r2.waived_count, 0, name)
+        for pname in self.PLANS:
+            plan = self._path(pname)
+            r = G.validate_plan(plan, strict=True, waiver=True,
+                                template_policy=False)
+            self.assertTrue(r.ok, "%s:\n%s" % (pname, r.text()))
+            self.assertEqual(r.codes("ERROR"), {}, pname)
+            self.assertGreater(r.waived_count, 0, pname)
+            r2 = G.validate_plan(plan, strict=True, waiver=False,
+                                 template_policy=False)
+            self.assertFalse(r2.ok, pname)
+            self.assertIn("ISA_SYNC_UNVERIFIED", r2.codes("ERROR"), pname)
+            self.assertIn("ISA_CTRL_UNVERIFIED", r2.codes("ERROR"), pname)
+            self.assertNotIn("TEMPLATE_BODY", r2.codes("ERROR"), pname)
+            self.assertEqual(r2.waived_count, 0, pname)
+
+    def test_template_policy_gap_stays_fail_closed(self) -> None:
+        # Exact-SHA enrollment does NOT imply reduce structural coverage:
+        # --template-policy must keep failing until a reduce template
+        # contract exists (notes §9.40).
+        for pname in self.PLANS:
+            plan = self._path(pname)
+            rt = G.validate_plan(plan, strict=True, waiver=True,
+                                 template_policy=True)
+            self.assertFalse(rt.ok, "%s:\n%s" % (pname, rt.text()))
+            self.assertIn("TEMPLATE_BODY", rt.codes("ERROR"), pname)
+            self.assertIn("TEMPLATE_SYNC", rt.codes("ERROR"), pname)
+        for name in self.ELVES:
+            rt = G.validate_elf(self._path(name), strict=True, waiver=True,
+                                template_policy=True)
+            self.assertFalse(rt.ok, name)
+            self.assertIn("TEMPLATE_BODY", rt.codes("ERROR"), name)
+            self.assertIn("TEMPLATE_SYNC", rt.codes("ERROR"), name)
+
+    def test_tampered_elf_loses_enrollment_and_fails_provenance(self) -> None:
+        name = "tile_9f61fa0300b5.elf"
+        # (a) Tampered ELF + recipe sidecar -> E_TILE_PROV_SHA mismatch.
+        for f in (name, name.replace(".elf", ".recipe.json")):
+            shutil.copyfile(self._path(f), os.path.join(self.tmp, f))
+        dst = os.path.join(self.tmp, name)
+        with open(dst, "rb") as fh:
+            data = bytearray(fh.read())
+        data[-8] ^= 0x01
+        with open(dst, "wb") as fh:
+            fh.write(bytes(data))
+        r = G.validate_elf(dst, strict=True, waiver=True,
+                           template_policy=False)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("ELF_TILEIR_PROVENANCE_MISMATCH",
+                                   "ERROR", waived=False), r.text())
+        self.assertEqual(r.waived_count, 0)
+        self.assertEqual(r.codes("ERROR").get("ELF_TILEIR_PROVENANCE_MISMATCH"),
+                         1)
+        # (b) Tampered ELF without recipe sidecar -> E_TILE_PROV_MISSING.
+        dst2 = os.path.join(self.tmp, "sub")
+        os.makedirs(dst2, exist_ok=True)
+        sub = os.path.join(dst2, name)
+        shutil.copyfile(self._path(name), sub)
+        with open(sub, "rb") as fh:
+            d2 = bytearray(fh.read())
+        d2[-8] ^= 0x01
+        with open(sub, "wb") as fh:
+            fh.write(bytes(d2))
+        r2 = G.validate_elf(sub, strict=True, waiver=True,
+                            template_policy=False)
+        self.assertFalse(r2.ok, r2.text())
+        self.assertTrue(r2.has_code("ELF_TILEIR_PROVENANCE_MISMATCH",
+                                    "ERROR", waived=False), r2.text())
+        self.assertEqual(r2.waived_count, 0)
+        # (c) Enrollment is content-addressed: an unmodified copy (even
+        # without a recipe sidecar) keeps the baseline policy waiver.
+        dst3 = os.path.join(self.tmp, "copy")
+        os.makedirs(dst3, exist_ok=True)
+        shutil.copyfile(self._path(name), os.path.join(dst3, name))
+        r3 = G.validate_elf(os.path.join(dst3, name), strict=True,
+                            waiver=True, template_policy=False)
+        self.assertTrue(r3.ok, r3.text())
+        self.assertEqual(r3.codes("ERROR"), {})
+
+    def test_cli_exit_codes(self) -> None:
+        plan = self._path("c1_sum_f32.xkg")
+        for argv, want in (
+                (["plan", plan, "--summary"], 0),
+                (["plan", plan, "--no-waiver", "--summary"], 1),
+                (["plan", plan, "--template-policy", "--summary"], 1)):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = G.main(argv)
+            self.assertEqual(rc, want, "%s\n%s" % (argv, buf.getvalue()))
+
+
+class TestReduceAnydBandingAndDeviceFail(_TmpMixin, unittest.TestCase):
+    """task-101: rb2_sum_f32 (R=600) device FAIL froze the old unbanded
+    ELF/plan fail-closed; the banded replacement (rows<=4, dispatch<=7) is
+    enrolled; any large-R tile_reduce plan (dispatch>7) is rejected as a
+    hard non-waivable error.  notes/xmnpu-guard.md §9.41.
+    """
+
+    DIR = P("artifacts", "xmnpu", "p2reduce", "device_candidates")
+    OLD_ELF_SHA = (
+        "21a181abb58e30d09e685a3ad150eb3b34af019cf5548932636e596bdbe9fe38")
+    OLD_PLAN_SHA = (
+        "d0090cf008dc72d17f64ec071254531e5089493e6acb61e970a5c2a12aebaae4")
+    OLD_RECIPE = {
+        "elf": "tile_69281184bb4f.elf",
+        "elf_sha256": OLD_ELF_SHA,
+        "format": "xmnpu-tileir-recipe-v1",
+        "functions": [
+            {"compute": "f32", "dtype": "f32", "expr": None,
+             "in_dtype": "f32", "kind": "reduce", "n": 307200,
+             "name": "y__p0", "notes": "", "out_dtype": "f32",
+             "params": None, "reduce_kind": "sum", "row_tiles": None,
+             "rows": 600, "stride_a": 512, "stride_b": None,
+             "stride_c": 1, "uses_a": True, "uses_b": False, "width": 512},
+            {"compute": None, "dtype": "f32",
+             "expr": {"op": "load", "tensor": "a"}, "in_dtype": "f32",
+             "kind": "pointwise", "n": 1024, "name": "y", "notes": "",
+             "out_dtype": "f32", "params": None, "reduce_kind": None,
+             "row_tiles": None, "rows": 2, "stride_a": 512,
+             "stride_b": None, "stride_c": 512, "uses_a": True,
+             "uses_b": False, "width": 512},
+        ],
+        "module_name": "tileir.mida",
+    }
+    OLD_PLAN = (
+        "# xmnpu graph plan (xmnpu_graph_compiler.py)\n"
+        "buf x 1232896 in\n"
+        "buf x__c0 1228800 zero\n"
+        "buf y__p0 4096 out\n"
+        "buf y 4096 out\n"
+        "node n0_copy2d demo_add_f32_copy.elf DemoAddKernel "
+        "arg=tma:x:3:0:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=tma:x:3:1:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=tma:x__c0:3:2:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=u32:0 arg=u32:0 arg=u32:0 block=512 dispatch=600 "
+        "traversal=0 shared=0x20000\n"
+        "node n1_tile_reduce tile_69281184bb4f.elf tile_d9d265f3b7 "
+        "arg=tma:x__c0:3:0:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=tma:x__c0:3:1:512,600,1:512,600,1,1:512,1,1,1 "
+        "arg=tma:y__p0:3:2:1,600,1:1,600,1,1:1,1,1,1 "
+        "arg=u32:0 arg=u32:0 arg=u32:0 block=512 dispatch=600 "
+        "traversal=0 shared=0x20000\n"
+        "node n2_tile_pointwise tile_69281184bb4f.elf tile_b9deadd777 "
+        "arg=tma:y__p0:3:0:512,2,1:512,2,1,1:512,1,1,1 "
+        "arg=tma:y__p0:3:1:512,2,1:512,2,1,1:512,1,1,1 "
+        "arg=tma:y:3:2:512,2,1:512,2,1,1:512,1,1,1 "
+        "arg=u32:0 arg=u32:0 arg=u32:0 block=512 dispatch=2 "
+        "traversal=0 shared=0x20000\n"
+        "edge n0_copy2d n1_tile_reduce\n"
+        "edge n1_tile_reduce n2_tile_pointwise\n")
+
+    def _old_elf(self) -> str:
+        funcs = [T.TileFunc.from_dict(f)
+                 for f in self.OLD_RECIPE["functions"]]
+        data = T.elf_bytes_for_funcs(funcs)
+        self.assertEqual(len(data), 4568)
+        self.assertEqual(hashlib.sha256(data).hexdigest(), self.OLD_ELF_SHA)
+        path = self.tmpfile("tile_69281184bb4f.elf", data)
+        with open(path[:-4] + ".recipe.json", "w", encoding="utf-8") as fh:
+            json.dump(self.OLD_RECIPE, fh)
+        return path
+
+    def _old_plan(self) -> str:
+        path = self.tmpfile("rb2_sum_f32.xkg", self.OLD_PLAN.encode("utf-8"))
+        self.assertEqual(hashlib.sha256(self.OLD_PLAN.encode("utf-8"))
+                         .hexdigest(), self.OLD_PLAN_SHA)
+        return path
+
+    def test_old_rb2_elf_fail_closed_all_modes(self) -> None:
+        self.assertIn(self.OLD_ELF_SHA, G.DEVICE_FAILED_ELF_SHA256)
+        self.assertNotIn(self.OLD_ELF_SHA, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn(self.OLD_ELF_SHA, G.BASELINE_ELF_SHA256)
+        path = self._old_elf()
+        for waiver in (True, False):
+            for tp in (False, True):
+                r = G.validate_elf(path, strict=True, waiver=waiver,
+                                   template_policy=tp)
+                self.assertFalse(r.ok, "waiver=%s tp=%s" % (waiver, tp))
+                self.assertTrue(
+                    r.has_code("ELF_DEVICE_FAIL_RECORDED", "ERROR",
+                               waived=False),
+                    "waiver=%s tp=%s\n%s" % (waiver, tp, r.text()))
+
+    def test_old_rb2_plan_fail_closed_all_modes(self) -> None:
+        self.assertIn(self.OLD_PLAN_SHA, G.DEVICE_FAILED_PLAN_SHA256)
+        self.assertNotIn(self.OLD_PLAN_SHA, G.BASELINE_PLAN_SHA256)
+        self._old_elf()
+        shutil.copyfile(P("artifacts", "xmnpu", "tile", "elfs",
+                          "demo_add_f32_copy.elf"),
+                        os.path.join(self.tmp, "demo_add_f32_copy.elf"))
+        plan = self._old_plan()
+        for waiver in (True, False):
+            for tp in (False, True):
+                r = G.validate_plan(plan, strict=True, waiver=waiver,
+                                    template_policy=tp, elf_root=self.tmp)
+                self.assertFalse(r.ok, "waiver=%s tp=%s" % (waiver, tp))
+                self.assertTrue(
+                    r.has_code("PLAN_PL1_DEVICE_FAILED", "ERROR",
+                               waived=False),
+                    "waiver=%s tp=%s\n%s" % (waiver, tp, r.text()))
+                self.assertTrue(
+                    r.has_code("PLAN_TILE_REDUCE_DISPATCH", "ERROR",
+                               waived=False),
+                    "waiver=%s tp=%s\n%s" % (waiver, tp, r.text()))
+
+    def test_large_r_tile_reduce_plan_rejected(self) -> None:
+        text = open(os.path.join(self.DIR, "rb2_sum_f32.xkg"),
+                    "r", encoding="utf-8").read()
+        nid = None
+        target = None
+        for ln in text.splitlines(True):
+            if (ln.startswith("node ") and "_tile_reduce " in ln
+                    and "dispatch=4" in ln):
+                nid = ln.split()[1]
+                target = ln
+                break
+        self.assertIsNotNone(nid)
+        # (a) dispatch=8 with the standard n<idx>_tile_reduce name.
+        mutated = text.replace(target, target.replace(
+            nid, "tile_reduce").replace("dispatch=4", "dispatch=8", 1), 1)
+        mutated = mutated.replace(nid, "tile_reduce")
+        p8 = self.tmpfile("rb2_dispatch8.xkg", mutated.encode("utf-8"))
+        r8 = G.validate_plan(p8, strict=True, waiver=True,
+                             template_policy=False)
+        self.assertFalse(r8.ok, r8.text())
+        self.assertTrue(r8.has_code("PLAN_TILE_REDUCE_DISPATCH", "ERROR",
+                                    waived=False), r8.text())
+        self.assertEqual(r8.codes("ERROR"),
+                         {"PLAN_TILE_REDUCE_DISPATCH": 1}, r8.text())
+        # Same under --no-waiver and --template-policy is already blocked by
+        # the TEMPLATE_* gap, but the hard dispatch error must still appear.
+        r8i = G.validate_plan(p8, strict=True, waiver=False,
+                              template_policy=False)
+        self.assertIn("PLAN_TILE_REDUCE_DISPATCH", r8i.codes("ERROR"))
+        # (b) boundary: R=7 legacy tile_reduce plan (c2_mean_f16) still PASSes.
+        r7 = G.validate_plan(os.path.join(self.DIR, "c2_mean_f16.xkg"),
+                             strict=True, waiver=True,
+                             template_policy=False)
+        self.assertTrue(r7.ok, r7.text())
+        # (c) a plan node literally named `tile_reduce` is also caught.
+        plain_target = None
+        plain_nid = None
+        for ln in text.splitlines(True):
+            if (ln.startswith("node ") and "_tile_reduce " in ln
+                    and "dispatch=4" in ln):
+                plain_target = ln
+                plain_nid = ln.split()[1]
+                break
+        self.assertIsNotNone(plain_target)
+        plain = text.replace(
+            plain_target,
+            plain_target.replace(plain_nid, "tile_reduce").replace(
+                "dispatch=4", "dispatch=8", 1), 1)
+        plain = plain.replace(plain_nid, "tile_reduce")
+        p_plain = self.tmpfile("rb2_plain_id.xkg",
+                               plain.encode("utf-8"))
+        rp = G.validate_plan(p_plain, strict=True, waiver=True,
+                             template_policy=False)
+        self.assertTrue(rp.has_code("PLAN_TILE_REDUCE_DISPATCH", "ERROR",
+                                    waived=False), rp.text())
 
 
 def main(argv: Optional[List[str]] = None) -> int:

@@ -3328,9 +3328,41 @@ def r_W(node):  # pragma: no cover
     return 0
 
 
+_INT8_ROUTE_OPS = frozenset({
+    "QuantizeLinear", "DequantizeLinear", "QLinearConv", "QLinearAdd",
+    "QLinearGlobalAveragePool", "QLinearMatMul",
+})
+
+
+def needs_int8_lowering(graph: Graph, precision: str = "f32") -> bool:
+    """True when an f32-precision graph carries u8/i8 quantized ops.
+
+    Quantized models (task-79/task-83) are lowered by ``xmnpu_onnx_int8``
+    (legacy xkg IR + io_layout, f32 external boundary, quantized compute
+    inside).  This predicate only routes; it never inspects model files.
+    """
+    if str(precision).lower() != "f32":
+        return False
+    return any(getattr(nd, "op", None) in _INT8_ROUTE_OPS for nd in graph.nodes)
+
+
 def lower_graph(graph: Graph, *, precision: str = "f16", strict: bool = True,
                 tile_backend: Any = None) -> LoweringResult:
-    """Lower a Graph IR v2 graph into the legacy xkg IR (f16 / NHWC padded)."""
+    """Lower a Graph IR v2 graph into the legacy xkg IR (f16 / NHWC padded).
+
+    Graphs with ``precision="f32"`` and u8/i8 quantized ops (QDQ/QLinear*)
+    are dispatched to ``xmnpu_onnx_int8.lower_int8_graph``; everything else
+    keeps the P1 f16/NHWC path byte-for-byte unchanged.
+    """
+    if needs_int8_lowering(graph, precision):
+        try:
+            from xmnpu_onnx_int8 import lower_int8_graph  # late import (task-79)
+        except ImportError as exc:
+            raise _err("E_LOWERING",
+                       "quantized graph requires tools/xmnpu_onnx_int8.py "
+                       "(int8/f32 lowering route); module unavailable",
+                       hint=str(exc))
+        return lower_int8_graph(graph, strict=strict)
     lo = Lowerer(graph, precision=precision, tile_backend=tile_backend)
     return lo.lower()
 

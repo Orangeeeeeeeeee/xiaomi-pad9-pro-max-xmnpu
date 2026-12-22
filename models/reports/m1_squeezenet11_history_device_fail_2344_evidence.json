@@ -1,0 +1,754 @@
+{
+  "model": "squeezenet11",
+  "suite": "m1",
+  "result": "numeric_fail",
+  "expected_sha": "ca5e3591def8f0d417223aae92ecf4e629ba00c72e6b2f21ac47e963f19350aa",
+  "effective_sha": "ca5e3591def8f0d417223aae92ecf4e629ba00c72e6b2f21ac47e963f19350aa",
+  "runner_timeout_s": 20,
+  "round_timeout_s": 90,
+  "status": "fail",
+  "ok": false,
+  "mode": "device",
+  "report_path": "models/reports/m1_squeezenet11.json",
+  "work_dir": "/tmp/xmnpu_m1_queue_2342/squeezenet11/device_20261221_234431",
+  "precheck_work_dir": "/tmp/xmnpu_m1_queue_2342/squeezenet11/pre_20261221_234431",
+  "precheck_sha": "ca5e3591def8f0d417223aae92ecf4e629ba00c72e6b2f21ac47e963f19350aa",
+  "plan_bytes": 1338691,
+  "num_bufs": 930,
+  "lowering_stats": {
+    "ir_nodes": 66,
+    "emitted_nodes": 401,
+    "skipped_nodes": 0,
+    "folded_bn": 0,
+    "conv_stock": 30,
+    "conv_row_split": 6,
+    "conv_convgen": 2,
+    "conv_width_pad": 20,
+    "gemm_fused_conv": 0,
+    "pool_node": 4,
+    "pool_fallback": 0,
+    "layout_ops": 0,
+    "tile_ops": 52,
+    "copy2d_nodes": 80,
+    "gather_nodes": 0,
+    "const_buffers": 36,
+    "softmax_ops": 0,
+    "exp_ops": 0,
+    "reduce_ops": 0,
+    "split_ops": 0,
+    "slice_ops": 0,
+    "resize_ops": 0,
+    "pad_ops": 0,
+    "nhwc_inputs": 0,
+    "channel_shuffle": 0,
+    "instance_norm_ops": 0,
+    "lrn_ops": 0,
+    "hex_bytes": 5181408,
+    "output_rank_2": 1,
+    "legacy_nodes": 401,
+    "legacy_inputs": 41,
+    "note": "f16 compute; NHWC padded physical layout; f16 accumulation (op-dependent)"
+  },
+  "precheck_local": {
+    "ok": true,
+    "max_abs": 0.015243291854858398,
+    "max_ulp": 328.0,
+    "max_ulp_nonzero": 58.0,
+    "fail_count": 0,
+    "pass_atol_rtol": null
+  },
+  "precheck_compare": {
+    "pass": true,
+    "precision": "f16",
+    "pass_atol_rtol": true,
+    "pass_ulp_target": false,
+    "pass_ulp_all": false,
+    "max_abs": 0.015243291854858398,
+    "max_ulp": 328.0,
+    "max_ulp_all": 328.0,
+    "max_ulp_nonzero": 58.0,
+    "fail_count": 0,
+    "tolerance": {
+      "schema": "xmnpu.m1.tolerance.v1",
+      "model": "squeezenet11",
+      "basis": "atol_rtol",
+      "gate": "atol_rtol",
+      "atol": 0.02,
+      "rtol": 0.02,
+      "strict_ulp": false,
+      "ulp_target": 2,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+      "declared": true,
+      "ruling": null,
+      "kc_ir_f16_reference": null,
+      "provisional": false,
+      "quantized": false,
+      "output_overrides": {},
+      "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21 + per-model declaration"
+    },
+    "missing_outputs": [],
+    "extra_outputs": [],
+    "outputs": [
+      {
+        "name": "squeezenet0_flatten0_reshape0",
+        "pass": true,
+        "pass_atol_rtol": true,
+        "pass_ulp": false,
+        "pass_ulp_all": false,
+        "pass_ulp_nonzero": false,
+        "max_abs": 0.015243291854858398,
+        "mean_abs": 0.00244865784238209,
+        "max_rel": 0.18182025627297432,
+        "max_ulp": 328.0,
+        "max_ulp_all": 328.0,
+        "max_ulp_nonzero": 58.0,
+        "mean_ulp": 2.628,
+        "mismatch_count": 0,
+        "fail_count": 0,
+        "close_frac": 1.0,
+        "shape_ok": true,
+        "dtype_ok": false,
+        "bitwise_exact": false,
+        "ref_shape": [
+          1,
+          1000
+        ],
+        "test_shape": [
+          1,
+          1000
+        ],
+        "ref_dtype": "float32",
+        "test_dtype": "float16",
+        "atol": 0.02,
+        "rtol": 0.02,
+        "max_ulp_allowed": 2,
+        "ulp_target": 2,
+        "ulp_domain_min_abs": 0.001,
+        "ulp_nonzero": {
+          "abs_ref_min": 0.001,
+          "count": 997,
+          "max_ulp": 58.0,
+          "mean_ulp": 2.3069207622868606,
+          "gt_target_count": 280,
+          "le_target_count": 717,
+          "gt_target_frac": 0.28084252758274825,
+          "target": 2,
+          "pass": false
+        },
+        "ulp_near_zero": {
+          "abs_ref_lt": 0.001,
+          "count": 3,
+          "max_ulp": 328.0,
+          "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+        },
+        "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)",
+        "ulp_histogram": {
+          "0": 203,
+          "1": 330,
+          "2": 186,
+          ">2": 281
+        }
+      }
+    ]
+  },
+  "precheck_guard": {
+    "ok": true,
+    "counts": {
+      "targets": 9,
+      "plans": 1,
+      "elfs": 8,
+      "missing": 0,
+      "missing_unwaived": 0,
+      "errors": 0,
+      "warnings": 0,
+      "waived": 586
+    }
+  },
+  "precheck_staging": {
+    "ok": true,
+    "unbound_in_buffers": [],
+    "missing_elfs": []
+  },
+  "elf_count": 8,
+  "elfs": {
+    "demo_add_f16_copy.elf": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
+    "convSplitHW.elf": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+    "demo_add_f16_add.elf": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
+    "demo_add_f16_max.elf": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+    "elf30_gatherFloat.elf": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+    "dense_cvt.elf": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662",
+    "demo_add_f32_add.elf": "fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84",
+    "asm_param.elf": "953ad27fe81e2d57bdab898bb5cfbdd3ae6be1f585ec9021559fa333491fb5ac"
+  },
+  "device": {
+    "ran": true,
+    "ok": false,
+    "blocked": false,
+    "blocked_reason": null,
+    "rc": 0,
+    "timeout": false,
+    "stdout_tail": "03 changed_vs_0x55=4032\nbuf v_squeezenet0_pool3_fwd__pool400_acc165 va=0x5c55000 size=4096 fnv64=d15496ac1e089183 changed_vs_0x55=4080\nbuf v_squeezenet0_pool3_fwd__pool400_h498 va=0x5c56000 size=56512 fnv64=4d6370bcbab4a103 changed_vs_0x55=52416\nbuf v_squeezenet0_pool3_fwd__pool400_v166 va=0x5c64000 size=8128 fnv64=f55828742c50ff03 changed_vs_0x55=4032\nbuf v_squeezenet0_pool3_fwd__pool400_acc166 va=0x5c66000 size=4096 fnv64=57782b3b4997d623 changed_vs_0x55=4096\nbuf v_squeezenet0_pool3_fwd__pool400_h501 va=0x5c67000 size=56512 fnv64=4d6370bcbab4a103 changed_vs_0x55=52416\nbuf v_squeezenet0_pool3_fwd__pool400_v167 va=0x5c75000 size=8128 fnv64=f55828742c50ff03 changed_vs_0x55=4032\nbuf v_squeezenet0_pool3_fwd__pool400_acc167 va=0x5c77000 size=4096 fnv64=177455eac52811a3 changed_vs_0x55=4096\nbuf v_squeezenet0_pool3_fwd__pool400_h504 va=0x5c78000 size=56512 fnv64=4d6370bcbab4a103 changed_vs_0x55=52416\nbuf v_squeezenet0_pool3_fwd__pool400_v168 va=0x5c86000 size=8128 fnv64=f55828742c50ff03 changed_vs_0x55=4032\nbuf v_squeezenet0_pool3_fwd__pool400_acc168 va=0x5c88000 size=8128 fnv64=6c3c226b13e9fb83 changed_vs_0x55=4096\nbuf v_squeezenet0_pool3_fwd__pool400_scaled va=0x5c8a000 size=8128 fnv64=f55828742c50ff03 changed_vs_0x55=4032\nbuf v_squeezenet0_pool3_fwd__b va=0x5c8c000 size=4096 fnv64=b43a063055adc383 changed_vs_0x55=4096\nbuf v_squeezenet0_pool3_fwd va=0x5c8d000 size=4096 fnv64=857b7bebe0e4a403 changed_vs_0x55=2048\nwrote outputs/out_0.bin <- buf v_squeezenet0_pool3_fwd (4096 bytes)\n",
+    "stderr_tail": "",
+    "error": "device output mismatch vs golden (precision=f16; nan_test=1000 inf_test=0 nonfinite_mismatch=1000 finite_count=0 nonfinite_count=1000)",
+    "max_abs": null,
+    "max_ulp": null,
+    "max_ulp_all": null,
+    "max_ulp_nonzero": null,
+    "fail_count": 1000,
+    "device_log": "/tmp/xmnpu_m1_queue_2342/squeezenet11/device_20261221_234431/device/device.log",
+    "nan_ref": 0,
+    "nan_test": 1000,
+    "inf_ref": 0,
+    "inf_test": 0,
+    "finite_count": 0,
+    "nonfinite_count": 1000,
+    "nan_mismatch": 1000,
+    "inf_mismatch": 0,
+    "nonfinite_mismatch": 1000,
+    "nonfinite": {
+      "ref": {
+        "nan": 0,
+        "inf": 0,
+        "posinf": 0,
+        "neginf": 0,
+        "finite": 1000
+      },
+      "test": {
+        "nan": 1000,
+        "inf": 0,
+        "posinf": 0,
+        "neginf": 0,
+        "finite": 0
+      },
+      "pairs": {
+        "finite": 0,
+        "nonfinite": 1000,
+        "nan_mismatch": 1000,
+        "nonfinite_mismatch": 1000
+      }
+    }
+  },
+  "sync": {
+    "LaunchGraphAsync": 0,
+    "StreamSync": 0,
+    "DeviceSync": 0,
+    "sync_ms": 48.365,
+    "instantiate_ms": 256.63
+  },
+  "fault_nonzero_sync": false,
+  "compare": {
+    "pass": false,
+    "precision": "f16",
+    "pass_atol_rtol": false,
+    "pass_ulp_target": false,
+    "pass_ulp_all": false,
+    "max_abs": null,
+    "max_ulp": null,
+    "max_ulp_all": null,
+    "max_ulp_nonzero": null,
+    "fail_count": 1000,
+    "tolerance": {
+      "schema": "xmnpu.m1.tolerance.v1",
+      "model": "squeezenet11",
+      "basis": "atol_rtol",
+      "gate": "atol_rtol",
+      "atol": 0.02,
+      "rtol": 0.02,
+      "strict_ulp": false,
+      "ulp_target": 2,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+      "declared": true,
+      "ruling": null,
+      "kc_ir_f16_reference": null,
+      "provisional": false,
+      "quantized": false,
+      "output_overrides": {},
+      "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21 + per-model declaration"
+    },
+    "missing_outputs": [],
+    "extra_outputs": [],
+    "outputs": [
+      {
+        "name": "squeezenet0_flatten0_reshape0",
+        "pass": false,
+        "pass_atol_rtol": false,
+        "pass_ulp": false,
+        "pass_ulp_all": false,
+        "pass_ulp_nonzero": false,
+        "max_abs": null,
+        "mean_abs": null,
+        "max_rel": null,
+        "max_ulp": null,
+        "max_ulp_all": null,
+        "max_ulp_nonzero": null,
+        "mean_ulp": null,
+        "mismatch_count": 1000,
+        "fail_count": 1000,
+        "close_frac": 0.0,
+        "shape_ok": true,
+        "dtype_ok": false,
+        "bitwise_exact": false,
+        "ref_shape": [
+          1,
+          1000
+        ],
+        "test_shape": [
+          1,
+          1000
+        ],
+        "ref_dtype": "float32",
+        "test_dtype": "float16",
+        "atol": 0.02,
+        "rtol": 0.02,
+        "max_ulp_allowed": 2,
+        "ulp_target": 2,
+        "ulp_domain_min_abs": 0.001,
+        "ulp_nonzero": {
+          "abs_ref_min": 0.001,
+          "count": 0,
+          "max_ulp": null,
+          "mean_ulp": null,
+          "gt_target_count": 0,
+          "le_target_count": 0,
+          "gt_target_frac": null,
+          "target": 2,
+          "pass": false
+        },
+        "ulp_near_zero": {
+          "abs_ref_lt": 0.001,
+          "count": 0,
+          "max_ulp": null,
+          "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+        },
+        "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)",
+        "ulp_histogram": {
+          "0": 0,
+          "1": 0,
+          "2": 0,
+          ">2": 1000
+        },
+        "nan_ref": 0,
+        "nan_test": 1000,
+        "inf_ref": 0,
+        "inf_test": 0,
+        "posinf_ref": 0,
+        "posinf_test": 0,
+        "neginf_ref": 0,
+        "neginf_test": 0,
+        "finite_ref": 1000,
+        "finite_test": 0,
+        "finite_count": 0,
+        "nonfinite_count": 1000,
+        "total_count": 1000,
+        "nan_mismatch": 1000,
+        "inf_mismatch": 0,
+        "nonfinite_mismatch": 1000,
+        "no_finite_pairs": true,
+        "nonfinite": {
+          "ref": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 1000
+          },
+          "test": {
+            "nan": 1000,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 0
+          },
+          "pairs": {
+            "finite": 0,
+            "nonfinite": 1000,
+            "nan_mismatch": 1000,
+            "nonfinite_mismatch": 1000
+          }
+        },
+        "ulp_raw_max_ulp": 9007199254740992.0
+      }
+    ],
+    "nan_ref": 0,
+    "nan_test": 1000,
+    "inf_ref": 0,
+    "inf_test": 0,
+    "finite_count": 0,
+    "nonfinite_count": 1000,
+    "nan_mismatch": 1000,
+    "inf_mismatch": 0,
+    "nonfinite_mismatch": 1000,
+    "nonfinite": {
+      "ref": {
+        "nan": 0,
+        "inf": 0,
+        "posinf": 0,
+        "neginf": 0,
+        "finite": 1000
+      },
+      "test": {
+        "nan": 1000,
+        "inf": 0,
+        "posinf": 0,
+        "neginf": 0,
+        "finite": 0
+      },
+      "pairs": {
+        "finite": 0,
+        "nonfinite": 1000,
+        "nan_mismatch": 1000,
+        "nonfinite_mismatch": 1000
+      }
+    }
+  },
+  "device_compare": {
+    "pass": false,
+    "pass_atol_rtol": false,
+    "pass_ulp_target": false,
+    "pass_ulp_all": false,
+    "precision": "f16",
+    "tolerance": {
+      "schema": "xmnpu.m1.tolerance.v1",
+      "model": "squeezenet11",
+      "basis": "atol_rtol",
+      "gate": "atol_rtol",
+      "atol": 0.02,
+      "rtol": 0.02,
+      "strict_ulp": false,
+      "ulp_target": 2,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+      "declared": true,
+      "ruling": null,
+      "kc_ir_f16_reference": null,
+      "provisional": false,
+      "quantized": false,
+      "output_overrides": {},
+      "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21 + per-model declaration"
+    },
+    "outputs": [
+      {
+        "name": "squeezenet0_flatten0_reshape0",
+        "precision": "f16",
+        "atol": 0.02,
+        "rtol": 0.02,
+        "max_ulp_allowed": 2,
+        "ref_dtype": "float32",
+        "test_dtype": "float16",
+        "ref_shape": [
+          1,
+          1000
+        ],
+        "test_shape": [
+          1,
+          1000
+        ],
+        "shape_ok": true,
+        "dtype_ok": false,
+        "n_elements": 1000,
+        "pass": false,
+        "bitwise_exact": false,
+        "bitwise_mismatch_count": -1,
+        "max_abs": null,
+        "mean_abs": null,
+        "max_rel": null,
+        "mismatch_count": 1000,
+        "close_count": 0,
+        "close_frac": 0.0,
+        "nan_ref": 0,
+        "nan_test": 1000,
+        "nonfinite_mismatch": 1000,
+        "pass_atol_rtol": false,
+        "ulp": {
+          "ref_dtype": "float32",
+          "test_dtype": "float16",
+          "ulp_basis": "ieee_ordered_uint",
+          "cast_ref_to": "float16",
+          "nan_ref": 0,
+          "nan_test": 1000,
+          "nan_mismatch": 1000
+        },
+        "max_ulp": null,
+        "mean_ulp": null,
+        "ulp_le_1_frac": 0.0,
+        "ulp_le_2_frac": 0.0,
+        "ulp_histogram": {
+          "0": 0,
+          "1": 0,
+          "2": 0,
+          ">2": 1000
+        },
+        "pass_ulp": false,
+        "policy_precision": "f16",
+        "policy_gate": "atol_rtol",
+        "policy_atol": 0.02,
+        "policy_rtol": 0.02,
+        "gate": "atol_rtol",
+        "max_ulp_all": null,
+        "ulp_target": 2,
+        "ulp_domain_min_abs": 0.001,
+        "fail_count": 1000,
+        "ulp_gate_applies": true,
+        "ulp_nonzero": {
+          "abs_ref_min": 0.001,
+          "count": 0,
+          "max_ulp": null,
+          "mean_ulp": null,
+          "gt_target_count": 0,
+          "le_target_count": 0,
+          "gt_target_frac": null,
+          "target": 2,
+          "pass": false
+        },
+        "ulp_near_zero": {
+          "abs_ref_lt": 0.001,
+          "count": 0,
+          "max_ulp": null,
+          "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+        },
+        "max_ulp_nonzero": null,
+        "pass_ulp_all": false,
+        "pass_ulp_nonzero": false,
+        "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)",
+        "inf_ref": 0,
+        "inf_test": 0,
+        "posinf_ref": 0,
+        "posinf_test": 0,
+        "neginf_ref": 0,
+        "neginf_test": 0,
+        "finite_ref": 1000,
+        "finite_test": 0,
+        "finite_count": 0,
+        "nonfinite_count": 1000,
+        "total_count": 1000,
+        "nan_mismatch": 1000,
+        "inf_mismatch": 0,
+        "no_finite_pairs": true,
+        "nonfinite": {
+          "ref": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 1000
+          },
+          "test": {
+            "nan": 1000,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 0
+          },
+          "pairs": {
+            "finite": 0,
+            "nonfinite": 1000,
+            "nan_mismatch": 1000,
+            "nonfinite_mismatch": 1000
+          }
+        },
+        "ulp_raw_max_ulp": 9007199254740992.0
+      }
+    ],
+    "missing_outputs": [],
+    "extra_outputs": [],
+    "fail_count": 1000,
+    "max_abs": null,
+    "max_rel": 0.0,
+    "max_ulp": null,
+    "max_ulp_all": null,
+    "max_ulp_nonzero": null,
+    "nan_ref": 0,
+    "nan_test": 1000,
+    "inf_ref": 0,
+    "inf_test": 0,
+    "finite_count": 0,
+    "nonfinite_count": 1000,
+    "nan_mismatch": 1000,
+    "inf_mismatch": 0,
+    "nonfinite_mismatch": 1000,
+    "nonfinite": {
+      "ref": {
+        "nan": 0,
+        "inf": 0,
+        "posinf": 0,
+        "neginf": 0,
+        "finite": 1000
+      },
+      "test": {
+        "nan": 1000,
+        "inf": 0,
+        "posinf": 0,
+        "neginf": 0,
+        "finite": 0
+      },
+      "pairs": {
+        "finite": 0,
+        "nonfinite": 1000,
+        "nan_mismatch": 1000,
+        "nonfinite_mismatch": 1000
+      }
+    }
+  },
+  "blockers": [
+    {
+      "stage": "device",
+      "code": "E_DEVICE_FAIL",
+      "message": "device output mismatch vs golden (precision=f16)"
+    }
+  ],
+  "health_before": {
+    "tag": "before-squeezenet11",
+    "time": "2026-12-21 23:44:31",
+    "get_state": {
+      "rc": 0,
+      "stdout": "device",
+      "stderr": ""
+    },
+    "root": {
+      "cmd": "su -c id",
+      "rc": 0,
+      "stdout": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+      "stderr": "",
+      "elapsed_s": 0.135
+    },
+    "uptime": {
+      "cmd": "uptime",
+      "rc": 0,
+      "stdout": "23:44:32 up 3 days, 19:54,  0 users,  load average: 2.23, 2.13, 2.18",
+      "stderr": "",
+      "elapsed_s": 0.034
+    },
+    "boot_id": {
+      "cmd": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "stderr": "",
+      "elapsed_s": 0.035
+    },
+    "mem": {
+      "cmd": "head -3 /proc/meminfo",
+      "rc": 0,
+      "stdout": "MemTotal:       15730672 kB\nMemFree:          337412 kB\nMemAvailable:    8021216 kB",
+      "stderr": "",
+      "elapsed_s": 0.039
+    },
+    "mem_avail_kb": 8021216,
+    "fsr4_npu_ls": {
+      "cmd": "ls -ld /data/local/tmp/fsr4_npu",
+      "rc": 0,
+      "stdout": "drwxrwxrwx 127 shell shell 20480 2026-12-21 18:45 /data/local/tmp/fsr4_npu",
+      "stderr": "",
+      "elapsed_s": 0.035
+    },
+    "ok": true
+  },
+  "health_after": {
+    "tag": "after-squeezenet11",
+    "time": "2026-12-21 23:44:40",
+    "get_state": {
+      "rc": 0,
+      "stdout": "device",
+      "stderr": ""
+    },
+    "root": {
+      "cmd": "su -c id",
+      "rc": 0,
+      "stdout": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+      "stderr": "",
+      "elapsed_s": 0.096
+    },
+    "uptime": {
+      "cmd": "uptime",
+      "rc": 0,
+      "stdout": "23:44:40 up 3 days, 19:54,  0 users,  load average: 2.29, 2.15, 2.18",
+      "stderr": "",
+      "elapsed_s": 0.034
+    },
+    "boot_id": {
+      "cmd": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "stderr": "",
+      "elapsed_s": 0.038
+    },
+    "mem": {
+      "cmd": "head -3 /proc/meminfo",
+      "rc": 0,
+      "stdout": "MemTotal:       15730672 kB\nMemFree:          369820 kB\nMemAvailable:    8029272 kB",
+      "stderr": "",
+      "elapsed_s": 0.034
+    },
+    "mem_avail_kb": 8029272,
+    "fsr4_npu_ls": {
+      "cmd": "ls -ld /data/local/tmp/fsr4_npu",
+      "rc": 0,
+      "stdout": "drwxrwxrwx 127 shell shell 20480 2026-12-21 18:45 /data/local/tmp/fsr4_npu",
+      "stderr": "",
+      "elapsed_s": 0.036
+    },
+    "ok": true
+  },
+  "device_assert": {
+    "plan_sha256": "ca5e3591def8f0d417223aae92ecf4e629ba00c72e6b2f21ac47e963f19350aa",
+    "elf_count": 8,
+    "elfs_match_precheck": true,
+    "health_pre_device": {
+      "tag": "pre-device-squeezenet11",
+      "time": "2026-12-21 23:44:36",
+      "get_state": {
+        "rc": 0,
+        "stdout": "device",
+        "stderr": ""
+      },
+      "root": {
+        "cmd": "su -c id",
+        "rc": 0,
+        "stdout": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+        "stderr": "",
+        "elapsed_s": 0.13
+      },
+      "uptime": {
+        "cmd": "uptime",
+        "rc": 0,
+        "stdout": "23:44:36 up 3 days, 19:54,  0 users,  load average: 2.29, 2.15, 2.18",
+        "stderr": "",
+        "elapsed_s": 0.034
+      },
+      "boot_id": {
+        "cmd": "cat /proc/sys/kernel/random/boot_id",
+        "rc": 0,
+        "stdout": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "stderr": "",
+        "elapsed_s": 0.034
+      },
+      "mem": {
+        "cmd": "head -3 /proc/meminfo",
+        "rc": 0,
+        "stdout": "MemTotal:       15730672 kB\nMemFree:          330684 kB\nMemAvailable:    8014520 kB",
+        "stderr": "",
+        "elapsed_s": 0.034
+      },
+      "mem_avail_kb": 8014520,
+      "fsr4_npu_ls": {
+        "cmd": "ls -ld /data/local/tmp/fsr4_npu",
+        "rc": 0,
+        "stdout": "drwxrwxrwx 127 shell shell 20480 2026-12-21 18:45 /data/local/tmp/fsr4_npu",
+        "stderr": "",
+        "elapsed_s": 0.036
+      },
+      "ok": true
+    },
+    "runner_timeout_s": 20
+  },
+  "snapshot_ok": true,
+  "elapsed_total_s": 6.113,
+  "guard_sha256": "1f38f9274d2dc322764eb273a89811b67d8594edd0d9e37fac4fabb25d6f7280"
+}

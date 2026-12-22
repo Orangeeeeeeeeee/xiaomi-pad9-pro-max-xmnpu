@@ -228,18 +228,27 @@ test_xmnpu_model_lib: 7/7 passed
 
 ## 7. 局限、风险与后续（未决）
 
-1. **仅 ORT CPU 参考**，无独立 NumPy 参考实现；量化 RNE/累加顺序与 padding 边界的独立核对留待
-   需要时补（spec §2.1/§2.3）。18 模型 golden 均为 ORT 自一致结果。
-   - **2026-12-22 kc-asm 发现（量化 golden 风险）**：venv `onnxruntime 1.32.0` 的 CPU `QLinearConv`
-     在通道对 int16 饱和时与 ONNX 规范/ReferenceEvaluator/直接 int32 公式不一致（最小例
-     C16,H=W=8,OC=8,K1,x[:2]=200,w[:2]=100,xs=ws=0.02,ys=2,yz=128：REF=136，ORT=135；负例
-     REF=120/ORT=121；x∈0..127 或小权重时一致）。本库两个 int8 golden
-     （`mobilenetv2_int8`/`shufflenetv2_int8`，`__meta__`：`provider=CPUExecutionProvider`,
-     `ort_version=1.32.0`，2026-12-21 生成）若经 `QLinearConv` 计算即可能受此影响；且二者当前
-     compile 即失败（`QLinearAdd` contrib / `MaxPool u8`），尚无任何 int8 数值验收通过，M1 15/15
-     PASS 不受影响。**P1 量化验收前**应以 `onnx.reference.ReferenceEvaluator`/直接 int32 公式
-     核对或重生成 int8 golden，不得直接以现 ORT golden 判 bitwise PASS。f16/f32 非量化模型路径
-     不涉及 `QLinearConv`，不受此条影响。
+1. **参考分工与量化 golden 风险（2026-12-22 已处置）**：非量化 16 模型 golden 仍为 ORT 1.32.0
+   CPUExecutionProvider 结果（无独立 NumPy 参考实现，量化 RNE/累加顺序与 padding 边界独立核对留待
+   需要时补，spec §2.1/§2.3）。
+   - **kc-asm 发现 + task-80 迁移**：venv `onnxruntime 1.32.0` CPU `QLinearConv` 在通道对 int16 饱和时
+     与 ONNX 规范/ReferenceEvaluator/直接 int32 公式不一致（最小例 C16,H=W=8,OC=8,K1,x[:2]=200,w[:2]=100,
+     xs=ws=0.02,ys=2,yz=128：REF=136，ORT=135；负例 REF=120/ORT=121；x∈0..127 或小权重一致）。
+     task-80 已将两量化模型改为规范参考：`ReferenceEvaluator`（ONNX 1.24，default opset 13→19 副本，
+     自定义 `QLinearAdd`/`QLinearGlobalAveragePool`）生成 canonical
+     `models/golden/{mobilenetv2_int8,shufflenetv2_int8}.ref.npz`（meta `golden_source=
+     onnx.reference.ReferenceEvaluator/int32`, provider=ReferenceEvaluator），紧邻 `.npz` alias 同内容；
+     旧 ORT golden 保留为 `.ort.npz`（provider=CPUExecutionProvider）且差异已落盘：mobile 915/1000
+     输出不同、max_abs 2.242024、mean_abs .601503、ref range [-7.04636,8.00723] vs old [-6.40578,7.36665]；
+     shuffle 774/1000、max_abs 1.206800、mean_abs .250497（两者差异均集中在 ORT QLinearConv 路径）。
+     报告/models.json 增 `golden_source`、`golden.legacy_ort`、`oracle.legacy_ort_diff`；
+     `verify_golden` 对量化模型自动重跑 ReferenceEvaluator（max_abs=0、逐位一致）。旧报告备份为
+     `models/reports/<id>_ort_oracle_history.json`。**限制**：ReferenceEvaluator 规范实现用初始器
+     float32 scale 计算（直接 int64/float64 精确公式首层首 401,408 元素中 2 个 half-way 边界差 1 级），
+     故其为 ONNX 规范 float32-scale 参考，不是任意精度；两模型当前仍无 plan/未编译、未真机（07:09
+     当前编译器 local-only 复跑 blocked：`E_LOWERING_UNSUPPORTED QuantizeLinear×1`；主报告保留历史
+     fail 快照并附 `latest_local_only_recheck_0709`），M1 15/15 不受影响。f16/f32 非量化路径不受
+     QLinearConv bug 影响。
 2. **无编译/真机证据**：本任务未调用 xmnpu 编译器/未接设备，所有模型“编译状态=未编译”；P0 烟雾三模型
    的编译与真机验收属于后续任务（真机需遵守持锁/超时/不重启红线）。报告里的 `run_ms/load_ms` 是主机
    单线程 ORT CPU 数值，`process_maxrss_kb` 是**整个进程峰值 RSS**（含 Python/ORT 库，~600MB 与模型
@@ -254,9 +263,10 @@ test_xmnpu_model_lib: 7/7 passed
 5. **tinyyolov3 非目标算子**：Loop×4（含 12 个子图节点）与 NonMaxSuppression×1 属 v1 非目标；模型库
    将其列入 `out_of_scope`，后续编译应明确诊断/分段，不得静默忽略。
 6. **量化模型自定义域**：`mobilenetv2_int8`/`shufflenetv2_int8` 依赖 `com.microsoft::QLinearAdd`（12）与
-   `com.microsoft::QLinearGlobalAveragePool`（1）；ORT 内部实现使 oracle 通过，但编译器需等价别名/
-   分解或声明不支持。输入/输出为 f32（QDQ 边界），量化验收按 spec §2.3；参考来源须用规范公式/
-   ReferenceEvaluator（见第 1 条 QLinearConv ORT 1.32.0 已知偏差），不能默认 ORT CPU 逐位一致。
+   `com.microsoft::QLinearGlobalAveragePool`（1）；编译器需等价别名/分解或声明不支持。输入/输出为 f32
+   （QDQ 边界），量化验收按 spec §2.3；golden 现由 ReferenceEvaluator+自定义规范算子生成（见第 1 条），
+   不再以 ORT QLinearConv 作为量化真值；e2e `default_case`/`load_golden_checked` 优先 `.ref.npz` 并透出
+   `golden_source`，`--verify-golden` 对 int8 自动走 ReferenceEvaluator。
 7. **opset import 冗余域**：两个 int8 模型保留多域 opset import（training/nchwc/ml 等），部分未使用；
    `onnx.checker` 与 ORT 可接受，但 P1 importer 若按 opset 表严格校验需容忍/清理未用域。
 8. **输入规则语义**：`tinyyolov3` 的 `image_shape` 用 uniform[-1,1] 仅为数值 smoke；`efficientnet_lite4`
@@ -269,5 +279,14 @@ test_xmnpu_model_lib: 7/7 passed
 
 ## 8. 变更记录
 
+- 2026-12-22 10:37：两 int8 模型最终口径更新为 `P1-d semantic local PASS; compile/device pending
+  (E_INT8_COMPILE_NOTIMPL)`（kc-asm/kc-ir `xmnpu_onnx_int8.py` + `xmnpu_int8_ops.py` + GC/compile hook
+  落盘；`test_xmnpu_onnx_int8.py --verify` 2/2 PASS、ReferenceEvaluator/int32 0/1000 mismatch、max_abs=0；
+  e2e local-only/dry-run 均 `E_COMPILE_ERROR: [E_INT8_COMPILE_NOTIMPL] op=quant_u8_f32`，无假 plan、未真机、非 e2e local PASS）。
+  `m1_*_int8.json` 新增 `p1d_semantic_local`/`status_text` 并保留旧 golden migration；`models.json`
+  同步 p1d 字段与计数（device_pass 15 / p1d_pending_compile 2 / local_fail 1 / blocked 0）；
+  P4 base-15 真机队列 15/15 PASS 证据见 `notes/xmnpu-p4-device-queue.md` §7、`notes/xmnpu-p4-bench.md` §7。
+- 2026-12-22：task-80（kc-model）两 int8 golden 改用 ReferenceEvaluator/规范口径（`.ref.npz` canonical +
+  `.npz` alias + `.ort.npz` 旧备份），记录 legacy ORT diff、`golden_source` 透出、model_lib/e2e/测试 8/8 更新。
 - 2026-12-21：P0-MODEL（kc-model，task-36）首版：模型库 18/18 下载校验、prepare/静态化、ORT oracle/golden、
   误差比较/报告/models.json、测试 7/7、算子缺口与 P1 建议、P0 烟雾三模型状态。

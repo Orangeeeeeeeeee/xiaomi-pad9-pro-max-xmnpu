@@ -5,6 +5,8 @@
  "id": "resnet18_v2",
  "mode": "device",
  "precision": "f16",
+ "precision_requested": "f16",
+ "tile_backend": "off",
  "strict_ulp": false,
  "tolerance": {
   "schema": "xmnpu.m1.tolerance.v1",
@@ -61,7 +63,7 @@
   ],
   "precision_route": "f16"
  },
- "generated_at": "2026-12-21T16:38:43Z",
+ "generated_at": "2026-12-22T02:10:00Z",
  "model": {
   "path": "models/prepared/resnet18_v2.onnx",
   "sha256": "2c1c8fc24d471793fd13e5ed19b84f5fd8c60ab9c40f97d5b8a420a39dbceed4"
@@ -92,6 +94,7 @@
     }
    ]
   },
+  "golden_source": "onnxruntime",
   "input_names": [
    "data"
   ],
@@ -103,7 +106,7 @@
   "spec_id": "resnet18_v2",
   "spec_checked": true
  },
- "work_dir": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838",
+ "work_dir": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2",
  "checks": {
   "golden": {
    "ran": true,
@@ -133,6 +136,7 @@
      }
     ]
    },
+   "golden_source": "onnxruntime",
    "input_names": [
     "data"
    ],
@@ -149,8 +153,10 @@
    "ok": true,
    "status": "ok",
    "precision": "f16",
-   "elapsed_ms": 1325.32,
-   "compile_elapsed_s": 1.3253,
+   "tile_backend": "off",
+   "tile_elf": null,
+   "elapsed_ms": 1539.65,
+   "compile_elapsed_s": 1.5396,
    "graph": {
     "nodes": 69,
     "values": 169,
@@ -259,6 +265,9 @@
      "channel_shuffle": 0,
      "instance_norm_ops": 0,
      "lrn_ops": 0,
+     "tileir_ops": 0,
+     "tileir_nodes": 0,
+     "tileir_fallback": 0,
      "dense_cvt": 20,
      "hex_bytes": 17162208,
      "output_rank_2": 1,
@@ -293,11 +302,13 @@
      "GlobalAveragePool 'resnetv22_flatten0_reshape0' lowered via xmnpu_kernels_pool gap_f16 (f32 accumulation)",
      "Gemm 'resnetv22_dense0_fwd' lowered via xmnpu_convgen.lower_gemm",
      "Gemm 'resnetv22_dense0_fwd' lowered as 1x1 conv on materialized A 'resnetv22_flatten0_reshape0' (K=512, N=1000)"
-    ]
+    ],
+    "tile_backend": "off",
+    "quant_route": false
    },
-   "ir_path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/ir_v2.json",
+   "ir_path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/ir_v2.json",
    "plan": {
-    "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/plan.xkg",
+    "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/plan.xkg",
     "bytes": 2197441,
     "sha256": "1c7db427d8212f93be8e46e668f99a00db20cd23fa41183b938d4ff4eac5d680"
    },
@@ -368,7 +379,7 @@
   "local": {
    "ran": true,
    "ok": true,
-   "interpret_ms": 649.992,
+   "interpret_ms": 646.094,
    "precision": "f16",
    "tolerance": {
     "schema": "xmnpu.m1.tolerance.v1",
@@ -666,8 +677,8 @@
   "elfs": {
    "ran": true,
    "ok": true,
-   "elf_dir": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs",
-   "elf_dir_abs": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs",
+   "elf_dir": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs",
+   "elf_dir_abs": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs",
    "referenced": [
     "dense_cvt.elf",
     "demo_add_f32_mul.elf",
@@ -683,7 +694,7 @@
     {
      "token": "dense_cvt.elf",
      "file": "dense_cvt.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/dense_cvt.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/dense_cvt.elf",
      "source": "artifacts/xmnpu/kernels/dense_cvt.elf",
      "bytes": 9200,
      "sha256": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662"
@@ -691,7 +702,7 @@
     {
      "token": "demo_add_f32_mul.elf",
      "file": "demo_add_f32_mul.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f32_mul.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f32_mul.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_mul.elf",
      "bytes": 2600,
      "sha256": "1d2b080865edce8b48198fb88d787411c1f84d10f979908d4cd15000ba32049d"
@@ -699,7 +710,7 @@
     {
      "token": "demo_add_f32_add.elf",
      "file": "demo_add_f32_add.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f32_add.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f32_add.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_add.elf",
      "bytes": 2600,
      "sha256": "fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84"
@@ -707,7 +718,7 @@
     {
      "token": "demo_add_f16_copy.elf",
      "file": "demo_add_f16_copy.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f16_copy.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f16_copy.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_copy.elf",
      "bytes": 2600,
      "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98"
@@ -715,7 +726,7 @@
     {
      "token": "convSplitHW.elf",
      "file": "convSplitHW.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/convSplitHW.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/convSplitHW.elf",
      "source": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
      "bytes": 5168,
      "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8"
@@ -723,7 +734,7 @@
     {
      "token": "demo_add_f16_add.elf",
      "file": "demo_add_f16_add.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f16_add.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f16_add.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_add.elf",
      "bytes": 2600,
      "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db"
@@ -731,7 +742,7 @@
     {
      "token": "demo_add_f16_max.elf",
      "file": "demo_add_f16_max.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f16_max.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f16_max.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_max.elf",
      "bytes": 2600,
      "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac"
@@ -739,7 +750,7 @@
     {
      "token": "elf30_gatherFloat.elf",
      "file": "elf30_gatherFloat.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/elf30_gatherFloat.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/elf30_gatherFloat.elf",
      "source": "artifacts/mac-analysis/kernels/elf30_gatherFloat.elf",
      "bytes": 23832,
      "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c"
@@ -747,7 +758,7 @@
     {
      "token": "asm_param.elf",
      "file": "asm_param.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/asm_param.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/asm_param.elf",
      "source": "artifacts/xmnpu/kernels/asm_param.elf",
      "bytes": 3456,
      "sha256": "953ad27fe81e2d57bdab898bb5cfbdd3ae6be1f585ec9021559fa333491fb5ac"
@@ -782,19 +793,21 @@
    "missing_count": 0,
    "errors_total": 0,
    "warnings_total": 0,
-   "elapsed_s": 0.1758,
-   "full_report_path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/preflight.json"
+   "elapsed_s": 0.3357,
+   "full_report_path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/preflight.json"
   },
   "staging": {
    "ran": true,
    "ok": true,
-   "device_dir": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device",
-   "device_dir_abs": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device",
+   "device_dir": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device",
+   "device_dir_abs": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device",
    "plan": {
-    "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/plan.xkg",
+    "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/plan.xkg",
     "bytes": 2197441,
     "sha256": "1c7db427d8212f93be8e46e668f99a00db20cd23fa41183b938d4ff4eac5d680"
    },
+   "plan_node_count": 3242,
+   "split_nodes": 0,
    "inputs": [
     {
      "name": "data",
@@ -2782,75 +2795,78 @@
     "--out-file",
     "v_resnetv22_dense0_fwd:outputs/out_0.bin"
    ],
+   "in_list": null,
+   "in_file_count": 150,
+   "in_arg_bytes": 14463,
    "unbound_in_buffers": [],
-   "elf_dir": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs",
+   "elf_dir": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs",
    "elfs": [
     {
      "token": "dense_cvt.elf",
      "file": "dense_cvt.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/dense_cvt.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/dense_cvt.elf",
      "sha256": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662",
      "bytes": 9200
     },
     {
      "token": "demo_add_f32_mul.elf",
      "file": "demo_add_f32_mul.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f32_mul.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f32_mul.elf",
      "sha256": "1d2b080865edce8b48198fb88d787411c1f84d10f979908d4cd15000ba32049d",
      "bytes": 2600
     },
     {
      "token": "demo_add_f32_add.elf",
      "file": "demo_add_f32_add.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f32_add.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f32_add.elf",
      "sha256": "fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84",
      "bytes": 2600
     },
     {
      "token": "demo_add_f16_copy.elf",
      "file": "demo_add_f16_copy.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f16_copy.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f16_copy.elf",
      "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
      "bytes": 2600
     },
     {
      "token": "convSplitHW.elf",
      "file": "convSplitHW.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/convSplitHW.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/convSplitHW.elf",
      "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
      "bytes": 5168
     },
     {
      "token": "demo_add_f16_add.elf",
      "file": "demo_add_f16_add.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f16_add.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f16_add.elf",
      "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
      "bytes": 2600
     },
     {
      "token": "demo_add_f16_max.elf",
      "file": "demo_add_f16_max.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f16_max.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f16_max.elf",
      "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
      "bytes": 2600
     },
     {
      "token": "elf30_gatherFloat.elf",
      "file": "elf30_gatherFloat.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/elf30_gatherFloat.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/elf30_gatherFloat.elf",
      "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
      "bytes": 23832
     },
     {
      "token": "asm_param.elf",
      "file": "asm_param.elf",
-     "path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/asm_param.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/asm_param.elf",
      "sha256": "953ad27fe81e2d57bdab898bb5cfbdd3ae6be1f585ec9021559fa333491fb5ac",
      "bytes": 3456
     }
    ],
    "missing_elfs": [],
-   "manifest_path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/manifest.json"
+   "manifest_path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/manifest.json"
   },
   "device": {
    "ran": true,
@@ -2861,7 +2877,7 @@
    "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e",
    "remote_runner": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run",
    "remote_model": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2",
-   "timeout_s": 20,
+   "timeout_s": 150,
    "steps": [
     {
      "step": "mkdir",
@@ -2870,7 +2886,7 @@
       "mkdir -p /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/inputs /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/outputs /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs"
      ],
      "rc": 0,
-     "elapsed_s": 0.032,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
@@ -2881,7 +2897,7 @@
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.024,
      "timeout": false
     },
     {
@@ -2891,58 +2907,58 @@
       "chmod 755 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run"
      ],
      "rc": 0,
-     "elapsed_s": 0.038,
+     "elapsed_s": 0.034,
      "timeout": false
     },
     {
      "step": "push_plan",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/plan.xkg",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/plan.xkg",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/plan.xkg"
      ],
      "rc": 0,
-     "elapsed_s": 0.059,
+     "elapsed_s": 0.058,
      "timeout": false
     },
     {
      "step": "push_inputs_in_0.bin",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/inputs/in_0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/inputs/in_0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/inputs/in_0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.047,
+     "elapsed_s": 0.04,
      "timeout": false
     },
     {
      "step": "push_const_bias_resnetv22_conv0_fwd_b6347502",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_conv0_fwd_b6347502.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_conv0_fwd_b6347502.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_conv0_fwd_b6347502.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.039,
+     "elapsed_s": 0.052,
      "timeout": false
     },
     {
      "step": "push_const_bias_resnetv22_dense0_fwd_398c7e15",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_dense0_fwd_398c7e15.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_dense0_fwd_398c7e15.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_dense0_fwd_398c7e15.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.023,
      "timeout": false
     },
     {
      "step": "push_const_bias_resnetv22_stage1_conv0_fwd_0c35cfaa",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_stage1_conv0_fwd_0c35cfaa.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_stage1_conv0_fwd_0c35cfaa.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage1_conv0_fwd_0c35cfaa.bin"
      ],
      "rc": 0,
@@ -2953,183 +2969,183 @@
      "step": "push_const_bias_resnetv22_stage1_conv2_fwd_24ba6138",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_stage1_conv2_fwd_24ba6138.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_stage1_conv2_fwd_24ba6138.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage1_conv2_fwd_24ba6138.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bias_resnetv22_stage2_conv0_fwd_4828012f",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_stage2_conv0_fwd_4828012f.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage2_conv0_fwd_4828012f.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.033,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bias_resnetv22_stage2_conv3_fwd_562fe133",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_stage2_conv3_fwd_562fe133.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage2_conv3_fwd_562fe133.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bias_resnetv22_stage3_conv0_fwd_29a520b1",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_stage3_conv0_fwd_29a520b1.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage3_conv0_fwd_29a520b1.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.031,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bias_resnetv22_stage3_conv3_fwd_76af0438",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_stage3_conv3_fwd_76af0438.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage3_conv3_fwd_76af0438.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bias_resnetv22_stage4_conv0_fwd_4fb108ac",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_stage4_conv0_fwd_4fb108ac.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage4_conv0_fwd_4fb108ac.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.022,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bias_resnetv22_stage4_conv3_fwd_78379f36",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bias_resnetv22_stage4_conv3_fwd_78379f36.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage4_conv3_fwd_78379f36.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsc32_resnetv22_batchnorm0_fwd_bf264e3f",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_batchnorm0_fwd_bf264e3f.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_batchnorm0_fwd_bf264e3f.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.068,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsc32_resnetv22_batchnorm2_fwd_4dfae640",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_batchnorm2_fwd_4dfae640.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_batchnorm2_fwd_4dfae640.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.024,
      "timeout": false
     },
     {
-     "step": "push_const_bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40",
+     "step": "push_const_bias_resnetv22_stage2_conv0_fwd_4828012f",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_stage2_conv0_fwd_4828012f.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage2_conv0_fwd_4828012f.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.031,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
-     "step": "push_const_bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f",
+     "step": "push_const_bias_resnetv22_stage2_conv3_fwd_562fe133",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.031,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.036,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.037,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.036,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_stage2_conv3_fwd_562fe133.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage2_conv3_fwd_562fe133.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.028,
      "timeout": false
     },
     {
-     "step": "push_const_bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f",
+     "step": "push_const_bias_resnetv22_stage3_conv0_fwd_29a520b1",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_stage3_conv0_fwd_29a520b1.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage3_conv0_fwd_29a520b1.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bias_resnetv22_stage3_conv3_fwd_76af0438",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_stage3_conv3_fwd_76af0438.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage3_conv3_fwd_76af0438.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.024,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bias_resnetv22_stage4_conv0_fwd_4fb108ac",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_stage4_conv0_fwd_4fb108ac.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage4_conv0_fwd_4fb108ac.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.023,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bias_resnetv22_stage4_conv3_fwd_78379f36",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bias_resnetv22_stage4_conv3_fwd_78379f36.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bias_resnetv22_stage4_conv3_fwd_78379f36.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsc32_resnetv22_batchnorm0_fwd_bf264e3f",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_batchnorm0_fwd_bf264e3f.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_batchnorm0_fwd_bf264e3f.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.104,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsc32_resnetv22_batchnorm2_fwd_4dfae640",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_batchnorm2_fwd_4dfae640.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_batchnorm2_fwd_4dfae640.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.023,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.035,
      "timeout": false
     },
     {
+     "step": "push_const_bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
      "step": "push_const_bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40.bin"
      ],
      "rc": 0,
@@ -3140,29 +3156,29 @@
      "step": "push_const_bnsh32_resnetv22_batchnorm0_fwd_dcb2003e",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_batchnorm0_fwd_dcb2003e.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_batchnorm0_fwd_dcb2003e.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_batchnorm0_fwd_dcb2003e.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.071,
+     "elapsed_s": 0.075,
      "timeout": false
     },
     {
      "step": "push_const_bnsh32_resnetv22_batchnorm2_fwd_201da13f",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_batchnorm2_fwd_201da13f.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_batchnorm2_fwd_201da13f.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_batchnorm2_fwd_201da13f.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be.bin"
      ],
      "rc": 0,
@@ -3173,337 +3189,337 @@
      "step": "push_const_bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.028,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.031,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.031,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.032,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.021,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.018,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_0_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_0_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_0_3__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_0_3__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_3__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_0_4__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_0_4__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_4__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_0_5__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_0_5__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_5__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_0_6__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_0_6__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_6__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_0_7__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_0_7__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_7__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.037,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_0__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_0__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_14_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_14_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_14_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_14_3__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_14_3__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_14_3__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_14__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_14__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_14__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.031,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_21_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_21_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_21_3__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_21_3__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_3__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_21_4__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_21_4__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_4__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_21_5__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_21_5__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_5__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_21_6__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_21_6__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_6__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.031,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_21_7__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_21_7__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_7__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_21__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_21__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.021,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_42_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_42_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_42_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_42_3__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_42_3__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_42_3__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_42_4__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_42_4__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_42_4__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.019,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_42__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_42__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_42__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_7_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_7_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_7_2__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.034,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_7_3__w",
+     "step": "push_const_bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_7_3__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_7_3__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.027,
      "timeout": false
     },
     {
+     "step": "push_const_bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_0_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_0_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.023,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_0_3__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_0_3__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_3__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.024,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_0_4__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_0_4__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_4__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_0_5__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_0_5__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_5__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_0_6__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_0_6__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_6__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_0_7__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_0_7__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0_7__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.024,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_0__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_0__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_0__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.019,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_14_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_14_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_14_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_14_3__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_14_3__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_14_3__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_14__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_14__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_14__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_21_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_21_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_21_3__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_21_3__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_3__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_21_4__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_21_4__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_4__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.034,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_21_5__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_21_5__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_5__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_21_6__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_21_6__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_6__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.034,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_21_7__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_21_7__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21_7__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.032,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_21__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_21__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_21__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_42_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_42_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_42_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.035,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_42_3__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_42_3__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_42_3__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.033,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_42_4__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_42_4__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_42_4__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.024,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_42__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_42__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_42__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_7_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_7_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_7_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_7_3__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_7_3__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_7_3__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
      "step": "push_const_s_cchunk_7__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_cchunk_7__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_cchunk_7__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_cchunk_7__w.bin"
      ],
      "rc": 0,
@@ -3514,40 +3530,40 @@
      "step": "push_const_s_conv_resnetv22_conv0_fwd__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_conv0_fwd__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_conv0_fwd__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_conv0_fwd__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage2_conv0_fwd__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage2_conv0_fwd__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage2_conv0_fwd__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage2_conv0_fwd__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.032,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage3_conv0_fwd__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage3_conv0_fwd__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage3_conv0_fwd__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage3_conv0_fwd__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.029,
+     "elapsed_s": 0.032,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage3_conv0_fwd__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage3_conv0_fwd__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage3_conv0_fwd__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage3_conv0_fwd__w_c192.bin"
      ],
      "rc": 0,
@@ -3558,18 +3574,18 @@
      "step": "push_const_s_conv_resnetv22_stage3_conv3_fwd__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage3_conv3_fwd__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage3_conv3_fwd__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage3_conv3_fwd__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.022,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage3_conv3_fwd__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage3_conv3_fwd__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage3_conv3_fwd__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage3_conv3_fwd__w_c192.bin"
      ],
      "rc": 0,
@@ -3580,128 +3596,128 @@
      "step": "push_const_s_conv_resnetv22_stage3_conv3_fwd__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage3_conv3_fwd__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage3_conv3_fwd__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage3_conv3_fwd__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c0.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c192",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c192.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c192.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.034,
      "timeout": false
     },
     {
-     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c288",
+     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c288.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c288.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c384",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c384.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c384.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c480",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c480.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c480.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.022,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c96",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c96.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c96.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.032,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c0",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c0.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c0.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c192.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c192.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.028,
      "timeout": false
     },
     {
-     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c128",
+     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c288",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c128.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c128.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c288.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c288.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.032,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c384",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c384.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c384.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.03,
      "timeout": false
     },
     {
-     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c160",
+     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c480",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c160.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c160.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c480.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c480.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.021,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_conv_resnetv22_stage4_conv0_fwd__w_c96",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c96.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv0_fwd__w_c96.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c0",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c0.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c0.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.025,
      "timeout": false
     },
     {
+     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c128",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c128.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c128.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c160",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c160.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c160.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
      "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c192.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.035,
+     "elapsed_s": 0.021,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c224",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c224.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c224.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c224.bin"
      ],
      "rc": 0,
@@ -3712,40 +3728,40 @@
      "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c256",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c256.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c256.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c256.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.03,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c288",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c288.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c288.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c288.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c32",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c32.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c32.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c32.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.036,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c320",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c320.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c320.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c320.bin"
      ],
      "rc": 0,
@@ -3756,238 +3772,238 @@
      "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c352",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c352.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c352.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c352.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.019,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c384",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c384.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c384.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c384.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c416",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c416.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c416.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c448",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c448.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c448.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.03,
      "timeout": false
     },
     {
-     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c480",
+     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c416",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c480.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c480.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c64",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c64.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c64.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c96",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c96.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c96.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.036,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_gemm_resnetv22_dense0_fwd__w_c0",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_gemm_resnetv22_dense0_fwd__w_c0.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_gemm_resnetv22_dense0_fwd__w_c0.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c416.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c416.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.035,
      "timeout": false
     },
     {
+     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c448",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c448.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c448.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c480",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c480.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c480.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.034,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c64",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c64.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c64.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.036,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_conv_resnetv22_stage4_conv3_fwd__w_c96",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c96.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_conv_resnetv22_stage4_conv3_fwd__w_c96.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_gemm_resnetv22_dense0_fwd__w_c0",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_gemm_resnetv22_dense0_fwd__w_c0.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_gemm_resnetv22_dense0_fwd__w_c0.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.037,
+     "timeout": false
+    },
+    {
      "step": "push_const_s_gemm_resnetv22_dense0_fwd__w_c480",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_gemm_resnetv22_dense0_fwd__w_c480.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_gemm_resnetv22_dense0_fwd__w_c480.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_gemm_resnetv22_dense0_fwd__w_c480.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.019,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_gemm_resnetv22_dense0_fwd__w_c960",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/s_gemm_resnetv22_dense0_fwd__w_c960.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/s_gemm_resnetv22_dense0_fwd__w_c960.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/s_gemm_resnetv22_dense0_fwd__w_c960.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.017,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx0.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.023,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx1",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx1.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx1.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.018,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx2",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx2.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx2.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.021,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx3",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx3.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx3.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx4",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx4.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx4.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx5",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx5.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx5.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx6",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx6.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx6.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.013,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx0",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx0.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx0.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.021,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx1",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx1.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx1.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.016,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx10",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx10.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx10.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.02,
      "timeout": false
     },
     {
+     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx1",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx1.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx1.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx2",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx2.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx2.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx3",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx3.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx3.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx4",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx4.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx4.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.033,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx5",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx5.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx5.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_flatten0_reshape0__pool944_idx6",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_flatten0_reshape0__pool944_idx6.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_flatten0_reshape0__pool944_idx6.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.023,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx0",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx0.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx0.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx1",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx1.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx1.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.032,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx10",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx10.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx10.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx11",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx11.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx11.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx11.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.013,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx12",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx12.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx12.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx12.bin"
      ],
      "rc": 0,
@@ -3998,51 +4014,51 @@
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx13",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx13.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx13.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx13.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.029,
+     "elapsed_s": 0.025,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx14",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx14.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx14.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx14.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.017,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx2",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx2.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx2.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx2.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.023,
+     "elapsed_s": 0.025,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx3",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx3.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx3.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx3.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.018,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx4",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx4.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx4.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx4.bin"
      ],
      "rc": 0,
@@ -4053,40 +4069,40 @@
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx5",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx5.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx5.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx5.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx6",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx6.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx6.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.02,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx7",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx7.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx7.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.023,
      "timeout": false
     },
     {
+     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx6",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx6.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx6.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.023,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx7",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx7.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx7.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.02,
+     "timeout": false
+    },
+    {
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx8",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx8.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx8.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx8.bin"
      ],
      "rc": 0,
@@ -4097,62 +4113,62 @@
      "step": "push_const_v_resnetv22_pool0_fwd__pool188_idx9",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_pool0_fwd__pool188_idx9.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_pool0_fwd__pool188_idx9.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_pool0_fwd__pool188_idx9.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.024,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage2_conv2_fwd__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage2_conv2_fwd__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage2_conv2_fwd__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage2_conv2_fwd__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.017,
+     "elapsed_s": 0.025,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage3_conv1_fwd__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage3_conv1_fwd__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage3_conv1_fwd__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage3_conv1_fwd__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.027,
+     "elapsed_s": 0.025,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage3_conv1_fwd__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage3_conv1_fwd__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage3_conv1_fwd__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage3_conv1_fwd__w_c192.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.026,
+     "elapsed_s": 0.022,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage3_conv1_fwd__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage3_conv1_fwd__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage3_conv1_fwd__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage3_conv1_fwd__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.027,
+     "elapsed_s": 0.03,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage3_conv2_fwd__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage3_conv2_fwd__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage3_conv2_fwd__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage3_conv2_fwd__w.bin"
      ],
      "rc": 0,
@@ -4163,150 +4179,150 @@
      "step": "push_const_v_resnetv22_stage3_conv4_fwd__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage3_conv4_fwd__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage3_conv4_fwd__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage3_conv4_fwd__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.023,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage3_conv4_fwd__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage3_conv4_fwd__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage3_conv4_fwd__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage3_conv4_fwd__w_c192.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.03,
+     "elapsed_s": 0.036,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage3_conv4_fwd__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage3_conv4_fwd__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage3_conv4_fwd__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage3_conv4_fwd__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.029,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c0.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c128",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c128.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c128.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.025,
      "timeout": false
     },
     {
+     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c128",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c128.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c128.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
      "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c160",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c160.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c160.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c160.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.022,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c192",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c192.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c192.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c224",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c224.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c224.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c256",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c256.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c256.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.031,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c288",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c288.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c288.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.023,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c32",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c32.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c32.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c320",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c320.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c320.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.033,
      "timeout": false
     },
     {
+     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c192",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c192.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c192.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c224",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c224.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c224.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c256",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c256.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c256.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c288",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c288.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c288.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c32",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c32.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c32.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.032,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c320",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c320.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c320.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
      "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c352",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c352.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c352.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c352.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.032,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c384",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c384.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c384.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c384.bin"
      ],
      "rc": 0,
@@ -4317,337 +4333,337 @@
      "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c416",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c416.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c416.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c416.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.029,
+     "elapsed_s": 0.037,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c448",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c448.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c448.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c448.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.028,
+     "elapsed_s": 0.035,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c480",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c480.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c480.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c480.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c64",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c64.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c64.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c64.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.038,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage4_conv1_fwd__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv1_fwd__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv1_fwd__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv1_fwd__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.028,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_v_resnetv22_stage4_conv2_fwd__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv2_fwd__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv2_fwd__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv2_fwd__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c0",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c0.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c0.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c128",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c128.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c128.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c160",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c160.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c160.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.017,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c192",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c192.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c192.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c224",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c224.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c224.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.021,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c256",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c256.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c256.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.022,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c288",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c288.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c288.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.019,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c32",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c32.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c32.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c320",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c320.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c320.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.032,
      "timeout": false
     },
     {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c352",
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c352.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c352.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c0.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c0.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c128",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c128.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c128.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.03,
      "timeout": false
     },
     {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c384",
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c160",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c384.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c384.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c160.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c160.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.03,
      "timeout": false
     },
     {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c416",
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c416.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c416.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c192.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c192.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.027,
+     "elapsed_s": 0.022,
      "timeout": false
     },
     {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c448",
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c224",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c448.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c448.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.023,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c480",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c480.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c480.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c64",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c64.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c64.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c224.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c224.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.028,
      "timeout": false
     },
     {
-     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c96",
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c256",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/consts/v_resnetv22_stage4_conv4_fwd__w_c96.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c96.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_elf_dense_cvt.elf",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/dense_cvt.elf",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/dense_cvt.elf"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_elf_demo_add_f32_mul.elf",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f32_mul.elf",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/demo_add_f32_mul.elf"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_elf_demo_add_f32_add.elf",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f32_add.elf",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/demo_add_f32_add.elf"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_elf_demo_add_f16_copy.elf",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f16_copy.elf",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/demo_add_f16_copy.elf"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.023,
-     "timeout": false
-    },
-    {
-     "step": "push_elf_convSplitHW.elf",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/convSplitHW.elf",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/convSplitHW.elf"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_elf_demo_add_f16_add.elf",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f16_add.elf",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/demo_add_f16_add.elf"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c256.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c256.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.026,
      "timeout": false
     },
     {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c288",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c288.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c288.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c32",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c32.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c32.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c320",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c320.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c320.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c352",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c352.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c352.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c384",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c384.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c384.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c416",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c416.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c416.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c448",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c448.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c448.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c480",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c480.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c480.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.034,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c64",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c64.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c64.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_resnetv22_stage4_conv4_fwd__w_c96",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/consts/v_resnetv22_stage4_conv4_fwd__w_c96.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/consts/v_resnetv22_stage4_conv4_fwd__w_c96.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_elf_dense_cvt.elf",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/dense_cvt.elf",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/dense_cvt.elf"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_elf_demo_add_f32_mul.elf",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f32_mul.elf",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/demo_add_f32_mul.elf"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_elf_demo_add_f32_add.elf",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f32_add.elf",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/demo_add_f32_add.elf"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.037,
+     "timeout": false
+    },
+    {
+     "step": "push_elf_demo_add_f16_copy.elf",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f16_copy.elf",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/demo_add_f16_copy.elf"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.033,
+     "timeout": false
+    },
+    {
+     "step": "push_elf_convSplitHW.elf",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/convSplitHW.elf",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/convSplitHW.elf"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.043,
+     "timeout": false
+    },
+    {
+     "step": "push_elf_demo_add_f16_add.elf",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f16_add.elf",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/demo_add_f16_add.elf"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.044,
+     "timeout": false
+    },
+    {
      "step": "push_elf_demo_add_f16_max.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/demo_add_f16_max.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/demo_add_f16_max.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/demo_add_f16_max.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.018,
+     "elapsed_s": 0.022,
      "timeout": false
     },
     {
      "step": "push_elf_elf30_gatherFloat.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/elf30_gatherFloat.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/elf30_gatherFloat.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/elf30_gatherFloat.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.017,
+     "elapsed_s": 0.021,
      "timeout": false
     },
     {
      "step": "push_elf_asm_param.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/elfs/asm_param.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/elfs/asm_param.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/elfs/asm_param.elf"
      ],
      "rc": 0,
@@ -4658,10 +4674,10 @@
      "step": "run",
      "args": [
       "shell",
-      "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2 && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 20 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_data:inputs/in_0.bin --in-file bias_resnetv22_conv0_fwd_b6347502:consts/bias_resnetv22_conv0_fwd_b6347502.bin --in-file bias_resnetv22_dense0_fwd_398c7e15:consts/bias_resnetv22_dense0_fwd_398c7e15.bin --in-file bias_resnetv22_stage1_conv0_fwd_0c35cfaa:consts/bias_resnetv22_stage1_conv0_fwd_0c35cfaa.bin --in-file bias_resnetv22_stage1_conv2_fwd_24ba6138:consts/bias_resnetv22_stage1_conv2_fwd_24ba6138.bin --in-file bias_resnetv22_stage2_conv0_fwd_4828012f:consts/bias_resnetv22_stage2_conv0_fwd_4828012f.bin --in-file bias_resnetv22_stage2_conv3_fwd_562fe133:consts/bias_resnetv22_stage2_conv3_fwd_562fe133.bin --in-file bias_resnetv22_stage3_conv0_fwd_29a520b1:consts/bias_resnetv22_stage3_conv0_fwd_29a520b1.bin --in-file bias_resnetv22_stage3_conv3_fwd_76af0438:consts/bias_resnetv22_stage3_conv3_fwd_76af0438.bin --in-file bias_resnetv22_stage4_conv0_fwd_4fb108ac:consts/bias_resnetv22_stage4_conv0_fwd_4fb108ac.bin --in-file bias_resnetv22_stage4_conv3_fwd_78379f36:consts/bias_resnetv22_stage4_conv3_fwd_78379f36.bin --in-file bnsc32_resnetv22_batchnorm0_fwd_bf264e3f:consts/bnsc32_resnetv22_batchnorm0_fwd_bf264e3f.bin --in-file bnsc32_resnetv22_batchnorm2_fwd_4dfae640:consts/bnsc32_resnetv22_batchnorm2_fwd_4dfae640.bin --in-file bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40:consts/bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40.bin --in-file bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f:consts/bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f.bin --in-file bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f:consts/bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f.bin --in-file bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f:consts/bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f.bin --in-file bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f:consts/bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f.bin --in-file bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f:consts/bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f.bin --in-file bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f:consts/bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f.bin --in-file bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40:consts/bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40.bin --in-file bnsh32_resnetv22_batchnorm0_fwd_dcb2003e:consts/bnsh32_resnetv22_batchnorm0_fwd_dcb2003e.bin --in-file bnsh32_resnetv22_batchnorm2_fwd_201da13f:consts/bnsh32_resnetv22_batchnorm2_fwd_201da13f.bin --in-file bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be:consts/bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be.bin --in-file bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd:consts/bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd.bin --in-file bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd:consts/bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd.bin --in-file bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e:consts/bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e.bin --in-file bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e:consts/bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e.bin --in-file bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be:consts/bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be.bin --in-file bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc:consts/bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc.bin --in-file bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e:consts/bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e.bin --in-file s_cchunk_0_2__w:consts/s_cchunk_0_2__w.bin --in-file s_cchunk_0_3__w:consts/s_cchunk_0_3__w.bin --in-file s_cchunk_0_4__w:consts/s_cchunk_0_4__w.bin --in-file s_cchunk_0_5__w:consts/s_cchunk_0_5__w.bin --in-file s_cchunk_0_6__w:consts/s_cchunk_0_6__w.bin --in-file s_cchunk_0_7__w:consts/s_cchunk_0_7__w.bin --in-file s_cchunk_0__w:consts/s_cchunk_0__w.bin --in-file s_cchunk_14_2__w:consts/s_cchunk_14_2__w.bin --in-file s_cchunk_14_3__w:consts/s_cchunk_14_3__w.bin --in-file s_cchunk_14__w:consts/s_cchunk_14__w.bin --in-file s_cchunk_21_2__w:consts/s_cchunk_21_2__w.bin --in-file s_cchunk_21_3__w:consts/s_cchunk_21_3__w.bin --in-file s_cchunk_21_4__w:consts/s_cchunk_21_4__w.bin --in-file s_cchunk_21_5__w:consts/s_cchunk_21_5__w.bin --in-file s_cchunk_21_6__w:consts/s_cchunk_21_6__w.bin --in-file s_cchunk_21_7__w:consts/s_cchunk_21_7__w.bin --in-file s_cchunk_21__w:consts/s_cchunk_21__w.bin --in-file s_cchunk_42_2__w:consts/s_cchunk_42_2__w.bin --in-file s_cchunk_42_3__w:consts/s_cchunk_42_3__w.bin --in-file s_cchunk_42_4__w:consts/s_cchunk_42_4__w.bin --in-file s_cchunk_42__w:consts/s_cchunk_42__w.bin --in-file s_cchunk_7_2__w:consts/s_cchunk_7_2__w.bin --in-file s_cchunk_7_3__w:consts/s_cchunk_7_3__w.bin --in-file s_cchunk_7__w:consts/s_cchunk_7__w.bin --in-file s_conv_resnetv22_conv0_fwd__w:consts/s_conv_resnetv22_conv0_fwd__w.bin --in-file s_conv_resnetv22_stage2_conv0_fwd__w:consts/s_conv_resnetv22_stage2_conv0_fwd__w.bin --in-file s_conv_resnetv22_stage3_conv0_fwd__w_c0:consts/s_conv_resnetv22_stage3_conv0_fwd__w_c0.bin --in-file s_conv_resnetv22_stage3_conv0_fwd__w_c192:consts/s_conv_resnetv22_stage3_conv0_fwd__w_c192.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c0:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c0.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c192:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c192.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c96:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c96.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c0:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c0.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c192:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c192.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c288:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c288.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c384:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c384.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c480:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c480.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c96:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c96.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c0:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c0.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c128:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c128.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c160:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c160.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c192:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c192.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c224:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c224.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c256:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c256.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c288:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c288.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c32:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c32.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c320:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c320.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c352:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c352.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c384:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c384.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c416:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c416.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c448:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c448.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c480:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c480.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c64:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c64.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c96:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c96.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c0:consts/s_gemm_resnetv22_dense0_fwd__w_c0.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c480:consts/s_gemm_resnetv22_dense0_fwd__w_c480.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c960:consts/s_gemm_resnetv22_dense0_fwd__w_c960.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx0:consts/v_resnetv22_flatten0_reshape0__pool944_idx0.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx1:consts/v_resnetv22_flatten0_reshape0__pool944_idx1.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx2:consts/v_resnetv22_flatten0_reshape0__pool944_idx2.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx3:consts/v_resnetv22_flatten0_reshape0__pool944_idx3.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx4:consts/v_resnetv22_flatten0_reshape0__pool944_idx4.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx5:consts/v_resnetv22_flatten0_reshape0__pool944_idx5.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx6:consts/v_resnetv22_flatten0_reshape0__pool944_idx6.bin --in-file v_resnetv22_pool0_fwd__pool188_idx0:consts/v_resnetv22_pool0_fwd__pool188_idx0.bin --in-file v_resnetv22_pool0_fwd__pool188_idx1:consts/v_resnetv22_pool0_fwd__pool188_idx1.bin --in-file v_resnetv22_pool0_fwd__pool188_idx10:consts/v_resnetv22_pool0_fwd__pool188_idx10.bin --in-file v_resnetv22_pool0_fwd__pool188_idx11:consts/v_resnetv22_pool0_fwd__pool188_idx11.bin --in-file v_resnetv22_pool0_fwd__pool188_idx12:consts/v_resnetv22_pool0_fwd__pool188_idx12.bin --in-file v_resnetv22_pool0_fwd__pool188_idx13:consts/v_resnetv22_pool0_fwd__pool188_idx13.bin --in-file v_resnetv22_pool0_fwd__pool188_idx14:consts/v_resnetv22_pool0_fwd__pool188_idx14.bin --in-file v_resnetv22_pool0_fwd__pool188_idx2:consts/v_resnetv22_pool0_fwd__pool188_idx2.bin --in-file v_resnetv22_pool0_fwd__pool188_idx3:consts/v_resnetv22_pool0_fwd__pool188_idx3.bin --in-file v_resnetv22_pool0_fwd__pool188_idx4:consts/v_resnetv22_pool0_fwd__pool188_idx4.bin --in-file v_resnetv22_pool0_fwd__pool188_idx5:consts/v_resnetv22_pool0_fwd__pool188_idx5.bin --in-file v_resnetv22_pool0_fwd__pool188_idx6:consts/v_resnetv22_pool0_fwd__pool188_idx6.bin --in-file v_resnetv22_pool0_fwd__pool188_idx7:consts/v_resnetv22_pool0_fwd__pool188_idx7.bin --in-file v_resnetv22_pool0_fwd__pool188_idx8:consts/v_resnetv22_pool0_fwd__pool188_idx8.bin --in-file v_resnetv22_pool0_fwd__pool188_idx9:consts/v_resnetv22_pool0_fwd__pool188_idx9.bin --in-file v_resnetv22_stage2_conv2_fwd__w:consts/v_resnetv22_stage2_conv2_fwd__w.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c0:consts/v_resnetv22_stage3_conv1_fwd__w_c0.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c192:consts/v_resnetv22_stage3_conv1_fwd__w_c192.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c96:consts/v_resnetv22_stage3_conv1_fwd__w_c96.bin --in-file v_resnetv22_stage3_conv2_fwd__w:consts/v_resnetv22_stage3_conv2_fwd__w.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c0:consts/v_resnetv22_stage3_conv4_fwd__w_c0.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c192:consts/v_resnetv22_stage3_conv4_fwd__w_c192.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c96:consts/v_resnetv22_stage3_conv4_fwd__w_c96.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c0:consts/v_resnetv22_stage4_conv1_fwd__w_c0.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c128:consts/v_resnetv22_stage4_conv1_fwd__w_c128.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c160:consts/v_resnetv22_stage4_conv1_fwd__w_c160.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c192:consts/v_resnetv22_stage4_conv1_fwd__w_c192.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c224:consts/v_resnetv22_stage4_conv1_fwd__w_c224.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c256:consts/v_resnetv22_stage4_conv1_fwd__w_c256.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c288:consts/v_resnetv22_stage4_conv1_fwd__w_c288.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c32:consts/v_resnetv22_stage4_conv1_fwd__w_c32.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c320:consts/v_resnetv22_stage4_conv1_fwd__w_c320.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c352:consts/v_resnetv22_stage4_conv1_fwd__w_c352.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c384:consts/v_resnetv22_stage4_conv1_fwd__w_c384.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c416:consts/v_resnetv22_stage4_conv1_fwd__w_c416.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c448:consts/v_resnetv22_stage4_conv1_fwd__w_c448.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c480:consts/v_resnetv22_stage4_conv1_fwd__w_c480.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c64:consts/v_resnetv22_stage4_conv1_fwd__w_c64.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c96:consts/v_resnetv22_stage4_conv1_fwd__w_c96.bin --in-file v_resnetv22_stage4_conv2_fwd__w:consts/v_resnetv22_stage4_conv2_fwd__w.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c0:consts/v_resnetv22_stage4_conv4_fwd__w_c0.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c128:consts/v_resnetv22_stage4_conv4_fwd__w_c128.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c160:consts/v_resnetv22_stage4_conv4_fwd__w_c160.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c192:consts/v_resnetv22_stage4_conv4_fwd__w_c192.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c224:consts/v_resnetv22_stage4_conv4_fwd__w_c224.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c256:consts/v_resnetv22_stage4_conv4_fwd__w_c256.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c288:consts/v_resnetv22_stage4_conv4_fwd__w_c288.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c32:consts/v_resnetv22_stage4_conv4_fwd__w_c32.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c320:consts/v_resnetv22_stage4_conv4_fwd__w_c320.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c352:consts/v_resnetv22_stage4_conv4_fwd__w_c352.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c384:consts/v_resnetv22_stage4_conv4_fwd__w_c384.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c416:consts/v_resnetv22_stage4_conv4_fwd__w_c416.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c448:consts/v_resnetv22_stage4_conv4_fwd__w_c448.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c480:consts/v_resnetv22_stage4_conv4_fwd__w_c480.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c64:consts/v_resnetv22_stage4_conv4_fwd__w_c64.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c96:consts/v_resnetv22_stage4_conv4_fwd__w_c96.bin --out-file v_resnetv22_dense0_fwd:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\""
+      "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2 && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 150 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_data:inputs/in_0.bin --in-file bias_resnetv22_conv0_fwd_b6347502:consts/bias_resnetv22_conv0_fwd_b6347502.bin --in-file bias_resnetv22_dense0_fwd_398c7e15:consts/bias_resnetv22_dense0_fwd_398c7e15.bin --in-file bias_resnetv22_stage1_conv0_fwd_0c35cfaa:consts/bias_resnetv22_stage1_conv0_fwd_0c35cfaa.bin --in-file bias_resnetv22_stage1_conv2_fwd_24ba6138:consts/bias_resnetv22_stage1_conv2_fwd_24ba6138.bin --in-file bias_resnetv22_stage2_conv0_fwd_4828012f:consts/bias_resnetv22_stage2_conv0_fwd_4828012f.bin --in-file bias_resnetv22_stage2_conv3_fwd_562fe133:consts/bias_resnetv22_stage2_conv3_fwd_562fe133.bin --in-file bias_resnetv22_stage3_conv0_fwd_29a520b1:consts/bias_resnetv22_stage3_conv0_fwd_29a520b1.bin --in-file bias_resnetv22_stage3_conv3_fwd_76af0438:consts/bias_resnetv22_stage3_conv3_fwd_76af0438.bin --in-file bias_resnetv22_stage4_conv0_fwd_4fb108ac:consts/bias_resnetv22_stage4_conv0_fwd_4fb108ac.bin --in-file bias_resnetv22_stage4_conv3_fwd_78379f36:consts/bias_resnetv22_stage4_conv3_fwd_78379f36.bin --in-file bnsc32_resnetv22_batchnorm0_fwd_bf264e3f:consts/bnsc32_resnetv22_batchnorm0_fwd_bf264e3f.bin --in-file bnsc32_resnetv22_batchnorm2_fwd_4dfae640:consts/bnsc32_resnetv22_batchnorm2_fwd_4dfae640.bin --in-file bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40:consts/bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40.bin --in-file bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f:consts/bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f.bin --in-file bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f:consts/bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f.bin --in-file bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f:consts/bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f.bin --in-file bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f:consts/bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f.bin --in-file bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f:consts/bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f.bin --in-file bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f:consts/bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f.bin --in-file bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40:consts/bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40.bin --in-file bnsh32_resnetv22_batchnorm0_fwd_dcb2003e:consts/bnsh32_resnetv22_batchnorm0_fwd_dcb2003e.bin --in-file bnsh32_resnetv22_batchnorm2_fwd_201da13f:consts/bnsh32_resnetv22_batchnorm2_fwd_201da13f.bin --in-file bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be:consts/bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be.bin --in-file bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd:consts/bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd.bin --in-file bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd:consts/bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd.bin --in-file bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e:consts/bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e.bin --in-file bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e:consts/bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e.bin --in-file bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be:consts/bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be.bin --in-file bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc:consts/bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc.bin --in-file bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e:consts/bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e.bin --in-file s_cchunk_0_2__w:consts/s_cchunk_0_2__w.bin --in-file s_cchunk_0_3__w:consts/s_cchunk_0_3__w.bin --in-file s_cchunk_0_4__w:consts/s_cchunk_0_4__w.bin --in-file s_cchunk_0_5__w:consts/s_cchunk_0_5__w.bin --in-file s_cchunk_0_6__w:consts/s_cchunk_0_6__w.bin --in-file s_cchunk_0_7__w:consts/s_cchunk_0_7__w.bin --in-file s_cchunk_0__w:consts/s_cchunk_0__w.bin --in-file s_cchunk_14_2__w:consts/s_cchunk_14_2__w.bin --in-file s_cchunk_14_3__w:consts/s_cchunk_14_3__w.bin --in-file s_cchunk_14__w:consts/s_cchunk_14__w.bin --in-file s_cchunk_21_2__w:consts/s_cchunk_21_2__w.bin --in-file s_cchunk_21_3__w:consts/s_cchunk_21_3__w.bin --in-file s_cchunk_21_4__w:consts/s_cchunk_21_4__w.bin --in-file s_cchunk_21_5__w:consts/s_cchunk_21_5__w.bin --in-file s_cchunk_21_6__w:consts/s_cchunk_21_6__w.bin --in-file s_cchunk_21_7__w:consts/s_cchunk_21_7__w.bin --in-file s_cchunk_21__w:consts/s_cchunk_21__w.bin --in-file s_cchunk_42_2__w:consts/s_cchunk_42_2__w.bin --in-file s_cchunk_42_3__w:consts/s_cchunk_42_3__w.bin --in-file s_cchunk_42_4__w:consts/s_cchunk_42_4__w.bin --in-file s_cchunk_42__w:consts/s_cchunk_42__w.bin --in-file s_cchunk_7_2__w:consts/s_cchunk_7_2__w.bin --in-file s_cchunk_7_3__w:consts/s_cchunk_7_3__w.bin --in-file s_cchunk_7__w:consts/s_cchunk_7__w.bin --in-file s_conv_resnetv22_conv0_fwd__w:consts/s_conv_resnetv22_conv0_fwd__w.bin --in-file s_conv_resnetv22_stage2_conv0_fwd__w:consts/s_conv_resnetv22_stage2_conv0_fwd__w.bin --in-file s_conv_resnetv22_stage3_conv0_fwd__w_c0:consts/s_conv_resnetv22_stage3_conv0_fwd__w_c0.bin --in-file s_conv_resnetv22_stage3_conv0_fwd__w_c192:consts/s_conv_resnetv22_stage3_conv0_fwd__w_c192.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c0:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c0.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c192:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c192.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c96:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c96.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c0:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c0.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c192:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c192.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c288:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c288.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c384:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c384.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c480:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c480.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c96:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c96.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c0:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c0.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c128:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c128.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c160:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c160.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c192:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c192.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c224:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c224.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c256:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c256.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c288:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c288.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c32:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c32.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c320:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c320.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c352:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c352.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c384:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c384.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c416:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c416.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c448:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c448.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c480:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c480.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c64:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c64.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c96:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c96.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c0:consts/s_gemm_resnetv22_dense0_fwd__w_c0.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c480:consts/s_gemm_resnetv22_dense0_fwd__w_c480.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c960:consts/s_gemm_resnetv22_dense0_fwd__w_c960.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx0:consts/v_resnetv22_flatten0_reshape0__pool944_idx0.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx1:consts/v_resnetv22_flatten0_reshape0__pool944_idx1.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx2:consts/v_resnetv22_flatten0_reshape0__pool944_idx2.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx3:consts/v_resnetv22_flatten0_reshape0__pool944_idx3.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx4:consts/v_resnetv22_flatten0_reshape0__pool944_idx4.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx5:consts/v_resnetv22_flatten0_reshape0__pool944_idx5.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx6:consts/v_resnetv22_flatten0_reshape0__pool944_idx6.bin --in-file v_resnetv22_pool0_fwd__pool188_idx0:consts/v_resnetv22_pool0_fwd__pool188_idx0.bin --in-file v_resnetv22_pool0_fwd__pool188_idx1:consts/v_resnetv22_pool0_fwd__pool188_idx1.bin --in-file v_resnetv22_pool0_fwd__pool188_idx10:consts/v_resnetv22_pool0_fwd__pool188_idx10.bin --in-file v_resnetv22_pool0_fwd__pool188_idx11:consts/v_resnetv22_pool0_fwd__pool188_idx11.bin --in-file v_resnetv22_pool0_fwd__pool188_idx12:consts/v_resnetv22_pool0_fwd__pool188_idx12.bin --in-file v_resnetv22_pool0_fwd__pool188_idx13:consts/v_resnetv22_pool0_fwd__pool188_idx13.bin --in-file v_resnetv22_pool0_fwd__pool188_idx14:consts/v_resnetv22_pool0_fwd__pool188_idx14.bin --in-file v_resnetv22_pool0_fwd__pool188_idx2:consts/v_resnetv22_pool0_fwd__pool188_idx2.bin --in-file v_resnetv22_pool0_fwd__pool188_idx3:consts/v_resnetv22_pool0_fwd__pool188_idx3.bin --in-file v_resnetv22_pool0_fwd__pool188_idx4:consts/v_resnetv22_pool0_fwd__pool188_idx4.bin --in-file v_resnetv22_pool0_fwd__pool188_idx5:consts/v_resnetv22_pool0_fwd__pool188_idx5.bin --in-file v_resnetv22_pool0_fwd__pool188_idx6:consts/v_resnetv22_pool0_fwd__pool188_idx6.bin --in-file v_resnetv22_pool0_fwd__pool188_idx7:consts/v_resnetv22_pool0_fwd__pool188_idx7.bin --in-file v_resnetv22_pool0_fwd__pool188_idx8:consts/v_resnetv22_pool0_fwd__pool188_idx8.bin --in-file v_resnetv22_pool0_fwd__pool188_idx9:consts/v_resnetv22_pool0_fwd__pool188_idx9.bin --in-file v_resnetv22_stage2_conv2_fwd__w:consts/v_resnetv22_stage2_conv2_fwd__w.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c0:consts/v_resnetv22_stage3_conv1_fwd__w_c0.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c192:consts/v_resnetv22_stage3_conv1_fwd__w_c192.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c96:consts/v_resnetv22_stage3_conv1_fwd__w_c96.bin --in-file v_resnetv22_stage3_conv2_fwd__w:consts/v_resnetv22_stage3_conv2_fwd__w.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c0:consts/v_resnetv22_stage3_conv4_fwd__w_c0.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c192:consts/v_resnetv22_stage3_conv4_fwd__w_c192.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c96:consts/v_resnetv22_stage3_conv4_fwd__w_c96.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c0:consts/v_resnetv22_stage4_conv1_fwd__w_c0.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c128:consts/v_resnetv22_stage4_conv1_fwd__w_c128.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c160:consts/v_resnetv22_stage4_conv1_fwd__w_c160.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c192:consts/v_resnetv22_stage4_conv1_fwd__w_c192.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c224:consts/v_resnetv22_stage4_conv1_fwd__w_c224.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c256:consts/v_resnetv22_stage4_conv1_fwd__w_c256.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c288:consts/v_resnetv22_stage4_conv1_fwd__w_c288.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c32:consts/v_resnetv22_stage4_conv1_fwd__w_c32.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c320:consts/v_resnetv22_stage4_conv1_fwd__w_c320.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c352:consts/v_resnetv22_stage4_conv1_fwd__w_c352.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c384:consts/v_resnetv22_stage4_conv1_fwd__w_c384.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c416:consts/v_resnetv22_stage4_conv1_fwd__w_c416.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c448:consts/v_resnetv22_stage4_conv1_fwd__w_c448.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c480:consts/v_resnetv22_stage4_conv1_fwd__w_c480.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c64:consts/v_resnetv22_stage4_conv1_fwd__w_c64.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c96:consts/v_resnetv22_stage4_conv1_fwd__w_c96.bin --in-file v_resnetv22_stage4_conv2_fwd__w:consts/v_resnetv22_stage4_conv2_fwd__w.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c0:consts/v_resnetv22_stage4_conv4_fwd__w_c0.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c128:consts/v_resnetv22_stage4_conv4_fwd__w_c128.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c160:consts/v_resnetv22_stage4_conv4_fwd__w_c160.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c192:consts/v_resnetv22_stage4_conv4_fwd__w_c192.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c224:consts/v_resnetv22_stage4_conv4_fwd__w_c224.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c256:consts/v_resnetv22_stage4_conv4_fwd__w_c256.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c288:consts/v_resnetv22_stage4_conv4_fwd__w_c288.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c32:consts/v_resnetv22_stage4_conv4_fwd__w_c32.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c320:consts/v_resnetv22_stage4_conv4_fwd__w_c320.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c352:consts/v_resnetv22_stage4_conv4_fwd__w_c352.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c384:consts/v_resnetv22_stage4_conv4_fwd__w_c384.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c416:consts/v_resnetv22_stage4_conv4_fwd__w_c416.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c448:consts/v_resnetv22_stage4_conv4_fwd__w_c448.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c480:consts/v_resnetv22_stage4_conv4_fwd__w_c480.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c64:consts/v_resnetv22_stage4_conv4_fwd__w_c64.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c96:consts/v_resnetv22_stage4_conv4_fwd__w_c96.bin --out-file v_resnetv22_dense0_fwd:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\""
      ],
      "rc": 0,
-     "elapsed_s": 2.3,
+     "elapsed_s": 1.91,
      "timeout": false
     },
     {
@@ -4669,14 +4685,14 @@
      "args": [
       "pull",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2/outputs/out_0.bin",
-      "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/outputs/out_0.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/outputs/out_0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.014,
+     "elapsed_s": 0.022,
      "timeout": false
     }
    ],
-   "device_log": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/device.log",
+   "device_log": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/device.log",
    "probe": {
     "adb": "adb",
     "serial": "192.168.233.158:5555",
@@ -4692,7 +4708,7 @@
      "out": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracef"
     }
    },
-   "command": "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2 && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 20 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_data:inputs/in_0.bin --in-file bias_resnetv22_conv0_fwd_b6347502:consts/bias_resnetv22_conv0_fwd_b6347502.bin --in-file bias_resnetv22_dense0_fwd_398c7e15:consts/bias_resnetv22_dense0_fwd_398c7e15.bin --in-file bias_resnetv22_stage1_conv0_fwd_0c35cfaa:consts/bias_resnetv22_stage1_conv0_fwd_0c35cfaa.bin --in-file bias_resnetv22_stage1_conv2_fwd_24ba6138:consts/bias_resnetv22_stage1_conv2_fwd_24ba6138.bin --in-file bias_resnetv22_stage2_conv0_fwd_4828012f:consts/bias_resnetv22_stage2_conv0_fwd_4828012f.bin --in-file bias_resnetv22_stage2_conv3_fwd_562fe133:consts/bias_resnetv22_stage2_conv3_fwd_562fe133.bin --in-file bias_resnetv22_stage3_conv0_fwd_29a520b1:consts/bias_resnetv22_stage3_conv0_fwd_29a520b1.bin --in-file bias_resnetv22_stage3_conv3_fwd_76af0438:consts/bias_resnetv22_stage3_conv3_fwd_76af0438.bin --in-file bias_resnetv22_stage4_conv0_fwd_4fb108ac:consts/bias_resnetv22_stage4_conv0_fwd_4fb108ac.bin --in-file bias_resnetv22_stage4_conv3_fwd_78379f36:consts/bias_resnetv22_stage4_conv3_fwd_78379f36.bin --in-file bnsc32_resnetv22_batchnorm0_fwd_bf264e3f:consts/bnsc32_resnetv22_batchnorm0_fwd_bf264e3f.bin --in-file bnsc32_resnetv22_batchnorm2_fwd_4dfae640:consts/bnsc32_resnetv22_batchnorm2_fwd_4dfae640.bin --in-file bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40:consts/bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40.bin --in-file bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f:consts/bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f.bin --in-file bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f:consts/bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f.bin --in-file bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f:consts/bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f.bin --in-file bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f:consts/bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f.bin --in-file bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f:consts/bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f.bin --in-file bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f:consts/bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f.bin --in-file bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40:consts/bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40.bin --in-file bnsh32_resnetv22_batchnorm0_fwd_dcb2003e:consts/bnsh32_resnetv22_batchnorm0_fwd_dcb2003e.bin --in-file bnsh32_resnetv22_batchnorm2_fwd_201da13f:consts/bnsh32_resnetv22_batchnorm2_fwd_201da13f.bin --in-file bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be:consts/bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be.bin --in-file bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd:consts/bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd.bin --in-file bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd:consts/bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd.bin --in-file bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e:consts/bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e.bin --in-file bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e:consts/bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e.bin --in-file bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be:consts/bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be.bin --in-file bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc:consts/bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc.bin --in-file bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e:consts/bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e.bin --in-file s_cchunk_0_2__w:consts/s_cchunk_0_2__w.bin --in-file s_cchunk_0_3__w:consts/s_cchunk_0_3__w.bin --in-file s_cchunk_0_4__w:consts/s_cchunk_0_4__w.bin --in-file s_cchunk_0_5__w:consts/s_cchunk_0_5__w.bin --in-file s_cchunk_0_6__w:consts/s_cchunk_0_6__w.bin --in-file s_cchunk_0_7__w:consts/s_cchunk_0_7__w.bin --in-file s_cchunk_0__w:consts/s_cchunk_0__w.bin --in-file s_cchunk_14_2__w:consts/s_cchunk_14_2__w.bin --in-file s_cchunk_14_3__w:consts/s_cchunk_14_3__w.bin --in-file s_cchunk_14__w:consts/s_cchunk_14__w.bin --in-file s_cchunk_21_2__w:consts/s_cchunk_21_2__w.bin --in-file s_cchunk_21_3__w:consts/s_cchunk_21_3__w.bin --in-file s_cchunk_21_4__w:consts/s_cchunk_21_4__w.bin --in-file s_cchunk_21_5__w:consts/s_cchunk_21_5__w.bin --in-file s_cchunk_21_6__w:consts/s_cchunk_21_6__w.bin --in-file s_cchunk_21_7__w:consts/s_cchunk_21_7__w.bin --in-file s_cchunk_21__w:consts/s_cchunk_21__w.bin --in-file s_cchunk_42_2__w:consts/s_cchunk_42_2__w.bin --in-file s_cchunk_42_3__w:consts/s_cchunk_42_3__w.bin --in-file s_cchunk_42_4__w:consts/s_cchunk_42_4__w.bin --in-file s_cchunk_42__w:consts/s_cchunk_42__w.bin --in-file s_cchunk_7_2__w:consts/s_cchunk_7_2__w.bin --in-file s_cchunk_7_3__w:consts/s_cchunk_7_3__w.bin --in-file s_cchunk_7__w:consts/s_cchunk_7__w.bin --in-file s_conv_resnetv22_conv0_fwd__w:consts/s_conv_resnetv22_conv0_fwd__w.bin --in-file s_conv_resnetv22_stage2_conv0_fwd__w:consts/s_conv_resnetv22_stage2_conv0_fwd__w.bin --in-file s_conv_resnetv22_stage3_conv0_fwd__w_c0:consts/s_conv_resnetv22_stage3_conv0_fwd__w_c0.bin --in-file s_conv_resnetv22_stage3_conv0_fwd__w_c192:consts/s_conv_resnetv22_stage3_conv0_fwd__w_c192.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c0:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c0.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c192:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c192.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c96:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c96.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c0:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c0.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c192:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c192.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c288:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c288.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c384:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c384.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c480:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c480.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c96:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c96.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c0:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c0.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c128:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c128.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c160:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c160.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c192:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c192.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c224:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c224.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c256:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c256.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c288:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c288.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c32:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c32.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c320:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c320.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c352:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c352.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c384:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c384.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c416:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c416.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c448:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c448.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c480:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c480.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c64:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c64.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c96:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c96.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c0:consts/s_gemm_resnetv22_dense0_fwd__w_c0.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c480:consts/s_gemm_resnetv22_dense0_fwd__w_c480.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c960:consts/s_gemm_resnetv22_dense0_fwd__w_c960.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx0:consts/v_resnetv22_flatten0_reshape0__pool944_idx0.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx1:consts/v_resnetv22_flatten0_reshape0__pool944_idx1.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx2:consts/v_resnetv22_flatten0_reshape0__pool944_idx2.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx3:consts/v_resnetv22_flatten0_reshape0__pool944_idx3.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx4:consts/v_resnetv22_flatten0_reshape0__pool944_idx4.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx5:consts/v_resnetv22_flatten0_reshape0__pool944_idx5.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx6:consts/v_resnetv22_flatten0_reshape0__pool944_idx6.bin --in-file v_resnetv22_pool0_fwd__pool188_idx0:consts/v_resnetv22_pool0_fwd__pool188_idx0.bin --in-file v_resnetv22_pool0_fwd__pool188_idx1:consts/v_resnetv22_pool0_fwd__pool188_idx1.bin --in-file v_resnetv22_pool0_fwd__pool188_idx10:consts/v_resnetv22_pool0_fwd__pool188_idx10.bin --in-file v_resnetv22_pool0_fwd__pool188_idx11:consts/v_resnetv22_pool0_fwd__pool188_idx11.bin --in-file v_resnetv22_pool0_fwd__pool188_idx12:consts/v_resnetv22_pool0_fwd__pool188_idx12.bin --in-file v_resnetv22_pool0_fwd__pool188_idx13:consts/v_resnetv22_pool0_fwd__pool188_idx13.bin --in-file v_resnetv22_pool0_fwd__pool188_idx14:consts/v_resnetv22_pool0_fwd__pool188_idx14.bin --in-file v_resnetv22_pool0_fwd__pool188_idx2:consts/v_resnetv22_pool0_fwd__pool188_idx2.bin --in-file v_resnetv22_pool0_fwd__pool188_idx3:consts/v_resnetv22_pool0_fwd__pool188_idx3.bin --in-file v_resnetv22_pool0_fwd__pool188_idx4:consts/v_resnetv22_pool0_fwd__pool188_idx4.bin --in-file v_resnetv22_pool0_fwd__pool188_idx5:consts/v_resnetv22_pool0_fwd__pool188_idx5.bin --in-file v_resnetv22_pool0_fwd__pool188_idx6:consts/v_resnetv22_pool0_fwd__pool188_idx6.bin --in-file v_resnetv22_pool0_fwd__pool188_idx7:consts/v_resnetv22_pool0_fwd__pool188_idx7.bin --in-file v_resnetv22_pool0_fwd__pool188_idx8:consts/v_resnetv22_pool0_fwd__pool188_idx8.bin --in-file v_resnetv22_pool0_fwd__pool188_idx9:consts/v_resnetv22_pool0_fwd__pool188_idx9.bin --in-file v_resnetv22_stage2_conv2_fwd__w:consts/v_resnetv22_stage2_conv2_fwd__w.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c0:consts/v_resnetv22_stage3_conv1_fwd__w_c0.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c192:consts/v_resnetv22_stage3_conv1_fwd__w_c192.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c96:consts/v_resnetv22_stage3_conv1_fwd__w_c96.bin --in-file v_resnetv22_stage3_conv2_fwd__w:consts/v_resnetv22_stage3_conv2_fwd__w.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c0:consts/v_resnetv22_stage3_conv4_fwd__w_c0.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c192:consts/v_resnetv22_stage3_conv4_fwd__w_c192.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c96:consts/v_resnetv22_stage3_conv4_fwd__w_c96.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c0:consts/v_resnetv22_stage4_conv1_fwd__w_c0.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c128:consts/v_resnetv22_stage4_conv1_fwd__w_c128.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c160:consts/v_resnetv22_stage4_conv1_fwd__w_c160.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c192:consts/v_resnetv22_stage4_conv1_fwd__w_c192.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c224:consts/v_resnetv22_stage4_conv1_fwd__w_c224.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c256:consts/v_resnetv22_stage4_conv1_fwd__w_c256.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c288:consts/v_resnetv22_stage4_conv1_fwd__w_c288.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c32:consts/v_resnetv22_stage4_conv1_fwd__w_c32.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c320:consts/v_resnetv22_stage4_conv1_fwd__w_c320.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c352:consts/v_resnetv22_stage4_conv1_fwd__w_c352.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c384:consts/v_resnetv22_stage4_conv1_fwd__w_c384.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c416:consts/v_resnetv22_stage4_conv1_fwd__w_c416.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c448:consts/v_resnetv22_stage4_conv1_fwd__w_c448.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c480:consts/v_resnetv22_stage4_conv1_fwd__w_c480.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c64:consts/v_resnetv22_stage4_conv1_fwd__w_c64.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c96:consts/v_resnetv22_stage4_conv1_fwd__w_c96.bin --in-file v_resnetv22_stage4_conv2_fwd__w:consts/v_resnetv22_stage4_conv2_fwd__w.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c0:consts/v_resnetv22_stage4_conv4_fwd__w_c0.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c128:consts/v_resnetv22_stage4_conv4_fwd__w_c128.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c160:consts/v_resnetv22_stage4_conv4_fwd__w_c160.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c192:consts/v_resnetv22_stage4_conv4_fwd__w_c192.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c224:consts/v_resnetv22_stage4_conv4_fwd__w_c224.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c256:consts/v_resnetv22_stage4_conv4_fwd__w_c256.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c288:consts/v_resnetv22_stage4_conv4_fwd__w_c288.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c32:consts/v_resnetv22_stage4_conv4_fwd__w_c32.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c320:consts/v_resnetv22_stage4_conv4_fwd__w_c320.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c352:consts/v_resnetv22_stage4_conv4_fwd__w_c352.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c384:consts/v_resnetv22_stage4_conv4_fwd__w_c384.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c416:consts/v_resnetv22_stage4_conv4_fwd__w_c416.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c448:consts/v_resnetv22_stage4_conv4_fwd__w_c448.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c480:consts/v_resnetv22_stage4_conv4_fwd__w_c480.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c64:consts/v_resnetv22_stage4_conv4_fwd__w_c64.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c96:consts/v_resnetv22_stage4_conv4_fwd__w_c96.bin --out-file v_resnetv22_dense0_fwd:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\"",
+   "command": "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/resnet18_v2 && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 150 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_data:inputs/in_0.bin --in-file bias_resnetv22_conv0_fwd_b6347502:consts/bias_resnetv22_conv0_fwd_b6347502.bin --in-file bias_resnetv22_dense0_fwd_398c7e15:consts/bias_resnetv22_dense0_fwd_398c7e15.bin --in-file bias_resnetv22_stage1_conv0_fwd_0c35cfaa:consts/bias_resnetv22_stage1_conv0_fwd_0c35cfaa.bin --in-file bias_resnetv22_stage1_conv2_fwd_24ba6138:consts/bias_resnetv22_stage1_conv2_fwd_24ba6138.bin --in-file bias_resnetv22_stage2_conv0_fwd_4828012f:consts/bias_resnetv22_stage2_conv0_fwd_4828012f.bin --in-file bias_resnetv22_stage2_conv3_fwd_562fe133:consts/bias_resnetv22_stage2_conv3_fwd_562fe133.bin --in-file bias_resnetv22_stage3_conv0_fwd_29a520b1:consts/bias_resnetv22_stage3_conv0_fwd_29a520b1.bin --in-file bias_resnetv22_stage3_conv3_fwd_76af0438:consts/bias_resnetv22_stage3_conv3_fwd_76af0438.bin --in-file bias_resnetv22_stage4_conv0_fwd_4fb108ac:consts/bias_resnetv22_stage4_conv0_fwd_4fb108ac.bin --in-file bias_resnetv22_stage4_conv3_fwd_78379f36:consts/bias_resnetv22_stage4_conv3_fwd_78379f36.bin --in-file bnsc32_resnetv22_batchnorm0_fwd_bf264e3f:consts/bnsc32_resnetv22_batchnorm0_fwd_bf264e3f.bin --in-file bnsc32_resnetv22_batchnorm2_fwd_4dfae640:consts/bnsc32_resnetv22_batchnorm2_fwd_4dfae640.bin --in-file bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40:consts/bnsc32_resnetv22_stage1_batchnorm0_fwd_7f910a40.bin --in-file bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f:consts/bnsc32_resnetv22_stage1_batchnorm2_fwd_cfc4533f.bin --in-file bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f:consts/bnsc32_resnetv22_stage2_batchnorm0_fwd_64731f3f.bin --in-file bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f:consts/bnsc32_resnetv22_stage2_batchnorm2_fwd_4369783f.bin --in-file bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f:consts/bnsc32_resnetv22_stage3_batchnorm0_fwd_1582723f.bin --in-file bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f:consts/bnsc32_resnetv22_stage3_batchnorm2_fwd_8f579c3f.bin --in-file bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f:consts/bnsc32_resnetv22_stage4_batchnorm0_fwd_92424b3f.bin --in-file bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40:consts/bnsc32_resnetv22_stage4_batchnorm2_fwd_b4ed0f40.bin --in-file bnsh32_resnetv22_batchnorm0_fwd_dcb2003e:consts/bnsh32_resnetv22_batchnorm0_fwd_dcb2003e.bin --in-file bnsh32_resnetv22_batchnorm2_fwd_201da13f:consts/bnsh32_resnetv22_batchnorm2_fwd_201da13f.bin --in-file bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be:consts/bnsh32_resnetv22_stage1_batchnorm0_fwd_f42c73be.bin --in-file bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd:consts/bnsh32_resnetv22_stage1_batchnorm2_fwd_502f0bbd.bin --in-file bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd:consts/bnsh32_resnetv22_stage2_batchnorm0_fwd_35e2bfbd.bin --in-file bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e:consts/bnsh32_resnetv22_stage2_batchnorm2_fwd_f2ed703e.bin --in-file bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e:consts/bnsh32_resnetv22_stage3_batchnorm0_fwd_0d2f3e3e.bin --in-file bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be:consts/bnsh32_resnetv22_stage3_batchnorm2_fwd_41ed43be.bin --in-file bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc:consts/bnsh32_resnetv22_stage4_batchnorm0_fwd_c0311abc.bin --in-file bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e:consts/bnsh32_resnetv22_stage4_batchnorm2_fwd_e866a13e.bin --in-file s_cchunk_0_2__w:consts/s_cchunk_0_2__w.bin --in-file s_cchunk_0_3__w:consts/s_cchunk_0_3__w.bin --in-file s_cchunk_0_4__w:consts/s_cchunk_0_4__w.bin --in-file s_cchunk_0_5__w:consts/s_cchunk_0_5__w.bin --in-file s_cchunk_0_6__w:consts/s_cchunk_0_6__w.bin --in-file s_cchunk_0_7__w:consts/s_cchunk_0_7__w.bin --in-file s_cchunk_0__w:consts/s_cchunk_0__w.bin --in-file s_cchunk_14_2__w:consts/s_cchunk_14_2__w.bin --in-file s_cchunk_14_3__w:consts/s_cchunk_14_3__w.bin --in-file s_cchunk_14__w:consts/s_cchunk_14__w.bin --in-file s_cchunk_21_2__w:consts/s_cchunk_21_2__w.bin --in-file s_cchunk_21_3__w:consts/s_cchunk_21_3__w.bin --in-file s_cchunk_21_4__w:consts/s_cchunk_21_4__w.bin --in-file s_cchunk_21_5__w:consts/s_cchunk_21_5__w.bin --in-file s_cchunk_21_6__w:consts/s_cchunk_21_6__w.bin --in-file s_cchunk_21_7__w:consts/s_cchunk_21_7__w.bin --in-file s_cchunk_21__w:consts/s_cchunk_21__w.bin --in-file s_cchunk_42_2__w:consts/s_cchunk_42_2__w.bin --in-file s_cchunk_42_3__w:consts/s_cchunk_42_3__w.bin --in-file s_cchunk_42_4__w:consts/s_cchunk_42_4__w.bin --in-file s_cchunk_42__w:consts/s_cchunk_42__w.bin --in-file s_cchunk_7_2__w:consts/s_cchunk_7_2__w.bin --in-file s_cchunk_7_3__w:consts/s_cchunk_7_3__w.bin --in-file s_cchunk_7__w:consts/s_cchunk_7__w.bin --in-file s_conv_resnetv22_conv0_fwd__w:consts/s_conv_resnetv22_conv0_fwd__w.bin --in-file s_conv_resnetv22_stage2_conv0_fwd__w:consts/s_conv_resnetv22_stage2_conv0_fwd__w.bin --in-file s_conv_resnetv22_stage3_conv0_fwd__w_c0:consts/s_conv_resnetv22_stage3_conv0_fwd__w_c0.bin --in-file s_conv_resnetv22_stage3_conv0_fwd__w_c192:consts/s_conv_resnetv22_stage3_conv0_fwd__w_c192.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c0:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c0.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c192:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c192.bin --in-file s_conv_resnetv22_stage3_conv3_fwd__w_c96:consts/s_conv_resnetv22_stage3_conv3_fwd__w_c96.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c0:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c0.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c192:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c192.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c288:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c288.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c384:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c384.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c480:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c480.bin --in-file s_conv_resnetv22_stage4_conv0_fwd__w_c96:consts/s_conv_resnetv22_stage4_conv0_fwd__w_c96.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c0:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c0.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c128:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c128.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c160:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c160.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c192:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c192.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c224:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c224.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c256:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c256.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c288:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c288.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c32:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c32.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c320:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c320.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c352:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c352.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c384:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c384.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c416:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c416.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c448:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c448.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c480:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c480.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c64:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c64.bin --in-file s_conv_resnetv22_stage4_conv3_fwd__w_c96:consts/s_conv_resnetv22_stage4_conv3_fwd__w_c96.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c0:consts/s_gemm_resnetv22_dense0_fwd__w_c0.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c480:consts/s_gemm_resnetv22_dense0_fwd__w_c480.bin --in-file s_gemm_resnetv22_dense0_fwd__w_c960:consts/s_gemm_resnetv22_dense0_fwd__w_c960.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx0:consts/v_resnetv22_flatten0_reshape0__pool944_idx0.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx1:consts/v_resnetv22_flatten0_reshape0__pool944_idx1.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx2:consts/v_resnetv22_flatten0_reshape0__pool944_idx2.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx3:consts/v_resnetv22_flatten0_reshape0__pool944_idx3.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx4:consts/v_resnetv22_flatten0_reshape0__pool944_idx4.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx5:consts/v_resnetv22_flatten0_reshape0__pool944_idx5.bin --in-file v_resnetv22_flatten0_reshape0__pool944_idx6:consts/v_resnetv22_flatten0_reshape0__pool944_idx6.bin --in-file v_resnetv22_pool0_fwd__pool188_idx0:consts/v_resnetv22_pool0_fwd__pool188_idx0.bin --in-file v_resnetv22_pool0_fwd__pool188_idx1:consts/v_resnetv22_pool0_fwd__pool188_idx1.bin --in-file v_resnetv22_pool0_fwd__pool188_idx10:consts/v_resnetv22_pool0_fwd__pool188_idx10.bin --in-file v_resnetv22_pool0_fwd__pool188_idx11:consts/v_resnetv22_pool0_fwd__pool188_idx11.bin --in-file v_resnetv22_pool0_fwd__pool188_idx12:consts/v_resnetv22_pool0_fwd__pool188_idx12.bin --in-file v_resnetv22_pool0_fwd__pool188_idx13:consts/v_resnetv22_pool0_fwd__pool188_idx13.bin --in-file v_resnetv22_pool0_fwd__pool188_idx14:consts/v_resnetv22_pool0_fwd__pool188_idx14.bin --in-file v_resnetv22_pool0_fwd__pool188_idx2:consts/v_resnetv22_pool0_fwd__pool188_idx2.bin --in-file v_resnetv22_pool0_fwd__pool188_idx3:consts/v_resnetv22_pool0_fwd__pool188_idx3.bin --in-file v_resnetv22_pool0_fwd__pool188_idx4:consts/v_resnetv22_pool0_fwd__pool188_idx4.bin --in-file v_resnetv22_pool0_fwd__pool188_idx5:consts/v_resnetv22_pool0_fwd__pool188_idx5.bin --in-file v_resnetv22_pool0_fwd__pool188_idx6:consts/v_resnetv22_pool0_fwd__pool188_idx6.bin --in-file v_resnetv22_pool0_fwd__pool188_idx7:consts/v_resnetv22_pool0_fwd__pool188_idx7.bin --in-file v_resnetv22_pool0_fwd__pool188_idx8:consts/v_resnetv22_pool0_fwd__pool188_idx8.bin --in-file v_resnetv22_pool0_fwd__pool188_idx9:consts/v_resnetv22_pool0_fwd__pool188_idx9.bin --in-file v_resnetv22_stage2_conv2_fwd__w:consts/v_resnetv22_stage2_conv2_fwd__w.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c0:consts/v_resnetv22_stage3_conv1_fwd__w_c0.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c192:consts/v_resnetv22_stage3_conv1_fwd__w_c192.bin --in-file v_resnetv22_stage3_conv1_fwd__w_c96:consts/v_resnetv22_stage3_conv1_fwd__w_c96.bin --in-file v_resnetv22_stage3_conv2_fwd__w:consts/v_resnetv22_stage3_conv2_fwd__w.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c0:consts/v_resnetv22_stage3_conv4_fwd__w_c0.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c192:consts/v_resnetv22_stage3_conv4_fwd__w_c192.bin --in-file v_resnetv22_stage3_conv4_fwd__w_c96:consts/v_resnetv22_stage3_conv4_fwd__w_c96.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c0:consts/v_resnetv22_stage4_conv1_fwd__w_c0.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c128:consts/v_resnetv22_stage4_conv1_fwd__w_c128.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c160:consts/v_resnetv22_stage4_conv1_fwd__w_c160.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c192:consts/v_resnetv22_stage4_conv1_fwd__w_c192.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c224:consts/v_resnetv22_stage4_conv1_fwd__w_c224.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c256:consts/v_resnetv22_stage4_conv1_fwd__w_c256.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c288:consts/v_resnetv22_stage4_conv1_fwd__w_c288.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c32:consts/v_resnetv22_stage4_conv1_fwd__w_c32.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c320:consts/v_resnetv22_stage4_conv1_fwd__w_c320.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c352:consts/v_resnetv22_stage4_conv1_fwd__w_c352.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c384:consts/v_resnetv22_stage4_conv1_fwd__w_c384.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c416:consts/v_resnetv22_stage4_conv1_fwd__w_c416.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c448:consts/v_resnetv22_stage4_conv1_fwd__w_c448.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c480:consts/v_resnetv22_stage4_conv1_fwd__w_c480.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c64:consts/v_resnetv22_stage4_conv1_fwd__w_c64.bin --in-file v_resnetv22_stage4_conv1_fwd__w_c96:consts/v_resnetv22_stage4_conv1_fwd__w_c96.bin --in-file v_resnetv22_stage4_conv2_fwd__w:consts/v_resnetv22_stage4_conv2_fwd__w.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c0:consts/v_resnetv22_stage4_conv4_fwd__w_c0.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c128:consts/v_resnetv22_stage4_conv4_fwd__w_c128.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c160:consts/v_resnetv22_stage4_conv4_fwd__w_c160.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c192:consts/v_resnetv22_stage4_conv4_fwd__w_c192.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c224:consts/v_resnetv22_stage4_conv4_fwd__w_c224.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c256:consts/v_resnetv22_stage4_conv4_fwd__w_c256.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c288:consts/v_resnetv22_stage4_conv4_fwd__w_c288.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c32:consts/v_resnetv22_stage4_conv4_fwd__w_c32.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c320:consts/v_resnetv22_stage4_conv4_fwd__w_c320.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c352:consts/v_resnetv22_stage4_conv4_fwd__w_c352.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c384:consts/v_resnetv22_stage4_conv4_fwd__w_c384.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c416:consts/v_resnetv22_stage4_conv4_fwd__w_c416.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c448:consts/v_resnetv22_stage4_conv4_fwd__w_c448.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c480:consts/v_resnetv22_stage4_conv4_fwd__w_c480.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c64:consts/v_resnetv22_stage4_conv4_fwd__w_c64.bin --in-file v_resnetv22_stage4_conv4_fwd__w_c96:consts/v_resnetv22_stage4_conv4_fwd__w_c96.bin --out-file v_resnetv22_dense0_fwd:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\"",
    "rc": 0,
    "timeout": false,
    "stdout_tail": "ed_vs_0x55=2046\nbuf v_resnetv22_flatten0_reshape0__pool944_h144 va=0x980f000 size=18432 fnv64=41a95ad3ccb97997 changed_vs_0x55=14330\nbuf v_resnetv22_flatten0_reshape0__pool944_v48 va=0x9814000 size=6144 fnv64=c60598c008c1d1ab changed_vs_0x55=2047\nbuf v_resnetv22_flatten0_reshape0__pool944_acc48 va=0x9816000 size=6144 fnv64=ff9e2eb52fc78289 changed_vs_0x55=2046\nbuf v_resnetv22_flatten0_reshape0__pool944_scaled va=0x9818000 size=6144 fnv64=db151bba3f6f2dcc changed_vs_0x55=2046\nbuf v_resnetv22_flatten0_reshape0__b va=0x981a000 size=4096 fnv64=b43a063055adc383 changed_vs_0x55=4096\nbuf v_resnetv22_flatten0_reshape0 va=0x981b000 size=4096 fnv64=b51f10c7e13ff6c1 changed_vs_0x55=1022\nbuf s_gemm_resnetv22_dense0_fwd__xpad va=0x981c000 size=20480 fnv64=5e539ce246c1aac1 changed_vs_0x55=20478\nbuf s_gemm_resnetv22_dense0_fwd__oc0_r0_out va=0x9821000 size=19456 fnv64=9b232bd4005d6eca changed_vs_0x55=15357\nbuf s_gemm_resnetv22_dense0_fwd__full va=0x9826000 size=32256 fnv64=b5712b03b19374c7 changed_vs_0x55=32250\nbuf s_gemm_resnetv22_dense0_fwd__oc480_r0_out va=0x982e000 size=19456 fnv64=ffae26fcd0ab79f7 changed_vs_0x55=15357\nbuf s_gemm_resnetv22_dense0_fwd__oc960_r0_out va=0x9833000 size=5632 fnv64=f4df1834a8a21456 changed_vs_0x55=1536\nbuf s_gemm_resnetv22_dense0_fwd va=0x9835000 size=4096 fnv64=649ee4a516db6cc7 changed_vs_0x55=4090\nbuf v_resnetv22_dense0_fwd va=0x9836000 size=4096 fnv64=c70788ea06dc5869 changed_vs_0x55=2044\nwrote outputs/out_0.bin <- buf v_resnetv22_dense0_fwd (4096 bytes)\n",
@@ -4718,7 +4734,7 @@
      "posinf_count": 0,
      "neginf_count": 0,
      "finite_count": 1000,
-     "local_path": "/tmp/xmnpu_m1_queue_0036/resnet18_v2/device_20261222_003838/device/outputs/out_0.bin"
+     "local_path": "/tmp/xmnpu_p4_queue_1012/work/resnet18_v2/device/outputs/out_0.bin"
     }
    ],
    "tolerance": {
@@ -4968,6 +4984,7 @@
   "ok": true,
   "mode": "device",
   "precision": "f16",
+  "tile_backend": "off",
   "tolerance": {
    "schema": "xmnpu.m1.tolerance.v1",
    "model": "resnet18_v2",
@@ -5150,6 +5167,7 @@
     }
    ]
   },
+  "tile_elf": null,
   "max_abs": 0.014827728271484375,
   "max_ulp": 458.0,
   "max_ulp_all": 458.0,
@@ -5186,6 +5204,5 @@
    }
   },
   "device_ran": true
- },
- "report_path": "models/reports/m1_resnet18_v2.json"
+ }
 }

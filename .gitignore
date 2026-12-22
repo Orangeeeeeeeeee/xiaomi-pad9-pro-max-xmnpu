@@ -57,3 +57,6 @@ sdk/xmnpu/artifacts/**/__pycache__/
 __pycache__/
 .DS_Store
 *.swp
+
+# 大体积真机证据（保留在工作区，不随仓库分发）
+models/reports/evidence/

@@ -1,6 +1,6 @@
 {
   "id": "mobilenetv2_int8",
-  "generated_at": "2026-12-21T04:09:35Z",
+  "generated_at": "2026-12-21T22:54:29Z",
   "seed": 0,
   "precision_default": "f32",
   "spec": "notes/xmnpu-v1-spec.md §2",
@@ -134,15 +134,96 @@
     ],
     "out_of_scope": []
   },
+  "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+  "golden": {
+    "path": "models/golden/mobilenetv2_int8.ref.npz",
+    "sha256": "4ea2174f5f02ef4813d7bab8709652f80593d88c852691d0679cb93228c314af",
+    "size": 559631,
+    "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+    "aliases": {
+      "canonical_npz": "models/golden/mobilenetv2_int8.npz"
+    },
+    "legacy_ort": "models/golden/mobilenetv2_int8.ort.npz",
+    "legacy_ort_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00"
+  },
+  "legacy_ort_diff": {
+    "old_path": "models/golden/mobilenetv2_int8.ort.npz",
+    "old_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+    "old_meta": {
+      "id": "mobilenetv2_int8",
+      "seed": 0,
+      "model": "models/prepared/mobilenetv2_int8.onnx",
+      "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+      "input_spec": [
+        {
+          "name": "input",
+          "shape": [
+            1,
+            3,
+            224,
+            224
+          ],
+          "dtype": "float32",
+          "rule": "uniform[-1,1]",
+          "seed": 0
+        }
+      ],
+      "created_at": "2026-12-21T04:09:35Z",
+      "provider": "CPUExecutionProvider",
+      "ort_version": "1.32.0",
+      "input_order": [
+        "input"
+      ],
+      "output_order": [
+        "output"
+      ]
+    },
+    "outputs": {
+      "output": {
+        "shape_equal": true,
+        "dtype_ref": "float32",
+        "dtype_old": "float32",
+        "equal": false,
+        "diff_count": 915,
+        "n_elements": 1000,
+        "diff_fraction": 0.915,
+        "max_abs": 2.2420241832733154,
+        "mean_abs": 0.6015030504912138,
+        "ref_min": -7.046361446380615,
+        "ref_max": 8.00722885131836,
+        "old_min": -6.405783176422119,
+        "old_max": 7.366650581359863,
+        "diff_quantiles": [
+          -2.08187962,
+          -1.76159045,
+          -0.96086752,
+          0.0,
+          0.96086746,
+          1.92173493,
+          2.24202418
+        ]
+      }
+    },
+    "total_diff_count": 915
+  },
   "oracle": {
-    "provider": "CPUExecutionProvider",
-    "ort_version": "1.32.0",
-    "load_ms": 11.308,
-    "run_ms": 6.493,
-    "repeat_run_ms": [
-      6.189
+    "provider": "ReferenceEvaluator",
+    "reference_backend": "onnx.reference.ReferenceEvaluator",
+    "onnx_version": "1.24.0",
+    "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+    "opset_override": [
+      {
+        "domain": "",
+        "from": 13,
+        "to": 19
+      }
     ],
-    "process_maxrss_kb": 604116,
+    "load_ms": 41.126,
+    "run_ms": 404.007,
+    "repeat_run_ms": [
+      419.004
+    ],
+    "process_maxrss_kb": 201912,
     "inputs": [
       {
         "name": "input",
@@ -165,10 +246,10 @@
         ],
         "dtype": "float32",
         "n_elements": 1000,
-        "sha256": "3a5f95a817d76454d11a0f719564ca5a64e0cb249180aad83aaf0c1055f369af",
-        "min": -6.405783176422119,
-        "max": 7.366650581359863,
-        "mean": 0.0038434706926345824,
+        "sha256": "08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981",
+        "min": -7.046361446380615,
+        "max": 8.00722885131836,
+        "mean": 0.0038434706777334213,
         "nonfinite": 0,
         "declared_dtype": "float32",
         "declared_shape": [
@@ -185,10 +266,78 @@
       "max_ulp": 0
     },
     "golden": {
-      "path": "models/golden/mobilenetv2_int8.npz",
-      "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
-      "size": 558976
-    }
+      "path": "models/golden/mobilenetv2_int8.ref.npz",
+      "sha256": "4ea2174f5f02ef4813d7bab8709652f80593d88c852691d0679cb93228c314af",
+      "size": 559631,
+      "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+      "aliases": {
+        "canonical_npz": "models/golden/mobilenetv2_int8.npz"
+      },
+      "legacy_ort": "models/golden/mobilenetv2_int8.ort.npz",
+      "legacy_ort_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00"
+    },
+    "legacy_ort_diff": {
+      "old_path": "models/golden/mobilenetv2_int8.ort.npz",
+      "old_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+      "old_meta": {
+        "id": "mobilenetv2_int8",
+        "seed": 0,
+        "model": "models/prepared/mobilenetv2_int8.onnx",
+        "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+        "input_spec": [
+          {
+            "name": "input",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "rule": "uniform[-1,1]",
+            "seed": 0
+          }
+        ],
+        "created_at": "2026-12-21T04:09:35Z",
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "input_order": [
+          "input"
+        ],
+        "output_order": [
+          "output"
+        ]
+      },
+      "outputs": {
+        "output": {
+          "shape_equal": true,
+          "dtype_ref": "float32",
+          "dtype_old": "float32",
+          "equal": false,
+          "diff_count": 915,
+          "n_elements": 1000,
+          "diff_fraction": 0.915,
+          "max_abs": 2.2420241832733154,
+          "mean_abs": 0.6015030504912138,
+          "ref_min": -7.046361446380615,
+          "ref_max": 8.00722885131836,
+          "old_min": -6.405783176422119,
+          "old_max": 7.366650581359863,
+          "diff_quantiles": [
+            -2.08187962,
+            -1.76159045,
+            -0.96086752,
+            0.0,
+            0.96086746,
+            1.92173493,
+            2.24202418
+          ]
+        }
+      },
+      "total_diff_count": 915
+    },
+    "legacy_ort_golden": "models/golden/mobilenetv2_int8.ort.npz",
+    "legacy_ort_backup_action": "copied"
   },
   "self_check": {
     "repeat": 2,

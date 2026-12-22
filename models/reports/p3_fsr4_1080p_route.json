@@ -1,0 +1,1048 @@
+{
+ "schema": "xmnpu.p3.fsr4_1080p_route.v1",
+ "tool": "xmnpu_fsr402_full.py",
+ "created_by": "kc-p3 (task-88)",
+ "device_access": false,
+ "shape": "1920x1080",
+ "mode": "compile-only",
+ "generated_at": "2026-12-22T03:01:08Z",
+ "record": {
+  "shape": "1920x1080",
+  "seed": 0,
+  "mode": "compile-only",
+  "nodes": 128698,
+  "inputs": 12019,
+  "bufs": 233016,
+  "aliases": 120574,
+  "buf_bytes": 37971880720,
+  "plan_bytes": 99051566,
+  "plan_bytes_arena": 116545542,
+  "plan_nodes": 185541,
+  "plan_edges": 537496,
+  "plan_buf_lines": 64516,
+  "plan_subbuf_lines": 289076,
+  "split_nodes": 3000,
+  "split_segments": 62,
+  "hex_files": 63102,
+  "hex_raw_bytes": 1469264336,
+  "hex_file_bytes": 1722644944,
+  "hex_chars": 2938528672,
+  "output_bytes": 101663744,
+  "arena": {
+   "arena_name": "__arena0",
+   "arena_size": 84062208,
+   "arena_subbufs": 122375,
+   "arena_orig_bytes": 28930116544,
+   "zero_name": "__zero0",
+   "zero_size": 8294400,
+   "zero_subbufs": 46127,
+   "zero_orig_bytes": 7078023168,
+   "zero_written_kept": 1412,
+   "kept_bufs": 64514,
+   "kept_bytes": 1963741008,
+   "unref_out": 0,
+   "unref_out_bytes": 0,
+   "reuse_edges": 324072,
+   "old_plan_bytes": 99051566,
+   "new_plan_bytes": 116545542,
+   "buf_bytes_before": 37971880720,
+   "buf_bytes_after": 2056097616
+  },
+  "final_ref_bits": "d9e5a5d1054db4f9",
+  "build_s": 6.32,
+  "compile_s": 4.36,
+  "arena_s": 15.94,
+  "seconds": 26.61,
+  "segmentation_auto": {
+   "schema": "xmnpu.segmentation.v1",
+   "plan_nodes": 185541,
+   "plan_edges": 537496,
+   "plan_bufs": 64516,
+   "plan_buf_bytes": 2056097616,
+   "plan_arg_bytes_est": 63574416,
+   "max_node_arg_bytes_est": 692,
+   "node_threshold": 4096,
+   "arg_bytes_limit": 1622452,
+   "observed_single_instantiate_limits": {
+    "nodes": 7081,
+    "arg_bytes": 1622452
+   },
+   "triggered": true,
+   "reason": "plan exceeds node threshold and arg-byte limit",
+   "disabled": false,
+   "requested_split_nodes": null,
+   "split_nodes": 3000,
+   "clamped": false,
+   "segment_count": 62,
+   "max_segment_nodes": 3000,
+   "max_segment_arg_bytes_est": 1169152,
+   "runner_args": [
+    "--split-nodes",
+    "3000",
+    "--no-inspect"
+   ],
+   "runner_command": "xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --split-nodes 3000 --no-inspect [--in-file ... --out-file ...]",
+   "issues": [],
+   "notes": [],
+   "ok": true,
+   "segments_count": 62,
+   "segments_head": [
+    {
+     "index": 0,
+     "start": 0,
+     "end": 3000,
+     "nodes": 3000,
+     "arg_bytes_est": 899460
+    },
+    {
+     "index": 1,
+     "start": 3000,
+     "end": 6000,
+     "nodes": 3000,
+     "arg_bytes_est": 900000
+    }
+   ],
+   "segments_tail": [
+    {
+     "index": 60,
+     "start": 180000,
+     "end": 183000,
+     "nodes": 3000,
+     "arg_bytes_est": 890808
+    },
+    {
+     "index": 61,
+     "start": 183000,
+     "end": 185541,
+     "nodes": 2541,
+     "arg_bytes_est": 762300
+    }
+   ]
+  },
+  "segmentation_manual": {
+   "schema": "xmnpu.segmentation.v1",
+   "plan_nodes": 185541,
+   "plan_edges": 537496,
+   "plan_bufs": 64516,
+   "plan_buf_bytes": 2056097616,
+   "plan_arg_bytes_est": 63574416,
+   "max_node_arg_bytes_est": 692,
+   "node_threshold": 4096,
+   "arg_bytes_limit": 1622452,
+   "observed_single_instantiate_limits": {
+    "nodes": 7081,
+    "arg_bytes": 1622452
+   },
+   "triggered": true,
+   "reason": "explicit split_nodes=3000",
+   "disabled": false,
+   "requested_split_nodes": 3000,
+   "split_nodes": 3000,
+   "clamped": false,
+   "segment_count": 62,
+   "max_segment_nodes": 3000,
+   "max_segment_arg_bytes_est": 1169152,
+   "runner_args": [
+    "--split-nodes",
+    "3000",
+    "--no-inspect"
+   ],
+   "runner_command": "xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --split-nodes 3000 --no-inspect [--in-file ... --out-file ...]",
+   "issues": [],
+   "notes": [],
+   "ok": true,
+   "segments_count": 62,
+   "segments_head": [
+    {
+     "index": 0,
+     "start": 0,
+     "end": 3000,
+     "nodes": 3000,
+     "arg_bytes_est": 899460
+    },
+    {
+     "index": 1,
+     "start": 3000,
+     "end": 6000,
+     "nodes": 3000,
+     "arg_bytes_est": 900000
+    }
+   ],
+   "segments_tail": [
+    {
+     "index": 60,
+     "start": 180000,
+     "end": 183000,
+     "nodes": 3000,
+     "arg_bytes_est": 890808
+    },
+    {
+     "index": 61,
+     "start": 183000,
+     "end": 185541,
+     "nodes": 2541,
+     "arg_bytes_est": 762300
+    }
+   ]
+  }
+ },
+ "reference_artifacts": {
+  "device_960x544.json": {
+   "path": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/fsr402_full/device_960x544.json",
+   "sha256": "159ce61a642a83c959adc3d2ca97c867514a35b43e6b81a5ef6fafaf2073becd",
+   "shape": "960x544",
+   "seed": null,
+   "nodes": 27369,
+   "inputs": 1804,
+   "plan_bytes": 22008887,
+   "bufs": 49858,
+   "aliases": 14283,
+   "buf_bytes": 8967251616,
+   "arena": {
+    "arena_name": "__arena0",
+    "arena_size": 31145984,
+    "arena_subbufs": 26373,
+    "arena_orig_bytes": 6787775360,
+    "zero_name": "__zero0",
+    "zero_size": 2088960,
+    "zero_subbufs": 10266,
+    "zero_orig_bytes": 1700673536,
+    "zero_written_kept": 348,
+    "kept_bufs": 13219,
+    "kept_bytes": 478802720,
+    "unref_out": 0,
+    "unref_out_bytes": 0,
+    "reuse_edges": 56846,
+    "old_plan_bytes": 18791483,
+    "new_plan_bytes": 22008887,
+    "buf_bytes_before": 8967251616,
+    "buf_bytes_after": 512037664
+   },
+   "seconds": 88.3,
+   "runner_rc": 0,
+   "device_segments": 12,
+   "device_instantiate_ms": 8254.1,
+   "device_launch_ms": 2246.4,
+   "all_zero": true,
+   "passes": [
+    {
+     "pass": 0,
+     "out_name": "p0_out",
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "7094bce639d09978",
+     "ref_fnv64": "7094bce639d09978",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 1,
+     "out_name": "p01_out",
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "b4ee9b21b6645e23",
+     "ref_fnv64": "b4ee9b21b6645e23",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 2,
+     "out_name": "p02_out",
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "8431be180bd431cd",
+     "ref_fnv64": "8431be180bd431cd",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 3,
+     "out_name": "p3_out",
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "7f1c871b251f1097",
+     "ref_fnv64": "7f1c871b251f1097",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 4,
+     "out_name": "p04_out",
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "88d40d2fed9f2f2c",
+     "ref_fnv64": "88d40d2fed9f2f2c",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 5,
+     "out_name": "p05_out",
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "beae6de062871b51",
+     "ref_fnv64": "beae6de062871b51",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 6,
+     "out_name": "p6_out",
+     "shape": [
+      68,
+      120,
+      64
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 522240,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "b17cad97ac9c3d5e",
+     "ref_fnv64": "b17cad97ac9c3d5e",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 7,
+     "out_name": "p07_out",
+     "shape": [
+      68,
+      120,
+      64
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 522240,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "e1e58b76703ef626",
+     "ref_fnv64": "e1e58b76703ef626",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 8,
+     "out_name": "p08_out",
+     "shape": [
+      68,
+      120,
+      64
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 522240,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "838b018879fc1f99",
+     "ref_fnv64": "838b018879fc1f99",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 9,
+     "out_name": "p09_out",
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "703b02aea64e68f7",
+     "ref_fnv64": "703b02aea64e68f7",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 10,
+     "out_name": "p10_out",
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "d9892753ec404d77",
+     "ref_fnv64": "d9892753ec404d77",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 11,
+     "out_name": "p11_out",
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "92f0de2c7f8316d8",
+     "ref_fnv64": "92f0de2c7f8316d8",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 12,
+     "out_name": "p12_out",
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "4e237f7819e037ab",
+     "ref_fnv64": "4e237f7819e037ab",
+     "device_vs_host_elems": 0
+    },
+    {
+     "pass": 13,
+     "out_name": "p13_out",
+     "shape": [
+      544,
+      960,
+      8
+     ],
+     "dtype": "float16",
+     "element_mismatch": 0,
+     "total": 4177920,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "56eff91651b3122a",
+     "ref_fnv64": "56eff91651b3122a",
+     "device_vs_host_elems": 0
+    }
+   ]
+  },
+  "local_960x544.json": {
+   "path": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/fsr402_full/local_960x544.json",
+   "sha256": "e5de0ceae4afc92d8819be10556a43d111d5a8944cbfd3c6754a07300337c0fb",
+   "shape": "960x544",
+   "seed": null,
+   "nodes": 27369,
+   "inputs": 1804,
+   "plan_bytes": 18791483,
+   "arena": {
+    "arena_name": "__arena0",
+    "arena_size": 31145984,
+    "arena_subbufs": 26373,
+    "arena_orig_bytes": 6787775360,
+    "zero_name": "__zero0",
+    "zero_size": 2088960,
+    "zero_subbufs": 10266,
+    "zero_orig_bytes": 1700673536,
+    "zero_written_kept": 348,
+    "kept_bufs": 13219,
+    "kept_bytes": 478802720,
+    "unref_out": 0,
+    "unref_out_bytes": 0,
+    "reuse_edges": 56846,
+    "old_plan_bytes": 18791483,
+    "new_plan_bytes": 22008887,
+    "buf_bytes_before": 8967251616,
+    "buf_bytes_after": 512037664
+   },
+   "seconds": 54.12,
+   "all_zero": true,
+   "passes": [
+    {
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "7094bce639d09978",
+     "ref_fnv64": "7094bce639d09978",
+     "pass": 0,
+     "out_name": "p0_out"
+    },
+    {
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "b4ee9b21b6645e23",
+     "ref_fnv64": "b4ee9b21b6645e23",
+     "pass": 1,
+     "out_name": "p01_out"
+    },
+    {
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "8431be180bd431cd",
+     "ref_fnv64": "8431be180bd431cd",
+     "pass": 2,
+     "out_name": "p02_out"
+    },
+    {
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "7f1c871b251f1097",
+     "ref_fnv64": "7f1c871b251f1097",
+     "pass": 3,
+     "out_name": "p3_out"
+    },
+    {
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "88d40d2fed9f2f2c",
+     "ref_fnv64": "88d40d2fed9f2f2c",
+     "pass": 4,
+     "out_name": "p04_out"
+    },
+    {
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "beae6de062871b51",
+     "ref_fnv64": "beae6de062871b51",
+     "pass": 5,
+     "out_name": "p05_out"
+    },
+    {
+     "shape": [
+      68,
+      120,
+      64
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 522240,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "b17cad97ac9c3d5e",
+     "ref_fnv64": "b17cad97ac9c3d5e",
+     "pass": 6,
+     "out_name": "p6_out"
+    },
+    {
+     "shape": [
+      68,
+      120,
+      64
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 522240,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "e1e58b76703ef626",
+     "ref_fnv64": "e1e58b76703ef626",
+     "pass": 7,
+     "out_name": "p07_out"
+    },
+    {
+     "shape": [
+      68,
+      120,
+      64
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 522240,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "838b018879fc1f99",
+     "ref_fnv64": "838b018879fc1f99",
+     "pass": 8,
+     "out_name": "p08_out"
+    },
+    {
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "703b02aea64e68f7",
+     "ref_fnv64": "703b02aea64e68f7",
+     "pass": 9,
+     "out_name": "p09_out"
+    },
+    {
+     "shape": [
+      136,
+      240,
+      32
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 1044480,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "d9892753ec404d77",
+     "ref_fnv64": "d9892753ec404d77",
+     "pass": 10,
+     "out_name": "p10_out"
+    },
+    {
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "92f0de2c7f8316d8",
+     "ref_fnv64": "92f0de2c7f8316d8",
+     "pass": 11,
+     "out_name": "p11_out"
+    },
+    {
+     "shape": [
+      272,
+      480,
+      16
+     ],
+     "dtype": "int8",
+     "element_mismatch": 0,
+     "total": 2088960,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "4e237f7819e037ab",
+     "ref_fnv64": "4e237f7819e037ab",
+     "pass": 12,
+     "out_name": "p12_out"
+    },
+    {
+     "shape": [
+      544,
+      960,
+      8
+     ],
+     "dtype": "float16",
+     "element_mismatch": 0,
+     "total": 4177920,
+     "bytes_mismatch": 0,
+     "maxabs": 0.0,
+     "fnv64": "56eff91651b3122a",
+     "ref_fnv64": "56eff91651b3122a",
+     "pass": 13,
+     "out_name": "p13_out"
+    }
+   ]
+  },
+  "offline_stats.json": {
+   "path": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/fsr402_full/offline_stats.json",
+   "sha256": "1c8e1ad4054fb9dce724b70c9c2ce8f98873a6f639cc3e99e34762cfade153cc",
+   "960x544": {
+    "shape": "960x544",
+    "seed": 0,
+    "mode": "compile-only",
+    "nodes": 27369,
+    "inputs": 1804,
+    "bufs": 49858,
+    "aliases": 14283,
+    "buf_bytes": 8967251616,
+    "plan_bytes": 18791483,
+    "plan_bytes_arena": 22008887,
+    "plan_nodes": 33945,
+    "plan_edges": 96995,
+    "plan_buf_lines": 13221,
+    "plan_subbuf_lines": 50922,
+    "split_nodes": 3000,
+    "split_segments": 12,
+    "hex_files": 12871,
+    "hex_raw_bytes": 369383200,
+    "hex_file_bytes": 420908832,
+    "hex_chars": 738766400,
+    "output_bytes": 25647104,
+    "arena": {
+     "arena_name": "__arena0",
+     "arena_size": 31145984,
+     "arena_subbufs": 26373,
+     "arena_orig_bytes": 6787775360,
+     "zero_name": "__zero0",
+     "zero_size": 2088960,
+     "zero_subbufs": 10266,
+     "zero_orig_bytes": 1700673536,
+     "zero_written_kept": 348,
+     "kept_bufs": 13219,
+     "kept_bytes": 478802720,
+     "unref_out": 0,
+     "unref_out_bytes": 0,
+     "reuse_edges": 56846,
+     "old_plan_bytes": 18791483,
+     "new_plan_bytes": 22008887,
+     "buf_bytes_before": 8967251616,
+     "buf_bytes_after": 512037664
+    },
+    "final_ref_bits": "56eff91651b3122a",
+    "build_s": 1.27,
+    "compile_s": 0.82,
+    "arena_s": 1.15,
+    "seconds": 3.24
+   },
+   "1920x1080": {
+    "shape": "1920x1080",
+    "seed": 0,
+    "mode": "compile-only",
+    "nodes": 128698,
+    "inputs": 12019,
+    "bufs": 233016,
+    "aliases": 120574,
+    "buf_bytes": 37971880720,
+    "plan_bytes": 99051566,
+    "plan_bytes_arena": 116545542,
+    "plan_nodes": 185541,
+    "plan_edges": 537496,
+    "plan_buf_lines": 64516,
+    "plan_subbuf_lines": 289076,
+    "split_nodes": 3000,
+    "split_segments": 62,
+    "hex_files": 63102,
+    "hex_raw_bytes": 1469264336,
+    "hex_file_bytes": 1722644944,
+    "hex_chars": 2938528672,
+    "output_bytes": 101663744,
+    "arena": {
+     "arena_name": "__arena0",
+     "arena_size": 84062208,
+     "arena_subbufs": 122375,
+     "arena_orig_bytes": 28930116544,
+     "zero_name": "__zero0",
+     "zero_size": 8294400,
+     "zero_subbufs": 46127,
+     "zero_orig_bytes": 7078023168,
+     "zero_written_kept": 1412,
+     "kept_bufs": 64514,
+     "kept_bytes": 1963741008,
+     "unref_out": 0,
+     "unref_out_bytes": 0,
+     "reuse_edges": 324072,
+     "old_plan_bytes": 99051566,
+     "new_plan_bytes": 116545542,
+     "buf_bytes_before": 37971880720,
+     "buf_bytes_after": 2056097616
+    },
+    "final_ref_bits": "d9e5a5d1054db4f9",
+    "build_s": 5.29,
+    "compile_s": 4.2,
+    "arena_s": 15.2,
+    "seconds": 24.69
+   },
+   "shapes": {
+    "960x544": {
+     "shape": "960x544",
+     "seed": 0,
+     "mode": "compile-only",
+     "nodes": 27369,
+     "inputs": 1804,
+     "bufs": 49858,
+     "aliases": 14283,
+     "buf_bytes": 8967251616,
+     "plan_bytes": 18791483,
+     "plan_bytes_arena": 22008887,
+     "plan_nodes": 33945,
+     "plan_edges": 96995,
+     "plan_buf_lines": 13221,
+     "plan_subbuf_lines": 50922,
+     "split_nodes": 3000,
+     "split_segments": 12,
+     "hex_files": 12871,
+     "hex_raw_bytes": 369383200,
+     "hex_file_bytes": 420908832,
+     "hex_chars": 738766400,
+     "output_bytes": 25647104,
+     "arena": {
+      "arena_name": "__arena0",
+      "arena_size": 31145984,
+      "arena_subbufs": 26373,
+      "arena_orig_bytes": 6787775360,
+      "zero_name": "__zero0",
+      "zero_size": 2088960,
+      "zero_subbufs": 10266,
+      "zero_orig_bytes": 1700673536,
+      "zero_written_kept": 348,
+      "kept_bufs": 13219,
+      "kept_bytes": 478802720,
+      "unref_out": 0,
+      "unref_out_bytes": 0,
+      "reuse_edges": 56846,
+      "old_plan_bytes": 18791483,
+      "new_plan_bytes": 22008887,
+      "buf_bytes_before": 8967251616,
+      "buf_bytes_after": 512037664
+     },
+     "final_ref_bits": "56eff91651b3122a",
+     "build_s": 1.27,
+     "compile_s": 0.82,
+     "arena_s": 1.15,
+     "seconds": 3.24
+    },
+    "1920x1080": {
+     "shape": "1920x1080",
+     "seed": 0,
+     "mode": "compile-only",
+     "nodes": 128698,
+     "inputs": 12019,
+     "bufs": 233016,
+     "aliases": 120574,
+     "buf_bytes": 37971880720,
+     "plan_bytes": 99051566,
+     "plan_bytes_arena": 116545542,
+     "plan_nodes": 185541,
+     "plan_edges": 537496,
+     "plan_buf_lines": 64516,
+     "plan_subbuf_lines": 289076,
+     "split_nodes": 3000,
+     "split_segments": 62,
+     "hex_files": 63102,
+     "hex_raw_bytes": 1469264336,
+     "hex_file_bytes": 1722644944,
+     "hex_chars": 2938528672,
+     "output_bytes": 101663744,
+     "arena": {
+      "arena_name": "__arena0",
+      "arena_size": 84062208,
+      "arena_subbufs": 122375,
+      "arena_orig_bytes": 28930116544,
+      "zero_name": "__zero0",
+      "zero_size": 8294400,
+      "zero_subbufs": 46127,
+      "zero_orig_bytes": 7078023168,
+      "zero_written_kept": 1412,
+      "kept_bufs": 64514,
+      "kept_bytes": 1963741008,
+      "unref_out": 0,
+      "unref_out_bytes": 0,
+      "reuse_edges": 324072,
+      "old_plan_bytes": 99051566,
+      "new_plan_bytes": 116545542,
+      "buf_bytes_before": 37971880720,
+      "buf_bytes_after": 2056097616
+     },
+     "final_ref_bits": "d9e5a5d1054db4f9",
+     "build_s": 5.29,
+     "compile_s": 4.2,
+     "arena_s": 15.2,
+     "seconds": 24.69
+    }
+   }
+  }
+ },
+ "route": {
+  "gate_m3": "FSR4 4.0.2 1080p \u771f\u673a\u8fd0\u884c\u3001\u65e0\u624b\u5de5 --split-nodes \u89c4\u907f",
+  "status": "offline_ready_pending_lead_device_window",
+  "auto_segmentation": {
+   "ok": true,
+   "triggered": true,
+   "reason": "plan exceeds node threshold and arg-byte limit",
+   "split_nodes": 3000,
+   "segment_count": 62,
+   "max_segment_nodes": 3000,
+   "max_segment_arg_bytes_est": 1169152,
+   "arg_bytes_limit": 1622452,
+   "runner_args": [
+    "--split-nodes",
+    "3000",
+    "--no-inspect"
+   ],
+   "issues": [],
+   "notes": [],
+   "manual_3000_runner_args": [
+    "--split-nodes",
+    "3000",
+    "--no-inspect"
+   ],
+   "manual_3000_segment_count": 62
+  },
+  "memory": {
+   "logical_buf_bytes": 37971880720,
+   "arena_total_bytes": 2056097616,
+   "arena_bytes": 84062208,
+   "zero_bytes": 8294400,
+   "kept_bytes": 1963741008,
+   "reduction_factor": 18.47,
+   "device_mem_available_gb_reference": 8.47,
+   "source": "notes/xmnpu-fsr402-full-chain.md \u00a710.2 (device measurement not re-taken)"
+  },
+  "device_transfer": {
+   "hex_files": 63102,
+   "hex_file_bytes": 1722644944,
+   "hex_raw_bytes": 1469264336,
+   "plan_bytes_arena": 116545542,
+   "output_bytes": 101663744,
+   "data_partition_gb_reference": 178
+  },
+  "timing_estimate": {
+   "host_compile_seconds": 26.61,
+   "device_960x544_measured_seconds": 88.3,
+   "device_960x544_runner_rc": 0,
+   "estimated_device_wall_seconds": "480-600",
+   "estimated_runner_input_load_seconds": "320-380",
+   "runner_timeout_seconds_recommended": 3600,
+   "baseline_device_runner_timeout_seconds": 1800,
+   "source": "notes/xmnpu-fsr402-full-chain.md \u00a710.2 extrapolation from 960x544 (12,871 files, 88.3s)"
+  },
+  "device_command": {
+   "lead_approved_host_command": "tools/mlvenv/bin/python tools/xmnpu_fsr402_full.py --device-verify-1080p",
+   "staging_dry_run_command": "tools/mlvenv/bin/python tools/xmnpu_fsr402_full.py --device-verify-1080p --stage-only",
+   "runner_extra_args": [
+    "--split-nodes",
+    "3000",
+    "--no-inspect"
+   ],
+   "runner_command_template": "xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --split-nodes 3000 --no-inspect [--in-file ... --out-file ...]",
+   "safety": "flock .devlock + timeout 3600 + device-only output compare vs fsr4_ref golden; no host GC.interpret on 1080p",
+   "prereq": "lead device window approval; verify output against ref_1920x1080_seed0.npz on host; never run without .devlock",
+   "staging_dry_run_verified": {
+    "device_access": false,
+    "verified_locally": true,
+    "elfs": [
+     "convSplitHW.elf",
+     "demo_add_f16_add.elf",
+     "demo_add_f16_copy.elf",
+     "demo_add_f32_add.elf",
+     "demo_add_u8_copy.elf",
+     "dense_cvt.elf",
+     "elem_072e8e87.elf",
+     "elf30_gatherFloat.elf",
+     "exact_ct2d.elf",
+     "exact_phase_f16s8.elf",
+     "exactconv.elf",
+     "phase_d22b7d9b.elf",
+     "quant.elf"
+    ],
+    "in_list_entries": 63102,
+    "out_list_entries": 14,
+    "out_bytes": 101606400,
+    "hex_file_bytes": 1722644944,
+    "push_scheme": [
+     "host staging -> artifacts/xmnpu/fsr402_full/tmp/1920x1080 (plan.xkg 116,545,542B; 13 ELF; 63,102 .bin in-files 1,722,644,944B; in_list.txt; out_list.txt)",
+     "adb push runner + plan + 13 ELF to /data/local/tmp/fsr4_npu/xmnpu/fsr402_full/1920x1080",
+     "tar cf inputs.tar 63,102 *.bin (~1.72GB) on host; single adb push tar; su -c 'cd rem && tar -xf inputs.tar && rm inputs.tar' (one archive instead of 63k adb pushes)",
+     "adb push in_list.txt/out_list.txt (63,102 / 14 lines)",
+     "su -c 'flock -x 0; cd rem && timeout 3600 ../xmnpu_kgraph_run --plan plan.xkg --elf-dir .. --in-list in_list.txt --out-list out_list.txt --split-nodes 3000 --no-inspect; echo RUNNER_EXIT=$?' 0< .devlock",
+     "adb pull 14 out_pNN.bin (~101.6MB) and compare elementwise to ref_1920x1080_seed0.npz fsr4_ref golden arrays (host interpret skipped)"
+    ]
+   }
+  },
+  "host_local_full_interpret": {
+   "run": false,
+   "reason": "37.97GB logical buffers / 128,698 IR nodes; Python GC.interpret would need ~38GB host RAM and long runtime",
+   "alternative": "device outputs compared elementwise against fsr4_ref res[i] (exact golden arrays) instead of host interpret"
+  },
+  "exact_e2e_scope": {
+   "tool": "tools/xmnpu_fsr402_exact_e2e.py",
+   "shapes": [
+    "64x40",
+    "320x240"
+   ],
+   "applies_to_1080p": false,
+   "reason": "phase kernel W*C<=2048 (8KB TMA window) and p3/p6 use host pre-packed phase planes; only per-pass p0/p3/p6 exact chain, not full 4.0.2 chain"
+  },
+  "risks": [
+   "runner input loading of 63,102 in-files (~1.72GB) dominates wall time; 960x544 measured 88.3s for 12,871 files",
+   "plan 116.5MB push + 185,541 plan nodes in 62 segments; instantiate/launch per segment overhead",
+   "verify_device currently runs host GC.interpret for comparison; 1080p needs host_compare disabled and golden res[i] comparison",
+   "timeout_s=1800 in verify_device for large shapes is tight; --auto-split route uses 3600",
+   "device memory: arena 2.056GB << MemAvailable 8.47GB (reference); no memory pressure expected"
+  ],
+  "constraints": [
+   "no device access during offline evaluation (this report)",
+   "device run requires lead approval, .devlock flock, timeout wrapper, single-run minimal config",
+   "no system partition writes; only /data/local/tmp/fsr4_npu and /tmp"
+  ]
+ }
+}

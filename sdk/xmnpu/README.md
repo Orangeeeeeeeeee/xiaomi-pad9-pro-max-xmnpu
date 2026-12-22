@@ -1,5 +1,12 @@
 # xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-18 14:30 · 终稿）
 
+## 2026-12-22 18:45 v1.0 增补快照（P0–P4 实施后）
+
+- 已同步工作区最新 `tools/*.py`（177 个）、`tools/fsr4/` 工具与配置（不含 `tests/_pydeps/weights` 之外的大目录）、`notes/*.md`（166 篇）、`src/xmnpu_*.cpp` 与 `xmnpu_*.h`；`artifacts/` 仍为 2026-12-18 快照，本轮新增产物（`artifacts/xmnpu/{p2reduce,tileir,googlenet,densenet,fsr402_full,p3,*}` 等）在工作区 `artifacts/xmnpu/`。
+- v1.0 现状与验收：根 `README.md`「v1.0 验收现状（2026-12-22）」、`notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-p4-final.md`、`notes/xmnpu-toolchain-status.md` §20–§21、`docs/final-report.md` §17。
+- 关键结果：M1 15/15 真实模型真机通过；FSR4 4.0.2 1920x1080 真机 14/14 逐位 0 mismatch（62 段、device 167.9s，final fnv `d9e5a5d1054db4f9`）；IO 优化后 1080p 260.7→196.2s（-24.7%）、960x544 46.7→36.7s（-21.4%）；TileIR v1 15/15、v2 21/21×3、v2b 8/8、googlenet/densenet121 tileir、aluLoop 计数循环、reduce_anyd 行带化 8/8 真机 PASS；tma_loop_v1 v2a 真机 FAIL 已 fail-closed 冻结；guard 166/166、preflight 53/53、QA 26/26；int8 语义 lowering 0 mismatch、exactconv_int8/merge/DD v480 真机、QMM/QGAP/QDQ 离线 0 mismatch、严格 DD quant 核离线（未真机/未登记）。
+- 硬约束不变：KernelSU 软件 root / bootloader 未解锁，只写 `/data/local/tmp/fsr4_npu` 与 `/tmp`，真机 `.devlock` + timeout + preflight + 前后健康检查。
+
 玄戒 O3 NPU（yingtian / 小米 Pad 9 Pro Max）的 xmnpu 内核 ELF 生成、汇编、加载执行、TMA/tile 向量内核、多 block 执行、图编译器与 FSR4 移植工具链。
 
 **当前状态（2026-12-18 14:30）**

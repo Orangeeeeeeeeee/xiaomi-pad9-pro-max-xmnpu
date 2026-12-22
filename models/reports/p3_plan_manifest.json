@@ -1,0 +1,1343 @@
+{
+  "schema": "xmnpu.p3.plan_manifest.v1",
+  "tool": "xmnpu_p3_compare",
+  "version": "1.0",
+  "generated_at": "2026-12-22T02:55:03Z",
+  "precision": "f16",
+  "default_batch": 1,
+  "tile_backend": "auto",
+  "device_access": false,
+  "modes": [
+    "base",
+    "opt",
+    "memplan",
+    "affine",
+    "autosplit"
+  ],
+  "frozen_base_plan_sha256": {
+    "mnist": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4",
+    "super_resolution": "baa804278ab745daf6bb05ad5639dc6e78329d2bfe17a2c6637f6e9b428d673d",
+    "emotion_ferplus": "feb347374a09e0f019387d03ac68b58f3d333289bf5201e502dee691c2300872",
+    "densenet121": "74a6edaf405d79e080bca6569218669994bbc42fbafd5ea69339f7dc183c7833",
+    "mobilenetv2": "04a6102f86d88a1ba46113869675ca8d97157a1582e2c5566e4bd79f43185ce6",
+    "googlenet": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995"
+  },
+  "models": {
+    "mnist": {
+      "tile_backend": "off",
+      "base": {
+        "plan_sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4",
+        "plan_bytes": 26354,
+        "plan_nodes": 49,
+        "plan_bufs": 63,
+        "plan_subbufs": 0,
+        "plan_buf_bytes": 650336,
+        "plan_arg_bytes_est": 15564,
+        "status": "ok",
+        "tile_backend": "off",
+        "bitwise_expectation": "bitwise",
+        "segmentation": {
+          "triggered": false,
+          "split_nodes": 0,
+          "segment_count": 1,
+          "reason": null,
+          "clamped": false,
+          "ok": true,
+          "max_segment_nodes": 49,
+          "max_segment_arg_bytes_est": 15564,
+          "runner_args": [],
+          "issues": []
+        },
+        "runner_args": []
+      },
+      "modes": {
+        "base": {
+          "plan_sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4",
+          "plan_bytes": 26354,
+          "plan_nodes": 49,
+          "plan_bufs": 63,
+          "plan_subbufs": 0,
+          "plan_buf_bytes": 650336,
+          "plan_arg_bytes_est": 15564,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 49,
+            "max_segment_arg_bytes_est": 15564,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        },
+        "opt": {
+          "plan_sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4",
+          "plan_bytes": 26354,
+          "plan_nodes": 49,
+          "plan_bufs": 63,
+          "plan_subbufs": 0,
+          "plan_buf_bytes": 650336,
+          "plan_arg_bytes_est": 15564,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 49,
+            "max_segment_arg_bytes_est": 15564,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        },
+        "memplan": {
+          "plan_sha256": "995356b00778b92ab3ffe63133171715562a78c2f1e0358d5f318eb9ceaafb5a",
+          "plan_bytes": 31347,
+          "plan_nodes": 49,
+          "plan_bufs": 19,
+          "plan_subbufs": 46,
+          "plan_buf_bytes": 352320,
+          "plan_arg_bytes_est": 15564,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 49,
+            "max_segment_arg_bytes_est": 15564,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        },
+        "affine": {
+          "plan_sha256": "f36774507677274a3b605a84fccf2faa23186496b9c9a1c2e3ae2df858eeff01",
+          "plan_bytes": 26182,
+          "plan_nodes": 49,
+          "plan_bufs": 63,
+          "plan_subbufs": 0,
+          "plan_buf_bytes": 650336,
+          "plan_arg_bytes_est": 15564,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "non_bitwise_allowed",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 49,
+            "max_segment_arg_bytes_est": 15564,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        },
+        "autosplit": {
+          "plan_sha256": "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4",
+          "plan_bytes": 26354,
+          "plan_nodes": 49,
+          "plan_bufs": 63,
+          "plan_subbufs": 0,
+          "plan_buf_bytes": 650336,
+          "plan_arg_bytes_est": 15564,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 49,
+            "max_segment_arg_bytes_est": 15564,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        }
+      },
+      "bitwise_equal_to_base": {
+        "opt": true,
+        "memplan": true,
+        "affine": true,
+        "autosplit": true
+      },
+      "bitwise_declared_non_bitwise": {
+        "opt": false,
+        "memplan": false,
+        "affine": false,
+        "autosplit": false
+      },
+      "runner_args": {
+        "base": [],
+        "opt": [],
+        "memplan": [],
+        "affine": [],
+        "autosplit": []
+      }
+    },
+    "super_resolution": {
+      "tile_backend": "off",
+      "base": {
+        "plan_sha256": "baa804278ab745daf6bb05ad5639dc6e78329d2bfe17a2c6637f6e9b428d673d",
+        "plan_bytes": 3240726,
+        "plan_nodes": 6519,
+        "plan_bufs": 406,
+        "plan_subbufs": 12632,
+        "plan_buf_bytes": 145178660,
+        "plan_arg_bytes_est": 1997812,
+        "status": "ok",
+        "tile_backend": "off",
+        "bitwise_expectation": "bitwise",
+        "segmentation": {
+          "triggered": true,
+          "split_nodes": 3000,
+          "segment_count": 3,
+          "reason": "plan exceeds node threshold and arg-byte limit",
+          "clamped": false,
+          "ok": true,
+          "max_segment_nodes": 3000,
+          "max_segment_arg_bytes_est": 924696,
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ],
+          "issues": []
+        },
+        "runner_args": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ]
+      },
+      "modes": {
+        "base": {
+          "plan_sha256": "baa804278ab745daf6bb05ad5639dc6e78329d2bfe17a2c6637f6e9b428d673d",
+          "plan_bytes": 3240726,
+          "plan_nodes": 6519,
+          "plan_bufs": 406,
+          "plan_subbufs": 12632,
+          "plan_buf_bytes": 145178660,
+          "plan_arg_bytes_est": 1997812,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 924696,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "opt": {
+          "plan_sha256": "baa804278ab745daf6bb05ad5639dc6e78329d2bfe17a2c6637f6e9b428d673d",
+          "plan_bytes": 3240726,
+          "plan_nodes": 6519,
+          "plan_bufs": 406,
+          "plan_subbufs": 12632,
+          "plan_buf_bytes": 145178660,
+          "plan_arg_bytes_est": 1997812,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 924696,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "memplan": {
+          "plan_sha256": "f67912210cc58146fa659e59c82f5b624581d4092932d377138bfbc5ae7bd74e",
+          "plan_bytes": 3243163,
+          "plan_nodes": 6519,
+          "plan_bufs": 279,
+          "plan_subbufs": 12761,
+          "plan_buf_bytes": 125140004,
+          "plan_arg_bytes_est": 1997812,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 924696,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "affine": {
+          "plan_sha256": "baa804278ab745daf6bb05ad5639dc6e78329d2bfe17a2c6637f6e9b428d673d",
+          "plan_bytes": 3240726,
+          "plan_nodes": 6519,
+          "plan_bufs": 406,
+          "plan_subbufs": 12632,
+          "plan_buf_bytes": 145178660,
+          "plan_arg_bytes_est": 1997812,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 924696,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "autosplit": {
+          "plan_sha256": "baa804278ab745daf6bb05ad5639dc6e78329d2bfe17a2c6637f6e9b428d673d",
+          "plan_bytes": 3240726,
+          "plan_nodes": 6519,
+          "plan_bufs": 406,
+          "plan_subbufs": 12632,
+          "plan_buf_bytes": 145178660,
+          "plan_arg_bytes_est": 1997812,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 924696,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        }
+      },
+      "bitwise_equal_to_base": {
+        "opt": true,
+        "memplan": true,
+        "affine": true,
+        "autosplit": true
+      },
+      "bitwise_declared_non_bitwise": {
+        "opt": false,
+        "memplan": false,
+        "affine": false,
+        "autosplit": false
+      },
+      "runner_args": {
+        "base": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "opt": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "memplan": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "affine": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "autosplit": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ]
+      }
+    },
+    "emotion_ferplus": {
+      "tile_backend": "off",
+      "base": {
+        "plan_sha256": "feb347374a09e0f019387d03ac68b58f3d333289bf5201e502dee691c2300872",
+        "plan_bytes": 615429,
+        "plan_nodes": 937,
+        "plan_bufs": 376,
+        "plan_subbufs": 1268,
+        "plan_buf_bytes": 41847072,
+        "plan_arg_bytes_est": 328100,
+        "status": "ok",
+        "tile_backend": "off",
+        "bitwise_expectation": "bitwise",
+        "segmentation": {
+          "triggered": false,
+          "split_nodes": 0,
+          "segment_count": 1,
+          "reason": null,
+          "clamped": false,
+          "ok": true,
+          "max_segment_nodes": 937,
+          "max_segment_arg_bytes_est": 328100,
+          "runner_args": [],
+          "issues": []
+        },
+        "runner_args": []
+      },
+      "modes": {
+        "base": {
+          "plan_sha256": "feb347374a09e0f019387d03ac68b58f3d333289bf5201e502dee691c2300872",
+          "plan_bytes": 615429,
+          "plan_nodes": 937,
+          "plan_bufs": 376,
+          "plan_subbufs": 1268,
+          "plan_buf_bytes": 41847072,
+          "plan_arg_bytes_est": 328100,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 937,
+            "max_segment_arg_bytes_est": 328100,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        },
+        "opt": {
+          "plan_sha256": "feb347374a09e0f019387d03ac68b58f3d333289bf5201e502dee691c2300872",
+          "plan_bytes": 615429,
+          "plan_nodes": 937,
+          "plan_bufs": 376,
+          "plan_subbufs": 1268,
+          "plan_buf_bytes": 41847072,
+          "plan_arg_bytes_est": 328100,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 937,
+            "max_segment_arg_bytes_est": 328100,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        },
+        "memplan": {
+          "plan_sha256": "21341fc9b1735dfa5f90f9e0a5f24ad22c94f0b814467c4a6a7509243a125955",
+          "plan_bytes": 640296,
+          "plan_nodes": 937,
+          "plan_bufs": 198,
+          "plan_subbufs": 1448,
+          "plan_buf_bytes": 33399040,
+          "plan_arg_bytes_est": 328100,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 937,
+            "max_segment_arg_bytes_est": 328100,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        },
+        "affine": {
+          "plan_sha256": "28deaf6c26a3ef3c454a4b748fabd3e3138d7cf9961619e9f8549e11eb1c3b7c",
+          "plan_bytes": 606415,
+          "plan_nodes": 937,
+          "plan_bufs": 376,
+          "plan_subbufs": 1268,
+          "plan_buf_bytes": 41847072,
+          "plan_arg_bytes_est": 328100,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "non_bitwise_allowed",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 937,
+            "max_segment_arg_bytes_est": 328100,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        },
+        "autosplit": {
+          "plan_sha256": "feb347374a09e0f019387d03ac68b58f3d333289bf5201e502dee691c2300872",
+          "plan_bytes": 615429,
+          "plan_nodes": 937,
+          "plan_bufs": 376,
+          "plan_subbufs": 1268,
+          "plan_buf_bytes": 41847072,
+          "plan_arg_bytes_est": 328100,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": false,
+            "split_nodes": 0,
+            "segment_count": 1,
+            "reason": null,
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 937,
+            "max_segment_arg_bytes_est": 328100,
+            "runner_args": [],
+            "issues": []
+          },
+          "runner_args": []
+        }
+      },
+      "bitwise_equal_to_base": {
+        "opt": true,
+        "memplan": true,
+        "affine": true,
+        "autosplit": true
+      },
+      "bitwise_declared_non_bitwise": {
+        "opt": false,
+        "memplan": false,
+        "affine": false,
+        "autosplit": false
+      },
+      "runner_args": {
+        "base": [],
+        "opt": [],
+        "memplan": [],
+        "affine": [],
+        "autosplit": []
+      }
+    },
+    "densenet121": {
+      "tile_backend": "tileir",
+      "base": {
+        "plan_sha256": "74a6edaf405d79e080bca6569218669994bbc42fbafd5ea69339f7dc183c7833",
+        "plan_bytes": 4357751,
+        "plan_nodes": 8042,
+        "plan_bufs": 2435,
+        "plan_subbufs": 12731,
+        "plan_buf_bytes": 677481492,
+        "plan_arg_bytes_est": 2509376,
+        "status": "ok",
+        "tile_backend": "tileir",
+        "bitwise_expectation": "bitwise",
+        "segmentation": {
+          "triggered": true,
+          "split_nodes": 3000,
+          "segment_count": 3,
+          "reason": "plan exceeds node threshold and arg-byte limit",
+          "clamped": false,
+          "ok": true,
+          "max_segment_nodes": 3000,
+          "max_segment_arg_bytes_est": 934896,
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ],
+          "issues": []
+        },
+        "runner_args": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ]
+      },
+      "modes": {
+        "base": {
+          "plan_sha256": "74a6edaf405d79e080bca6569218669994bbc42fbafd5ea69339f7dc183c7833",
+          "plan_bytes": 4357751,
+          "plan_nodes": 8042,
+          "plan_bufs": 2435,
+          "plan_subbufs": 12731,
+          "plan_buf_bytes": 677481492,
+          "plan_arg_bytes_est": 2509376,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 934896,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "opt": {
+          "plan_sha256": "74a6edaf405d79e080bca6569218669994bbc42fbafd5ea69339f7dc183c7833",
+          "plan_bytes": 4357751,
+          "plan_nodes": 8042,
+          "plan_bufs": 2435,
+          "plan_subbufs": 12731,
+          "plan_buf_bytes": 677481492,
+          "plan_arg_bytes_est": 2509376,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 934896,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "memplan": {
+          "plan_sha256": "2febbfc6da2514d34a3a5482f81762d78fcb0a51da3028f8c8fea329aade6706",
+          "plan_bytes": 4445319,
+          "plan_nodes": 8042,
+          "plan_bufs": 1400,
+          "plan_subbufs": 13768,
+          "plan_buf_bytes": 392419792,
+          "plan_arg_bytes_est": 2509376,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 934896,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "affine": {
+          "plan_sha256": "36e446834caae7be1329d93ed79a5ec2d8f84b67623a28d6fa84c2bb51199967",
+          "plan_bytes": 4361315,
+          "plan_nodes": 7924,
+          "plan_bufs": 2199,
+          "plan_subbufs": 12731,
+          "plan_buf_bytes": 636029972,
+          "plan_arg_bytes_est": 2473976,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "non_bitwise_allowed",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 935680,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "autosplit": {
+          "plan_sha256": "74a6edaf405d79e080bca6569218669994bbc42fbafd5ea69339f7dc183c7833",
+          "plan_bytes": 4357751,
+          "plan_nodes": 8042,
+          "plan_bufs": 2435,
+          "plan_subbufs": 12731,
+          "plan_buf_bytes": 677481492,
+          "plan_arg_bytes_est": 2509376,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 3,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 934896,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        }
+      },
+      "bitwise_equal_to_base": {
+        "opt": true,
+        "memplan": true,
+        "affine": false,
+        "autosplit": true
+      },
+      "bitwise_declared_non_bitwise": {
+        "opt": false,
+        "memplan": false,
+        "affine": true,
+        "autosplit": false
+      },
+      "runner_args": {
+        "base": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "opt": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "memplan": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "affine": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "autosplit": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ]
+      }
+    },
+    "mobilenetv2": {
+      "tile_backend": "off",
+      "base": {
+        "plan_sha256": "04a6102f86d88a1ba46113869675ca8d97157a1582e2c5566e4bd79f43185ce6",
+        "plan_bytes": 6862858,
+        "plan_nodes": 11380,
+        "plan_bufs": 2726,
+        "plan_subbufs": 16912,
+        "plan_buf_bytes": 257008572,
+        "plan_arg_bytes_est": 4033156,
+        "status": "ok",
+        "tile_backend": "off",
+        "bitwise_expectation": "bitwise",
+        "segmentation": {
+          "triggered": true,
+          "split_nodes": 3000,
+          "segment_count": 4,
+          "reason": "plan exceeds node threshold and arg-byte limit",
+          "clamped": false,
+          "ok": true,
+          "max_segment_nodes": 3000,
+          "max_segment_arg_bytes_est": 1184592,
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ],
+          "issues": []
+        },
+        "runner_args": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ]
+      },
+      "modes": {
+        "base": {
+          "plan_sha256": "04a6102f86d88a1ba46113869675ca8d97157a1582e2c5566e4bd79f43185ce6",
+          "plan_bytes": 6862858,
+          "plan_nodes": 11380,
+          "plan_bufs": 2726,
+          "plan_subbufs": 16912,
+          "plan_buf_bytes": 257008572,
+          "plan_arg_bytes_est": 4033156,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 4,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 1184592,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "opt": {
+          "plan_sha256": "04a6102f86d88a1ba46113869675ca8d97157a1582e2c5566e4bd79f43185ce6",
+          "plan_bytes": 6862858,
+          "plan_nodes": 11380,
+          "plan_bufs": 2726,
+          "plan_subbufs": 16912,
+          "plan_buf_bytes": 257008572,
+          "plan_arg_bytes_est": 4033156,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 4,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 1184592,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "memplan": {
+          "plan_sha256": "c32bc22302c98f12b00948a8c0e2491a2643bf992b5880551d6b1ac3ec5d3d0c",
+          "plan_bytes": 7074251,
+          "plan_nodes": 11380,
+          "plan_bufs": 1030,
+          "plan_subbufs": 18610,
+          "plan_buf_bytes": 221026232,
+          "plan_arg_bytes_est": 4033156,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 4,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 1184592,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "affine": {
+          "plan_sha256": "04a6102f86d88a1ba46113869675ca8d97157a1582e2c5566e4bd79f43185ce6",
+          "plan_bytes": 6862858,
+          "plan_nodes": 11380,
+          "plan_bufs": 2726,
+          "plan_subbufs": 16912,
+          "plan_buf_bytes": 257008572,
+          "plan_arg_bytes_est": 4033156,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 4,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 1184592,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "autosplit": {
+          "plan_sha256": "04a6102f86d88a1ba46113869675ca8d97157a1582e2c5566e4bd79f43185ce6",
+          "plan_bytes": 6862858,
+          "plan_nodes": 11380,
+          "plan_bufs": 2726,
+          "plan_subbufs": 16912,
+          "plan_buf_bytes": 257008572,
+          "plan_arg_bytes_est": 4033156,
+          "status": "ok",
+          "tile_backend": "off",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 4,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 1184592,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        }
+      },
+      "bitwise_equal_to_base": {
+        "opt": true,
+        "memplan": true,
+        "affine": true,
+        "autosplit": true
+      },
+      "bitwise_declared_non_bitwise": {
+        "opt": false,
+        "memplan": false,
+        "affine": false,
+        "autosplit": false
+      },
+      "runner_args": {
+        "base": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "opt": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "memplan": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "affine": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "autosplit": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ]
+      }
+    },
+    "googlenet": {
+      "tile_backend": "tileir",
+      "base": {
+        "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
+        "plan_bytes": 3071933,
+        "plan_nodes": 5283,
+        "plan_bufs": 2202,
+        "plan_subbufs": 6567,
+        "plan_buf_bytes": 761130484,
+        "plan_arg_bytes_est": 1643644,
+        "status": "ok",
+        "tile_backend": "tileir",
+        "bitwise_expectation": "bitwise",
+        "segmentation": {
+          "triggered": true,
+          "split_nodes": 3000,
+          "segment_count": 2,
+          "reason": "plan exceeds node threshold and arg-byte limit",
+          "clamped": false,
+          "ok": true,
+          "max_segment_nodes": 3000,
+          "max_segment_arg_bytes_est": 923144,
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ],
+          "issues": []
+        },
+        "runner_args": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ]
+      },
+      "modes": {
+        "base": {
+          "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
+          "plan_bytes": 3071933,
+          "plan_nodes": 5283,
+          "plan_bufs": 2202,
+          "plan_subbufs": 6567,
+          "plan_buf_bytes": 761130484,
+          "plan_arg_bytes_est": 1643644,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 2,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 923144,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "opt": {
+          "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
+          "plan_bytes": 3071933,
+          "plan_nodes": 5283,
+          "plan_bufs": 2202,
+          "plan_subbufs": 6567,
+          "plan_buf_bytes": 761130484,
+          "plan_arg_bytes_est": 1643644,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 2,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 923144,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "memplan": {
+          "plan_sha256": "22b761455579d3c51a40ba67e69181a1d16251ebefe73f2daba8e86bef6b7c7e",
+          "plan_bytes": 3236419,
+          "plan_nodes": 5283,
+          "plan_bufs": 798,
+          "plan_subbufs": 7973,
+          "plan_buf_bytes": 158032092,
+          "plan_arg_bytes_est": 1643644,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 2,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 923144,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "affine": {
+          "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
+          "plan_bytes": 3071933,
+          "plan_nodes": 5283,
+          "plan_bufs": 2202,
+          "plan_subbufs": 6567,
+          "plan_buf_bytes": 761130484,
+          "plan_arg_bytes_est": 1643644,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 2,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 923144,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        },
+        "autosplit": {
+          "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
+          "plan_bytes": 3071933,
+          "plan_nodes": 5283,
+          "plan_bufs": 2202,
+          "plan_subbufs": 6567,
+          "plan_buf_bytes": 761130484,
+          "plan_arg_bytes_est": 1643644,
+          "status": "ok",
+          "tile_backend": "tileir",
+          "bitwise_expectation": "bitwise",
+          "segmentation": {
+            "triggered": true,
+            "split_nodes": 3000,
+            "segment_count": 2,
+            "reason": "plan exceeds node threshold and arg-byte limit",
+            "clamped": false,
+            "ok": true,
+            "max_segment_nodes": 3000,
+            "max_segment_arg_bytes_est": 923144,
+            "runner_args": [
+              "--split-nodes",
+              "3000",
+              "--no-inspect"
+            ],
+            "issues": []
+          },
+          "runner_args": [
+            "--split-nodes",
+            "3000",
+            "--no-inspect"
+          ]
+        }
+      },
+      "bitwise_equal_to_base": {
+        "opt": true,
+        "memplan": true,
+        "affine": true,
+        "autosplit": true
+      },
+      "bitwise_declared_non_bitwise": {
+        "opt": false,
+        "memplan": false,
+        "affine": false,
+        "autosplit": false
+      },
+      "runner_args": {
+        "base": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "opt": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "memplan": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "affine": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ],
+        "autosplit": [
+          "--split-nodes",
+          "3000",
+          "--no-inspect"
+        ]
+      }
+    }
+  }
+}

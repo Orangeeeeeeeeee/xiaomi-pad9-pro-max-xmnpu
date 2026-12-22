@@ -3,8 +3,10 @@
  "tool": "xmnpu_e2e_model",
  "version": "1.0",
  "id": "mobilenetv2_int8",
- "mode": "local",
- "precision": "f16",
+ "mode": "dry_run",
+ "precision": "f32",
+ "precision_requested": "f16",
+ "tile_backend": "off",
  "strict_ulp": false,
  "tolerance": {
   "schema": "xmnpu.m1.tolerance.v1",
@@ -61,21 +63,23 @@
   ],
   "precision_route": "exact"
  },
- "generated_at": "2026-12-21T09:25:48Z",
+ "generated_at": "2026-12-22T03:27:09Z",
  "model": {
   "path": "models/prepared/mobilenetv2_int8.onnx",
   "sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd"
  },
  "golden": {
-  "path": "models/golden/mobilenetv2_int8.npz",
-  "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+  "path": "models/golden/mobilenetv2_int8.ref.npz",
+  "sha256": "4ea2174f5f02ef4813d7bab8709652f80593d88c852691d0679cb93228c314af",
   "model_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
   "meta": {
    "id": "mobilenetv2_int8",
    "seed": 0,
-   "created_at": "2026-12-21T04:09:35Z",
-   "ort_version": "1.32.0",
-   "provider": "CPUExecutionProvider",
+   "created_at": "2026-12-21T22:54:28Z",
+   "provider": "ReferenceEvaluator",
+   "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+   "reference_backend": "onnx.reference.ReferenceEvaluator",
+   "onnx_version": "1.24.0",
    "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
    "input_spec": [
     {
@@ -92,6 +96,7 @@
     }
    ]
   },
+  "golden_source": "onnx.reference.ReferenceEvaluator/int32",
   "input_names": [
    "input"
   ],
@@ -103,20 +108,22 @@
   "spec_id": "mobilenetv2_int8",
   "spec_checked": true
  },
- "work_dir": "/tmp/xmnpu_ext_work/mobilenetv2_int8/mobilenetv2_int8",
+ "work_dir": "/tmp/xmnpu_m1_e2e/mobilenetv2_int8",
  "checks": {
   "golden": {
    "ran": true,
    "ok": true,
-   "path": "models/golden/mobilenetv2_int8.npz",
-   "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+   "path": "models/golden/mobilenetv2_int8.ref.npz",
+   "sha256": "4ea2174f5f02ef4813d7bab8709652f80593d88c852691d0679cb93228c314af",
    "model_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
    "meta": {
     "id": "mobilenetv2_int8",
     "seed": 0,
-    "created_at": "2026-12-21T04:09:35Z",
-    "ort_version": "1.32.0",
-    "provider": "CPUExecutionProvider",
+    "created_at": "2026-12-21T22:54:28Z",
+    "provider": "ReferenceEvaluator",
+    "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+    "reference_backend": "onnx.reference.ReferenceEvaluator",
+    "onnx_version": "1.24.0",
     "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
     "input_spec": [
      {
@@ -133,6 +140,7 @@
      }
     ]
    },
+   "golden_source": "onnx.reference.ReferenceEvaluator/int32",
    "input_names": [
     "input"
    ],
@@ -147,23 +155,23 @@
   "compile": {
    "ran": true,
    "ok": false,
-   "precision": "f16",
+   "precision": "f32",
    "status": "error",
    "error": {
     "error": {
-     "code": "E_UNSUPPORTED_OP",
-     "message": "operator domain 'com.microsoft' is not supported (only the default domain ''/'ai.onnx' is supported in v1)",
-     "node": "Add_15_quant",
-     "op": "QLinearAdd",
-     "hint": "custom-domain / contrib / quantized-domain / training operators are outside v1 scope"
+     "code": "E_INT8_COMPILE_NOTIMPL",
+     "message": "node op 'quant_u8_f32' is lowered semantically by xmnpu_onnx_int8 (task-79 skeleton); no device kernel/compile path is validated yet and no fake plan may be emitted. Use xmnpu_onnx_int8.interpret_ir for local golden checks.",
+     "node": "",
+     "op": "quant_u8_f32",
+     "hint": "int8 semantic lowering is local-only until qconv/dwconv kernels are wired"
     },
     "diagnostics": [
      {
-      "code": "E_UNSUPPORTED_OP",
-      "node": "Add_15_quant",
-      "op": "QLinearAdd",
-      "message": "operator domain 'com.microsoft' is not supported (only the default domain ''/'ai.onnx' is supported in v1)",
-      "hint": "custom-domain / contrib / quantized-domain / training operators are outside v1 scope"
+      "code": "E_INT8_COMPILE_NOTIMPL",
+      "node": "",
+      "op": "quant_u8_f32",
+      "message": "node op 'quant_u8_f32' is lowered semantically by xmnpu_onnx_int8 (task-79 skeleton); no device kernel/compile path is validated yet and no fake plan may be emitted. Use xmnpu_onnx_int8.interpret_ir for local golden checks.",
+      "hint": "int8 semantic lowering is local-only until qconv/dwconv kernels are wired"
      }
     ]
    }
@@ -191,7 +199,7 @@
   {
    "stage": "compile",
    "code": "E_COMPILE_ERROR",
-   "message": "XmnpuError: [E_UNSUPPORTED_OP] node='Add_15_quant' op=QLinearAdd operator domain 'com.microsoft' is not supported (only the default domain ''/'ai.onnx' is supported in v1) (hint: custom-domain / contrib / quantized-domain / training operators are outside v1 scope)"
+   "message": "XmnpuError: [E_INT8_COMPILE_NOTIMPL] op=quant_u8_f32 node op 'quant_u8_f32' is lowered semantically by xmnpu_onnx_int8 (task-79 skeleton); no device kernel/compile path is validated yet and no fake plan may be emitted. Use xmnpu_onnx_int8.interpret_ir for local golden checks. (hint: int8 semantic lowering is local-only until qconv/dwconv kernels are wired)"
   }
  ],
  "status": "fail",
@@ -199,8 +207,9 @@
  "summary": {
   "status": "fail",
   "ok": false,
-  "mode": "local",
-  "precision": "f16",
+  "mode": "dry_run",
+  "precision": "f32",
+  "tile_backend": "off",
   "tolerance": {
    "schema": "xmnpu.m1.tolerance.v1",
    "model": "mobilenetv2_int8",
@@ -231,6 +240,7 @@
   "device_pass": null,
   "plan_sha256": null,
   "compare": {},
+  "tile_elf": null,
   "max_abs": null,
   "max_ulp": null,
   "max_ulp_all": null,

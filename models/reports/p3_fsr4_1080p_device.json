@@ -1,0 +1,283 @@
+{
+ "schema": "xmnpu.p3.fsr4_1080p_device.v1",
+ "shape": "1920x1080",
+ "seed": null,
+ "mode": "device_only",
+ "precision": "f16",
+ "run_ts": "20261222_121738",
+ "started_at": "2026-12-22T04:17:38Z",
+ "device_access": true,
+ "ok": false,
+ "status": "fail",
+ "abort_reason": "runner exit code=6 (RUNNER_EXIT missing or nonzero); segment count mismatch: instantiate=0 expected=62; launch count mismatch: launch=0 expected=62; output mismatch/missing for passes [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]",
+ "preflight": {
+  "ok": true,
+  "checked_at": "2026-12-22T04:17:38Z",
+  "issues": [],
+  "thresholds": {
+   "mem_available_kb": 3145728,
+   "data_free_kb": 5242880,
+   "host_tmp_free_kb": 4194304
+  },
+  "checks": {
+   "adb_state": "device",
+   "root_ok": true,
+   "root_id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3",
+   "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+   "uptime_s": 376031.08,
+   "mem_available_kb": 8479300,
+   "checked_at": "2026-12-22T04:17:38Z",
+   "issues": [],
+   "data_free_kb": 184477396,
+   "devlock_exists": true,
+   "remote_dir_ok": true,
+   "other_runner_pids": [],
+   "host_runner": "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/npu/out/xmnpu_kgraph_run",
+   "host_runner_ok": true,
+   "host_tmp_free_kb": 3608890196
+  }
+ },
+ "nodes": 128698,
+ "inputs": 12019,
+ "plan_bytes": 116545542,
+ "elfs": [
+  "convSplitHW.elf",
+  "demo_add_f16_add.elf",
+  "demo_add_f16_copy.elf",
+  "demo_add_f32_add.elf",
+  "demo_add_u8_copy.elf",
+  "dense_cvt.elf",
+  "elem_072e8e87.elf",
+  "elf30_gatherFloat.elf",
+  "exact_ct2d.elf",
+  "exact_phase_f16s8.elf",
+  "exactconv.elf",
+  "phase_d22b7d9b.elf",
+  "quant.elf"
+ ],
+ "aliases": 120574,
+ "bufs": 233016,
+ "buf_bytes": 37971880720,
+ "arena": {
+  "arena_name": "__arena0",
+  "arena_size": 84062208,
+  "arena_subbufs": 122375,
+  "arena_orig_bytes": 28930116544,
+  "zero_name": "__zero0",
+  "zero_size": 8294400,
+  "zero_subbufs": 46127,
+  "zero_orig_bytes": 7078023168,
+  "zero_written_kept": 1412,
+  "kept_bufs": 64514,
+  "kept_bytes": 1963741008,
+  "unref_out": 0,
+  "unref_out_bytes": 0,
+  "reuse_edges": 324072,
+  "old_plan_bytes": 99051566,
+  "new_plan_bytes": 116545542,
+  "buf_bytes_before": 37971880720,
+  "buf_bytes_after": 2056097616
+ },
+ "seconds": 6.7,
+ "runner_rc": 0,
+ "host_compare": false,
+ "auto_split": true,
+ "auto_segmentation": {
+  "schema": "xmnpu.segmentation.v1",
+  "plan_nodes": 185541,
+  "plan_edges": 537496,
+  "plan_bufs": 64516,
+  "plan_buf_bytes": 2056097616,
+  "plan_arg_bytes_est": 63574416,
+  "max_node_arg_bytes_est": 692,
+  "node_threshold": 4096,
+  "arg_bytes_limit": 1622452,
+  "observed_single_instantiate_limits": {
+   "nodes": 7081,
+   "arg_bytes": 1622452
+  },
+  "triggered": true,
+  "reason": "plan exceeds node threshold and arg-byte limit",
+  "disabled": false,
+  "requested_split_nodes": null,
+  "split_nodes": 3000,
+  "clamped": false,
+  "segment_count": 62,
+  "max_segment_nodes": 3000,
+  "max_segment_arg_bytes_est": 1169152,
+  "runner_args": [
+   "--split-nodes",
+   "3000",
+   "--no-inspect"
+  ],
+  "runner_command": "xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --split-nodes 3000 --no-inspect [--in-file ... --out-file ...]",
+  "issues": [],
+  "notes": [],
+  "ok": true,
+  "segments_count": 62,
+  "segments_head": [
+   {
+    "index": 0,
+    "start": 0,
+    "end": 3000,
+    "nodes": 3000,
+    "arg_bytes_est": 899460
+   },
+   {
+    "index": 1,
+    "start": 3000,
+    "end": 6000,
+    "nodes": 3000,
+    "arg_bytes_est": 900000
+   }
+  ],
+  "segments_tail": [
+   {
+    "index": 60,
+    "start": 180000,
+    "end": 183000,
+    "nodes": 3000,
+    "arg_bytes_est": 890808
+   },
+   {
+    "index": 61,
+    "start": 183000,
+    "end": 185541,
+    "nodes": 2541,
+    "arg_bytes_est": 762300
+   }
+  ]
+ },
+ "runner_extra_args": "--split-nodes 3000 --no-inspect",
+ "timeout_s": 3600,
+ "passes": [
+  {
+   "pass": 0,
+   "out_name": "p0_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 1,
+   "out_name": "p01_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 2,
+   "out_name": "p02_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 3,
+   "out_name": "p3_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 4,
+   "out_name": "p04_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 5,
+   "out_name": "p05_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 6,
+   "out_name": "p6_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 7,
+   "out_name": "p07_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 8,
+   "out_name": "p08_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 9,
+   "out_name": "p09_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 10,
+   "out_name": "p10_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 11,
+   "out_name": "p11_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 12,
+   "out_name": "p12_out",
+   "error": "device output missing"
+  },
+  {
+   "pass": 13,
+   "out_name": "p13_out",
+   "error": "device output missing"
+  }
+ ],
+ "all_zero": false,
+ "log_tail": " init=1\nalloc p08_c_p08c9626__w req=8704 alloc=12288 va=0x6684d000 init=1\nalloc p08_c_p08c9629__w req=8704 alloc=12288 va=0x66850000 init=1\nalloc p08_c_p08c9632__w req=8704 alloc=12288 va=0x66853000 init=1\nalloc p08_c_p08c9635__w req=8704 alloc=12288 va=0x66856000 init=1\nalloc p08_c_p08c9638__w req=8704 alloc=12288 va=0x66859000 init=1\nalloc p08_c_p08c9641__w req=8704 alloc=12288 va=0x6685c000 init=1\nalloc p08_c_p08c9644__w req=8704 alloc=12288 va=0x6685f000 init=1\nalloc p08_c_p08c9647__w req=8704 alloc=12288 va=0x66862000 init=1\nalloc p08_c_p08c9650__w req=8704 alloc=12288 va=0x66865000 init=1\nalloc p08_c_p08c9653__w req=8704 alloc=12288 va=0x66868000 init=1\nalloc p08_q_p08c9659__scale req=4096 alloc=4096 va=0x6686b000 init=1\nalloc p08_q_p08c9659__zp req=4096 alloc=4096 va=0x6686c000 init=1\nalloc p08_g_p08c9660__idx req=4160 alloc=8192 va=0x6686d000 init=1\nalloc p08_q_p08c9662__scale req=4096 alloc=4096 va=0x6686f000 init=1\nalloc p08_q_p08c9662__zp req=4096 alloc=4096 va=0x66870000 init=1\nalloc p08_q_p08c9665__scale req=4096 alloc=4096 va=0x66871000 init=1\nalloc p08_q_p08c9665__zp req=4096 alloc=4096 va=0x66872000 init=1\nRUNNER_EXIT=6\nmidaMemoryAlloc(p08_c_p08c9668__w,12288) -> 9\n",
+ "device_segments": 0,
+ "device_instantiate_ms": 0,
+ "device_launch_ms": 0,
+ "extract": {
+  "tar_ok": true,
+  "free_kb_after_extract": 182301012
+ },
+ "runner_timeout": false,
+ "launch_count": 0,
+ "plan_sha256": "1eb6280deccfc3a39daf4165bd84c991c86540fcef391cc541ed242392a81bb8",
+ "runner_exit": 6,
+ "auto_segmentation_expected_segments": 62,
+ "post_check": {
+  "checked_at": "2026-12-22T04:19:01Z",
+  "issues": [],
+  "ok": true,
+  "health": {
+   "adb_state": "device",
+   "root_ok": true,
+   "root_id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3",
+   "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+   "uptime_s": 376113.99,
+   "mem_available_kb": 8592884,
+   "checked_at": "2026-12-22T04:19:01Z",
+   "issues": []
+  },
+  "boot_id_unchanged": true
+ },
+ "finished_at": "2026-12-22T04:19:01Z",
+ "elf_sha256": {
+  "convSplitHW.elf": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+  "demo_add_f16_add.elf": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
+  "demo_add_f16_copy.elf": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
+  "demo_add_f32_add.elf": "fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84",
+  "demo_add_u8_copy.elf": "61269f7acb3b137ddbcb68f0ba3fba1b138f86acb429c84c016140118c057345",
+  "dense_cvt.elf": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662",
+  "elem_072e8e87.elf": "14496c4c84698039c0ec8a502d69c88f861dd6604b79cdcca99161617bc4ee1f",
+  "elf30_gatherFloat.elf": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+  "exact_ct2d.elf": "ebe88a8104115f93947dce0c51b4dfa6b845749b0351973dadf301bf653f5e1c",
+  "exact_phase_f16s8.elf": "3b0a5c214f52a08860f0c9d16564dbadb2bfc3c1751011d8ef664a132ca631e0",
+  "exactconv.elf": "80412fba366ee4ebd40b5647f1fcd714e086adc7710edcb2280e9bfe0f6bf7b2",
+  "phase_d22b7d9b.elf": "d5354d4b2121acfdc3498cfc7464f86e9f273f9821588929ec1625ba2dbec6c2",
+  "quant.elf": "7277158824abe5f1d9ebdf4fa25d6402e0fffc54156ef2425edd95c59707f9ac"
+ },
+ "output_sha256": {},
+ "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_1080p_20261222_121738",
+ "evidence_files": [
+  "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_1080p_20261222_121738/device.log",
+  "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_1080p_20261222_121738/out_list.txt",
+  "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_1080p_20261222_121738/in_list.txt",
+  "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_1080p_20261222_121738/sha256sums.txt",
+  "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_1080p_20261222_121738/p3_fsr4_1080p_device.json",
+  "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_fsr4_1080p_20261222_121738/p3_fsr4_1080p_device.md"
+ ],
+ "report_path": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/p3_fsr4_1080p_device.json",
+ "report_md_path": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/p3_fsr4_1080p_device.md"
+}

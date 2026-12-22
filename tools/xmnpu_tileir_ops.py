@@ -56,6 +56,7 @@ TILE_REDUCE_OPS = ("tile_reduce",)
 TILE_OPS = TILE_POINTWISE_OPS + TILE_REDUCE_OPS
 ELEM_ALIASES = {"f32": "f32", "f16": "f16", "u8": "u8", "i8": "i8"}
 REDUCE_ALIASES = {"sum": "sum", "max": "max", "min": "min", "mean": "mean"}
+ROW_FALLBACK_MAX_ROWS = 512  # per-row 展开（row_fallback=True）行数上限
 
 
 class TileOpError(ValueError):
@@ -314,13 +315,135 @@ def node_ref(nd, getbuf):
     return raw_out.tobytes()
 
 
+def _row_fallback_requested(nd):
+    return bool(nd.get("row_fallback"))
+
+
+def _row_view_nd(nd):
+    """row_fallback 节点 → 单行视图（rows=1, width=W, stride_*=W 元素）
+
+    返回 (row_nd, orig_layout, row_func, row_cfg)。仅支持 tile_pointwise v1、
+    rows=R∈[2, ROW_FALLBACK_MAX_ROWS]、width<=512、紧凑行（stride_*=width 元素）；
+    W>512 的列向 tile 与行回退组合暂不支持（显式拒绝）。
+    """
+    op = nd.get("op")
+    out = nd.get("out")
+    if op not in TILE_POINTWISE_OPS:
+        raise TileOpError("row_fallback %r: only tile_pointwise v1 is supported "
+                          "(op=%r)" % (out, op))
+    if nd.get("row_tiles") not in (None, ""):
+        raise TileOpError("row_fallback %r: row_tiles is not supported" % (out,))
+    if nd.get("row_params") not in (None, "", False):
+        raise TileOpError("row_fallback %r: per-row scalar row_params is not "
+                          "implemented" % (out,))
+    rows_raw = nd.get("rows")
+    if rows_raw is None:
+        raise TileOpError("row_fallback %r: explicit 'rows' is required" % (out,))
+    if isinstance(rows_raw, bool):
+        raise TileOpError("row_fallback %r: bad rows %r" % (out, rows_raw))
+    try:
+        rows = int(rows_raw)
+    except (TypeError, ValueError):
+        raise TileOpError("row_fallback %r: bad rows %r" % (out, rows_raw))
+    if rows < 2:
+        raise TileOpError("row_fallback %r: requires rows>=2 (got %d)"
+                          % (out, rows))
+    if rows > ROW_FALLBACK_MAX_ROWS:
+        raise TileOpError("row_fallback %r: rows=%d exceeds limit %d"
+                          % (out, rows, ROW_FALLBACK_MAX_ROWS))
+    width_raw = nd.get("width", 512)
+    if isinstance(width_raw, bool):
+        raise TileOpError("row_fallback %r: bad width %r" % (out, width_raw))
+    try:
+        width = int(width_raw)
+    except (TypeError, ValueError):
+        raise TileOpError("row_fallback %r: bad width %r" % (out, width_raw))
+    if width < 1 or width > 512:
+        raise TileOpError("row_fallback %r: width=%d must be 1..512 "
+                          "(column tiling + row fallback is not implemented)"
+                          % (out, width))
+    if nd.get("n") is not None:
+        try:
+            n = int(nd["n"])
+        except (TypeError, ValueError):
+            raise TileOpError("row_fallback %r: bad n %r" % (out, nd["n"]))
+        if n != rows * width:
+            raise TileOpError("row_fallback %r: n=%d must equal rows*width=%d"
+                              % (out, n, rows * width))
+    orig = node_layout(nd)
+    cfg = orig["cfg"]
+    if cfg["W"] != width or cfg["R"] != rows:
+        raise TileOpError("row_fallback %r: inconsistent geometry (W=%d R=%d)"
+                          % (out, cfg["W"], cfg["R"]))
+    for key, used in (("stride_a", cfg["uses_a"]), ("stride_b", cfg["uses_b"])):
+        if used and nd.get(key) is not None:
+            try:
+                sv = int(nd[key])
+            except (TypeError, ValueError):
+                raise TileOpError("row_fallback %r: bad %s %r"
+                                  % (out, key, nd[key]))
+            if sv != width:
+                raise TileOpError("row_fallback %r: %s=%r must equal width %d "
+                                  "(element units) for per-row view"
+                                  % (out, key, nd[key], width))
+    if nd.get("stride_c") is not None:
+        try:
+            scv = int(nd["stride_c"])
+        except (TypeError, ValueError):
+            raise TileOpError("row_fallback %r: bad stride_c %r"
+                              % (out, nd["stride_c"]))
+        if scv != width:
+            raise TileOpError("row_fallback %r: stride_c=%r must equal width %d "
+                              "(element units) for per-row view"
+                              % (out, nd["stride_c"], width))
+    row_nd = dict(nd)
+    row_nd.pop("row_fallback", None)
+    row_nd.pop("n", None)
+    row_nd["rows"] = 1
+    if cfg["uses_a"]:
+        row_nd["stride_a"] = width
+    if cfg["uses_b"]:
+        row_nd["stride_b"] = width
+    row_nd["stride_c"] = width
+    row_f = node_func(row_nd)
+    row_cfg = T.v1_config(row_f)
+    if row_cfg["R"] != 1 or row_cfg["W"] != width:
+        raise TileOpError("row_fallback %r: inconsistent row view geometry"
+                          % (out,))
+    # 行别名（r>=1）基址对齐校验：subbuf 只是地址视图，TMA 描述符基址可能要求
+    # 16B 对齐。真机仅验证过 W=256 f32 / W=128 f16->u8 的 a/c 偏移（16B 对齐）与
+    # 8B 步长的 p 行参别名（pl1_row_param PASS）；对未验证的 a/c 行别名拒绝非 16B
+    # 对齐组合（如 W=7 f32 行 28B）避免未知硬件行为。p 的行参别名仍由调用方/guard
+    # 按已验证据决定（见 notes/xmnpu-p2-rowfallback.md §6.1）。
+    row_bytes_a = width * row_cfg["ea"]
+    row_bytes_c = width * row_cfg["ec"]
+    if (row_cfg["uses_a"] or row_cfg["uses_b"]) and (row_bytes_a % 16):
+        raise TileOpError(
+            "E_ROW_ALIGN row_fallback %r: input row-alias offset %d bytes "
+            "(width=%d * in_elem=%d) is not 16B aligned"
+            % (out, row_bytes_a, width, row_cfg["ea"]))
+    if row_bytes_c % 16:
+        raise TileOpError(
+            "E_ROW_ALIGN row_fallback %r: output row-alias offset %d bytes "
+            "(width=%d * out_elem=%d) is not 16B aligned"
+            % (out, row_bytes_c, width, row_cfg["ec"]))
+    return row_nd, orig, row_f, row_cfg
+
+
+def _elf_func(nd):
+    """collect_funcs/ELF 用的函数：row_fallback 用单行视图，否则原语义函数."""
+    if _row_fallback_requested(nd):
+        return _row_view_nd(nd)[2]
+    return node_func(nd)
+
+
 def collect_funcs(nodes):
     """图内全部 tile_pointwise 节点 → {kernel_name: TileFunc}（去重，按 key 排序）."""
     funcs = {}
     for nd in nodes:
         if nd.get("op") not in TILE_OPS:
             continue
-        f = node_func(nd)
+        f = _elf_func(nd)
         kname = T.func_kernel_name(f)
         if kname in funcs:
             k0 = T.canonical_func_key(funcs[kname])
@@ -379,7 +502,11 @@ def node_nodes(nd, nid, tile_elf):
     v1 pointwise 宽行 width>512（task-59 ①）：按 512 列切列 tile，t>0 的 A/B/C 经
     plan `subbuf` 别名（off=t*512*elem）指向父缓冲，尾块 box=Wt 截断 load/store；
     多行 box（v2c）已被真机否定，此处不做行内多 tile（notes/xmnpu-tileir-v2.md §7）。
+    row_fallback=True 节点请用 node_rows()（逐行展开）。
     """
+    if _row_fallback_requested(nd):
+        raise TileOpError("node_nodes: row_fallback nodes expand per row; use "
+                          "node_rows()")
     lay = node_layout(nd)
     cfg, ins, out = lay["cfg"], lay["ins"], lay["out"]
     f = lay["func"]
@@ -466,11 +593,92 @@ def node_nodes(nd, nid, tile_elf):
 
 def node_node(nd, nid, tile_elf):
     """单节点条目（旧入口，width<=512）；宽行（>512）请用 node_nodes 取全部列 tile."""
+    if _row_fallback_requested(nd):
+        raise TileOpError("node_node: row_fallback nodes expand per row; use "
+                          "node_rows()")
     tns = node_nodes(nd, nid, tile_elf)
     if len(tns) != 1:
         raise TileOpError("node_node: width=%d expands to %d column tiles; use node_nodes()"
                           % (node_layout(nd)["cfg"]["W"], len(tns)))
     return tns[0]
+
+
+def node_rows(nd, nid, tile_elf):
+    """GC 节点表条目：默认等同 node_nodes()；row_fallback=True 时逐行展开.
+
+    显式 opt-in：仅 `row_fallback: True` 的 tile_pointwise v1 节点（rows=R>=2,
+    width<=512, 紧凑行 stride_*=width 元素）展开为 R 个单行单 pass 节点：
+      - 单共享 row-view ELF/kernel（rows=1,width=W,stride_*=W；collect_funcs 同步）；
+      - r=0 直接用父缓冲；r>=1 建行视图别名
+        `<nid>__r{r}_a/_b/_p/_c`（off=r*W*ea/ec、p: r*kW*4，size=单行字节数）；
+      - TMA P1=(st,1,1)、P2=(st,1,1,1)、P3=(box,1,1,1)，rowparam desc1=(p,kW,3,box=kW)；
+      - extra `block=512 dispatch=1 traversal=0 shared=0x20000`；
+      - in_names 仅 r=0 列父输入（producer→row0），由 GC 串行边 row{r}→row{r+1}；
+      - cfg 保留原 rows=R 的父缓冲字节数（GC 注册父缓冲/add_buf 用），row_cfg 为
+        单行视图 cfg；length=原输出缓冲字节数。
+    """
+    if not _row_fallback_requested(nd):
+        return node_nodes(nd, nid, tile_elf)
+    row_nd, orig, row_f, row_cfg = _row_view_nd(nd)
+    lay = node_layout(row_nd)
+    cfg = lay["cfg"]
+    orig_cfg = orig["cfg"]
+    rows = orig_cfg["R"]
+    W = cfg["W"]
+    sa, sb, sc = cfg["sa"], cfg["sb"], cfg["sc"]
+    fmt_i = T.IO_DT[cfg["in_dt"]]["tma_fmt"]
+    fmt_o = T.IO_DT[cfg["out_dt"]]["tma_fmt"]
+    a_name, b_name, p_name = orig["a_name"], orig["b_name"], orig["p_name"]
+    out = orig["out"]
+    ea, ec = cfg["ea"], cfg["ec"]
+    kw = cfg.get("kW") or 0
+    result = []
+    for r in range(rows):
+        a_arg, b_arg, p_arg, c_arg = a_name, b_name, p_name, out
+        aliases = []
+        if r:
+            if a_name:
+                a_arg = "%s__r%d_a" % (nid, r)
+                aliases.append((a_arg, a_name, r * W * ea, W * ea))
+            if b_name:
+                b_arg = "%s__r%d_b" % (nid, r)
+                aliases.append((b_arg, b_name, r * W * ea, W * ea))
+            if p_name:
+                p_arg = "%s__r%d_p" % (nid, r)
+                aliases.append((p_arg, p_name, r * kw * 4, kw * 4))
+            c_arg = "%s__r%d_c" % (nid, r)
+            aliases.append((c_arg, out, r * W * ec, W * ec))
+        if p_name:
+            d0 = (a_arg, sa, fmt_i, W) if a_arg else (c_arg, sc, fmt_o, W)
+            d1 = (p_arg, kw, 3, kw)
+            d2 = (c_arg, sc, fmt_o, W)
+        else:
+            d0 = ((a_arg, sa, fmt_i, W) if a_arg else
+                  ((b_arg, sb, fmt_i, W) if b_arg else (c_arg, sc, fmt_o, W)))
+            d1 = ((b_arg, sb, fmt_i, W) if b_arg else
+                  ((a_arg, sa, fmt_i, W) if a_arg else (c_arg, sc, fmt_o, W)))
+            d2 = (c_arg, sc, fmt_o, W)
+        args = []
+        for gid, (buf, st, fmt, box) in enumerate((d0, d1, d2)):
+            p1 = "%d,%d,1" % (st, 1)
+            p2 = "%d,%d,1,1" % (st, 1)
+            p3 = "%d,1,1,1" % box
+            args.append("arg=tma:%s:%d:%d:%s:%s:%s"
+                        % (buf, fmt, gid, p1, p2, p3))
+        pv = lay["params"]
+        for slot in (6, 7):
+            args.append("arg=u32:%d" % T.param_bits(pv.get(slot, 0.0)))
+        args.append("arg=u32:0")
+        in_names = [x for x in (a_name, b_name, p_name) if x] if r == 0 else []
+        result.append(dict(
+            id="%s__r%d" % (nid, r), kernel=lay["kname"], elf=tile_elf,
+            args=args, extra="block=512 dispatch=1 traversal=0 shared=0x20000",
+            cfg=orig_cfg, row_cfg=cfg, a_name=a_name, b_name=b_name,
+            p_name=p_name, out=out, in_names=in_names,
+            length=orig_cfg["buf_bytes_c"], R=1, W=W, f=row_f,
+            params=lay["params"], aliases=aliases, a_arg=a_arg, b_arg=b_arg,
+            p_arg=p_arg, out_arg=c_arg, row=r, row_count=rows))
+    return result
 
 
 if __name__ == "__main__":

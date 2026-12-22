@@ -5,6 +5,8 @@
  "id": "super_resolution",
  "mode": "device",
  "precision": "f16",
+ "precision_requested": "f16",
+ "tile_backend": "off",
  "strict_ulp": false,
  "tolerance": {
   "schema": "xmnpu.m1.tolerance.v1",
@@ -63,7 +65,7 @@
   ],
   "precision_route": "f16"
  },
- "generated_at": "2026-12-21T17:42:38Z",
+ "generated_at": "2026-12-22T02:09:01Z",
  "model": {
   "path": "models/prepared/super_resolution.onnx",
   "sha256": "e3472f705af5add08ec337c6ea6b4abebbf8c63137d2fdc6f1154e271bea4261"
@@ -94,6 +96,7 @@
     }
    ]
   },
+  "golden_source": "onnxruntime",
   "input_names": [
    "input"
   ],
@@ -105,7 +108,7 @@
   "spec_id": "super_resolution",
   "spec_checked": true
  },
- "work_dir": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234",
+ "work_dir": "/tmp/xmnpu_p4_queue_1012/work/super_resolution",
  "checks": {
   "golden": {
    "ran": true,
@@ -135,6 +138,7 @@
      }
     ]
    },
+   "golden_source": "onnxruntime",
    "input_names": [
     "input"
    ],
@@ -151,8 +155,10 @@
    "ok": true,
    "status": "ok",
    "precision": "f16",
-   "elapsed_ms": 112.32,
-   "compile_elapsed_s": 0.1123,
+   "tile_backend": "off",
+   "tile_elf": null,
+   "elapsed_ms": 182.57,
+   "compile_elapsed_s": 0.1825,
    "graph": {
     "nodes": 10,
     "values": 21,
@@ -250,6 +256,9 @@
      "channel_shuffle": 0,
      "instance_norm_ops": 0,
      "lrn_ops": 0,
+     "tileir_ops": 0,
+     "tileir_nodes": 0,
+     "tileir_fallback": 0,
      "hex_bytes": 17661952,
      "output_rank_4": 1,
      "legacy_nodes": 392,
@@ -263,11 +272,13 @@
      "Conv row-split into 12 bands (max 19 output rows/band) for stock smem limit",
      "pixel_shuffle: reshape+transpose+reshape recognised for 'output' (r=3, C_out=1)",
      "pixel_shuffle 'output' lowered via xmnpu_layout_ops.pixel_shuffle_nhwc"
-    ]
+    ],
+    "tile_backend": "off",
+    "quant_route": false
    },
-   "ir_path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/ir_v2.json",
+   "ir_path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/ir_v2.json",
    "plan": {
-    "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/plan.xkg",
+    "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/plan.xkg",
     "bytes": 3240726,
     "sha256": "baa804278ab745daf6bb05ad5639dc6e78329d2bfe17a2c6637f6e9b428d673d"
    },
@@ -342,7 +353,7 @@
   "local": {
    "ran": true,
    "ok": true,
-   "interpret_ms": 709.364,
+   "interpret_ms": 837.319,
    "precision": "f16",
    "tolerance": {
     "schema": "xmnpu.m1.tolerance.v1",
@@ -648,8 +659,8 @@
   "elfs": {
    "ran": true,
    "ok": true,
-   "elf_dir": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs",
-   "elf_dir_abs": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs",
+   "elf_dir": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs",
+   "elf_dir_abs": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs",
    "referenced": [
     "demo_add_f16_copy.elf",
     "convSplitHW.elf",
@@ -661,7 +672,7 @@
     {
      "token": "demo_add_f16_copy.elf",
      "file": "demo_add_f16_copy.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/demo_add_f16_copy.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/demo_add_f16_copy.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_copy.elf",
      "bytes": 2600,
      "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98"
@@ -669,7 +680,7 @@
     {
      "token": "convSplitHW.elf",
      "file": "convSplitHW.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/convSplitHW.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/convSplitHW.elf",
      "source": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
      "bytes": 5168,
      "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8"
@@ -677,7 +688,7 @@
     {
      "token": "demo_add_f16_add.elf",
      "file": "demo_add_f16_add.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/demo_add_f16_add.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/demo_add_f16_add.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_add.elf",
      "bytes": 2600,
      "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db"
@@ -685,7 +696,7 @@
     {
      "token": "demo_add_f16_max.elf",
      "file": "demo_add_f16_max.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/demo_add_f16_max.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/demo_add_f16_max.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_max.elf",
      "bytes": 2600,
      "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac"
@@ -693,7 +704,7 @@
     {
      "token": "elf30_gatherFloat.elf",
      "file": "elf30_gatherFloat.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/elf30_gatherFloat.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/elf30_gatherFloat.elf",
      "source": "artifacts/mac-analysis/kernels/elf30_gatherFloat.elf",
      "bytes": 23832,
      "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c"
@@ -730,8 +741,8 @@
      "severity": "WARN",
      "code": "PLAN_LARGE_INSTANTIATE",
      "message": "plan has 6519 kernel nodes > 4096: above the 4096-node auto-split threshold and near the libxnumd single-instantiate limit (observed OK: 7081 nodes / 1622452 arg-bytes; 7082 nodes / 1,622,560 arg-bytes failed); runner must segment it (xmnpu_e2e_model.py adds --split-nodes 3000 --no-inspect for >4096 nodes; notes/xmnpu-fsr402-fast.md §9.1). Non-blocking advisory (only --fail-on-warn fails on WARN).",
-     "target": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/plan.xkg",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/plan.xkg",
+     "target": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/plan.xkg",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/plan.xkg",
      "count": 1,
      "origin": "plan"
     }
@@ -740,16 +751,16 @@
    "missing_count": 0,
    "errors_total": 0,
    "warnings_total": 1,
-   "elapsed_s": 0.3516,
-   "full_report_path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/preflight.json"
+   "elapsed_s": 0.6636,
+   "full_report_path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/preflight.json"
   },
   "staging": {
    "ran": true,
    "ok": true,
-   "device_dir": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device",
-   "device_dir_abs": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device",
+   "device_dir": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device",
+   "device_dir_abs": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device",
    "plan": {
-    "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/plan.xkg",
+    "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/plan.xkg",
     "bytes": 3240726,
     "sha256": "baa804278ab745daf6bb05ad5639dc6e78329d2bfe17a2c6637f6e9b428d673d"
    },
@@ -2571,46 +2582,46 @@
    "in_file_count": 136,
    "in_arg_bytes": 7802,
    "unbound_in_buffers": [],
-   "elf_dir": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs",
+   "elf_dir": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs",
    "elfs": [
     {
      "token": "demo_add_f16_copy.elf",
      "file": "demo_add_f16_copy.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/demo_add_f16_copy.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/demo_add_f16_copy.elf",
      "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
      "bytes": 2600
     },
     {
      "token": "convSplitHW.elf",
      "file": "convSplitHW.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/convSplitHW.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/convSplitHW.elf",
      "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
      "bytes": 5168
     },
     {
      "token": "demo_add_f16_add.elf",
      "file": "demo_add_f16_add.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/demo_add_f16_add.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/demo_add_f16_add.elf",
      "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
      "bytes": 2600
     },
     {
      "token": "demo_add_f16_max.elf",
      "file": "demo_add_f16_max.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/demo_add_f16_max.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/demo_add_f16_max.elf",
      "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
      "bytes": 2600
     },
     {
      "token": "elf30_gatherFloat.elf",
      "file": "elf30_gatherFloat.elf",
-     "path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/elf30_gatherFloat.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/elf30_gatherFloat.elf",
      "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
      "bytes": 23832
     }
    ],
    "missing_elfs": [],
-   "manifest_path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/manifest.json"
+   "manifest_path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/manifest.json"
   },
   "device": {
    "ran": true,
@@ -2630,7 +2641,7 @@
       "mkdir -p /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/inputs /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/outputs /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/elfs"
      ],
      "rc": 0,
-     "elapsed_s": 0.03,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
@@ -2651,124 +2662,124 @@
       "chmod 755 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run"
      ],
      "rc": 0,
-     "elapsed_s": 0.04,
+     "elapsed_s": 0.037,
      "timeout": false
     },
     {
      "step": "push_plan",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/plan.xkg",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/plan.xkg",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/plan.xkg"
      ],
      "rc": 0,
-     "elapsed_s": 0.06,
+     "elapsed_s": 0.073,
      "timeout": false
     },
     {
      "step": "push_inputs_in_0.bin",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/inputs/in_0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/inputs/in_0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/inputs/in_0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.039,
+     "elapsed_s": 0.048,
      "timeout": false
     },
     {
      "step": "push_const___lo_idx_3f61dd92483b",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/__lo_idx_3f61dd92483b.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/__lo_idx_3f61dd92483b.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/__lo_idx_3f61dd92483b.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.023,
      "timeout": false
     },
     {
      "step": "push_const___lo_idx_bfcf40e3a701",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/__lo_idx_bfcf40e3a701.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/__lo_idx_bfcf40e3a701.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/__lo_idx_bfcf40e3a701.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const___lo_idx_ff93cd8c0033",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/__lo_idx_ff93cd8c0033.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/__lo_idx_ff93cd8c0033.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/__lo_idx_ff93cd8c0033.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_bias_11_3ba4b6a8",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/bias_11_3ba4b6a8.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/bias_11_3ba4b6a8.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/bias_11_3ba4b6a8.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.108,
+     "elapsed_s": 0.116,
      "timeout": false
     },
     {
      "step": "push_const_bias_13_77256b20",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/bias_13_77256b20.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/bias_13_77256b20.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/bias_13_77256b20.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.065,
+     "elapsed_s": 0.07,
      "timeout": false
     },
     {
      "step": "push_const_bias_15_bca3e3a4",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/bias_15_bca3e3a4.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/bias_15_bca3e3a4.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/bias_15_bca3e3a4.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.041,
+     "elapsed_s": 0.039,
      "timeout": false
     },
     {
      "step": "push_const_bias_9_9022392d",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/bias_9_9022392d.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/bias_9_9022392d.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/bias_9_9022392d.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.108,
+     "elapsed_s": 0.113,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_0_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_0_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_0_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_0_2__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.023,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_0_3__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_0_3__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_0_3__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_0_3__w.bin"
      ],
      "rc": 0,
@@ -2779,84 +2790,84 @@
      "step": "push_const_s_cchunk_0_4__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_0_4__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_0_4__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_0_4__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_0__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_0__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_0__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_100__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_100__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_100__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.023,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_104_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_104_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_104_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.023,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_104__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_104__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_104__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_105__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_105__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_105__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.028,
      "timeout": false
     },
     {
+     "step": "push_const_s_cchunk_0__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_0__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_0__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_100__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_100__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_100__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.021,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_104_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_104_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_104_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_104__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_104__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_104__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_105__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_105__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_105__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
      "step": "push_const_s_cchunk_108__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_108__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_108__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_108__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.027,
+     "elapsed_s": 0.025,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_112_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_112_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_112_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_112_2__w.bin"
      ],
      "rc": 0,
@@ -2867,51 +2878,51 @@
      "step": "push_const_s_cchunk_112_3__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_112_3__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_112_3__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_112_3__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.027,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_112__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_112__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_112__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_112__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_114__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_114__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_114__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_114__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.022,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_116__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_116__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_116__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_116__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.024,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_119__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_119__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_119__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_119__w.bin"
      ],
      "rc": 0,
@@ -2922,40 +2933,40 @@
      "step": "push_const_s_cchunk_120_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_120_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_120_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_120_2__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_120__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_120__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_120__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_120__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.023,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_124__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_124__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_124__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_124__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_126__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_126__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_126__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_126__w.bin"
      ],
      "rc": 0,
@@ -2966,491 +2977,491 @@
      "step": "push_const_s_cchunk_128_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_128_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_128_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_128_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_128__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_128__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_128__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_12__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_12__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_12__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_132__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_132__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_132__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.019,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_133_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_133_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_133_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.017,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_133__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_133__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_133__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_136_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_136_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_136_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_136__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_136__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_136__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_140_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_140_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_140_2__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.021,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_140__w",
+     "step": "push_const_s_cchunk_128__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_140__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_140__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.017,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_144_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_144_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_144_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_144__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_144__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_144__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_147__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_147__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_147__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_148__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_148__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_148__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_14__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_14__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_14__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_128__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_128__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.027,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_152_2__w",
+     "step": "push_const_s_cchunk_12__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_152_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_152_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_152_3__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_152_3__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_152_3__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.031,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_152__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_152__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_152__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.016,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_154__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_154__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_154__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.017,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_156__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_156__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_156__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_160_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_160_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_160_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.018,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_160__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_160__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_160__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.019,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_161__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_161__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_161__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.016,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_164__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_164__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_164__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.02,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_168_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_168_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_168_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_168_3__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_168_3__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_168_3__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_168__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_168__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_168__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_12__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_12__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.025,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_16_2__w",
+     "step": "push_const_s_cchunk_132__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_16_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_16_2__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_132__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_132__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.027,
+     "elapsed_s": 0.025,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_16__w",
+     "step": "push_const_s_cchunk_133_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_16__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_16__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_171__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_171__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_171__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.02,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_172__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_172__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_172__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_175__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_175__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_175__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.013,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_176_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_176_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_176_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.019,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_176__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_176__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_176__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.02,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_180__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_180__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_180__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.02,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_182__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_182__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_182__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.017,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_184_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_184_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_184_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.018,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_184__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_184__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_184__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.019,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_188__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_188__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_188__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_189__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_189__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_189__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_190__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_190__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_190__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_133_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_133_2__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.03,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_192_2__w",
+     "step": "push_const_s_cchunk_133__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_192_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_192_2__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_133__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_133__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_136_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_136_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_136_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.024,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_136__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_136__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_136__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.024,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_140_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_140_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_140_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_140__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_140__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_140__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_144_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_144_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_144_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_144__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_144__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_144__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_147__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_147__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_147__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_148__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_148__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_148__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_14__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_14__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_14__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_152_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_152_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_152_2__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.023,
      "timeout": false
     },
     {
+     "step": "push_const_s_cchunk_152_3__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_152_3__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_152_3__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_152__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_152__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_152__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_154__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_154__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_154__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_156__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_156__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_156__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_160_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_160_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_160_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.023,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_160__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_160__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_160__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_161__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_161__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_161__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_164__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_164__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_164__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_168_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_168_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_168_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.035,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_168_3__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_168_3__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_168_3__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_168__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_168__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_168__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_16_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_16_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_16_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_16__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_16__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_16__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_171__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_171__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_171__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.036,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_172__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_172__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_172__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.047,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_175__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_175__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_175__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_176_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_176_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_176_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_176__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_176__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_176__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_180__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_180__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_180__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.035,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_182__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_182__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_182__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_184_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_184_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_184_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_184__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_184__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_184__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_188__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_188__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_188__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.022,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_189__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_189__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_189__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_190__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_190__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_190__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_192_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_192_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_192_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
      "step": "push_const_s_cchunk_192__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_192__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_192__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_192__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_196_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_196_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_196_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_196_2__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_196__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_196__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_196__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_196__w.bin"
      ],
      "rc": 0,
@@ -3461,62 +3472,62 @@
      "step": "push_const_s_cchunk_19__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_19__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_19__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_19__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_200_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_200_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_200_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_200_2__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.018,
+     "elapsed_s": 0.024,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_200__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_200__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_200__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_200__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_203__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_203__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_203__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_203__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_204__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_204__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_204__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_204__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.018,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_208_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_208_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_208_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_208_2__w.bin"
      ],
      "rc": 0,
@@ -3527,51 +3538,51 @@
      "step": "push_const_s_cchunk_208__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_208__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_208__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_208__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.019,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_209__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_209__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_209__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_209__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_20__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_20__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_20__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_20__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_210__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_210__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_210__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_210__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_212__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_212__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_212__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_212__w.bin"
      ],
      "rc": 0,
@@ -3582,249 +3593,249 @@
      "step": "push_const_s_cchunk_216_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_216_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_216_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_216_2__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_216__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_216__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_216__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_216__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_217__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_217__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_217__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_21__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_21__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_21__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_220__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_220__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_220__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_24_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_24_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_24_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.016,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_24__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_24__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_24__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.031,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_28_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_28_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_28_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.016,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_28__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_28__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_28__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.017,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_32_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_32_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_32_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.014,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_32__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_32__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_32__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.016,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_35__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_35__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_35__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.021,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_36__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_36__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_36__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.02,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_38__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_38__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_38__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.02,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_40_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_40_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_40_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.021,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_40__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_40__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_40__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_42__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_42__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_42__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.027,
      "timeout": false
     },
     {
+     "step": "push_const_s_cchunk_217__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_217__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_217__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_21__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_21__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_21__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_220__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_220__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_220__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_24_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_24_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_24_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_24__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_24__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_24__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_28_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_28_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_28_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_28__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_28__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_28__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_32_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_32_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_32_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.023,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_32__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_32__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_32__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_35__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_35__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_35__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.024,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_36__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_36__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_36__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_38__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_38__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_38__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_40_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_40_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_40_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_40__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_40__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_40__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_42__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_42__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_42__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.023,
+     "timeout": false
+    },
+    {
      "step": "push_const_s_cchunk_44__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_44__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_44__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_44__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_48_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_48_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_48_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_48_2__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.023,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_48__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_48__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_48__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_48__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.016,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_49__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_49__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_49__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_49__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.019,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_4__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_4__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_4__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_4__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.023,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_52__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_52__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_52__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_52__w.bin"
      ],
      "rc": 0,
@@ -3835,385 +3846,385 @@
      "step": "push_const_s_cchunk_56_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_56_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_56_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_56_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.019,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_56_3__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_56_3__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_56_3__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_56__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_56__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_56__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.016,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_57__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_57__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_57__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_60__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_60__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_60__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.022,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_63__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_63__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_63__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_64_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_64_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_64_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.036,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_64__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_64__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_64__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_68__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_68__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_68__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.022,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_70__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_70__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_70__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_72_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_72_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_72_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_72__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_72__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_72__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_76_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_76_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_76_2__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.029,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_76__w",
+     "step": "push_const_s_cchunk_56_3__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_76__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_76__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_56_3__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_56_3__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_56__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_56__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_56__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.026,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_77__w",
+     "step": "push_const_s_cchunk_57__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_77__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_77__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_7__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_7__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_7__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_57__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_57__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.025,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_80_2__w",
+     "step": "push_const_s_cchunk_60__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_80_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_80_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_80__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_80__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_80__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_84_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_84_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_84_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.019,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_84__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_84__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_84__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_60__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_60__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.024,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_88_2__w",
+     "step": "push_const_s_cchunk_63__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_88_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_88_2__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_63__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_63__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_88__w",
+     "step": "push_const_s_cchunk_64_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_88__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_88__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_8_2__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_8_2__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_8_2__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.016,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_8__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_8__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_8__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.016,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_91__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_91__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_91__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.018,
-     "timeout": false
-    },
-    {
-     "step": "push_const_s_cchunk_92__w",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_92__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_92__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_64_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_64_2__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.028,
      "timeout": false
     },
     {
-     "step": "push_const_s_cchunk_95__w",
+     "step": "push_const_s_cchunk_64__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_95__w.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_95__w.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_64__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_64__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_68__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_68__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_68__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_70__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_70__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_70__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_72_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_72_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_72_2__w.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.024,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_72__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_72__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_72__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_76_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_76_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_76_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_76__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_76__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_76__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_77__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_77__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_77__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.03,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_7__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_7__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_7__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_80_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_80_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_80_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_80__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_80__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_80__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_84_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_84_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_84_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_84__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_84__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_84__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_88_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_88_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_88_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.021,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_88__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_88__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_88__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_8_2__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_8_2__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_8_2__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_8__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_8__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_8__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.031,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_91__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_91__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_91__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_92__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_92__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_92__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.021,
+     "timeout": false
+    },
+    {
+     "step": "push_const_s_cchunk_95__w",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_95__w.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_95__w.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_96_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_96_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_96_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_96_2__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_96__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_96__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_96__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_96__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_98__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/consts/s_cchunk_98__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/consts/s_cchunk_98__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/consts/s_cchunk_98__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.016,
+     "elapsed_s": 0.025,
      "timeout": false
     },
     {
      "step": "push_elf_demo_add_f16_copy.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/demo_add_f16_copy.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/demo_add_f16_copy.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/elfs/demo_add_f16_copy.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_elf_convSplitHW.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/convSplitHW.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/convSplitHW.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/elfs/convSplitHW.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.016,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_elf_demo_add_f16_add.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/demo_add_f16_add.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/demo_add_f16_add.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/elfs/demo_add_f16_add.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_elf_demo_add_f16_max.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/demo_add_f16_max.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/demo_add_f16_max.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/elfs/demo_add_f16_max.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.016,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_elf_elf30_gatherFloat.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/elfs/elf30_gatherFloat.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/elfs/elf30_gatherFloat.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/elfs/elf30_gatherFloat.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
@@ -4223,7 +4234,7 @@
       "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 150 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_input:inputs/in_0.bin --in-file __lo_idx_3f61dd92483b:consts/__lo_idx_3f61dd92483b.bin --in-file __lo_idx_bfcf40e3a701:consts/__lo_idx_bfcf40e3a701.bin --in-file __lo_idx_ff93cd8c0033:consts/__lo_idx_ff93cd8c0033.bin --in-file bias_11_3ba4b6a8:consts/bias_11_3ba4b6a8.bin --in-file bias_13_77256b20:consts/bias_13_77256b20.bin --in-file bias_15_bca3e3a4:consts/bias_15_bca3e3a4.bin --in-file bias_9_9022392d:consts/bias_9_9022392d.bin --in-file s_cchunk_0_2__w:consts/s_cchunk_0_2__w.bin --in-file s_cchunk_0_3__w:consts/s_cchunk_0_3__w.bin --in-file s_cchunk_0_4__w:consts/s_cchunk_0_4__w.bin --in-file s_cchunk_0__w:consts/s_cchunk_0__w.bin --in-file s_cchunk_100__w:consts/s_cchunk_100__w.bin --in-file s_cchunk_104_2__w:consts/s_cchunk_104_2__w.bin --in-file s_cchunk_104__w:consts/s_cchunk_104__w.bin --in-file s_cchunk_105__w:consts/s_cchunk_105__w.bin --in-file s_cchunk_108__w:consts/s_cchunk_108__w.bin --in-file s_cchunk_112_2__w:consts/s_cchunk_112_2__w.bin --in-file s_cchunk_112_3__w:consts/s_cchunk_112_3__w.bin --in-file s_cchunk_112__w:consts/s_cchunk_112__w.bin --in-file s_cchunk_114__w:consts/s_cchunk_114__w.bin --in-file s_cchunk_116__w:consts/s_cchunk_116__w.bin --in-file s_cchunk_119__w:consts/s_cchunk_119__w.bin --in-file s_cchunk_120_2__w:consts/s_cchunk_120_2__w.bin --in-file s_cchunk_120__w:consts/s_cchunk_120__w.bin --in-file s_cchunk_124__w:consts/s_cchunk_124__w.bin --in-file s_cchunk_126__w:consts/s_cchunk_126__w.bin --in-file s_cchunk_128_2__w:consts/s_cchunk_128_2__w.bin --in-file s_cchunk_128__w:consts/s_cchunk_128__w.bin --in-file s_cchunk_12__w:consts/s_cchunk_12__w.bin --in-file s_cchunk_132__w:consts/s_cchunk_132__w.bin --in-file s_cchunk_133_2__w:consts/s_cchunk_133_2__w.bin --in-file s_cchunk_133__w:consts/s_cchunk_133__w.bin --in-file s_cchunk_136_2__w:consts/s_cchunk_136_2__w.bin --in-file s_cchunk_136__w:consts/s_cchunk_136__w.bin --in-file s_cchunk_140_2__w:consts/s_cchunk_140_2__w.bin --in-file s_cchunk_140__w:consts/s_cchunk_140__w.bin --in-file s_cchunk_144_2__w:consts/s_cchunk_144_2__w.bin --in-file s_cchunk_144__w:consts/s_cchunk_144__w.bin --in-file s_cchunk_147__w:consts/s_cchunk_147__w.bin --in-file s_cchunk_148__w:consts/s_cchunk_148__w.bin --in-file s_cchunk_14__w:consts/s_cchunk_14__w.bin --in-file s_cchunk_152_2__w:consts/s_cchunk_152_2__w.bin --in-file s_cchunk_152_3__w:consts/s_cchunk_152_3__w.bin --in-file s_cchunk_152__w:consts/s_cchunk_152__w.bin --in-file s_cchunk_154__w:consts/s_cchunk_154__w.bin --in-file s_cchunk_156__w:consts/s_cchunk_156__w.bin --in-file s_cchunk_160_2__w:consts/s_cchunk_160_2__w.bin --in-file s_cchunk_160__w:consts/s_cchunk_160__w.bin --in-file s_cchunk_161__w:consts/s_cchunk_161__w.bin --in-file s_cchunk_164__w:consts/s_cchunk_164__w.bin --in-file s_cchunk_168_2__w:consts/s_cchunk_168_2__w.bin --in-file s_cchunk_168_3__w:consts/s_cchunk_168_3__w.bin --in-file s_cchunk_168__w:consts/s_cchunk_168__w.bin --in-file s_cchunk_16_2__w:consts/s_cchunk_16_2__w.bin --in-file s_cchunk_16__w:consts/s_cchunk_16__w.bin --in-file s_cchunk_171__w:consts/s_cchunk_171__w.bin --in-file s_cchunk_172__w:consts/s_cchunk_172__w.bin --in-file s_cchunk_175__w:consts/s_cchunk_175__w.bin --in-file s_cchunk_176_2__w:consts/s_cchunk_176_2__w.bin --in-file s_cchunk_176__w:consts/s_cchunk_176__w.bin --in-file s_cchunk_180__w:consts/s_cchunk_180__w.bin --in-file s_cchunk_182__w:consts/s_cchunk_182__w.bin --in-file s_cchunk_184_2__w:consts/s_cchunk_184_2__w.bin --in-file s_cchunk_184__w:consts/s_cchunk_184__w.bin --in-file s_cchunk_188__w:consts/s_cchunk_188__w.bin --in-file s_cchunk_189__w:consts/s_cchunk_189__w.bin --in-file s_cchunk_190__w:consts/s_cchunk_190__w.bin --in-file s_cchunk_192_2__w:consts/s_cchunk_192_2__w.bin --in-file s_cchunk_192__w:consts/s_cchunk_192__w.bin --in-file s_cchunk_196_2__w:consts/s_cchunk_196_2__w.bin --in-file s_cchunk_196__w:consts/s_cchunk_196__w.bin --in-file s_cchunk_19__w:consts/s_cchunk_19__w.bin --in-file s_cchunk_200_2__w:consts/s_cchunk_200_2__w.bin --in-file s_cchunk_200__w:consts/s_cchunk_200__w.bin --in-file s_cchunk_203__w:consts/s_cchunk_203__w.bin --in-file s_cchunk_204__w:consts/s_cchunk_204__w.bin --in-file s_cchunk_208_2__w:consts/s_cchunk_208_2__w.bin --in-file s_cchunk_208__w:consts/s_cchunk_208__w.bin --in-file s_cchunk_209__w:consts/s_cchunk_209__w.bin --in-file s_cchunk_20__w:consts/s_cchunk_20__w.bin --in-file s_cchunk_210__w:consts/s_cchunk_210__w.bin --in-file s_cchunk_212__w:consts/s_cchunk_212__w.bin --in-file s_cchunk_216_2__w:consts/s_cchunk_216_2__w.bin --in-file s_cchunk_216__w:consts/s_cchunk_216__w.bin --in-file s_cchunk_217__w:consts/s_cchunk_217__w.bin --in-file s_cchunk_21__w:consts/s_cchunk_21__w.bin --in-file s_cchunk_220__w:consts/s_cchunk_220__w.bin --in-file s_cchunk_24_2__w:consts/s_cchunk_24_2__w.bin --in-file s_cchunk_24__w:consts/s_cchunk_24__w.bin --in-file s_cchunk_28_2__w:consts/s_cchunk_28_2__w.bin --in-file s_cchunk_28__w:consts/s_cchunk_28__w.bin --in-file s_cchunk_32_2__w:consts/s_cchunk_32_2__w.bin --in-file s_cchunk_32__w:consts/s_cchunk_32__w.bin --in-file s_cchunk_35__w:consts/s_cchunk_35__w.bin --in-file s_cchunk_36__w:consts/s_cchunk_36__w.bin --in-file s_cchunk_38__w:consts/s_cchunk_38__w.bin --in-file s_cchunk_40_2__w:consts/s_cchunk_40_2__w.bin --in-file s_cchunk_40__w:consts/s_cchunk_40__w.bin --in-file s_cchunk_42__w:consts/s_cchunk_42__w.bin --in-file s_cchunk_44__w:consts/s_cchunk_44__w.bin --in-file s_cchunk_48_2__w:consts/s_cchunk_48_2__w.bin --in-file s_cchunk_48__w:consts/s_cchunk_48__w.bin --in-file s_cchunk_49__w:consts/s_cchunk_49__w.bin --in-file s_cchunk_4__w:consts/s_cchunk_4__w.bin --in-file s_cchunk_52__w:consts/s_cchunk_52__w.bin --in-file s_cchunk_56_2__w:consts/s_cchunk_56_2__w.bin --in-file s_cchunk_56_3__w:consts/s_cchunk_56_3__w.bin --in-file s_cchunk_56__w:consts/s_cchunk_56__w.bin --in-file s_cchunk_57__w:consts/s_cchunk_57__w.bin --in-file s_cchunk_60__w:consts/s_cchunk_60__w.bin --in-file s_cchunk_63__w:consts/s_cchunk_63__w.bin --in-file s_cchunk_64_2__w:consts/s_cchunk_64_2__w.bin --in-file s_cchunk_64__w:consts/s_cchunk_64__w.bin --in-file s_cchunk_68__w:consts/s_cchunk_68__w.bin --in-file s_cchunk_70__w:consts/s_cchunk_70__w.bin --in-file s_cchunk_72_2__w:consts/s_cchunk_72_2__w.bin --in-file s_cchunk_72__w:consts/s_cchunk_72__w.bin --in-file s_cchunk_76_2__w:consts/s_cchunk_76_2__w.bin --in-file s_cchunk_76__w:consts/s_cchunk_76__w.bin --in-file s_cchunk_77__w:consts/s_cchunk_77__w.bin --in-file s_cchunk_7__w:consts/s_cchunk_7__w.bin --in-file s_cchunk_80_2__w:consts/s_cchunk_80_2__w.bin --in-file s_cchunk_80__w:consts/s_cchunk_80__w.bin --in-file s_cchunk_84_2__w:consts/s_cchunk_84_2__w.bin --in-file s_cchunk_84__w:consts/s_cchunk_84__w.bin --in-file s_cchunk_88_2__w:consts/s_cchunk_88_2__w.bin --in-file s_cchunk_88__w:consts/s_cchunk_88__w.bin --in-file s_cchunk_8_2__w:consts/s_cchunk_8_2__w.bin --in-file s_cchunk_8__w:consts/s_cchunk_8__w.bin --in-file s_cchunk_91__w:consts/s_cchunk_91__w.bin --in-file s_cchunk_92__w:consts/s_cchunk_92__w.bin --in-file s_cchunk_95__w:consts/s_cchunk_95__w.bin --in-file s_cchunk_96_2__w:consts/s_cchunk_96_2__w.bin --in-file s_cchunk_96__w:consts/s_cchunk_96__w.bin --in-file s_cchunk_98__w:consts/s_cchunk_98__w.bin --out-file s_px_output:outputs/out_0.bin --split-nodes 3000 --no-inspect; } 0< /data/local/tmp/fsr4_npu/.devlock\""
      ],
      "rc": 0,
-     "elapsed_s": 3.248,
+     "elapsed_s": 3.184,
      "timeout": false
     },
     {
@@ -4231,14 +4242,14 @@
      "args": [
       "pull",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/super_resolution/outputs/out_0.bin",
-      "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/outputs/out_0.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/outputs/out_0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.037,
+     "elapsed_s": 0.028,
      "timeout": false
     }
    ],
-   "device_log": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/device.log",
+   "device_log": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/device.log",
    "probe": {
     "adb": "adb",
     "serial": "192.168.233.158:5555",
@@ -4282,7 +4293,7 @@
      "posinf_count": 0,
      "neginf_count": 0,
      "finite_count": 451584,
-     "local_path": "/tmp/xmnpu_m1_queue_0133/super_resolution/device_20261222_014234/device/outputs/out_0.bin"
+     "local_path": "/tmp/xmnpu_p4_queue_1012/work/super_resolution/device/outputs/out_0.bin"
     }
    ],
    "tolerance": {
@@ -4536,6 +4547,7 @@
   "ok": true,
   "mode": "device",
   "precision": "f16",
+  "tile_backend": "off",
   "tolerance": {
    "schema": "xmnpu.m1.tolerance.v1",
    "model": "super_resolution",
@@ -4722,6 +4734,7 @@
     }
    ]
   },
+  "tile_elf": null,
   "max_abs": 0.0019354820251464844,
   "max_ulp": 6519.0,
   "max_ulp_all": 6519.0,
@@ -4758,6 +4771,5 @@
    }
   },
   "device_ran": true
- },
- "report_path": "models/reports/m1_super_resolution.json"
+ }
 }

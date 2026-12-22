@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-21T04:09:37Z",
+  "generated_at": "2026-12-21T22:54:30Z",
   "seed": 0,
   "models": {
     "mnist": {
@@ -68,7 +68,7 @@
         "sha256": "597f3f91e31bfbedf7fd4feff213cb2fa9f83003d46e7b6738b4a6a01a5075a0",
         "size": 4012
       },
-      "report": "models/reports/mnist.json"
+      "report": "models/reports/m1_mnist.json"
     },
     "super_resolution": {
       "status": "oracle_ok",
@@ -140,7 +140,7 @@
         "sha256": "50c0f1e6ba5f25d4039064ccabe0e15ad1b53dd2a047bf9d43b3097ac0960573",
         "size": 1858760
       },
-      "report": "models/reports/super_resolution.json"
+      "report": "models/reports/m1_super_resolution.json"
     },
     "candy": {
       "status": "oracle_ok",
@@ -212,7 +212,7 @@
         "sha256": "eba7af7abaa08a26d7df73ffb3884c1d0a2c742103c9e3fcb5a270cb583c3ba1",
         "size": 1092000
       },
-      "report": "models/reports/candy.json"
+      "report": "models/reports/m1_candy.json"
     },
     "mosaic": {
       "status": "oracle_ok",
@@ -284,7 +284,7 @@
         "sha256": "1b3870388cdfa4f44653819edaaa2619406ca743d346f65c1d3f50ac0c0e1141",
         "size": 1085055
       },
-      "report": "models/reports/mosaic.json"
+      "report": "models/reports/m1_mosaic.json"
     },
     "ultraface_rfb320": {
       "status": "oracle_ok",
@@ -375,7 +375,7 @@
         "sha256": "3580ba35be65d26489c768d228db79497ffd23c42c9af2ebab3fcaefe87edaa4",
         "size": 946306
       },
-      "report": "models/reports/ultraface_rfb320.json"
+      "report": "models/reports/m1_ultraface_rfb320.json"
     },
     "mobilenetv2": {
       "status": "oracle_ok",
@@ -443,7 +443,7 @@
         "sha256": "6f6cadc7e133f7506c8a63bd7cbf2bcca80d1910e5e2345fb689c0866474e7ce",
         "size": 561218
       },
-      "report": "models/reports/mobilenetv2.json"
+      "report": "models/reports/m1_mobilenetv2.json"
     },
     "mobilenetv2_int8": {
       "status": "oracle_ok",
@@ -451,14 +451,23 @@
       "nodes": 74,
       "opset": 13,
       "oracle": {
-        "provider": "CPUExecutionProvider",
-        "ort_version": "1.32.0",
-        "load_ms": 11.308,
-        "run_ms": 6.493,
-        "repeat_run_ms": [
-          6.189
+        "provider": "ReferenceEvaluator",
+        "reference_backend": "onnx.reference.ReferenceEvaluator",
+        "onnx_version": "1.24.0",
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "opset_override": [
+          {
+            "domain": "",
+            "from": 13,
+            "to": 19
+          }
         ],
-        "process_maxrss_kb": 604116,
+        "load_ms": 41.126,
+        "run_ms": 404.007,
+        "repeat_run_ms": [
+          419.004
+        ],
+        "process_maxrss_kb": 201912,
         "inputs": [
           {
             "name": "input",
@@ -480,10 +489,138 @@
           "max_ulp": 0
         },
         "golden": {
-          "path": "models/golden/mobilenetv2_int8.npz",
-          "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
-          "size": 558976
+          "path": "models/golden/mobilenetv2_int8.ref.npz",
+          "sha256": "4ea2174f5f02ef4813d7bab8709652f80593d88c852691d0679cb93228c314af",
+          "size": 559631,
+          "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+          "aliases": {
+            "canonical_npz": "models/golden/mobilenetv2_int8.npz"
+          },
+          "legacy_ort": "models/golden/mobilenetv2_int8.ort.npz",
+          "legacy_ort_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+          "legacy_ort_diff": {
+            "old_path": "models/golden/mobilenetv2_int8.ort.npz",
+            "old_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+            "old_meta": {
+              "id": "mobilenetv2_int8",
+              "seed": 0,
+              "model": "models/prepared/mobilenetv2_int8.onnx",
+              "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+              "input_spec": [
+                {
+                  "name": "input",
+                  "shape": [
+                    1,
+                    3,
+                    224,
+                    224
+                  ],
+                  "dtype": "float32",
+                  "rule": "uniform[-1,1]",
+                  "seed": 0
+                }
+              ],
+              "created_at": "2026-12-21T04:09:35Z",
+              "provider": "CPUExecutionProvider",
+              "ort_version": "1.32.0",
+              "input_order": [
+                "input"
+              ],
+              "output_order": [
+                "output"
+              ]
+            },
+            "outputs": {
+              "output": {
+                "shape_equal": true,
+                "dtype_ref": "float32",
+                "dtype_old": "float32",
+                "equal": false,
+                "diff_count": 915,
+                "n_elements": 1000,
+                "diff_fraction": 0.915,
+                "max_abs": 2.2420241832733154,
+                "mean_abs": 0.6015030504912138,
+                "ref_min": -7.046361446380615,
+                "ref_max": 8.00722885131836,
+                "old_min": -6.405783176422119,
+                "old_max": 7.366650581359863,
+                "diff_quantiles": [
+                  -2.08187962,
+                  -1.76159045,
+                  -0.96086752,
+                  0.0,
+                  0.96086746,
+                  1.92173493,
+                  2.24202418
+                ]
+              }
+            },
+            "total_diff_count": 915
+          }
         },
+        "legacy_ort_diff": {
+          "old_path": "models/golden/mobilenetv2_int8.ort.npz",
+          "old_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+          "old_meta": {
+            "id": "mobilenetv2_int8",
+            "seed": 0,
+            "model": "models/prepared/mobilenetv2_int8.onnx",
+            "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ],
+            "created_at": "2026-12-21T04:09:35Z",
+            "provider": "CPUExecutionProvider",
+            "ort_version": "1.32.0",
+            "input_order": [
+              "input"
+            ],
+            "output_order": [
+              "output"
+            ]
+          },
+          "outputs": {
+            "output": {
+              "shape_equal": true,
+              "dtype_ref": "float32",
+              "dtype_old": "float32",
+              "equal": false,
+              "diff_count": 915,
+              "n_elements": 1000,
+              "diff_fraction": 0.915,
+              "max_abs": 2.2420241832733154,
+              "mean_abs": 0.6015030504912138,
+              "ref_min": -7.046361446380615,
+              "ref_max": 8.00722885131836,
+              "old_min": -6.405783176422119,
+              "old_max": 7.366650581359863,
+              "diff_quantiles": [
+                -2.08187962,
+                -1.76159045,
+                -0.96086752,
+                0.0,
+                0.96086746,
+                1.92173493,
+                2.24202418
+              ]
+            }
+          },
+          "total_diff_count": 915
+        },
+        "legacy_ort_golden": "models/golden/mobilenetv2_int8.ort.npz",
+        "legacy_ort_backup_action": "copied",
         "outputs": [
           {
             "name": "output",
@@ -493,10 +630,10 @@
             ],
             "dtype": "float32",
             "n_elements": 1000,
-            "sha256": "3a5f95a817d76454d11a0f719564ca5a64e0cb249180aad83aaf0c1055f369af",
-            "min": -6.405783176422119,
-            "max": 7.366650581359863,
-            "mean": 0.0038434706926345824,
+            "sha256": "08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981",
+            "min": -7.046361446380615,
+            "max": 8.00722885131836,
+            "mean": 0.0038434706777334213,
             "nonfinite": 0,
             "declared_dtype": "float32",
             "declared_shape": [
@@ -507,9 +644,75 @@
         ]
       },
       "golden": {
-        "path": "models/golden/mobilenetv2_int8.npz",
-        "sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
-        "size": 558976
+        "path": "models/golden/mobilenetv2_int8.ref.npz",
+        "sha256": "4ea2174f5f02ef4813d7bab8709652f80593d88c852691d0679cb93228c314af",
+        "size": 559631,
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "aliases": {
+          "canonical_npz": "models/golden/mobilenetv2_int8.npz"
+        },
+        "legacy_ort": "models/golden/mobilenetv2_int8.ort.npz",
+        "legacy_ort_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+        "legacy_ort_diff": {
+          "old_path": "models/golden/mobilenetv2_int8.ort.npz",
+          "old_sha256": "68f13941a16f876fff44047bb67d5fcf123c2de0e3741f0c3a227f49b5f77b00",
+          "old_meta": {
+            "id": "mobilenetv2_int8",
+            "seed": 0,
+            "model": "models/prepared/mobilenetv2_int8.onnx",
+            "prepared_sha256": "6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ],
+            "created_at": "2026-12-21T04:09:35Z",
+            "provider": "CPUExecutionProvider",
+            "ort_version": "1.32.0",
+            "input_order": [
+              "input"
+            ],
+            "output_order": [
+              "output"
+            ]
+          },
+          "outputs": {
+            "output": {
+              "shape_equal": true,
+              "dtype_ref": "float32",
+              "dtype_old": "float32",
+              "equal": false,
+              "diff_count": 915,
+              "n_elements": 1000,
+              "diff_fraction": 0.915,
+              "max_abs": 2.2420241832733154,
+              "mean_abs": 0.6015030504912138,
+              "ref_min": -7.046361446380615,
+              "ref_max": 8.00722885131836,
+              "old_min": -6.405783176422119,
+              "old_max": 7.366650581359863,
+              "diff_quantiles": [
+                -2.08187962,
+                -1.76159045,
+                -0.96086752,
+                0.0,
+                0.96086746,
+                1.92173493,
+                2.24202418
+              ]
+            }
+          },
+          "total_diff_count": 915
+        }
       },
       "report": "models/reports/mobilenetv2_int8.json"
     },
@@ -579,7 +782,7 @@
         "sha256": "35b8f758d76f5547aeb2abecfc6a5dab53c2b5308640a39e8ecf2b7b8355a273",
         "size": 561147
       },
-      "report": "models/reports/squeezenet11.json"
+      "report": "models/reports/m1_squeezenet11.json"
     },
     "shufflenetv2": {
       "status": "oracle_ok",
@@ -647,7 +850,7 @@
         "sha256": "76a8f80dba94ac57702ddd4e9437ac5f5e848e68774cb742b66805b858fbe56b",
         "size": 561165
       },
-      "report": "models/reports/shufflenetv2.json"
+      "report": "models/reports/m1_shufflenetv2.json"
     },
     "shufflenetv2_int8": {
       "status": "oracle_ok",
@@ -655,14 +858,23 @@
       "nodes": 202,
       "opset": 13,
       "oracle": {
-        "provider": "CPUExecutionProvider",
-        "ort_version": "1.32.0",
-        "load_ms": 18.327,
-        "run_ms": 7.539,
-        "repeat_run_ms": [
-          4.427
+        "provider": "ReferenceEvaluator",
+        "reference_backend": "onnx.reference.ReferenceEvaluator",
+        "onnx_version": "1.24.0",
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "opset_override": [
+          {
+            "domain": "",
+            "from": 13,
+            "to": 19
+          }
         ],
-        "process_maxrss_kb": 604116,
+        "load_ms": 8.717,
+        "run_ms": 366.919,
+        "repeat_run_ms": [
+          409.768
+        ],
+        "process_maxrss_kb": 201912,
         "inputs": [
           {
             "name": "input",
@@ -684,10 +896,138 @@
           "max_ulp": 0
         },
         "golden": {
-          "path": "models/golden/shufflenetv2_int8.npz",
-          "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
-          "size": 558952
+          "path": "models/golden/shufflenetv2_int8.ref.npz",
+          "sha256": "6549549e16264fe184632a9c41180d75b8f4284b9af45e8aa5806ac989e7fa81",
+          "size": 559562,
+          "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+          "aliases": {
+            "canonical_npz": "models/golden/shufflenetv2_int8.npz"
+          },
+          "legacy_ort": "models/golden/shufflenetv2_int8.ort.npz",
+          "legacy_ort_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+          "legacy_ort_diff": {
+            "old_path": "models/golden/shufflenetv2_int8.ort.npz",
+            "old_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+            "old_meta": {
+              "id": "shufflenetv2_int8",
+              "seed": 0,
+              "model": "models/prepared/shufflenetv2_int8.onnx",
+              "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+              "input_spec": [
+                {
+                  "name": "input",
+                  "shape": [
+                    1,
+                    3,
+                    224,
+                    224
+                  ],
+                  "dtype": "float32",
+                  "rule": "uniform[-1,1]",
+                  "seed": 0
+                }
+              ],
+              "created_at": "2026-12-21T04:09:35Z",
+              "provider": "CPUExecutionProvider",
+              "ort_version": "1.32.0",
+              "input_order": [
+                "input"
+              ],
+              "output_order": [
+                "output"
+              ]
+            },
+            "outputs": {
+              "output": {
+                "shape_equal": true,
+                "dtype_ref": "float32",
+                "dtype_old": "float32",
+                "equal": false,
+                "diff_count": 774,
+                "n_elements": 1000,
+                "diff_fraction": 0.774,
+                "max_abs": 1.2068002223968506,
+                "mean_abs": 0.25049721905589106,
+                "ref_min": -7.930400371551514,
+                "ref_max": 6.034000396728516,
+                "old_min": -7.930400371551514,
+                "old_max": 6.034000396728516,
+                "diff_quantiles": [
+                  -1.20680022,
+                  -0.68960011,
+                  -0.51719999,
+                  0.0,
+                  0.34480004,
+                  0.69132423,
+                  1.03440022
+                ]
+              }
+            },
+            "total_diff_count": 774
+          }
         },
+        "legacy_ort_diff": {
+          "old_path": "models/golden/shufflenetv2_int8.ort.npz",
+          "old_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+          "old_meta": {
+            "id": "shufflenetv2_int8",
+            "seed": 0,
+            "model": "models/prepared/shufflenetv2_int8.onnx",
+            "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ],
+            "created_at": "2026-12-21T04:09:35Z",
+            "provider": "CPUExecutionProvider",
+            "ort_version": "1.32.0",
+            "input_order": [
+              "input"
+            ],
+            "output_order": [
+              "output"
+            ]
+          },
+          "outputs": {
+            "output": {
+              "shape_equal": true,
+              "dtype_ref": "float32",
+              "dtype_old": "float32",
+              "equal": false,
+              "diff_count": 774,
+              "n_elements": 1000,
+              "diff_fraction": 0.774,
+              "max_abs": 1.2068002223968506,
+              "mean_abs": 0.25049721905589106,
+              "ref_min": -7.930400371551514,
+              "ref_max": 6.034000396728516,
+              "old_min": -7.930400371551514,
+              "old_max": 6.034000396728516,
+              "diff_quantiles": [
+                -1.20680022,
+                -0.68960011,
+                -0.51719999,
+                0.0,
+                0.34480004,
+                0.69132423,
+                1.03440022
+              ]
+            }
+          },
+          "total_diff_count": 774
+        },
+        "legacy_ort_golden": "models/golden/shufflenetv2_int8.ort.npz",
+        "legacy_ort_backup_action": "copied",
         "outputs": [
           {
             "name": "output",
@@ -697,10 +1037,10 @@
             ],
             "dtype": "float32",
             "n_elements": 1000,
-            "sha256": "f5a864f39494520a8659dc9271fcb23b388341d99a9c385f44d96cd522cb0d41",
+            "sha256": "3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb",
             "min": -7.930400371551514,
             "max": 6.034000396728516,
-            "mean": -1.4850537060201168,
+            "mean": -1.5197061080038547,
             "nonfinite": 0,
             "declared_dtype": "float32",
             "declared_shape": [
@@ -711,9 +1051,75 @@
         ]
       },
       "golden": {
-        "path": "models/golden/shufflenetv2_int8.npz",
-        "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
-        "size": 558952
+        "path": "models/golden/shufflenetv2_int8.ref.npz",
+        "sha256": "6549549e16264fe184632a9c41180d75b8f4284b9af45e8aa5806ac989e7fa81",
+        "size": 559562,
+        "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+        "aliases": {
+          "canonical_npz": "models/golden/shufflenetv2_int8.npz"
+        },
+        "legacy_ort": "models/golden/shufflenetv2_int8.ort.npz",
+        "legacy_ort_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+        "legacy_ort_diff": {
+          "old_path": "models/golden/shufflenetv2_int8.ort.npz",
+          "old_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+          "old_meta": {
+            "id": "shufflenetv2_int8",
+            "seed": 0,
+            "model": "models/prepared/shufflenetv2_int8.onnx",
+            "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+            "input_spec": [
+              {
+                "name": "input",
+                "shape": [
+                  1,
+                  3,
+                  224,
+                  224
+                ],
+                "dtype": "float32",
+                "rule": "uniform[-1,1]",
+                "seed": 0
+              }
+            ],
+            "created_at": "2026-12-21T04:09:35Z",
+            "provider": "CPUExecutionProvider",
+            "ort_version": "1.32.0",
+            "input_order": [
+              "input"
+            ],
+            "output_order": [
+              "output"
+            ]
+          },
+          "outputs": {
+            "output": {
+              "shape_equal": true,
+              "dtype_ref": "float32",
+              "dtype_old": "float32",
+              "equal": false,
+              "diff_count": 774,
+              "n_elements": 1000,
+              "diff_fraction": 0.774,
+              "max_abs": 1.2068002223968506,
+              "mean_abs": 0.25049721905589106,
+              "ref_min": -7.930400371551514,
+              "ref_max": 6.034000396728516,
+              "old_min": -7.930400371551514,
+              "old_max": 6.034000396728516,
+              "diff_quantiles": [
+                -1.20680022,
+                -0.68960011,
+                -0.51719999,
+                0.0,
+                0.34480004,
+                0.69132423,
+                1.03440022
+              ]
+            }
+          },
+          "total_diff_count": 774
+        }
       },
       "report": "models/reports/shufflenetv2_int8.json"
     },
@@ -783,7 +1189,7 @@
         "sha256": "f529c1c11105a91801d97c87c62e3540f52b112c6dcbcb9be307f61e42be09b8",
         "size": 561176
       },
-      "report": "models/reports/googlenet.json"
+      "report": "models/reports/m1_googlenet.json"
     },
     "inceptionv1": {
       "status": "oracle_ok",
@@ -851,7 +1257,7 @@
         "sha256": "4d254488272b8c9903d7ad5aa6b8ac6d81742743ab856ecf0068e0879980ba3a",
         "size": 561147
       },
-      "report": "models/reports/inceptionv1.json"
+      "report": "models/reports/m1_inceptionv1.json"
     },
     "densenet121": {
       "status": "oracle_ok",
@@ -923,7 +1329,7 @@
         "sha256": "24db5a31ab3e596147b2fc1e8dd5ec813a3696185f1fcb79f381b84cb21ea706",
         "size": 561218
       },
-      "report": "models/reports/densenet121.json"
+      "report": "models/reports/m1_densenet121.json"
     },
     "emotion_ferplus": {
       "status": "oracle_ok",
@@ -991,7 +1397,7 @@
         "sha256": "73b451aa86e566c372dca22ca503457713f78c36f28d56e21207257beeb6b7f9",
         "size": 16207
       },
-      "report": "models/reports/emotion_ferplus.json"
+      "report": "models/reports/m1_emotion_ferplus.json"
     },
     "tinyyolov2": {
       "status": "oracle_ok",
@@ -1063,7 +1469,7 @@
         "sha256": "094fd565308ee0757d23d7485b9019fac2abdd05bd31e31b3e1725ceff764827",
         "size": 1998817
       },
-      "report": "models/reports/tinyyolov2.json"
+      "report": "models/reports/m1_tinyyolov2.json"
     },
     "tinyyolov3": {
       "status": "oracle_ok",
@@ -1180,7 +1586,7 @@
         "sha256": "89ae7dd07ffd7353af94d374400426a2d4b7e1096053ded2ea33e9a3891da35d",
         "size": 2702130
       },
-      "report": "models/reports/tinyyolov3.json"
+      "report": "models/reports/m1_tinyyolov3.json"
     },
     "efficientnet_lite4": {
       "status": "oracle_ok",
@@ -1248,7 +1654,7 @@
         "sha256": "2d4c5337aea3d708575b1ae8dea51b78a0adfafdcbfeff9d212aedc5b7256156",
         "size": 561131
       },
-      "report": "models/reports/efficientnet_lite4.json"
+      "report": "models/reports/m1_efficientnet_lite4.json"
     },
     "resnet18_v2": {
       "status": "oracle_ok",
@@ -1316,7 +1722,486 @@
         "sha256": "9146b0f86e1628ea4f5ff89e3ef562ca1e9e85a33242249f609efbf090517986",
         "size": 561261
       },
-      "report": "models/reports/resnet18_v2.json"
+      "report": "models/reports/m1_resnet18_v2.json"
     }
+  },
+  "bench_reports": {
+    "schema": "xmnpu.reports.bench.v1",
+    "updated_at": "2026-12-22T18:13:31+08:00",
+    "count": 4,
+    "items": [
+      {
+        "id": "p3_memory_summary",
+        "kind": "p3_memory_summary",
+        "path": "models/reports/p3_memory_summary.json",
+        "bytes": 9395,
+        "sha256": "dc7f4a5559a59bb5db77e3f64e3ffbc2620e8d048ff28faf65e1e436a473b983",
+        "schema": "xmnpu-p3-memory-summary-v1",
+        "generated_at": "2026-12-22T16:08:21+0800",
+        "device_ran": false,
+        "status": "ok",
+        "summary": {
+          "buf_bytes_before": 6093246944,
+          "default_memplan_bytes": 3651401780,
+          "default_saved_pct": 40.07,
+          "default_speedup": 1.67,
+          "regions_bytes": 1210768212,
+          "regions_saved_pct": 80.13,
+          "regions_speedup": 5.03,
+          "plan_bytes_default": 91156075,
+          "plan_bytes_regions": 102874649,
+          "plan_bytes_change_pct": 12.86,
+          "local_e2e_models": 15,
+          "local_e2e_all_bitwise_equal": true,
+          "local_e2e_all_base_ok": true,
+          "local_e2e_all_regions_ok": true,
+          "local_e2e_any_device_ran": false,
+          "local_e2e_total_elapsed_s": 180.0
+        }
+      },
+      {
+        "id": "p3_bench_io",
+        "kind": "p3_bench_io",
+        "path": "models/reports/p3_bench_io.json",
+        "bytes": 4480,
+        "sha256": "94cfa85541f763d33396972538d72e18629e9c87ce8ea08b6fdb5699e932a538",
+        "schema": "xmnpu-p3-bench-io-v1",
+        "generated_at": "2026-12-22T16:08:21+0800",
+        "device_ran": false,
+        "status": "offline measurements + previously device-verified FSR4 baselines; IO/batch optimizations not yet device A/B",
+        "summary": {
+          "fsr4_device_baselines": {
+            "960x544": {
+              "status": "pass",
+              "plan_sha_packed": "1952a35bec95834b67c5e926e50bc2d2d923226018c3c3b895a5a0eb6a5fe3df",
+              "plan_bytes_packed": 22262534,
+              "segments": 12,
+              "device_s": 88.9,
+              "outputs_mismatch": 0,
+              "outputs_total": 14
+            },
+            "1920x1080": {
+              "status": "pass",
+              "plan_sha_packed": "c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc",
+              "plan_bytes_packed": 118404990,
+              "segments": 62,
+              "device_s": 167.9,
+              "outputs_mismatch": 0,
+              "outputs_total": 14
+            }
+          },
+          "io_dedup": {
+            "1920x1080": {
+              "in_files": 63110,
+              "in_total_bytes": 1722677712,
+              "unique_files": 446,
+              "unique_bytes": 72749544,
+              "duplicate_files": 62664,
+              "duplicate_bytes": 1649928168,
+              "dedup_ratio_files": 141.5,
+              "dedup_ratio_bytes": 23.68,
+              "build_s": 5.73,
+              "compile_s": 4.76,
+              "arena_s": 17.19,
+              "dedup_sha_s": 5.93,
+              "plan_bytes_arena": 117161980
+            },
+            "960x544": {
+              "in_files": 12871,
+              "in_total_bytes": 420908832,
+              "unique_files": 412,
+              "unique_bytes": 59543872,
+              "duplicate_files": 12459,
+              "duplicate_bytes": 361364960,
+              "dedup_ratio_files": 31.24,
+              "dedup_ratio_bytes": 7.07,
+              "build_s": 1.35,
+              "compile_s": 1.12,
+              "arena_s": 1.28,
+              "dedup_sha_s": 1.41,
+              "plan_bytes_arena": 22010377
+            }
+          },
+          "pack_in": {
+            "1920x1080": {
+              "in_bufs_before": 63110,
+              "pools": 55,
+              "pool_bytes": 1841414144,
+              "plan_bytes_unpacked": 117161980,
+              "plan_bytes_packed": 118404990,
+              "stage_only_hex_files": 55,
+              "stage_only_in_list_entries": 55,
+              "pool_bytes_verified": true,
+              "device_access": false
+            },
+            "960x544": {
+              "in_bufs_before": 12871,
+              "pools": 14,
+              "pool_bytes": 442671104,
+              "plan_bytes_unpacked": 22010377,
+              "plan_bytes_packed": 22262534
+            },
+            "64x40_smoke": {
+              "packed_bufs": 855,
+              "in_bufs": 855,
+              "pools": 1,
+              "top_bufs_before": 871,
+              "top_bufs_after": 17,
+              "subbufs_before": 2640,
+              "subbufs_after": 3495,
+              "plan_bytes_before": 1304957,
+              "plan_bytes_after": 1320350
+            }
+          },
+          "tests": {
+            "qa": "26/26 (41.1s)",
+            "guard": "157/157",
+            "preflight": "47/47",
+            "compile": "28/28",
+            "passes": "24/24",
+            "memplan": "36/36 (42.29s)",
+            "p3_compare": "16/16 (43.85s)",
+            "p3_compat": "5/5",
+            "ir": "34/34",
+            "lowering": "99/99",
+            "autosplit": "16/16",
+            "conv_guard": "11/11",
+            "fsr402_chunks": "5/5 (--full 6/6)"
+          }
+        }
+      },
+      {
+        "id": "p3_batch_64x40_smoke",
+        "kind": "p3_batch_smoke",
+        "path": "models/reports/p3_batch_64x40_smoke.json",
+        "bytes": 10125,
+        "sha256": "e605a4e62f0b0bfd09f0a8599bdeb71058764cb6ce9dcf82a4a8fd4fc56f5cf8",
+        "schema": "xmnpu.p3.batch64x40.smoke.v1",
+        "run_ts": "20261222_162116",
+        "started_at": "2026-12-22T08:21:16Z",
+        "device_access": true,
+        "device_ran": true,
+        "status": "pass",
+        "ok": true,
+        "summary": {
+          "plan_sha256": "00675eda6d3af1d5178bd93ffe43d5a01350787a9c3f675eb79e63ef4775994d",
+          "plan_bytes": 1304957,
+          "nodes": 1897,
+          "inputs": 66,
+          "in_files": 855,
+          "in_bytes": 6935552,
+          "runner_s": 2.01,
+          "runner_rc": 0,
+          "batch_job_ok": 2,
+          "batch_done": 1,
+          "batch_fail": 0,
+          "passes": 28,
+          "all_zero": true,
+          "job1_eq_job2": true,
+          "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_batch64x40_20261222_162116"
+        }
+      },
+      {
+        "id": "p3_fsr4_io_bench",
+        "kind": "p3_fsr4_io_bench",
+        "path": "models/reports/p3_fsr4_io_bench.json",
+        "bytes": 67217,
+        "sha256": "e3c6b0fb4c98d25445f3688331865d0428dff6eb5c80e652c8255ae3af2a2ffa",
+        "schema": "xmnpu.p3.fsr4_io_bench.v1",
+        "task": "task-96",
+        "run_ts": "20261222_174059+20261222_175847",
+        "started_at": "2026-12-22T09:40:59Z",
+        "finished_at": "2026-12-22T10:07:20Z",
+        "device_access": true,
+        "device_ran": true,
+        "status": "pass",
+        "ok": true,
+        "summary": {
+          "shapes": {
+            "960x544": {
+              "variants": {
+                "legacy": {
+                  "ok": true,
+                  "runner_rc": 0,
+                  "all_zero": true,
+                  "wall_s": 46.7,
+                  "stage_s": 10.27,
+                  "runner_s": 22.584,
+                  "pull_s": 0.714,
+                  "upload_tar_bytes": 441169920,
+                  "plan_sha256": "1952a35bec95834b67c5e926e50bc2d2d923226018c3c3b895a5a0eb6a5fe3df",
+                  "plan_bytes": 22262534,
+                  "nodes": 27369,
+                  "inputs": 1804,
+                  "segments": 12,
+                  "instantiate_ms": 4361.3,
+                  "launch_ms": 2374.4,
+                  "outputs_bytes": 25647104,
+                  "input_files": 12871,
+                  "input_file_bytes": 420908832,
+                  "mismatch_total": 0
+                },
+                "opt_cold": {
+                  "ok": true,
+                  "runner_rc": 0,
+                  "all_zero": true,
+                  "wall_s": 45.2,
+                  "stage_s": 12.203,
+                  "runner_s": 18.839,
+                  "pull_s": 0.589,
+                  "upload_tar_bytes": null,
+                  "plan_sha256": "1952a35bec95834b67c5e926e50bc2d2d923226018c3c3b895a5a0eb6a5fe3df",
+                  "plan_bytes": 22262534,
+                  "nodes": 27369,
+                  "inputs": 1804,
+                  "segments": 12,
+                  "instantiate_ms": 4348.1,
+                  "launch_ms": 2364.1,
+                  "outputs_bytes": 25647104,
+                  "input_files": 14,
+                  "input_file_bytes": 442671104,
+                  "mismatch_total": 0
+                },
+                "opt_warm": {
+                  "ok": true,
+                  "runner_rc": 0,
+                  "all_zero": true,
+                  "wall_s": 36.7,
+                  "stage_s": 4.689,
+                  "runner_s": 18.106,
+                  "pull_s": 0.621,
+                  "upload_tar_bytes": null,
+                  "plan_sha256": "1952a35bec95834b67c5e926e50bc2d2d923226018c3c3b895a5a0eb6a5fe3df",
+                  "plan_bytes": 22262534,
+                  "nodes": 27369,
+                  "inputs": 1804,
+                  "segments": 12,
+                  "instantiate_ms": 4196.4,
+                  "launch_ms": 2361.0,
+                  "outputs_bytes": 25647104,
+                  "input_files": 14,
+                  "input_file_bytes": 442671104,
+                  "mismatch_total": 0
+                }
+              },
+              "comparisons": {
+                "opt_cold": {
+                  "outputs_equal": true,
+                  "wall_s": {
+                    "legacy": 46.7,
+                    "opt": 45.2,
+                    "ratio": 0.968
+                  },
+                  "stage_s": {
+                    "legacy": 10.27,
+                    "opt": 12.203
+                  },
+                  "runner_s": {
+                    "legacy": 22.584,
+                    "opt": 18.839
+                  },
+                  "upload_bytes": {
+                    "legacy": 441169920,
+                    "opt": 442695680
+                  },
+                  "input_files": {
+                    "legacy": 12871,
+                    "opt": 14
+                  },
+                  "mismatch_total": {
+                    "legacy": 0,
+                    "opt": 0
+                  }
+                },
+                "opt_warm": {
+                  "outputs_equal": true,
+                  "wall_s": {
+                    "legacy": 46.7,
+                    "opt": 36.7,
+                    "ratio": 0.786
+                  },
+                  "stage_s": {
+                    "legacy": 10.27,
+                    "opt": 4.689
+                  },
+                  "runner_s": {
+                    "legacy": 22.584,
+                    "opt": 18.106
+                  },
+                  "upload_bytes": {
+                    "legacy": 441169920,
+                    "opt": 0
+                  },
+                  "input_files": {
+                    "legacy": 12871,
+                    "opt": 14
+                  },
+                  "mismatch_total": {
+                    "legacy": 0,
+                    "opt": 0
+                  }
+                }
+              }
+            },
+            "1920x1080": {
+              "variants": {
+                "legacy": {
+                  "ok": true,
+                  "runner_rc": 0,
+                  "all_zero": true,
+                  "wall_s": 260.7,
+                  "stage_s": 42.902,
+                  "runner_s": 145.11,
+                  "pull_s": 1.788,
+                  "upload_tar_bytes": 1823272960,
+                  "plan_sha256": "c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc",
+                  "plan_bytes": 118404990,
+                  "nodes": 128698,
+                  "inputs": 12019,
+                  "segments": 62,
+                  "instantiate_ms": 25629.7,
+                  "launch_ms": 10980.0,
+                  "outputs_bytes": 101663744,
+                  "input_files": 63110,
+                  "input_file_bytes": 1722677712,
+                  "mismatch_total": 0
+                },
+                "opt_cold": {
+                  "ok": true,
+                  "runner_rc": 0,
+                  "all_zero": true,
+                  "wall_s": 226.9,
+                  "stage_s": 47.865,
+                  "runner_s": 105.068,
+                  "pull_s": 1.807,
+                  "upload_tar_bytes": null,
+                  "plan_sha256": "c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc",
+                  "plan_bytes": 118404990,
+                  "nodes": 128698,
+                  "inputs": 12019,
+                  "segments": 62,
+                  "instantiate_ms": 25448.9,
+                  "launch_ms": 11012.2,
+                  "outputs_bytes": 101663744,
+                  "input_files": 55,
+                  "input_file_bytes": 1841414144,
+                  "mismatch_total": 0
+                },
+                "opt_warm": {
+                  "ok": true,
+                  "runner_rc": 0,
+                  "all_zero": true,
+                  "wall_s": 196.2,
+                  "stage_s": 19.162,
+                  "runner_s": 103.987,
+                  "pull_s": 1.779,
+                  "upload_tar_bytes": null,
+                  "plan_sha256": "c1d510984daac1e20a62c23a33e9578089d7a7d8bb0d30e075cd97d0e36363bc",
+                  "plan_bytes": 118404990,
+                  "nodes": 128698,
+                  "inputs": 12019,
+                  "segments": 62,
+                  "instantiate_ms": 25603.1,
+                  "launch_ms": 11024.1,
+                  "outputs_bytes": 101663744,
+                  "input_files": 55,
+                  "input_file_bytes": 1841414144,
+                  "mismatch_total": 0
+                }
+              },
+              "comparisons": {
+                "opt_cold": {
+                  "outputs_equal": true,
+                  "wall_s": {
+                    "legacy": 260.7,
+                    "opt": 226.9,
+                    "ratio": 0.87
+                  },
+                  "stage_s": {
+                    "legacy": 42.902,
+                    "opt": 47.865
+                  },
+                  "runner_s": {
+                    "legacy": 145.11,
+                    "opt": 105.068
+                  },
+                  "upload_bytes": {
+                    "legacy": 1823272960,
+                    "opt": 1841500160
+                  },
+                  "input_files": {
+                    "legacy": 63110,
+                    "opt": 55
+                  },
+                  "mismatch_total": {
+                    "legacy": 0,
+                    "opt": 0
+                  }
+                },
+                "opt_warm": {
+                  "outputs_equal": true,
+                  "wall_s": {
+                    "legacy": 260.7,
+                    "opt": 196.2,
+                    "ratio": 0.753
+                  },
+                  "stage_s": {
+                    "legacy": 42.902,
+                    "opt": 19.162
+                  },
+                  "runner_s": {
+                    "legacy": 145.11,
+                    "opt": 103.987
+                  },
+                  "upload_bytes": {
+                    "legacy": 1823272960,
+                    "opt": 0
+                  },
+                  "input_files": {
+                    "legacy": 63110,
+                    "opt": 55
+                  },
+                  "mismatch_total": {
+                    "legacy": 0,
+                    "opt": 0
+                  }
+                }
+              }
+            }
+          },
+          "all_variants_outputs_equal": true,
+          "mismatch_total": 0,
+          "notes": [
+            "same packed plan per shape across variants; only IO path differs",
+            "legacy = --pack-in-buffers per-member hex staging + per-file pull",
+            "opt = --pool-in-files --io-cache --pull-tar; cold clears device io_cache first",
+            "two-phase window: legacy recorded in run 20261222_174059; opt_cold/opt_warm re-run in 20261222_175847 after fixing single-quote su scripts in _device_cache_sizes/_prepare_device_cache (first opt runs fell back to legacy staging with CACHE_TAR_RC=; archived at evidence/p3_fsr4_io_bench_20261222_174059/)",
+            "runner calls hold .devlock + timeout via verify_device; fail-stop, no retries",
+            "all variants bitwise identical outputs (outputs_equal=true); all_zero=true; health_post ok, boot_id unchanged",
+            "new report only; does not overwrite p3_fsr4_1080p_device_3.* or artifacts results.json",
+            "regions (--memplan-regions) excluded: experimental, device spot-check FAIL on mobilenetv2, default off (see notes/xmnpu-p3-memory.md §3.7.4 and p3_regions_spotcheck.json)"
+          ]
+        }
+      }
+    ],
+    "fsr4_bench": {
+      "pattern": "models/reports/p3_fsr4_*_bench*.json",
+      "present": [
+        "p3_fsr4_io_bench.json"
+      ],
+      "checked_at": "2026-12-22T18:13:31+08:00",
+      "note": "p3_fsr4_io_bench.json registered (task-96 IO A/B); p3_fsr4_io_bench_opt.json is an intermediate merged artifact, not separately registered; first-run cache-fallback evidence archived under models/reports/evidence/p3_fsr4_io_bench_20261222_174059/."
+    },
+    "known_failure_reports": [
+      "models/reports/p3_regions_spotcheck.json"
+    ],
+    "known_failure_notes": {
+      "models/reports/p3_regions_spotcheck.json": "experimental --memplan-regions path, default off, not included in bench; device spot-check FAIL (mobilenetv2); see notes/xmnpu-p3-memory.md §3.7.4."
+    }
+  },
+  "report_counts": {
+    "models": 18,
+    "bench_reports": 4,
+    "total": 22
   }
 }

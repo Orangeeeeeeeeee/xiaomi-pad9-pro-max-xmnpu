@@ -438,12 +438,28 @@ EXTRA_OPS: Tuple[str, ...] = (
     "ReduceProd",
     "Tile",
     "Expand",
+    "QLinearMatMul",
+    "QLinearAdd",
+    "QLinearGlobalAveragePool",
+    # IR-internal op emitted by xmnpu_passes.optimize_graph and expanded
+    # back to primitive nodes before lowering (never imported from ONNX).
+    "FusedPointwise",
 )
+
+#: ONNX contrib domain used by the quantized helpers implemented on top of
+#: P0 Q/DQ + int8 kernels.  Only the operators listed in COM_MICROSOFT_OPS
+#: are accepted outside the default ''/ai.onnx domain (see Graph.verify()).
+COM_MICROSOFT_DOMAIN = "com.microsoft"
+COM_MICROSOFT_OPS: Tuple[str, ...] = ("QLinearAdd", "QLinearGlobalAveragePool")
 
 #: category used for documentation / reporting
 OP_CATEGORY: Dict[str, str] = {
     "Conv": "conv",
     "QLinearConv": "quant",
+    "QLinearMatMul": "quant",
+    "QLinearAdd": "quant",
+    "QLinearGlobalAveragePool": "quant",
+    "FusedPointwise": "elementwise",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -975,10 +991,26 @@ class Graph:
             nname = _display_node_name(nd, idx)
             op = nd.op if isinstance(nd.op, str) else None
             domain = nd.domain
-            if not isinstance(domain, str) or domain not in ("", "ai.onnx"):
+            if op in COM_MICROSOFT_OPS:
+                if domain != COM_MICROSOFT_DOMAIN:
+                    add("E_UNSUPPORTED_OP",
+                        "node %r: operator %r must use domain %r, got domain %r"
+                        % (nname, op, COM_MICROSOFT_DOMAIN, domain),
+                        node=nname, op=op,
+                        hint="QLinearAdd/QLinearGlobalAveragePool follow the com.microsoft contrib schema")
+                elif op not in IR_OPS:
+                    add("E_UNSUPPORTED_OP", "unsupported operator %r" % (op,), node=nname, op=op)
+            elif not isinstance(domain, str) or domain not in ("", "ai.onnx", COM_MICROSOFT_DOMAIN):
                 add("E_UNSUPPORTED_OP",
-                    "node %r: operator domain %r is not supported (only default ai.onnx)" % (nname, domain),
+                    "node %r: operator domain %r is not supported (allowed: '', 'ai.onnx', and "
+                    "'com.microsoft' for %s)" % (nname, domain, ", ".join(COM_MICROSOFT_OPS)),
                     node=nname, op=op, hint="custom operator domains are not supported in v1")
+            elif domain == COM_MICROSOFT_DOMAIN and op not in COM_MICROSOFT_OPS:
+                add("E_UNSUPPORTED_OP",
+                    "node %r: operator %r is not in the supported %s whitelist (%s)"
+                    % (nname, op, COM_MICROSOFT_DOMAIN, ", ".join(COM_MICROSOFT_OPS)),
+                    node=nname, op=op,
+                    hint="only whitelisted contrib operators may use the com.microsoft domain")
             elif op not in IR_OPS:
                 add("E_UNSUPPORTED_OP",
                     "unsupported operator %r" % (op,),
@@ -1207,6 +1239,7 @@ __all__ = [
     "bytes_to_array", "numel_of", "nbytes_of",
     "DIAGNOSTIC_CODES", "Diagnostic", "XmnpuError",
     "P0_LOWERABLE_OPS", "REQUIRED_OPS", "EXTRA_OPS", "OP_CATEGORY", "IR_OPS",
+    "COM_MICROSOFT_DOMAIN", "COM_MICROSOFT_OPS",
     "op_is_lowerable", "Value", "Node", "Graph",
 ]
 

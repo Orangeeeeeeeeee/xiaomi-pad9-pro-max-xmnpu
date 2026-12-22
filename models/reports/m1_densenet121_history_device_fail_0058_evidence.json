@@ -1,0 +1,33 @@
+{
+  "model": "densenet121",
+  "result": "blocked_before_device",
+  "plan_sha256": "1972129af7f5d9d65f86b67f28b12abba2a0e9e22f677d4411c4718af2649968",
+  "why": "concurrent tools/xmnpu_lowering.py modification detected by wrapper at-device snapshot gate; E2E.run_device was NOT invoked; no NPU run/no sync",
+  "snapshot_before": "/tmp/xmnpu_m1_queue_0052/tool_snapshot.json",
+  "changed_files": [
+    {
+      "path": "tools/xmnpu_lowering.py",
+      "before_sha256": "3e638f080dfbaba10561427203410024623810077e66e03c5b9e6d11893715ef",
+      "after_sha256": "dc5ab20497027e0739ae52b73814a66ae4574aab99ed996088f9c7ae4fd8ca31",
+      "before_size": 175019,
+      "after_size": 175866
+    }
+  ],
+  "device_health": {
+    "before_ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "00:57:51 up 3 days, 21:07",
+    "xmnpu_executed": false
+  },
+  "preflight_pass_report": "/tmp/xmnpu_m1_queue_0052/densenet121/pre_20261222_005750/report.json",
+  "report_main_restored_from": "/tmp/xmnpu_m1_queue_0052/densenet121/pre_20261222_005750/report.json",
+  "blocker": [
+    {
+      "stage": "device",
+      "code": "E_DEVICE_UNEXPECTED",
+      "message": "RuntimeError: compile-related tool/ELF snapshot changed (at-device-densenet121): [('tools/xmnpu_lowering.py', '3e638f080dfbaba10561427203410024623810077e66e03c5b9e6d11893715ef', 'dc5ab20497027e0739ae52b73814a66ae4574aab99ed996088f9c7ae4fd8ca31')]"
+    }
+  ],
+  "note": "not a model failure; queue stopped for tool snapshot re-freeze",
+  "preflight_status": "pass"
+}

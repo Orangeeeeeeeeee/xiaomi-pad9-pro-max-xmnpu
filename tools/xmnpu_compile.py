@@ -48,6 +48,259 @@ EXIT_OK = 0
 EXIT_ERROR = 2
 EXIT_LOWERING_UNSUPPORTED = 3
 
+# ---- P3 automatic large-plan segmentation (task-86) ------------------------
+PLAN_SEGMENTATION_SCHEMA = "xmnpu.segmentation.v1"
+PLAN_SPLIT_NODE_THRESHOLD = 4096       # auto-split when plan node count exceeds this
+PLAN_SPLIT_SEGMENT_NODES = 3000        # default safe segment size (runner --split-nodes)
+PLAN_SINGLE_INSTANTIATE_MAX_NODES = 7081
+PLAN_SINGLE_INSTANTIATE_MAX_ARGBYTES = 1622452
+PLAN_SEGMENT_SAFE_ARGBYTES = 1400000   # headroom under the observed 1,622,452 B limit
+
+
+def _plan_node_arg_bytes(arg_tok: str) -> int:
+    """Conservative runner xparam payload bytes for one ``arg=...`` plan token.
+
+    Mirrors tools/npu/src/xmnpu_kgraph_run.cpp parse_param(): payload size
+    (u32=4; u64/ptr/va=8; raw/va5=len(hex)/2; tma=64) plus the 16-byte xparam
+    descriptor overhead.  Sizing estimate only (never rejects a plan).
+    """
+    spec = arg_tok.split("=", 1)[1] if "=" in arg_tok else ""
+    parts = spec.split(":")
+    kind = parts[0] if parts else ""
+    if kind == "u32":
+        payload = 4
+    elif kind in ("u64", "ptr", "va"):
+        payload = 8
+    elif kind in ("raw", "va5"):
+        payload = len(parts[1]) // 2 if len(parts) > 1 else 0
+    elif kind == "tma":
+        payload = 64
+    else:
+        payload = 8
+    return 16 + payload
+
+
+def summarize_plan_for_segmentation(plan_text: str) -> Dict[str, Any]:
+    """Lightweight plan scan: node list order + per-node arg-byte estimates."""
+    nodes = 0
+    arg_bytes = 0
+    node_arg_bytes: List[int] = []
+    edges = 0
+    bufs = 0
+    subbufs = 0
+    buf_bytes = 0
+    for raw in plan_text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        toks = line.split()
+        kw = toks[0]
+        if kw == "node":
+            nodes += 1
+            nb = 0
+            for tok in toks[4:]:
+                if tok.startswith("arg="):
+                    nb += _plan_node_arg_bytes(tok)
+            node_arg_bytes.append(nb)
+            arg_bytes += nb
+        elif kw == "edge":
+            edges += 1
+        elif kw == "buf":
+            bufs += 1
+            if len(toks) > 2:
+                try:
+                    buf_bytes += int(toks[2])
+                except ValueError:
+                    pass
+        elif kw == "subbuf":
+            subbufs += 1
+    return {
+        "plan_nodes": nodes,
+        "plan_edges": edges,
+        "plan_bufs": bufs,
+        "plan_subbufs": subbufs,
+        "plan_buf_bytes": buf_bytes,
+        "plan_arg_bytes_est": arg_bytes,
+        "node_arg_bytes": node_arg_bytes,
+        "max_node_arg_bytes_est": max(node_arg_bytes) if node_arg_bytes else 0,
+    }
+
+
+def compute_plan_segmentation(
+    plan: Any,
+    *,
+    split_nodes: Optional[int] = None,
+    node_threshold: int = PLAN_SPLIT_NODE_THRESHOLD,
+    segment_nodes: int = PLAN_SPLIT_SEGMENT_NODES,
+    arg_bytes_limit: int = PLAN_SINGLE_INSTANTIATE_MAX_ARGBYTES,
+    safe_arg_bytes: int = PLAN_SEGMENT_SAFE_ARGBYTES,
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Compute a safe ``--split-nodes`` segmentation for a plan (host-only).
+
+    Auto-triggers only when the plan has more than ``node_threshold`` nodes or
+    more than ``arg_bytes_limit`` estimated arg-bytes.  Small plans stay
+    untouched (empty ``runner_args``); the plan text itself is never rewritten
+    (runner segments the same plan sequentially).  ``split_nodes=0`` disables
+    auto segmentation, ``split_nodes=N`` forces N nodes per segment (capped to
+    a safe size when N exceeds the observed single-instantiate limits).
+    """
+    if isinstance(plan, dict):
+        plan_text = plan.get("plan", "")
+    else:
+        plan_text = plan
+    if not isinstance(plan_text, str):
+        raise XmnpuError("E_INPUT", "compute_plan_segmentation expects plan text or compiled dict")
+    if node_threshold < 1 or segment_nodes < 1 or arg_bytes_limit < 1:
+        raise XmnpuError("E_ATTR_VALUE", "segmentation thresholds must be positive integers")
+    if split_nodes is not None:
+        if isinstance(split_nodes, bool) or not isinstance(split_nodes, int) or split_nodes < 0:
+            raise XmnpuError("E_ATTR_VALUE",
+                             f"split_nodes must be a non-negative integer, got {split_nodes!r}",
+                             hint="use 0 to disable auto segmentation or a positive segment size")
+    info = summarize_plan_for_segmentation(plan_text)
+    nodes = info["plan_nodes"]
+    arg_bytes = info["plan_arg_bytes_est"]
+    max_node = info["max_node_arg_bytes_est"]
+    node_arg_bytes: List[int] = info["node_arg_bytes"]
+    issues: List[str] = []
+    notes: List[str] = []
+    exceeds_nodes = nodes > node_threshold
+    exceeds_args = arg_bytes > arg_bytes_limit
+    disabled = split_nodes == 0
+    triggered = False
+    reason: Optional[str] = None
+    requested = split_nodes
+    clamped = False
+    effective = 0
+    if disabled:
+        if exceeds_nodes or exceeds_args:
+            issues.append(
+                "segmentation disabled (split_nodes=0) but plan exceeds safe limits: "
+                "%d nodes (threshold %d), ~%d arg-bytes (limit %d)"
+                % (nodes, node_threshold, arg_bytes, arg_bytes_limit))
+    elif requested is not None:
+        triggered = True
+        reason = "explicit split_nodes=%d" % requested
+        effective = requested
+    elif force or exceeds_nodes or exceeds_args:
+        triggered = True
+        if force and not (exceeds_nodes or exceeds_args):
+            reason = "forced"
+        elif exceeds_nodes and exceeds_args:
+            reason = "plan exceeds node threshold and arg-byte limit"
+        elif exceeds_nodes:
+            reason = "plan node count %d > %d" % (nodes, node_threshold)
+        else:
+            reason = "plan arg-bytes ~%d > %d" % (arg_bytes, arg_bytes_limit)
+        effective = segment_nodes
+    if triggered:
+        # Choose a uniform segment size whose actual contiguous windows stay
+        # under the arg-byte budget (with headroom for auto; observed limit for
+        # explicit overrides) and <= the observed node limit.
+        prefix_all = [0]
+        for nb in node_arg_bytes:
+            prefix_all.append(prefix_all[-1] + nb)
+
+        def _max_window_args(k: int) -> int:
+            if k < 1 or nodes == 0:
+                return 0
+            best = 0
+            for start in range(0, nodes, k):
+                end = min(nodes, start + k)
+                best = max(best, prefix_all[end] - prefix_all[start])
+            return best
+
+        cap = PLAN_SINGLE_INSTANTIATE_MAX_NODES
+        if effective > cap:
+            notes.append("requested split_nodes=%d clamped to %d (observed node limit)"
+                         % (effective, cap))
+            clamped = True
+            effective = cap
+        if nodes > 0 and effective > nodes:
+            effective = nodes
+        budget = arg_bytes_limit if requested is not None else safe_arg_bytes
+        while effective > 1 and _max_window_args(effective) > budget:
+            win = _max_window_args(effective)
+            new = max(1, min(effective - 1, (effective * budget) // max(1, win)))
+            if requested is not None:
+                notes.append("requested split_nodes=%d clamped to %d (arg-byte budget %d)"
+                             % (effective, new, budget))
+            else:
+                notes.append("auto segment size %d reduced to %d (arg-byte budget %d)"
+                             % (effective, new, budget))
+            clamped = True
+            effective = new
+        if max_node > arg_bytes_limit:
+            issues.append(
+                "a single node has ~%d arg-bytes > observed limit %d; even a "
+                "1-node segment may fail" % (max_node, arg_bytes_limit))
+    segments: List[Dict[str, Any]] = []
+    max_seg_nodes = 0
+    max_seg_args = 0
+    if triggered and effective > 0 and nodes > 0:
+        prefix = [0]
+        for nb in node_arg_bytes:
+            prefix.append(prefix[-1] + nb)
+        for start in range(0, nodes, effective):
+            end = min(nodes, start + effective)
+            seg_args = prefix[end] - prefix[start]
+            segments.append({
+                "index": len(segments),
+                "start": start,
+                "end": end,
+                "nodes": end - start,
+                "arg_bytes_est": seg_args,
+            })
+            max_seg_nodes = max(max_seg_nodes, end - start)
+            max_seg_args = max(max_seg_args, seg_args)
+        if max_seg_nodes > PLAN_SINGLE_INSTANTIATE_MAX_NODES:
+            issues.append("segment node count %d exceeds observed limit %d"
+                          % (max_seg_nodes, PLAN_SINGLE_INSTANTIATE_MAX_NODES))
+        if max_seg_args > arg_bytes_limit:
+            issues.append("segment arg-bytes ~%d exceeds observed limit %d"
+                          % (max_seg_args, arg_bytes_limit))
+    if triggered and not segments and nodes > 0:
+        issues.append("segmentation produced no segments for %d nodes" % nodes)
+    runner_args = (["--split-nodes", str(effective), "--no-inspect"]
+                   if triggered and effective > 0 else [])
+    command = "xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs"
+    if runner_args:
+        command += " " + " ".join(runner_args)
+    command += " [--in-file ... --out-file ...]"
+    segment_count = len(segments) if triggered else (1 if nodes else 0)
+    return {
+        "schema": PLAN_SEGMENTATION_SCHEMA,
+        "plan_nodes": nodes,
+        "plan_edges": info["plan_edges"],
+        "plan_bufs": info["plan_bufs"],
+        "plan_subbufs": info["plan_subbufs"],
+        "plan_buf_bytes": info["plan_buf_bytes"],
+        "plan_arg_bytes_est": arg_bytes,
+        "max_node_arg_bytes_est": max_node,
+        "node_threshold": node_threshold,
+        "arg_bytes_limit": arg_bytes_limit,
+        "observed_single_instantiate_limits": {
+            "nodes": PLAN_SINGLE_INSTANTIATE_MAX_NODES,
+            "arg_bytes": PLAN_SINGLE_INSTANTIATE_MAX_ARGBYTES,
+        },
+        "triggered": triggered,
+        "reason": reason,
+        "disabled": disabled,
+        "requested_split_nodes": requested,
+        "split_nodes": effective if triggered else 0,
+        "clamped": clamped,
+        "segment_count": segment_count,
+        "segments": segments,
+        "max_segment_nodes": max_seg_nodes if segments else (nodes if not triggered else 0),
+        "max_segment_arg_bytes_est": max_seg_args if segments else (arg_bytes if not triggered else 0),
+        "runner_args": runner_args,
+        "runner_command": command,
+        "issues": issues,
+        "notes": notes,
+        "ok": not issues,
+    }
+
 
 @dataclass
 class CompileResult:
@@ -79,6 +332,8 @@ class CompileResult:
     # P2 TileIR 物化（out_dir/elfs/tile_<12hex>.elf；None 表示本次编译未产物化）
     tile_elf_path: Optional[str] = None
     tile_elf_sha256: Optional[str] = None
+    # P3 自动分段（compute_plan_segmentation 结果；小图未触发时为未触发摘要）
+    segmentation: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return self.report
@@ -131,6 +386,17 @@ def _graph_report(g: Graph) -> Dict[str, Any]:
     }
 
 
+_QUANT_ROUTE_OPS = frozenset({
+    "QuantizeLinear", "DequantizeLinear", "QLinearConv", "QLinearMatMul",
+    "QLinearAdd", "QLinearGlobalAveragePool", "QLinearConcat", "QLinearMul",
+})
+
+
+def _has_quantized_route(graph: Graph) -> bool:
+    """True when the graph needs the int8/u8 quantized lowering route."""
+    return any(nd.op in _QUANT_ROUTE_OPS for nd in graph.nodes)
+
+
 def compile_model(
     model_path: str,
     *,
@@ -150,6 +416,12 @@ def compile_model(
     bundle_dir: Optional[str] = None,
     bundle_preflight: bool = True,
     tile_backend: str = "off",
+    optimize: bool = False,
+    passes: Optional[Sequence[str]] = None,
+    memplan: bool = False,
+    memplan_regions: bool = False,
+    split_nodes: Optional[int] = None,
+    segment_report: Optional[str] = None,
 ) -> CompileResult:
     """编译 ONNX 模型到 xmnpu IR/plan（P0 骨架）。
 
@@ -159,6 +431,8 @@ def compile_model(
     lowering:
       * "auto"（默认）— precision == "f16" 时使用 P1 通用 lowering（xmnpu_lowering.lower_graph），
         其它 precision 保持 P0 legacy 路径（11 算子、i8/u8/f32 兼容行为）。
+        含 QDQ/QLinear*/com.microsoft 量化算子的图在 precision=="auto" 或 "f32" 时
+        自动走 P1 f32 quant 路由（xmnpu_onnx_int8.lower_int8_graph；外部 f32 IO、内部 u8/i8）。
       * "p1" — 强制 P1 通用 lowering（仅 f16 计算；precision 必须 "auto"/"f16"）。
       * "p0" — 强制 P0 legacy 路径。
     P1 路径返回 result.compiled（xmnpu_graph_compiler.compile_graph 结果，含 plan/bufs）、
@@ -169,6 +443,17 @@ def compile_model(
     bundle_preflight=False 时跳过 xmnpu_preflight 守卫。bundle 不完整/守卫失败抛 E_BUNDLE。
     tile_backend: "off"（默认，旧 P1 lowering，plan 逐字节不变）或 "tileir"（P2 集成：
     逐点/Relu/Clip/Exp 改走 P2 TileIR backend，见 notes/xmnpu-lowering.md §15）。
+    optimize: opt-in Graph IR v2 优化 passes（xmnpu_passes.optimize_graph，默认 False 时
+    不改变任何默认行为/plan sha）；启用时记录 report["optimization"]，融合节点在
+    lowering 前经 expand_fused 还原。
+    passes: 传给 optimize_graph 的 pass 列表（None 用默认 fold/simplify/identity/fuse/dce）。
+    memplan: opt-in liveness 内存规划（xmnpu_memplan.plan_memory，默认 False 时 plan 不变）。
+    memplan_regions: 与 memplan 配合的区域级写覆盖规划（xmnpu_memplan.plan_memory(regions=True)），
+    默认 False；只在显式开启时启用，失败即保守 pin（fail-closed），不改变默认/memplan plan。
+    split_nodes: 大图自动分段（P3）：None=自动（plan 节点 > 4096 时采用 3000 节点/段并给出
+    runner ``--split-nodes 3000 --no-inspect``；显式 N 强制按 N 分段；0 关闭自动分段）；
+    只生成分段元数据/report，不改写 plan 文本（小模型 plan sha 不变）。
+    segment_report: 若给出，将分段报告 JSON 写到该文件（即使未触发也写）。
     """
     if precision not in VALID_PRECISIONS:
         raise XmnpuError("E_DTYPE", f"unsupported --precision {precision!r}",
@@ -184,10 +469,6 @@ def compile_model(
         raise XmnpuError("E_LOWERING",
                          "--tile-backend tileir requires P1 lowering (f16)",
                          hint="use --lowering p1 (or auto with --precision f16)")
-    if use_p1 and precision not in P1_PRECISIONS:
-        raise XmnpuError("E_DTYPE",
-                         f"P1 lowering computes in f16 only; --precision {precision!r} is unsupported",
-                         hint="use --precision f16 (or auto) with P1 lowering, or --lowering p0")
     if analyze_only and bundle_dir is not None:
         raise XmnpuError("E_BUNDLE",
                          "cannot export a runtime bundle with analyze_only=True",
@@ -205,6 +486,41 @@ def compile_model(
         fold_constants=fold_constants,
         verify=True,
     )
+    optimization_report: Optional[Dict[str, Any]] = None
+    if optimize:
+        from xmnpu_passes import (  # late import: opt-in path only
+            expand_fused_with_stats,
+            has_fused_nodes,
+            optimize_graph,
+        )
+        opt_res = optimize_graph(graph, passes=passes)
+        optimization_report = opt_res.to_dict()
+        optimization_report.pop("graph", None)
+        if has_fused_nodes(opt_res.graph):
+            expanded, ex_stats = expand_fused_with_stats(opt_res.graph)
+            optimization_report["expand_fused"] = ex_stats
+            graph = expanded
+        else:
+            graph = opt_res.graph
+    # int8/u8 quantized graphs (QDQ/QLinear*/com.microsoft ops) run the P1
+    # lowering route at precision="f32" (f32 external boundary, quantized
+    # compute inside; see tools/xmnpu_onnx_int8.py + notes/xmnpu-int8-lowering.md).
+    # ``precision auto`` (the CLI default) also routes quantized graphs to the
+    # f32 quant route instead of falling through to the P0 legacy path; non-quant
+    # graphs keep the old auto semantics (f16 P1 only when requested).
+    quant_route = (precision in ("auto", "f32") and lowering in ("auto", "p1")
+                   and _has_quantized_route(graph))
+    if quant_route:
+        if tile_backend == "tileir":
+            raise XmnpuError(
+                "E_LOWERING",
+                "--tile-backend tileir is not supported for the int8/f32 quantized route",
+                hint="omit --tile-backend (or use off) for quantized models")
+        use_p1 = True
+    if use_p1 and precision not in P1_PRECISIONS and not quant_route:
+        raise XmnpuError("E_DTYPE",
+                         f"P1 lowering computes in f16 only; --precision {precision!r} is unsupported",
+                         hint="use --precision f16 (or auto) with P1 lowering, or --lowering p0")
     # P0 legacy xmnpu_onnx_min only recognizes its own lowerable subset; the P1
     # lowering engine (xmnpu_lowering.lower_graph) covers the full P1 op set, so
     # do not gate the P1 path on the P0 lowerable diagnostics.
@@ -238,6 +554,8 @@ def compile_model(
         "analyze_only": analyze_only,
         "tile_elf": None,
     }
+    if optimization_report is not None:
+        report["optimization"] = optimization_report
 
     if analyze_only:
         if use_p1:
@@ -245,7 +563,7 @@ def compile_model(
             try:
                 from xmnpu_lowering import probe_lowering  # late import
                 report["lowering"] = probe_lowering(
-                    graph, precision="f16",
+                    graph, precision=("f32" if quant_route else "f16"),
                     tile_backend=("tileir" if tile_backend == "tileir" else None))
             except Exception as exc:  # pragma: no cover - defensive
                 report["lowering"] = {
@@ -275,7 +593,8 @@ def compile_model(
         return result
 
     engine = "p1" if use_p1 else "p0"
-    effective_precision = "f16" if use_p1 and precision == "auto" else precision
+    effective_precision = ("f32" if quant_route else
+                           ("f16" if use_p1 and precision == "auto" else precision))
     lowering_stats: Dict[str, Any] = {}
     lowering_notes: List[str] = []
     io_layout: Optional[Dict[str, Any]] = None
@@ -284,7 +603,7 @@ def compile_model(
         # P1 generic lowering: IR v2 -> legacy xkg graph (tools/xmnpu_lowering.py)
         from xmnpu_lowering import lower_graph  # late import
         try:
-            lres = lower_graph(graph, precision="f16",
+            lres = lower_graph(graph, precision=("f32" if quant_route else "f16"),
                                tile_backend=("tileir" if tile_backend == "tileir" else None))
         except XmnpuError as exc:
             if exc.code != "E_LOWERING":
@@ -332,10 +651,43 @@ def compile_model(
         # contract; the compile API surfaces them as structured E_LOWERING.
         raise XmnpuError("E_LOWERING", f"graph compile guard: {exc}",
                          hint="reduce layer/weight geometry (e.g. fewer OC or row splits) or see notes/xmnpu-lowering.md") from exc
+    except XmnpuError as exc:
+        # kc-asm task-79: int8 semantic graphs are local-only; keep the
+        # explicit E_INT8_COMPILE_NOTIMPL code instead of wrapping E_LOWERING.
+        if str(exc.code) == "E_INT8_COMPILE_NOTIMPL":
+            raise
+        raise XmnpuError("E_LOWERING", f"graph compile failed: {type(exc).__name__}: {exc}") from exc
     except Exception as exc:
         raise XmnpuError("E_LOWERING", f"graph compile failed: {type(exc).__name__}: {exc}") from exc
 
+    if memplan or memplan_regions:
+        from xmnpu_memplan import plan_memory  # late import: opt-in path only
+        mp = plan_memory(comp, apply=True, regions=memplan_regions)
+        report["memplan"] = mp.to_dict()
     plan_text = comp["plan"] if isinstance(comp.get("plan"), str) else str(comp.get("plan", ""))
+    if plan_text:
+        segmentation = compute_plan_segmentation(plan_text, split_nodes=split_nodes)
+        result.segmentation = segmentation
+        if segmentation["triggered"] or segment_report:
+            report["segmentation"] = segmentation
+        if segmentation["triggered"] and out_dir and emit_plan:
+            try:
+                seg_path = os.path.join(out_dir, "segmentation.json")
+                with open(seg_path, "w", encoding="utf-8") as f:
+                    json.dump(segmentation, f, indent=2, ensure_ascii=False)
+                report["segmentation"]["file"] = seg_path
+            except OSError:
+                pass
+        if segment_report:
+            try:
+                parent = os.path.dirname(os.path.abspath(os.fspath(segment_report)))
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                with open(os.fspath(segment_report), "w", encoding="utf-8") as f:
+                    json.dump(segmentation, f, indent=2, ensure_ascii=False)
+            except OSError as exc:
+                raise XmnpuError("E_INTERNAL",
+                                 f"cannot write segmentation report {segment_report!r}: {exc}") from exc
     result.compiled = comp
     result.legacy_ir = ir
     result.io_layout = io_layout
@@ -355,6 +707,7 @@ def compile_model(
             "stats": lowering_stats,
             "notes": lowering_notes,
             "tile_backend": tile_backend,
+            "quant_route": bool(quant_route),
         }
         report["io_layout"] = io_layout
     else:
@@ -374,7 +727,9 @@ def compile_model(
             for name, ent in io_layout.get("outputs", {}).items():
                 data = _p1_output_bytes(ent, env)
                 result.outputs_fnv64[name] = _fnv64(data)
-                arr = np.frombuffer(data, dtype=np.float16).copy()
+                dt = str(ent.get("dtype", "f16")).lower()
+                npdt = np.float32 if dt in ("f32", "float32") else np.float16
+                arr = np.frombuffer(data, dtype=npdt).copy()
                 arr = arr.reshape(tuple(int(v) for v in ent.get("logical_shape", [])))
                 interp_outputs[name] = arr
         else:
@@ -457,9 +812,12 @@ def _attach_runtime_bundle(result: CompileResult, report: Dict[str, Any],
 
 
 def _p1_output_bytes(entry: Optional[Dict[str, Any]], env: Dict[str, Any]) -> bytes:
-    """Logical output bytes (NCHW/NC f16) for a P1 io_layout entry."""
+    """Logical output bytes (NCHW/NC f16 or f32) for a P1 io_layout entry."""
     if not entry:
         return b""
+    dt = str(entry.get("dtype", "f16")).lower()
+    npdt = np.float32 if dt in ("f32", "float32") else np.float16
+    bpe = 4 if npdt is np.float32 else 2
     raw = env[entry["buffer"]]
     # interpret() keeps buffers as uint8 byte arrays; the payload starts at byte 0
     # and covers physical_shape elements (buffer allocation may be page-padded).
@@ -468,8 +826,8 @@ def _p1_output_bytes(entry: Optional[Dict[str, Any]], env: Dict[str, Any]) -> by
     nelem = 1
     for v in pshape:
         nelem *= int(v)
-    payload = np.asarray(raw, dtype=np.uint8).tobytes()[: nelem * 2]
-    arr = np.frombuffer(payload, dtype="<f2")
+    payload = np.asarray(raw, dtype=np.uint8).tobytes()[: nelem * bpe]
+    arr = np.frombuffer(payload, dtype=("<f4" if bpe == 4 else "<f2"))
     if len(shape) == 4:
         # physical [N,H,W,Cp] -> logical [N,C,H,W]; honour padded widths
         n, c, h, w = [int(x) for x in shape]
@@ -479,7 +837,7 @@ def _p1_output_bytes(entry: Optional[Dict[str, Any]], env: Dict[str, Any]) -> by
         n, c = [int(x) for x in shape]
         cp = int(entry.get("channel_pad", c))
         arr = arr.reshape(n, cp)[:, :c].copy()
-    return arr.astype(np.float16, copy=False).tobytes()
+    return arr.astype(npdt, copy=False).tobytes()
 
 
 def _fnv64(data: bytes) -> str:
@@ -512,6 +870,14 @@ def _print_human(res: CompileResult, as_json: bool) -> None:
         print(f"  lowering: ok, plan={rep['lowering']['plan_bytes']} B -> {rep.get('plan_path')}")
     elif "lowering" in rep:
         print(f"  lowering: unsupported ({', '.join(rep['lowering'].get('unsupported_ops', []))})")
+    seg = rep.get("segmentation")
+    if seg:
+        if seg.get("triggered"):
+            print(f"  segmentation: {seg['segment_count']} segment(s), split_nodes={seg['split_nodes']}, "
+                  f"max_nodes={seg['max_segment_nodes']}, runner: {' '.join(seg['runner_args'])}")
+        else:
+            print(f"  segmentation: not triggered (plan_nodes={seg['plan_nodes']} <= "
+                  f"{seg['node_threshold']}, arg_bytes~{seg['plan_arg_bytes_est']})")
     if rep.get("tile_elf"):
         te = rep["tile_elf"]
         print(f"  tile ELF: {te['name']} ({te['bytes']} B, sha256 {te['sha256'][:16]}...) -> {te['path']}")
@@ -534,7 +900,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--default-dims", action="append", default=[], metavar="SYM=INT",
                     help="绑定未定符号维（可重复），如 --default-dims seq=128")
     ap.add_argument("--precision", default="auto", choices=VALID_PRECISIONS,
-                    help="目标精度；precision=f16（或 --lowering p1）时走 P1 通用 lowering（f16）")
+                    help="目标精度；precision=f16（或 --lowering p1）时走 P1 通用 lowering（f16）；"
+                         "含 QDQ/QLinear* 的量化图在 auto/f32 下自动走 P1 f32 quant 路由")
     ap.add_argument("--lowering", default="auto", choices=VALID_LOWERING,
                     help="lowering 引擎：auto（precision=f16 用 P1，否则 P0）/ p0 / p1")
     ap.add_argument("--tile-backend", default="off", choices=VALID_TILE_BACKENDS,
@@ -548,6 +915,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="存在未 lowering 算子时以错误退出（退出码 2）")
     ap.add_argument("--reference", action="store_true", help="用 interpret 生成 outputs fnv64 参考")
     ap.add_argument("--no-fold", action="store_true", help="关闭常量折叠")
+    ap.add_argument("--opt", "--optimize", dest="optimize", action="store_true",
+                    help="启用 P3 Graph IR v2 优化 passes（fold/simplify/identity/fuse/dce；默认关闭，plan 不变）")
+    ap.add_argument("--passes", default=None,
+                    help="--opt 的 pass 列表（逗号分隔；默认 fold,simplify,identity,fuse,dce；"
+                         "可选 conv_affine=Conv+BN/scale+bias 融合，opt-in）")
+    ap.add_argument("--memplan", action="store_true",
+                    help="启用 P3 liveness 内存规划（arena/zero 去重/只读共享；默认关闭，plan 不变）")
+    ap.add_argument("--memplan-regions", action="store_true",
+                    help="区域级写覆盖规划（嵌套 arena subbuf + 节点顺序边；fail-closed；"
+                         "隐含 --memplan；默认关闭，plan 不变）")
+    ap.add_argument("--split-nodes", type=int, default=None, metavar="N",
+                    help="大图自动分段：plan 节点 > %d 时自动按 %d 节点/段并在报告中给出 runner "
+                         "--split-nodes N --no-inspect；显式 N 强制该段大小；0 关闭自动分段"
+                         % (PLAN_SPLIT_NODE_THRESHOLD, PLAN_SPLIT_SEGMENT_NODES))
+    ap.add_argument("--segment-report", metavar="FILE", default=None,
+                    help="将自动分段报告 JSON 写入 FILE（即使未触发也写）")
     ap.add_argument("--json", action="store_true", help="机器可读 JSON 输出（stdout）")
     ap.add_argument("--report", metavar="FILE", help="另存 report JSON 文件")
     ap.add_argument("--bundle-dir", metavar="DIR",
@@ -606,6 +989,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             tile_backend=args.tile_backend,
             bundle_dir=args.bundle_dir,
             bundle_preflight=not args.no_bundle_preflight,
+            optimize=args.optimize,
+            passes=([p.strip() for p in args.passes.split(",") if p.strip()]
+                    if args.passes else None),
+            memplan=args.memplan or args.memplan_regions,
+            memplan_regions=args.memplan_regions,
+            split_nodes=args.split_nodes,
+            segment_report=args.segment_report,
         )
     except XmnpuError as exc:
         if args.json:

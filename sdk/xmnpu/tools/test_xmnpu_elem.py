@@ -326,6 +326,38 @@ def selftest_cpu(cases, elf_path):
         len(knames), len(data), hashlib.md5(data).hexdigest()))
 
 
+def selftest_r_guard():
+    """R u16 上限守卫（MAX_ELEM_R=65535）：超限/负 len 显式报错，不静默截断."""
+    for bad in (-1, 512 * (AP.MAX_ELEM_R + 1)):
+        try:
+            AP._elem_layout(bad)
+            raise AssertionError("expected ValueError for len=%r" % (bad,))
+        except ValueError:
+            pass
+    for fn, arg in ((AP.elem_tma_extra, 0), (AP.elem_tma_extra, AP.MAX_ELEM_R + 1),
+                    (AP.elem_extra, 0), (AP.elem_extra, AP.MAX_ELEM_R + 1)):
+        try:
+            fn(arg)
+            raise AssertionError("expected ValueError for %s(%r)" % (fn.__name__, arg))
+        except ValueError:
+            pass
+    R, N = AP._elem_layout(512 * AP.MAX_ELEM_R)
+    assert (R, N) == (AP.MAX_ELEM_R, 512 * AP.MAX_ELEM_R)
+    assert AP.elem_tma_extra(AP.MAX_ELEM_R).endswith(":512,65535,1,1:512,1,1,1")
+    # 图编译路径同样 fail-closed（len 超过 512*65535）
+    ir = {"inputs": {"a": 4 * 512 * (AP.MAX_ELEM_R + 1)},
+          "nodes": [{"op": "elem_affine_f32", "a": "a", "out": "y",
+                     "len": 512 * (AP.MAX_ELEM_R + 1), "ka": 1.0, "kb": 0.0,
+                     "bias": 0.0, "lo": float("-inf"), "hi": float("inf")}],
+          "outputs": ["y"]}
+    try:
+        AP.compile_graph(ir)
+        raise AssertionError("expected ValueError for elem len>512*65535")
+    except ValueError:
+        pass
+    print("  [r_guard] OK: R<=65535 accepted; R>65535 / len<0 rejected (ValueError)")
+
+
 # ---------------------------------------------------------------------------
 # 真机
 # ---------------------------------------------------------------------------
@@ -441,6 +473,7 @@ def main():
     print("union elem.elf %s (%d B md5 %s, %d kernels)" % (
         elf_path, len(elf_data), hashlib.md5(elf_data).hexdigest(), len(cfgs)))
     selftest_cpu(cases, elf_path)
+    selftest_r_guard()
     if a.build or a.selftest or a.local_only:
         return 0
     if not a.verify:

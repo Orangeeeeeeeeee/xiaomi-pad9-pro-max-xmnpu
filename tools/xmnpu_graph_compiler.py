@@ -49,6 +49,7 @@ import xmnpu_kernels_bcast as BC  # kc-asm task-44: fixed f16 scalar-broadcast k
 import xmnpu_tileir_ops as TO  # kc-elem task-48: Tile IR v1 generated pointwise kernels
 import xmnpu_ops as XOPS  # kc-asm task-53: reduce/pad_reflect/resize/div primitives
 import xmnpu_kernels_vecpoint as VP  # kc-asm task-74: fixed 512-lane f32 pointwise ELF for large fma/scale
+import xmnpu_int8_ops as I8OPS  # kc-asm task-79/83: int8 semantic lowering hooks (local-only; no device plan yet)
 KERNEL_DIR = "kernels"  # relative to the runner cwd on device
 CONV_ELF = "convSplitHW.elf"
 CONV_KERNEL = "convSplitHW"
@@ -576,6 +577,9 @@ def compile_graph(ir):
     tile_elf = TO.elf_name_for(tile_funcs) if tile_funcs else None
     for idx, nd in enumerate(ir["nodes"]):
         op = nd["op"]
+        if op in I8OPS.OPS:
+            # kc-asm task-79: semantic int8 graph; no validated device kernel yet.
+            I8OPS.compile_node(nd)
         if op == "conv":
             dt = nd.get("dtype", "f16")
             H, W, C, OC = [int(nd[k]) for k in ("H", "W", "C", "OC")]
@@ -950,8 +954,9 @@ def compile_graph(ir):
             # Tile IR v1 逐点/归约生成内核 (kc-elem task-48/59): f32/f16/u8/i8 任意组合、
             # 运行时参数槽 p6/p7、2D stride（width<=512, stride<=65535；v1 pointwise 宽行
             # width>512 由 TO.node_nodes 列向切 512 tile + subbuf 别名、TMA 尾块 box 截断）；
+            # 显式 row_fallback=True 节点由 TO.node_rows 逐行展开（行 subbuf 别名+串行边）；
             # 单图确定性 ELF tile_<md5[:12]>.elf（--emit-elf 写出）。TMA: 3 desc + 3 u32。
-            tns = TO.node_nodes(nd, "n%d_%s" % (idx, op), nd.get("elf", tile_elf))
+            tns = TO.node_rows(nd, "n%d_%s" % (idx, op), nd.get("elf", tile_elf))
             t0 = tns[0]
             # 父缓冲只登记一次（全部 tile 共用 a/b/p/out 父缓冲）
             add_buf(t0["out"], t0["cfg"]["buf_bytes_c"], "out")
@@ -963,9 +968,12 @@ def compile_graph(ir):
                 add_buf(t0["p_name"], t0["cfg"]["buf_bytes_p"], "zero")
             prev_tid = None
             for tn in tns:
-                # t>0 的列向 A/B/C 子视图经 plan `subbuf` 别名映射到父缓冲
-                for an, par, off in tn["aliases"]:
-                    add_alias(an, par, off, bufs[par]["size"] - off)
+                # 列向/行向子视图经 plan `subbuf` 别名映射到父缓冲（row_fallback 别名
+                # 带显式第 4 元 size=单行字节数；旧三元组仍按父缓冲剩余字节数）
+                for al in tn["aliases"]:
+                    an, par, off = al[0], al[1], al[2]
+                    asz = al[3] if len(al) > 3 else bufs[par]["size"] - off
+                    add_alias(an, par, off, asz)
                 nid = tn["id"]
                 for src in dict.fromkeys(tn["in_names"]):
                     if src in producers:
@@ -1156,6 +1164,9 @@ def interpret(ir, compiled):
     ir = LO.expand_ir(ir)  # kc-elem task-41: expand layout_* nodes before reference eval
     ir = PL.expand_ir(ir)  # kc-asm task-39: expand pool nodes before reference eval
     ir = XOPS.expand_ir(ir)  # kc-asm task-53: expand missing-op nodes before reference eval
+    if any(nd.get("op") in I8OPS.OPS for nd in ir.get("nodes", [])):
+        # kc-asm task-79: semantic int8 graph local-only numpy reference.
+        return I8OPS.interpret_gc(ir, compiled)
     env = {}
     for it in ir.get("inputs", []):
         n = compiled["bufs"][it["name"]]["size"]

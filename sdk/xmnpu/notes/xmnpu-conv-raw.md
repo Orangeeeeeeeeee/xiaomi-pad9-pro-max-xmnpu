@@ -3,6 +3,18 @@
 日期：2026-12-17。设备：小米平板 9 Pro Max（玄戒 O3），`adb -s 192.168.233.158:5555`，root（ksu）。
 结论：**成功**。stock ELF `convSplitHW` 可以脱离 libxnnl，由自研 `xmnpu_conv_raw` 用 20 个 xparam 直接作为 raw kernel 节点加载、实例化、发射，并在 8 组配置上（f16/i8、1x1/3x3、不同 H/W/OC、per-tensor/per-channel 量化）与 `xnnl_conv_probe` golden **逐字节一致**。i8 权重重排 `wdst` 与 SDP 参数布局已逆向成公式，**无需调用 xnnl 的 DataReorder API** 也能自行构造任意权重/SDP 并通过 raw-node 得到正确结果（已用自造 `wdst`+`sdp` 与 golden 比对，per-channel/per-tensor 两组均 EXACT）。
 
+> **2026-12-21 重要修正（super_resolution 真机故障，task-47）**：stock f16 `convSplitHW` 的 smem 约束是
+> **`p5 + p6 + p7 < 0x80000`（严格小于 524,288 B）**，不只是 `p5+p6`。其中
+> - `p5 = (H + pad_top + pad_bottom) * C_pad * align16(W + pad_left + pad_right) * Bpp`（f16 Bpp=2，C_pad=align16(C)），
+> - `p6 = OH * align512(OW * OC_pad * Bpp)`，
+> - `p7 = OC_pad * K' * K' * C_pad * Bpp`（`K'` 为 packed dense 权重核尺寸；f16 `kprime=KH*KW*C` 当 C%16==0 且 OC%16==0，否则 align32，`OC_pad=align16(OC)` 规则见 `xmnpu_conv_ops.kprime/conv_node_params`）。
+>
+> 超限时 kernel 不报错但只损坏输出前若干行（superres H=13 OC=64 5x5 pad2 的 sum3=554,496 时输出行 0..3 全坏，
+> 行 4..12 正确）；最小 3 探针见 `notes/xmnpu-m1-report.md` §8.1 与 `notes/xmnpu-sr-fault-diag.md`。
+> 本 note 早期 raw 探针（1x1/3x3/5x5 H≤16 等）p7 较小且 sum3<0x80000，结论仍有效；但下方
+> “图编译器 conv 基准”里 H=128/256 3x3 pad1 C16→OC16 的计时（`--iters 30`）**只测耗时、未校验输出**，
+> 其 `p5+p6+p7` 已远超 512 KiB，不能作为大形状通过证据。图编译器 / lowering / convgen 已统一加入 p7 守卫。
+
 ## 1. 新增工具与文件
 
 | 文件 | 作用 |
@@ -273,6 +285,10 @@ packed[cb][kh][kw][oc][j] = w[oc][kh][kw][cb*16+j]      (cb = 0..C/16-1, j = 0..
 - **图编译器 conv 基准（真机 `xmnpu_kgraph_run --iters 30`，f16 3x3 pad1，C16→OC16）**：
   单层 H=W=64 **0.933 ms**；128 **1.147 ms**；256 **1.749 ms**；两层 3x3 链 64 **1.051 ms**
   （用户态 kgraph plan；含 NPU launch+sync，无 CPU 预处理）。
+  **修正（2026-12-21）**：H=128/256 时 3x3 C16→OC16 的 p5+p6+p7 分别约 1,127,936 / 4,347,392 B，
+  远超 0x80000；该基准只测运行时间、无输出正确性校验，故仅保留为计时记录，不能视为合法形状真机 PASS。
+  H=64（sum3≈304,640<0x80000）在约束内；后续正式 f16 3x3 真机正确性证据见
+  `notes/xmnpu-m1-report.md`（mnist / super_resolution / 其余模型真机结果）。
 - **i8 group conv 真机验证（2026-12-17 21:55）**：ONNX QLinearConv group>1 块对角展开路径
   真机 **10/10 PASS**（`test_xmnpu_onnx_qconv.py` 新增 5 例：group=2 C16/OC16；group=2
   C32/OC16（FSR4 partial conv 形状）；group=4 C32/OC32；depthwise group=C=16 per-channel；

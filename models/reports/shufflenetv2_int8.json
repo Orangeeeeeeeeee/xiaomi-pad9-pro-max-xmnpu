@@ -1,6 +1,6 @@
 {
   "id": "shufflenetv2_int8",
-  "generated_at": "2026-12-21T04:09:35Z",
+  "generated_at": "2026-12-21T22:54:30Z",
   "seed": 0,
   "precision_default": "f32",
   "spec": "notes/xmnpu-v1-spec.md §2",
@@ -135,15 +135,96 @@
     ],
     "out_of_scope": []
   },
+  "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+  "golden": {
+    "path": "models/golden/shufflenetv2_int8.ref.npz",
+    "sha256": "6549549e16264fe184632a9c41180d75b8f4284b9af45e8aa5806ac989e7fa81",
+    "size": 559562,
+    "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+    "aliases": {
+      "canonical_npz": "models/golden/shufflenetv2_int8.npz"
+    },
+    "legacy_ort": "models/golden/shufflenetv2_int8.ort.npz",
+    "legacy_ort_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811"
+  },
+  "legacy_ort_diff": {
+    "old_path": "models/golden/shufflenetv2_int8.ort.npz",
+    "old_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+    "old_meta": {
+      "id": "shufflenetv2_int8",
+      "seed": 0,
+      "model": "models/prepared/shufflenetv2_int8.onnx",
+      "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+      "input_spec": [
+        {
+          "name": "input",
+          "shape": [
+            1,
+            3,
+            224,
+            224
+          ],
+          "dtype": "float32",
+          "rule": "uniform[-1,1]",
+          "seed": 0
+        }
+      ],
+      "created_at": "2026-12-21T04:09:35Z",
+      "provider": "CPUExecutionProvider",
+      "ort_version": "1.32.0",
+      "input_order": [
+        "input"
+      ],
+      "output_order": [
+        "output"
+      ]
+    },
+    "outputs": {
+      "output": {
+        "shape_equal": true,
+        "dtype_ref": "float32",
+        "dtype_old": "float32",
+        "equal": false,
+        "diff_count": 774,
+        "n_elements": 1000,
+        "diff_fraction": 0.774,
+        "max_abs": 1.2068002223968506,
+        "mean_abs": 0.25049721905589106,
+        "ref_min": -7.930400371551514,
+        "ref_max": 6.034000396728516,
+        "old_min": -7.930400371551514,
+        "old_max": 6.034000396728516,
+        "diff_quantiles": [
+          -1.20680022,
+          -0.68960011,
+          -0.51719999,
+          0.0,
+          0.34480004,
+          0.69132423,
+          1.03440022
+        ]
+      }
+    },
+    "total_diff_count": 774
+  },
   "oracle": {
-    "provider": "CPUExecutionProvider",
-    "ort_version": "1.32.0",
-    "load_ms": 18.327,
-    "run_ms": 7.539,
-    "repeat_run_ms": [
-      4.427
+    "provider": "ReferenceEvaluator",
+    "reference_backend": "onnx.reference.ReferenceEvaluator",
+    "onnx_version": "1.24.0",
+    "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+    "opset_override": [
+      {
+        "domain": "",
+        "from": 13,
+        "to": 19
+      }
     ],
-    "process_maxrss_kb": 604116,
+    "load_ms": 8.717,
+    "run_ms": 366.919,
+    "repeat_run_ms": [
+      409.768
+    ],
+    "process_maxrss_kb": 201912,
     "inputs": [
       {
         "name": "input",
@@ -166,10 +247,10 @@
         ],
         "dtype": "float32",
         "n_elements": 1000,
-        "sha256": "f5a864f39494520a8659dc9271fcb23b388341d99a9c385f44d96cd522cb0d41",
+        "sha256": "3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb",
         "min": -7.930400371551514,
         "max": 6.034000396728516,
-        "mean": -1.4850537060201168,
+        "mean": -1.5197061080038547,
         "nonfinite": 0,
         "declared_dtype": "float32",
         "declared_shape": [
@@ -186,10 +267,78 @@
       "max_ulp": 0
     },
     "golden": {
-      "path": "models/golden/shufflenetv2_int8.npz",
-      "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
-      "size": 558952
-    }
+      "path": "models/golden/shufflenetv2_int8.ref.npz",
+      "sha256": "6549549e16264fe184632a9c41180d75b8f4284b9af45e8aa5806ac989e7fa81",
+      "size": 559562,
+      "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+      "aliases": {
+        "canonical_npz": "models/golden/shufflenetv2_int8.npz"
+      },
+      "legacy_ort": "models/golden/shufflenetv2_int8.ort.npz",
+      "legacy_ort_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811"
+    },
+    "legacy_ort_diff": {
+      "old_path": "models/golden/shufflenetv2_int8.ort.npz",
+      "old_sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+      "old_meta": {
+        "id": "shufflenetv2_int8",
+        "seed": 0,
+        "model": "models/prepared/shufflenetv2_int8.onnx",
+        "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
+        "input_spec": [
+          {
+            "name": "input",
+            "shape": [
+              1,
+              3,
+              224,
+              224
+            ],
+            "dtype": "float32",
+            "rule": "uniform[-1,1]",
+            "seed": 0
+          }
+        ],
+        "created_at": "2026-12-21T04:09:35Z",
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "input_order": [
+          "input"
+        ],
+        "output_order": [
+          "output"
+        ]
+      },
+      "outputs": {
+        "output": {
+          "shape_equal": true,
+          "dtype_ref": "float32",
+          "dtype_old": "float32",
+          "equal": false,
+          "diff_count": 774,
+          "n_elements": 1000,
+          "diff_fraction": 0.774,
+          "max_abs": 1.2068002223968506,
+          "mean_abs": 0.25049721905589106,
+          "ref_min": -7.930400371551514,
+          "ref_max": 6.034000396728516,
+          "old_min": -7.930400371551514,
+          "old_max": 6.034000396728516,
+          "diff_quantiles": [
+            -1.20680022,
+            -0.68960011,
+            -0.51719999,
+            0.0,
+            0.34480004,
+            0.69132423,
+            1.03440022
+          ]
+        }
+      },
+      "total_diff_count": 774
+    },
+    "legacy_ort_golden": "models/golden/shufflenetv2_int8.ort.npz",
+    "legacy_ort_backup_action": "copied"
   },
   "self_check": {
     "repeat": 2,

@@ -319,3 +319,24 @@ Demos：`demo_add_f32`、`demo_relu_f16`、`demo_affine_f16`（p6/p7 + 可选 cl
   --local-only` 51/51、`test_xmnpu_compile.py` 28/28 通过。
 - 约束：`elfs/` 中 `.recipe.json` 只供 host 侧 guard/provenance 读取；e2e staging 仅按
   plan token 推送 `.elf`，不会把清单推到设备。缺清单的旧 work_dir 会被 guard 拒绝（需重跑）。
+
+## 10. 循环 IR v1（task-90，2026-12-22 11:35，kc-ir）
+
+新增 `tools/xmnpu_tileir_loop.py`（schema `xmnpu-tileir-loop-v1`，当前仅模板
+`tma_loop_v1` = 2 TMA 描述符 A@slot0 / C@slot2 + u64 count@slot4）+ `tools/test_xmnpu_tileir_loop.py`
+（15/15 PASS，离线）+ `notes/xmnpu-p2-tileir-loop.md`（schema/错误码/API/guard 契约/评审结论）。
+要点：
+- 入口 API：`parse_loop`、`validate_loop`、`serialize_loop`、`loop_kernel_key`/`loop_kernel_name`/
+  `loop_elf_name`、`loop_plan_args`、`loop_guard_contract`、`assert_generation_ready`、`example_loop`；
+  纯函数、无 ELF/GC/设备依赖；loopgen（kc-elem）可直接 import。
+- 字段冻结：`tiling{rows_per_block=1,width≤65535,box_width≤512,row_stride_bytes 4B 对齐, dtype∈f32/f16/u8/i8}`
+  `loop{var,kind=counted,start=0,step=1,unroll=1,depth=0,count{argv_u64@slot4|compile_time}}`
+  `body=[tma_load a, alu expr, tma_store c, advance...]`、`advance[{var,delta_bytes,per_iter:true}]`、
+  `sync{prologue:[],per_iter:[load_wait,sync],epilogue:[sync7_sync3]}`、`predication{mode=none|external_nodes|tail_box}`、
+  `sink{kind=epilogue,ops=[]}`；`rowparam` index 从 1 起；`params` 仅槽 6/7；`mask` 始终拒绝。
+- fail-closed：`TMA_LOOP_V1_DEVICE_VERIFIED=False`、`TMA_LOOP_V1_GUARD_REGISTERED=False`（等
+  kc-asm P-L2a 真机 PASS + kc-guard2 模板/白名单登记）；`loop_plan_args().generation_ready=false`
+  且列 blockers；loopgen/GC 生成前必须 `assert_generation_ready`。`loop=` 与 `row_fallback` 同节点
+  互斥、首版单循环无嵌套。与 kc-elem 设计评审结论见 `notes/xmnpu-p2-tileir-loop.md` §6。
+- 本任务未改 GC / `xmnpu_tileir.py` / `xmnpu_tileir_ops.py` / `xmnpu_p2_tmaloop.py` / guard，P3
+  冻结 plan sha 不变。

@@ -1,0 +1,626 @@
+{
+  "model": "tinyyolov2",
+  "suite": "extended",
+  "result": "safety_stop",
+  "expected_sha": "25dc00342b1ea619def6e8b181b740f31239052130c54326350cbeae28e5e537",
+  "effective_sha": "25dc00342b1ea619def6e8b181b740f31239052130c54326350cbeae28e5e537",
+  "runner_timeout_s": 150,
+  "round_timeout_s": 240,
+  "status": "fail",
+  "ok": false,
+  "mode": "device",
+  "report_path": "models/reports/m1_tinyyolov2.json",
+  "work_dir": "/tmp/xmnpu_m1_queue_0109/tinyyolov2/device_20261222_010903",
+  "precheck_work_dir": "/tmp/xmnpu_m1_queue_0109/tinyyolov2/pre_20261222_010903",
+  "precheck_sha": "25dc00342b1ea619def6e8b181b740f31239052130c54326350cbeae28e5e537",
+  "plan_bytes": 6070775,
+  "num_bufs": 6782,
+  "lowering_stats": {
+    "ir_nodes": 33,
+    "emitted_nodes": 6141,
+    "skipped_nodes": 0,
+    "folded_bn": 8,
+    "conv_stock": 49,
+    "conv_row_split": 5,
+    "conv_convgen": 4,
+    "conv_width_pad": 3,
+    "gemm_fused_conv": 0,
+    "pool_node": 4,
+    "pool_fallback": 2,
+    "layout_ops": 0,
+    "tile_ops": 1495,
+    "copy2d_nodes": 588,
+    "gather_nodes": 1936,
+    "const_buffers": 22,
+    "softmax_ops": 0,
+    "exp_ops": 0,
+    "reduce_ops": 0,
+    "split_ops": 0,
+    "slice_ops": 0,
+    "resize_ops": 0,
+    "pad_ops": 0,
+    "nhwc_inputs": 0,
+    "channel_shuffle": 0,
+    "instance_norm_ops": 0,
+    "lrn_ops": 0,
+    "hex_bytes": 28078336,
+    "output_rank_4": 1,
+    "legacy_nodes": 6141,
+    "legacy_inputs": 127,
+    "note": "f16 compute; NHWC padded physical layout; f16 accumulation (op-dependent)"
+  },
+  "precheck_local": {
+    "ok": true,
+    "max_abs": 0.01669025421142578,
+    "max_ulp": 12256.0,
+    "max_ulp_nonzero": 12256.0,
+    "fail_count": 0,
+    "pass_atol_rtol": null
+  },
+  "precheck_compare": {
+    "pass": true,
+    "precision": "f16",
+    "pass_atol_rtol": true,
+    "pass_ulp_target": false,
+    "pass_ulp_all": false,
+    "max_abs": 0.01669025421142578,
+    "max_ulp": 12256.0,
+    "max_ulp_all": 12256.0,
+    "max_ulp_nonzero": 12256.0,
+    "fail_count": 0,
+    "nan_ref": 0,
+    "nan_test": 0,
+    "inf_ref": 0,
+    "inf_test": 0,
+    "finite_count": 21125,
+    "nonfinite_count": 0,
+    "nan_mismatch": 0,
+    "inf_mismatch": 0,
+    "nonfinite_mismatch": 0,
+    "nonfinite": {
+      "ref": {
+        "nan": 0,
+        "inf": 0
+      },
+      "test": {
+        "nan": 0,
+        "inf": 0
+      },
+      "pairs": {
+        "finite": 21125,
+        "nonfinite": 0,
+        "nan_mismatch": 0,
+        "nonfinite_mismatch": 0
+      }
+    },
+    "tolerance": {
+      "schema": "xmnpu.m1.tolerance.v1",
+      "model": "tinyyolov2",
+      "basis": "atol_rtol",
+      "gate": "atol_rtol",
+      "atol": 0.02,
+      "rtol": 0.02,
+      "strict_ulp": false,
+      "ulp_target": 2,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "f16_reference_note": "Extended model f16 gate declaration (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2. This model is newly registered for local-only driving (no local/device evidence yet); the tolerance is provisional and any change requires a lead tolerance ruling.",
+      "declared": true,
+      "ruling": null,
+      "kc_ir_f16_reference": null,
+      "provisional": true,
+      "quantized": false,
+      "output_overrides": {},
+      "source": "notes/xmnpu-v1-spec.md §2 + P1 18-model registration declaration 2026-12-21 (provisional until first local evidence)"
+    },
+    "missing_outputs": [],
+    "extra_outputs": [],
+    "outputs": [
+      {
+        "name": "grid",
+        "pass": true,
+        "pass_atol_rtol": true,
+        "pass_ulp": false,
+        "pass_ulp_all": false,
+        "pass_ulp_nonzero": false,
+        "max_abs": 0.01669025421142578,
+        "mean_abs": 0.0022424677140602963,
+        "max_rel": 18.747444457330307,
+        "max_ulp": 12256.0,
+        "max_ulp_all": 12256.0,
+        "max_ulp_nonzero": 12256.0,
+        "mean_ulp": 17.5345325443787,
+        "mismatch_count": 0,
+        "fail_count": 0,
+        "close_frac": 1.0,
+        "shape_ok": true,
+        "dtype_ok": false,
+        "bitwise_exact": false,
+        "ref_shape": [
+          1,
+          125,
+          13,
+          13
+        ],
+        "test_shape": [
+          1,
+          125,
+          13,
+          13
+        ],
+        "ref_dtype": "float32",
+        "test_dtype": "float16",
+        "atol": 0.02,
+        "rtol": 0.02,
+        "max_ulp_allowed": 2,
+        "ulp_target": 2,
+        "ulp_domain_min_abs": 0.001,
+        "ulp_nonzero": {
+          "abs_ref_min": 0.001,
+          "count": 21102,
+          "max_ulp": 12256.0,
+          "mean_ulp": 14.881480428395413,
+          "gt_target_count": 11410,
+          "le_target_count": 9692,
+          "gt_target_frac": 0.5407070419865415,
+          "target": 2,
+          "pass": false
+        },
+        "ulp_near_zero": {
+          "abs_ref_lt": 0.001,
+          "count": 23,
+          "max_ulp": 10430.0,
+          "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+        },
+        "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)",
+        "ulp_histogram": {
+          "0": 2620,
+          "1": 4110,
+          "2": 2962,
+          ">2": 11433
+        },
+        "nan_ref": 0,
+        "nan_test": 0,
+        "inf_ref": 0,
+        "inf_test": 0,
+        "finite_count": 21125,
+        "nonfinite_count": 0,
+        "no_finite_pairs": null,
+        "nan_mismatch": 0,
+        "inf_mismatch": 0,
+        "nonfinite_mismatch": 0,
+        "nonfinite": {
+          "ref": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 21125
+          },
+          "test": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 21125
+          },
+          "pairs": {
+            "finite": 21125,
+            "nonfinite": 0,
+            "nan_mismatch": 0,
+            "nonfinite_mismatch": 0
+          }
+        },
+        "ulp_raw_max_ulp": null
+      }
+    ]
+  },
+  "precheck_guard": {
+    "ok": true,
+    "counts": {
+      "targets": 8,
+      "plans": 1,
+      "elfs": 7,
+      "missing": 0,
+      "missing_unwaived": 0,
+      "errors": 0,
+      "warnings": 0,
+      "waived": 476
+    }
+  },
+  "precheck_staging": {
+    "ok": true,
+    "unbound_in_buffers": [],
+    "missing_elfs": [],
+    "plan_node_count": 9916,
+    "split_nodes": 3000,
+    "runner_args_tail": [
+      "inlist.txt",
+      "--out-file",
+      "v_grid:outputs/out_0.bin",
+      "--split-nodes",
+      "3000",
+      "--no-inspect"
+    ],
+    "manifest_path": "/tmp/xmnpu_m1_queue_0109/tinyyolov2/pre_20261222_010903/device/manifest.json",
+    "expected_segments": 4
+  },
+  "elf_count": 7,
+  "elfs": {
+    "demo_add_f16_mul.elf": "0234d6abb873c48fa8bc6e03d4f6118724d0180b1e5f35f369c60f245ac6fdf9",
+    "demo_add_f16_add.elf": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
+    "demo_add_f16_copy.elf": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
+    "convSplitHW.elf": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+    "demo_add_f16_max.elf": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+    "demo_add_f16_min.elf": "e95a57c37b7a6c38c3fef602648223078c80602398663f714b074b830e7d75fc",
+    "elf30_gatherFloat.elf": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c"
+  },
+  "device": {
+    "ran": true,
+    "ok": false,
+    "blocked": false,
+    "blocked_reason": null,
+    "rc": 8,
+    "timeout": false,
+    "stdout_tail": "_f16->n1741_s_pl_max_23184_0_0) -> 0\nmidaGraphAddDependencies(n84_tile_add_f16->n1742_s_pl_max_23184_0_1) -> 0\nmidaGraphAddDependencies(n84_tile_add_f16->n1743_s_pl_max_23184_1_0) -> 0\nmidaGraphAddDependencies(n84_tile_add_f16->n1744_s_pl_max_23184_1_1) -> 0\nmidaGraphAddDependencies(n1741_s_pl_max_23184_0_0->n1745_tile_max_f16) -> 0\nmidaGraphAddDependencies(n1742_s_pl_max_23184_0_1->n1745_tile_max_f16) -> 0\nmidaGraphAddDependencies(n1743_s_pl_max_23184_1_0->n1746_tile_max_f16) -> 0\nmidaGraphAddDependencies(n1744_s_pl_max_23184_1_1->n1746_tile_max_f16) -> 0\nmidaGraphAddDependencies(n1745_tile_max_f16->n1747_tile_max_f16) -> 0\nmidaGraphAddDependencies(n1746_tile_max_f16->n1747_tile_max_f16) -> 0\nmidaGraphAddDependencies(n1747_tile_max_f16->n1748_copy2d) -> 0\nmidaGraphAddDependencies(n1740_copy2d_3->n1748_copy2d) -> 0\nmidaGraphAddDependencies(n1748_copy2d->n1748_copy2d_1) -> 0\nmidaGraphAddDependencies(n1748_copy2d_1->n1748_copy2d_2) -> 0\nmidaGraphAddDependencies(n1748_copy2d_2->n1748_copy2d_3) -> 0\nmidaGraphAddDependencies(n84_tile_add_f16->n1749_s_pl_max_23296_0_0) -> 0\nmidaGraphAddDependencies(n84_tile_add_f16->n1750_s_pl_max_23296_0_1) -> 0\nmidaGraphAddDependencies(n84_tile_add_f16->n1751_s_pl_max_23296_1_0) -> 0\ngraph inspection skipped (--no-inspect)\ninstantiate: graph nodes=3000 (segment 0..2999)\nmidaGraphInstantiate -> 0 exec=0xb4000076db06b890 (305.582 ms)\nLaunchGraphAsync=0 StreamSync=10 DeviceSync=10 (3807.640 ms)\ngraph-launch nodes=9916 iters=1 avg=3807.640 ms FAILED\n",
+    "stderr_tail": "graph run failed rc=8\n",
+    "error": "runner failed: rc=8 timeout=False (log: /tmp/xmnpu_m1_queue_0109/tinyyolov2/device_20261222_010903/device/device.log)",
+    "max_abs": null,
+    "max_ulp": null,
+    "max_ulp_all": null,
+    "max_ulp_nonzero": null,
+    "fail_count": null,
+    "device_log": "/tmp/xmnpu_m1_queue_0109/tinyyolov2/device_20261222_010903/device/device.log"
+  },
+  "sync": {
+    "LaunchGraphAsync": 0,
+    "StreamSync": 10,
+    "DeviceSync": 10,
+    "sync_ms": 3807.64,
+    "sync_ms_total": 3807.64,
+    "instantiate_ms_total": 305.582,
+    "instantiate_ms": 305.582
+  },
+  "syncs": [
+    {
+      "LaunchGraphAsync": 0,
+      "StreamSync": 10,
+      "DeviceSync": 10,
+      "sync_ms": 3807.64
+    }
+  ],
+  "instantiate_ms_list": [
+    305.582
+  ],
+  "expected_segments": 4,
+  "fault_nonzero_sync": true,
+  "plan_node_count": 9916,
+  "split_nodes": 3000,
+  "compare": {
+    "pass": true,
+    "precision": "f16",
+    "pass_atol_rtol": true,
+    "pass_ulp_target": false,
+    "pass_ulp_all": false,
+    "max_abs": 0.01669025421142578,
+    "max_ulp": 12256.0,
+    "max_ulp_all": 12256.0,
+    "max_ulp_nonzero": 12256.0,
+    "fail_count": 0,
+    "nan_ref": 0,
+    "nan_test": 0,
+    "inf_ref": 0,
+    "inf_test": 0,
+    "finite_count": 21125,
+    "nonfinite_count": 0,
+    "nan_mismatch": 0,
+    "inf_mismatch": 0,
+    "nonfinite_mismatch": 0,
+    "nonfinite": {
+      "ref": {
+        "nan": 0,
+        "inf": 0
+      },
+      "test": {
+        "nan": 0,
+        "inf": 0
+      },
+      "pairs": {
+        "finite": 21125,
+        "nonfinite": 0,
+        "nan_mismatch": 0,
+        "nonfinite_mismatch": 0
+      }
+    },
+    "tolerance": {
+      "schema": "xmnpu.m1.tolerance.v1",
+      "model": "tinyyolov2",
+      "basis": "atol_rtol",
+      "gate": "atol_rtol",
+      "atol": 0.02,
+      "rtol": 0.02,
+      "strict_ulp": false,
+      "ulp_target": 2,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "f16_reference_note": "Extended model f16 gate declaration (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2. This model is newly registered for local-only driving (no local/device evidence yet); the tolerance is provisional and any change requires a lead tolerance ruling.",
+      "declared": true,
+      "ruling": null,
+      "kc_ir_f16_reference": null,
+      "provisional": true,
+      "quantized": false,
+      "output_overrides": {},
+      "source": "notes/xmnpu-v1-spec.md §2 + P1 18-model registration declaration 2026-12-21 (provisional until first local evidence)"
+    },
+    "missing_outputs": [],
+    "extra_outputs": [],
+    "outputs": [
+      {
+        "name": "grid",
+        "pass": true,
+        "pass_atol_rtol": true,
+        "pass_ulp": false,
+        "pass_ulp_all": false,
+        "pass_ulp_nonzero": false,
+        "max_abs": 0.01669025421142578,
+        "mean_abs": 0.0022424677140602963,
+        "max_rel": 18.747444457330307,
+        "max_ulp": 12256.0,
+        "max_ulp_all": 12256.0,
+        "max_ulp_nonzero": 12256.0,
+        "mean_ulp": 17.5345325443787,
+        "mismatch_count": 0,
+        "fail_count": 0,
+        "close_frac": 1.0,
+        "shape_ok": true,
+        "dtype_ok": false,
+        "bitwise_exact": false,
+        "ref_shape": [
+          1,
+          125,
+          13,
+          13
+        ],
+        "test_shape": [
+          1,
+          125,
+          13,
+          13
+        ],
+        "ref_dtype": "float32",
+        "test_dtype": "float16",
+        "atol": 0.02,
+        "rtol": 0.02,
+        "max_ulp_allowed": 2,
+        "ulp_target": 2,
+        "ulp_domain_min_abs": 0.001,
+        "ulp_nonzero": {
+          "abs_ref_min": 0.001,
+          "count": 21102,
+          "max_ulp": 12256.0,
+          "mean_ulp": 14.881480428395413,
+          "gt_target_count": 11410,
+          "le_target_count": 9692,
+          "gt_target_frac": 0.5407070419865415,
+          "target": 2,
+          "pass": false
+        },
+        "ulp_near_zero": {
+          "abs_ref_lt": 0.001,
+          "count": 23,
+          "max_ulp": 10430.0,
+          "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+        },
+        "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)",
+        "ulp_histogram": {
+          "0": 2620,
+          "1": 4110,
+          "2": 2962,
+          ">2": 11433
+        },
+        "nan_ref": 0,
+        "nan_test": 0,
+        "inf_ref": 0,
+        "inf_test": 0,
+        "finite_count": 21125,
+        "nonfinite_count": 0,
+        "no_finite_pairs": null,
+        "nan_mismatch": 0,
+        "inf_mismatch": 0,
+        "nonfinite_mismatch": 0,
+        "nonfinite": {
+          "ref": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 21125
+          },
+          "test": {
+            "nan": 0,
+            "inf": 0,
+            "posinf": 0,
+            "neginf": 0,
+            "finite": 21125
+          },
+          "pairs": {
+            "finite": 21125,
+            "nonfinite": 0,
+            "nan_mismatch": 0,
+            "nonfinite_mismatch": 0
+          }
+        },
+        "ulp_raw_max_ulp": null
+      }
+    ]
+  },
+  "device_compare": null,
+  "blockers": [
+    {
+      "stage": "device",
+      "code": "E_DEVICE_FAIL",
+      "message": "runner failed: rc=8 timeout=False (log: /tmp/xmnpu_m1_queue_0109/tinyyolov2/device_20261222_010903/device/device.log)"
+    }
+  ],
+  "health_before": {
+    "tag": "before-tinyyolov2",
+    "time": "2026-12-22 01:09:04",
+    "get_state": {
+      "rc": 0,
+      "stdout": "device",
+      "stderr": ""
+    },
+    "root": {
+      "cmd": "su -c id",
+      "rc": 0,
+      "stdout": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+      "stderr": "",
+      "elapsed_s": 0.154
+    },
+    "uptime": {
+      "cmd": "uptime",
+      "rc": 0,
+      "stdout": "01:09:04 up 3 days, 21:18,  0 users,  load average: 1.89, 2.05, 2.14",
+      "stderr": "",
+      "elapsed_s": 0.034
+    },
+    "boot_id": {
+      "cmd": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "stderr": "",
+      "elapsed_s": 0.037
+    },
+    "mem": {
+      "cmd": "head -3 /proc/meminfo",
+      "rc": 0,
+      "stdout": "MemTotal:       15730672 kB\nMemFree:          391304 kB\nMemAvailable:    8200108 kB",
+      "stderr": "",
+      "elapsed_s": 0.036
+    },
+    "mem_avail_kb": 8200108,
+    "fsr4_npu_ls": {
+      "cmd": "ls -ld /data/local/tmp/fsr4_npu",
+      "rc": 0,
+      "stdout": "drwxrwxrwx 127 shell shell 20480 2026-12-21 18:45 /data/local/tmp/fsr4_npu",
+      "stderr": "",
+      "elapsed_s": 0.034
+    },
+    "ok": true
+  },
+  "health_after": {
+    "tag": "after-tinyyolov2",
+    "time": "2026-12-22 01:10:24",
+    "get_state": {
+      "rc": 0,
+      "stdout": "device",
+      "stderr": ""
+    },
+    "root": {
+      "cmd": "su -c id",
+      "rc": 0,
+      "stdout": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+      "stderr": "",
+      "elapsed_s": 0.134
+    },
+    "uptime": {
+      "cmd": "uptime",
+      "rc": 0,
+      "stdout": "01:10:24 up 3 days, 21:19,  0 users,  load average: 2.48, 2.22, 2.20",
+      "stderr": "",
+      "elapsed_s": 0.045
+    },
+    "boot_id": {
+      "cmd": "cat /proc/sys/kernel/random/boot_id",
+      "rc": 0,
+      "stdout": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+      "stderr": "",
+      "elapsed_s": 0.04
+    },
+    "mem": {
+      "cmd": "head -3 /proc/meminfo",
+      "rc": 0,
+      "stdout": "MemTotal:       15730672 kB\nMemFree:          424760 kB\nMemAvailable:    8163752 kB",
+      "stderr": "",
+      "elapsed_s": 0.049
+    },
+    "mem_avail_kb": 8163752,
+    "fsr4_npu_ls": {
+      "cmd": "ls -ld /data/local/tmp/fsr4_npu",
+      "rc": 0,
+      "stdout": "drwxrwxrwx 127 shell shell 20480 2026-12-21 18:45 /data/local/tmp/fsr4_npu",
+      "stderr": "",
+      "elapsed_s": 0.045
+    },
+    "ok": true
+  },
+  "device_assert": {
+    "plan_sha256": "25dc00342b1ea619def6e8b181b740f31239052130c54326350cbeae28e5e537",
+    "elf_count": 7,
+    "elfs_match_precheck": true,
+    "health_pre_device": {
+      "tag": "pre-device-tinyyolov2",
+      "time": "2026-12-22 01:09:19",
+      "get_state": {
+        "rc": 0,
+        "stdout": "device",
+        "stderr": ""
+      },
+      "root": {
+        "cmd": "su -c id",
+        "rc": 0,
+        "stdout": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+        "stderr": "",
+        "elapsed_s": 0.175
+      },
+      "uptime": {
+        "cmd": "uptime",
+        "rc": 0,
+        "stdout": "01:09:19 up 3 days, 21:18,  0 users,  load average: 1.84, 2.03, 2.13",
+        "stderr": "",
+        "elapsed_s": 0.042
+      },
+      "boot_id": {
+        "cmd": "cat /proc/sys/kernel/random/boot_id",
+        "rc": 0,
+        "stdout": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "stderr": "",
+        "elapsed_s": 0.038
+      },
+      "mem": {
+        "cmd": "head -3 /proc/meminfo",
+        "rc": 0,
+        "stdout": "MemTotal:       15730672 kB\nMemFree:          393920 kB\nMemAvailable:    8203024 kB",
+        "stderr": "",
+        "elapsed_s": 0.047
+      },
+      "mem_avail_kb": 8203024,
+      "fsr4_npu_ls": {
+        "cmd": "ls -ld /data/local/tmp/fsr4_npu",
+        "rc": 0,
+        "stdout": "drwxrwxrwx 127 shell shell 20480 2026-12-21 18:45 /data/local/tmp/fsr4_npu",
+        "stderr": "",
+        "elapsed_s": 0.044
+      },
+      "ok": true
+    },
+    "runner_timeout_s": 150,
+    "plan_node_count": 9916,
+    "split_nodes": 3000,
+    "runner_args_tail": [
+      "inlist.txt",
+      "--out-file",
+      "v_grid:outputs/out_0.bin",
+      "--split-nodes",
+      "3000",
+      "--no-inspect"
+    ]
+  },
+  "snapshot_ok": true,
+  "elapsed_total_s": 71.227,
+  "guard_sha256": "86914bfe0822027fefbe7817609fd9ab1080dc14edf6dc77b035d7af213e9f68",
+  "expected_pad": 3,
+  "actual_pad": 3
+}

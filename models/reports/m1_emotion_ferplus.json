@@ -5,6 +5,8 @@
  "id": "emotion_ferplus",
  "mode": "device",
  "precision": "f16",
+ "precision_requested": "f16",
+ "tile_backend": "off",
  "strict_ulp": false,
  "tolerance": {
   "schema": "xmnpu.m1.tolerance.v1",
@@ -61,7 +63,7 @@
   ],
   "precision_route": "f16"
  },
- "generated_at": "2026-12-21T17:16:43Z",
+ "generated_at": "2026-12-22T02:11:03Z",
  "model": {
   "path": "models/prepared/emotion_ferplus.onnx",
   "sha256": "64223a8cfc0e95d67b9ee51ef7bc46ea6cf8858bc6b93d6bfa793e239ebb1e0d"
@@ -92,6 +94,7 @@
     }
    ]
   },
+  "golden_source": "onnxruntime",
   "input_names": [
    "Input3"
   ],
@@ -103,7 +106,7 @@
   "spec_id": "emotion_ferplus",
   "spec_checked": true
  },
- "work_dir": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640",
+ "work_dir": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus",
  "checks": {
   "golden": {
    "ran": true,
@@ -133,6 +136,7 @@
      }
     ]
    },
+   "golden_source": "onnxruntime",
    "input_names": [
     "Input3"
    ],
@@ -149,8 +153,10 @@
    "ok": true,
    "status": "ok",
    "precision": "f16",
-   "elapsed_ms": 1106.32,
-   "compile_elapsed_s": 1.1063,
+   "tile_backend": "off",
+   "tile_elf": null,
+   "elapsed_ms": 1128.26,
+   "compile_elapsed_s": 1.1282,
    "graph": {
     "nodes": 52,
     "values": 89,
@@ -260,6 +266,9 @@
      "channel_shuffle": 0,
      "instance_norm_ops": 0,
      "lrn_ops": 0,
+     "tileir_ops": 0,
+     "tileir_nodes": 0,
+     "tileir_fallback": 0,
      "hex_bytes": 2461728,
      "dense_cvt": 2,
      "output_rank_2": 1,
@@ -287,11 +296,13 @@
      "MatMul 'Times656' lowered via xmnpu_convgen.lower_gemm",
      "MatMul 'Times656' lowered as 1x1 conv on materialized A 'Dropout646_Output_0' (K=1024, N=1024)",
      "MatMul 'Times690' lowered as 1x1 conv on materialized A 'Dropout680_Output_0' (K=1024, N=8)"
-    ]
+    ],
+    "tile_backend": "off",
+    "quant_route": false
    },
-   "ir_path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/ir_v2.json",
+   "ir_path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/ir_v2.json",
    "plan": {
-    "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/plan.xkg",
+    "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/plan.xkg",
     "bytes": 615429,
     "sha256": "feb347374a09e0f019387d03ac68b58f3d333289bf5201e502dee691c2300872"
    },
@@ -362,7 +373,7 @@
   "local": {
    "ran": true,
    "ok": true,
-   "interpret_ms": 292.47,
+   "interpret_ms": 238.153,
    "precision": "f16",
    "tolerance": {
     "schema": "xmnpu.m1.tolerance.v1",
@@ -660,8 +671,8 @@
   "elfs": {
    "ran": true,
    "ok": true,
-   "elf_dir": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs",
-   "elf_dir_abs": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs",
+   "elf_dir": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs",
+   "elf_dir_abs": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs",
    "referenced": [
     "demo_add_f16_sub.elf",
     "dense_cvt.elf",
@@ -676,7 +687,7 @@
     {
      "token": "demo_add_f16_sub.elf",
      "file": "demo_add_f16_sub.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_sub.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_sub.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_sub.elf",
      "bytes": 2600,
      "sha256": "e25df615fd5efd50bd1860a5a3c5e4cd351d23b041f232b19c16b7c8d6bb06fc"
@@ -684,7 +695,7 @@
     {
      "token": "dense_cvt.elf",
      "file": "dense_cvt.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/dense_cvt.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/dense_cvt.elf",
      "source": "artifacts/xmnpu/kernels/dense_cvt.elf",
      "bytes": 9200,
      "sha256": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662"
@@ -692,7 +703,7 @@
     {
      "token": "demo_add_f32_mul.elf",
      "file": "demo_add_f32_mul.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f32_mul.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f32_mul.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_mul.elf",
      "bytes": 2600,
      "sha256": "1d2b080865edce8b48198fb88d787411c1f84d10f979908d4cd15000ba32049d"
@@ -700,7 +711,7 @@
     {
      "token": "demo_add_f16_copy.elf",
      "file": "demo_add_f16_copy.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_copy.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_copy.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_copy.elf",
      "bytes": 2600,
      "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98"
@@ -708,7 +719,7 @@
     {
      "token": "convSplitHW.elf",
      "file": "convSplitHW.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/convSplitHW.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/convSplitHW.elf",
      "source": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
      "bytes": 5168,
      "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8"
@@ -716,7 +727,7 @@
     {
      "token": "demo_add_f16_add.elf",
      "file": "demo_add_f16_add.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_add.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_add.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_add.elf",
      "bytes": 2600,
      "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db"
@@ -724,7 +735,7 @@
     {
      "token": "demo_add_f16_max.elf",
      "file": "demo_add_f16_max.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_max.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_max.elf",
      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_max.elf",
      "bytes": 2600,
      "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac"
@@ -732,7 +743,7 @@
     {
      "token": "elf30_gatherFloat.elf",
      "file": "elf30_gatherFloat.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/elf30_gatherFloat.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/elf30_gatherFloat.elf",
      "source": "artifacts/mac-analysis/kernels/elf30_gatherFloat.elf",
      "bytes": 23832,
      "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c"
@@ -767,16 +778,16 @@
    "missing_count": 0,
    "errors_total": 0,
    "warnings_total": 0,
-   "elapsed_s": 0.0598,
-   "full_report_path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/preflight.json"
+   "elapsed_s": 0.1008,
+   "full_report_path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/preflight.json"
   },
   "staging": {
    "ran": true,
    "ok": true,
-   "device_dir": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device",
-   "device_dir_abs": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device",
+   "device_dir": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device",
+   "device_dir_abs": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device",
    "plan": {
-    "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/plan.xkg",
+    "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/plan.xkg",
     "bytes": 615429,
     "sha256": "feb347374a09e0f019387d03ac68b58f3d333289bf5201e502dee691c2300872"
    },
@@ -1941,67 +1952,67 @@
    "in_file_count": 86,
    "in_arg_bytes": 6925,
    "unbound_in_buffers": [],
-   "elf_dir": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs",
+   "elf_dir": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs",
    "elfs": [
     {
      "token": "demo_add_f16_sub.elf",
      "file": "demo_add_f16_sub.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_sub.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_sub.elf",
      "sha256": "e25df615fd5efd50bd1860a5a3c5e4cd351d23b041f232b19c16b7c8d6bb06fc",
      "bytes": 2600
     },
     {
      "token": "dense_cvt.elf",
      "file": "dense_cvt.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/dense_cvt.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/dense_cvt.elf",
      "sha256": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662",
      "bytes": 9200
     },
     {
      "token": "demo_add_f32_mul.elf",
      "file": "demo_add_f32_mul.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f32_mul.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f32_mul.elf",
      "sha256": "1d2b080865edce8b48198fb88d787411c1f84d10f979908d4cd15000ba32049d",
      "bytes": 2600
     },
     {
      "token": "demo_add_f16_copy.elf",
      "file": "demo_add_f16_copy.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_copy.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_copy.elf",
      "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
      "bytes": 2600
     },
     {
      "token": "convSplitHW.elf",
      "file": "convSplitHW.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/convSplitHW.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/convSplitHW.elf",
      "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
      "bytes": 5168
     },
     {
      "token": "demo_add_f16_add.elf",
      "file": "demo_add_f16_add.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_add.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_add.elf",
      "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
      "bytes": 2600
     },
     {
      "token": "demo_add_f16_max.elf",
      "file": "demo_add_f16_max.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_max.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_max.elf",
      "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
      "bytes": 2600
     },
     {
      "token": "elf30_gatherFloat.elf",
      "file": "elf30_gatherFloat.elf",
-     "path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/elf30_gatherFloat.elf",
+     "path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/elf30_gatherFloat.elf",
      "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
      "bytes": 23832
     }
    ],
    "missing_elfs": [],
-   "manifest_path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/manifest.json"
+   "manifest_path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/manifest.json"
   },
   "device": {
    "ran": true,
@@ -2012,7 +2023,7 @@
    "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e",
    "remote_runner": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run",
    "remote_model": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus",
-   "timeout_s": 90,
+   "timeout_s": 150,
    "steps": [
     {
      "step": "mkdir",
@@ -2021,7 +2032,7 @@
       "mkdir -p /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/inputs /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/outputs /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/elfs"
      ],
      "rc": 0,
-     "elapsed_s": 0.033,
+     "elapsed_s": 0.035,
      "timeout": false
     },
     {
@@ -2032,7 +2043,7 @@
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run"
      ],
      "rc": 0,
-     "elapsed_s": 0.033,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
@@ -2042,91 +2053,91 @@
       "chmod 755 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run"
      ],
      "rc": 0,
-     "elapsed_s": 0.043,
+     "elapsed_s": 0.038,
      "timeout": false
     },
     {
      "step": "push_plan",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/plan.xkg",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/plan.xkg",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/plan.xkg"
      ],
      "rc": 0,
-     "elapsed_s": 0.032,
+     "elapsed_s": 0.035,
      "timeout": false
     },
     {
      "step": "push_inputs_in_0.bin",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/inputs/in_0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/inputs/in_0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/inputs/in_0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.027,
+     "elapsed_s": 0.04,
      "timeout": false
     },
     {
      "step": "push_const_bc_Plus364_Output_0_472abba7",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus364_Output_0_472abba7.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus364_Output_0_472abba7.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus364_Output_0_472abba7.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.03,
+     "elapsed_s": 0.034,
      "timeout": false
     },
     {
      "step": "push_const_bc_Plus382_Output_0_0daac325",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus382_Output_0_0daac325.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus382_Output_0_0daac325.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus382_Output_0_0daac325.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.027,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_bc_Plus420_Output_0_5f2f9e2f",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus420_Output_0_5f2f9e2f.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus420_Output_0_5f2f9e2f.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus420_Output_0_5f2f9e2f.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.025,
      "timeout": false
     },
     {
      "step": "push_const_bc_Plus438_Output_0_5a9e12b0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus438_Output_0_5a9e12b0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus438_Output_0_5a9e12b0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus438_Output_0_5a9e12b0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.024,
      "timeout": false
     },
     {
      "step": "push_const_bc_Plus476_Output_0_caa29ba9",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus476_Output_0_caa29ba9.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus476_Output_0_caa29ba9.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus476_Output_0_caa29ba9.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.027,
+     "elapsed_s": 0.023,
      "timeout": false
     },
     {
      "step": "push_const_bc_Plus494_Output_0_07986b30",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus494_Output_0_07986b30.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus494_Output_0_07986b30.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus494_Output_0_07986b30.bin"
      ],
      "rc": 0,
@@ -2137,7 +2148,7 @@
      "step": "push_const_bc_Plus512_Output_0_712d85ae",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus512_Output_0_712d85ae.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus512_Output_0_712d85ae.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus512_Output_0_712d85ae.bin"
      ],
      "rc": 0,
@@ -2148,73 +2159,73 @@
      "step": "push_const_bc_Plus550_Output_0_eeaa842c",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus550_Output_0_eeaa842c.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus550_Output_0_eeaa842c.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus550_Output_0_eeaa842c.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.017,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_bc_Plus568_Output_0_b128c5a7",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus568_Output_0_b128c5a7.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus568_Output_0_b128c5a7.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus568_Output_0_b128c5a7.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.036,
      "timeout": false
     },
     {
      "step": "push_const_bc_Plus586_Output_0_08ad90a9",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus586_Output_0_08ad90a9.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus586_Output_0_08ad90a9.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus586_Output_0_08ad90a9.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_bc_Plus624_Output_0_9c98601a",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus624_Output_0_9c98601a.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus624_Output_0_9c98601a.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.03,
      "timeout": false
     },
     {
+     "step": "push_const_bc_Plus624_Output_0_9c98601a",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus624_Output_0_9c98601a.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus624_Output_0_9c98601a.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.025,
+     "timeout": false
+    },
+    {
      "step": "push_const_bc_Plus658_Output_0_202b9b26",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus658_Output_0_202b9b26.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus658_Output_0_202b9b26.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus658_Output_0_202b9b26.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_bc_Plus692_Output_0_d73ac534",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/bc_Plus692_Output_0_d73ac534.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/bc_Plus692_Output_0_d73ac534.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/bc_Plus692_Output_0_d73ac534.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_divrec_Block352_Output_0_8180803b",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/divrec_Block352_Output_0_8180803b.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/divrec_Block352_Output_0_8180803b.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/divrec_Block352_Output_0_8180803b.bin"
      ],
      "rc": 0,
@@ -2225,216 +2236,216 @@
      "step": "push_const_s_cchunk_0_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_0_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_0_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_0_2__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.026,
+     "elapsed_s": 0.03,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_0_3__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_0_3__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_0_3__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_0_3__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_0_4__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_0_4__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_0_4__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_0_4__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.034,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_0__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_0__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_0__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_0__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.018,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_14__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_14__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_14__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_14__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.03,
+     "elapsed_s": 0.031,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_21_2__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_21_2__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_21_2__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_21_2__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.033,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_21__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_21__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_21__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_21__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.03,
+     "elapsed_s": 0.021,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_23__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_23__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_23__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_23__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.032,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_28__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_28__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_28__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_28__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.028,
+     "elapsed_s": 0.032,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_42__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_42__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_42__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_42__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.028,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_44__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_44__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_44__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_44__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_63__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_63__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_63__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_63__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.03,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_s_cchunk_7__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/s_cchunk_7__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/s_cchunk_7__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/s_cchunk_7__w.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.041,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Convolution474_Output_0__w_c0",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution474_Output_0__w_c0.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution474_Output_0__w_c0.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Convolution474_Output_0__w_c208",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution474_Output_0__w_c208.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution474_Output_0__w_c208.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Convolution492_Output_0__w_c0",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution492_Output_0__w_c0.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution492_Output_0__w_c0.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.028,
      "timeout": false
     },
     {
+     "step": "push_const_v_Convolution474_Output_0__w_c0",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution474_Output_0__w_c0.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution474_Output_0__w_c0.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Convolution474_Output_0__w_c208",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution474_Output_0__w_c208.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution474_Output_0__w_c208.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.023,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Convolution492_Output_0__w_c0",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution492_Output_0__w_c0.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution492_Output_0__w_c0.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.035,
+     "timeout": false
+    },
+    {
      "step": "push_const_v_Convolution492_Output_0__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution492_Output_0__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution492_Output_0__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution492_Output_0__w_c192.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution492_Output_0__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution492_Output_0__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution492_Output_0__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution492_Output_0__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.03,
+     "elapsed_s": 0.042,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution510_Output_0__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution510_Output_0__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution510_Output_0__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution510_Output_0__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution510_Output_0__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution510_Output_0__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution510_Output_0__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution510_Output_0__w_c192.bin"
      ],
      "rc": 0,
@@ -2445,150 +2456,150 @@
      "step": "push_const_v_Convolution510_Output_0__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution510_Output_0__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution510_Output_0__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution510_Output_0__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.028,
+     "elapsed_s": 0.025,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution548_Output_0__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution548_Output_0__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution548_Output_0__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution548_Output_0__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.03,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution548_Output_0__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution548_Output_0__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution548_Output_0__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution548_Output_0__w_c192.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.03,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution548_Output_0__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution548_Output_0__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution548_Output_0__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution548_Output_0__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.031,
+     "elapsed_s": 0.03,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution566_Output_0__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution566_Output_0__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution566_Output_0__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution566_Output_0__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.032,
+     "elapsed_s": 0.03,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution566_Output_0__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution566_Output_0__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution566_Output_0__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution566_Output_0__w_c192.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.019,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution566_Output_0__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution566_Output_0__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution566_Output_0__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution566_Output_0__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.028,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution584_Output_0__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution584_Output_0__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution584_Output_0__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution584_Output_0__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.03,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution584_Output_0__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution584_Output_0__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution584_Output_0__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution584_Output_0__w_c192.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.026,
+     "elapsed_s": 0.032,
      "timeout": false
     },
     {
      "step": "push_const_v_Convolution584_Output_0__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Convolution584_Output_0__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Convolution584_Output_0__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Convolution584_Output_0__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.034,
+     "elapsed_s": 0.036,
      "timeout": false
     },
     {
      "step": "push_const_v_Pooling398_Output_0__pool26_idx0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling398_Output_0__pool26_idx0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling398_Output_0__pool26_idx0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling398_Output_0__pool26_idx0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.022,
+     "elapsed_s": 0.021,
      "timeout": false
     },
     {
      "step": "push_const_v_Pooling398_Output_0__pool26_idx1",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling398_Output_0__pool26_idx1.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling398_Output_0__pool26_idx1.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling398_Output_0__pool26_idx1.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.022,
      "timeout": false
     },
     {
      "step": "push_const_v_Pooling398_Output_0__pool26_idx2",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling398_Output_0__pool26_idx2.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling398_Output_0__pool26_idx2.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling398_Output_0__pool26_idx2.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.023,
      "timeout": false
     },
     {
      "step": "push_const_v_Pooling398_Output_0__pool26_idx3",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling398_Output_0__pool26_idx3.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling398_Output_0__pool26_idx3.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling398_Output_0__pool26_idx3.bin"
      ],
      "rc": 0,
@@ -2599,117 +2610,117 @@
      "step": "push_const_v_Pooling398_Output_0__pool26_idx4",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling398_Output_0__pool26_idx4.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling398_Output_0__pool26_idx4.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling398_Output_0__pool26_idx4.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.018,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Pooling398_Output_0__pool26_idx5",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling398_Output_0__pool26_idx5.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling398_Output_0__pool26_idx5.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.021,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Pooling454_Output_0__pool52_idx0",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling454_Output_0__pool52_idx0.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling454_Output_0__pool52_idx0.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.022,
      "timeout": false
     },
     {
-     "step": "push_const_v_Pooling454_Output_0__pool52_idx1",
+     "step": "push_const_v_Pooling398_Output_0__pool26_idx5",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling454_Output_0__pool52_idx1.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling454_Output_0__pool52_idx1.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.023,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Pooling528_Output_0__pool207_idx0",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling528_Output_0__pool207_idx0.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling528_Output_0__pool207_idx0.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Pooling528_Output_0__pool207_idx1",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling528_Output_0__pool207_idx1.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling528_Output_0__pool207_idx1.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.03,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Pooling602_Output_0__pool286_idx0",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling602_Output_0__pool286_idx0.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling602_Output_0__pool286_idx0.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.032,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Pooling602_Output_0__pool286_idx1",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Pooling602_Output_0__pool286_idx1.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling602_Output_0__pool286_idx1.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling398_Output_0__pool26_idx5.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling398_Output_0__pool26_idx5.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.016,
      "timeout": false
     },
     {
+     "step": "push_const_v_Pooling454_Output_0__pool52_idx0",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling454_Output_0__pool52_idx0.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling454_Output_0__pool52_idx0.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.015,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Pooling454_Output_0__pool52_idx1",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling454_Output_0__pool52_idx1.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling454_Output_0__pool52_idx1.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.028,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Pooling528_Output_0__pool207_idx0",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling528_Output_0__pool207_idx0.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling528_Output_0__pool207_idx0.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Pooling528_Output_0__pool207_idx1",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling528_Output_0__pool207_idx1.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling528_Output_0__pool207_idx1.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.021,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Pooling602_Output_0__pool286_idx0",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling602_Output_0__pool286_idx0.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling602_Output_0__pool286_idx0.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Pooling602_Output_0__pool286_idx1",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Pooling602_Output_0__pool286_idx1.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Pooling602_Output_0__pool286_idx1.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.027,
+     "timeout": false
+    },
+    {
      "step": "push_const_v_Times622_Output_0__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.029,
+     "elapsed_s": 0.035,
      "timeout": false
     },
     {
      "step": "push_const_v_Times622_Output_0__w_c1008",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c1008.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c1008.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c1008.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.017,
+     "elapsed_s": 0.032,
      "timeout": false
     },
     {
      "step": "push_const_v_Times622_Output_0__w_c144",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c144.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c144.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c144.bin"
      ],
      "rc": 0,
@@ -2720,29 +2731,29 @@
      "step": "push_const_v_Times622_Output_0__w_c192",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c192.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c192.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c192.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.018,
+     "elapsed_s": 0.03,
      "timeout": false
     },
     {
      "step": "push_const_v_Times622_Output_0__w_c240",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c240.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c240.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c240.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.033,
+     "elapsed_s": 0.03,
      "timeout": false
     },
     {
      "step": "push_const_v_Times622_Output_0__w_c288",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c288.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c288.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c288.bin"
      ],
      "rc": 0,
@@ -2753,150 +2764,150 @@
      "step": "push_const_v_Times622_Output_0__w_c336",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c336.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c336.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c336.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c384",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c384.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c384.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.025,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c432",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c432.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c432.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.026,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c48",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c48.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c48.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c480",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c480.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c480.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c528",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c528.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c528.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.028,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c576",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c576.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c576.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c624",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c624.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c624.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.034,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c672",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c672.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c672.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.029,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c720",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c720.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c720.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.024,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times622_Output_0__w_c768",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c768.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c768.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.033,
      "timeout": false
     },
     {
+     "step": "push_const_v_Times622_Output_0__w_c384",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c384.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c384.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.041,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Times622_Output_0__w_c432",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c432.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c432.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.042,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Times622_Output_0__w_c48",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c48.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c48.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.034,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Times622_Output_0__w_c480",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c480.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c480.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.041,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Times622_Output_0__w_c528",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c528.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c528.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.033,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Times622_Output_0__w_c576",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c576.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c576.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.033,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Times622_Output_0__w_c624",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c624.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c624.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.033,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Times622_Output_0__w_c672",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c672.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c672.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.036,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Times622_Output_0__w_c720",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c720.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c720.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.035,
+     "timeout": false
+    },
+    {
+     "step": "push_const_v_Times622_Output_0__w_c768",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c768.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c768.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.026,
+     "timeout": false
+    },
+    {
      "step": "push_const_v_Times622_Output_0__w_c816",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c816.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c816.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c816.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.029,
+     "elapsed_s": 0.027,
      "timeout": false
     },
     {
      "step": "push_const_v_Times622_Output_0__w_c864",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c864.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c864.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c864.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.028,
+     "elapsed_s": 0.034,
      "timeout": false
     },
     {
      "step": "push_const_v_Times622_Output_0__w_c912",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c912.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c912.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c912.bin"
      ],
      "rc": 0,
@@ -2907,106 +2918,106 @@
      "step": "push_const_v_Times622_Output_0__w_c96",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c96.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c96.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c96.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.022,
      "timeout": false
     },
     {
      "step": "push_const_v_Times622_Output_0__w_c960",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times622_Output_0__w_c960.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times622_Output_0__w_c960.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times622_Output_0__w_c960.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.028,
+     "elapsed_s": 0.023,
      "timeout": false
     },
     {
      "step": "push_const_v_Times656_Output_0__w_c0",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times656_Output_0__w_c0.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times656_Output_0__w_c0.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times656_Output_0__w_c0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.026,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_v_Times656_Output_0__w_c224",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times656_Output_0__w_c224.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times656_Output_0__w_c224.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times656_Output_0__w_c224.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.024,
+     "elapsed_s": 0.034,
      "timeout": false
     },
     {
      "step": "push_const_v_Times656_Output_0__w_c448",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times656_Output_0__w_c448.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times656_Output_0__w_c448.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times656_Output_0__w_c448.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.031,
+     "elapsed_s": 0.032,
      "timeout": false
     },
     {
      "step": "push_const_v_Times656_Output_0__w_c672",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times656_Output_0__w_c672.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times656_Output_0__w_c672.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times656_Output_0__w_c672.bin"
-     ],
-     "rc": 0,
-     "elapsed_s": 0.027,
-     "timeout": false
-    },
-    {
-     "step": "push_const_v_Times656_Output_0__w_c896",
-     "args": [
-      "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times656_Output_0__w_c896.bin",
-      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times656_Output_0__w_c896.bin"
      ],
      "rc": 0,
      "elapsed_s": 0.025,
      "timeout": false
     },
     {
+     "step": "push_const_v_Times656_Output_0__w_c896",
+     "args": [
+      "push",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times656_Output_0__w_c896.bin",
+      "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times656_Output_0__w_c896.bin"
+     ],
+     "rc": 0,
+     "elapsed_s": 0.029,
+     "timeout": false
+    },
+    {
      "step": "push_const_v_Times690_Output_0__w",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/v_Times690_Output_0__w.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/v_Times690_Output_0__w.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/v_Times690_Output_0__w.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.016,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_const_zs_f857f857",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/consts/zs_f857f857.bin",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/consts/zs_f857f857.bin",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/consts/zs_f857f857.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.028,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_elf_demo_add_f16_sub.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_sub.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_sub.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/elfs/demo_add_f16_sub.elf"
      ],
      "rc": 0,
@@ -3017,40 +3028,40 @@
      "step": "push_elf_dense_cvt.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/dense_cvt.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/dense_cvt.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/elfs/dense_cvt.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_elf_demo_add_f32_mul.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f32_mul.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f32_mul.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/elfs/demo_add_f32_mul.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.021,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_elf_demo_add_f16_copy.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_copy.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_copy.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/elfs/demo_add_f16_copy.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.019,
+     "elapsed_s": 0.026,
      "timeout": false
     },
     {
      "step": "push_elf_convSplitHW.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/convSplitHW.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/convSplitHW.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/elfs/convSplitHW.elf"
      ],
      "rc": 0,
@@ -3061,43 +3072,43 @@
      "step": "push_elf_demo_add_f16_add.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_add.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_add.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/elfs/demo_add_f16_add.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.015,
+     "elapsed_s": 0.029,
      "timeout": false
     },
     {
      "step": "push_elf_demo_add_f16_max.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/demo_add_f16_max.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/demo_add_f16_max.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/elfs/demo_add_f16_max.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.018,
+     "elapsed_s": 0.035,
      "timeout": false
     },
     {
      "step": "push_elf_elf30_gatherFloat.elf",
      "args": [
       "push",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/elfs/elf30_gatherFloat.elf",
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/elfs/elf30_gatherFloat.elf",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/elfs/elf30_gatherFloat.elf"
      ],
      "rc": 0,
-     "elapsed_s": 0.02,
+     "elapsed_s": 0.019,
      "timeout": false
     },
     {
      "step": "run",
      "args": [
       "shell",
-      "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 90 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_Input3:inputs/in_0.bin --in-file bc_Plus364_Output_0_472abba7:consts/bc_Plus364_Output_0_472abba7.bin --in-file bc_Plus382_Output_0_0daac325:consts/bc_Plus382_Output_0_0daac325.bin --in-file bc_Plus420_Output_0_5f2f9e2f:consts/bc_Plus420_Output_0_5f2f9e2f.bin --in-file bc_Plus438_Output_0_5a9e12b0:consts/bc_Plus438_Output_0_5a9e12b0.bin --in-file bc_Plus476_Output_0_caa29ba9:consts/bc_Plus476_Output_0_caa29ba9.bin --in-file bc_Plus494_Output_0_07986b30:consts/bc_Plus494_Output_0_07986b30.bin --in-file bc_Plus512_Output_0_712d85ae:consts/bc_Plus512_Output_0_712d85ae.bin --in-file bc_Plus550_Output_0_eeaa842c:consts/bc_Plus550_Output_0_eeaa842c.bin --in-file bc_Plus568_Output_0_b128c5a7:consts/bc_Plus568_Output_0_b128c5a7.bin --in-file bc_Plus586_Output_0_08ad90a9:consts/bc_Plus586_Output_0_08ad90a9.bin --in-file bc_Plus624_Output_0_9c98601a:consts/bc_Plus624_Output_0_9c98601a.bin --in-file bc_Plus658_Output_0_202b9b26:consts/bc_Plus658_Output_0_202b9b26.bin --in-file bc_Plus692_Output_0_d73ac534:consts/bc_Plus692_Output_0_d73ac534.bin --in-file divrec_Block352_Output_0_8180803b:consts/divrec_Block352_Output_0_8180803b.bin --in-file s_cchunk_0_2__w:consts/s_cchunk_0_2__w.bin --in-file s_cchunk_0_3__w:consts/s_cchunk_0_3__w.bin --in-file s_cchunk_0_4__w:consts/s_cchunk_0_4__w.bin --in-file s_cchunk_0__w:consts/s_cchunk_0__w.bin --in-file s_cchunk_14__w:consts/s_cchunk_14__w.bin --in-file s_cchunk_21_2__w:consts/s_cchunk_21_2__w.bin --in-file s_cchunk_21__w:consts/s_cchunk_21__w.bin --in-file s_cchunk_23__w:consts/s_cchunk_23__w.bin --in-file s_cchunk_28__w:consts/s_cchunk_28__w.bin --in-file s_cchunk_42__w:consts/s_cchunk_42__w.bin --in-file s_cchunk_44__w:consts/s_cchunk_44__w.bin --in-file s_cchunk_63__w:consts/s_cchunk_63__w.bin --in-file s_cchunk_7__w:consts/s_cchunk_7__w.bin --in-file v_Convolution474_Output_0__w_c0:consts/v_Convolution474_Output_0__w_c0.bin --in-file v_Convolution474_Output_0__w_c208:consts/v_Convolution474_Output_0__w_c208.bin --in-file v_Convolution492_Output_0__w_c0:consts/v_Convolution492_Output_0__w_c0.bin --in-file v_Convolution492_Output_0__w_c192:consts/v_Convolution492_Output_0__w_c192.bin --in-file v_Convolution492_Output_0__w_c96:consts/v_Convolution492_Output_0__w_c96.bin --in-file v_Convolution510_Output_0__w_c0:consts/v_Convolution510_Output_0__w_c0.bin --in-file v_Convolution510_Output_0__w_c192:consts/v_Convolution510_Output_0__w_c192.bin --in-file v_Convolution510_Output_0__w_c96:consts/v_Convolution510_Output_0__w_c96.bin --in-file v_Convolution548_Output_0__w_c0:consts/v_Convolution548_Output_0__w_c0.bin --in-file v_Convolution548_Output_0__w_c192:consts/v_Convolution548_Output_0__w_c192.bin --in-file v_Convolution548_Output_0__w_c96:consts/v_Convolution548_Output_0__w_c96.bin --in-file v_Convolution566_Output_0__w_c0:consts/v_Convolution566_Output_0__w_c0.bin --in-file v_Convolution566_Output_0__w_c192:consts/v_Convolution566_Output_0__w_c192.bin --in-file v_Convolution566_Output_0__w_c96:consts/v_Convolution566_Output_0__w_c96.bin --in-file v_Convolution584_Output_0__w_c0:consts/v_Convolution584_Output_0__w_c0.bin --in-file v_Convolution584_Output_0__w_c192:consts/v_Convolution584_Output_0__w_c192.bin --in-file v_Convolution584_Output_0__w_c96:consts/v_Convolution584_Output_0__w_c96.bin --in-file v_Pooling398_Output_0__pool26_idx0:consts/v_Pooling398_Output_0__pool26_idx0.bin --in-file v_Pooling398_Output_0__pool26_idx1:consts/v_Pooling398_Output_0__pool26_idx1.bin --in-file v_Pooling398_Output_0__pool26_idx2:consts/v_Pooling398_Output_0__pool26_idx2.bin --in-file v_Pooling398_Output_0__pool26_idx3:consts/v_Pooling398_Output_0__pool26_idx3.bin --in-file v_Pooling398_Output_0__pool26_idx4:consts/v_Pooling398_Output_0__pool26_idx4.bin --in-file v_Pooling398_Output_0__pool26_idx5:consts/v_Pooling398_Output_0__pool26_idx5.bin --in-file v_Pooling454_Output_0__pool52_idx0:consts/v_Pooling454_Output_0__pool52_idx0.bin --in-file v_Pooling454_Output_0__pool52_idx1:consts/v_Pooling454_Output_0__pool52_idx1.bin --in-file v_Pooling528_Output_0__pool207_idx0:consts/v_Pooling528_Output_0__pool207_idx0.bin --in-file v_Pooling528_Output_0__pool207_idx1:consts/v_Pooling528_Output_0__pool207_idx1.bin --in-file v_Pooling602_Output_0__pool286_idx0:consts/v_Pooling602_Output_0__pool286_idx0.bin --in-file v_Pooling602_Output_0__pool286_idx1:consts/v_Pooling602_Output_0__pool286_idx1.bin --in-file v_Times622_Output_0__w_c0:consts/v_Times622_Output_0__w_c0.bin --in-file v_Times622_Output_0__w_c1008:consts/v_Times622_Output_0__w_c1008.bin --in-file v_Times622_Output_0__w_c144:consts/v_Times622_Output_0__w_c144.bin --in-file v_Times622_Output_0__w_c192:consts/v_Times622_Output_0__w_c192.bin --in-file v_Times622_Output_0__w_c240:consts/v_Times622_Output_0__w_c240.bin --in-file v_Times622_Output_0__w_c288:consts/v_Times622_Output_0__w_c288.bin --in-file v_Times622_Output_0__w_c336:consts/v_Times622_Output_0__w_c336.bin --in-file v_Times622_Output_0__w_c384:consts/v_Times622_Output_0__w_c384.bin --in-file v_Times622_Output_0__w_c432:consts/v_Times622_Output_0__w_c432.bin --in-file v_Times622_Output_0__w_c48:consts/v_Times622_Output_0__w_c48.bin --in-file v_Times622_Output_0__w_c480:consts/v_Times622_Output_0__w_c480.bin --in-file v_Times622_Output_0__w_c528:consts/v_Times622_Output_0__w_c528.bin --in-file v_Times622_Output_0__w_c576:consts/v_Times622_Output_0__w_c576.bin --in-file v_Times622_Output_0__w_c624:consts/v_Times622_Output_0__w_c624.bin --in-file v_Times622_Output_0__w_c672:consts/v_Times622_Output_0__w_c672.bin --in-file v_Times622_Output_0__w_c720:consts/v_Times622_Output_0__w_c720.bin --in-file v_Times622_Output_0__w_c768:consts/v_Times622_Output_0__w_c768.bin --in-file v_Times622_Output_0__w_c816:consts/v_Times622_Output_0__w_c816.bin --in-file v_Times622_Output_0__w_c864:consts/v_Times622_Output_0__w_c864.bin --in-file v_Times622_Output_0__w_c912:consts/v_Times622_Output_0__w_c912.bin --in-file v_Times622_Output_0__w_c96:consts/v_Times622_Output_0__w_c96.bin --in-file v_Times622_Output_0__w_c960:consts/v_Times622_Output_0__w_c960.bin --in-file v_Times656_Output_0__w_c0:consts/v_Times656_Output_0__w_c0.bin --in-file v_Times656_Output_0__w_c224:consts/v_Times656_Output_0__w_c224.bin --in-file v_Times656_Output_0__w_c448:consts/v_Times656_Output_0__w_c448.bin --in-file v_Times656_Output_0__w_c672:consts/v_Times656_Output_0__w_c672.bin --in-file v_Times656_Output_0__w_c896:consts/v_Times656_Output_0__w_c896.bin --in-file v_Times690_Output_0__w:consts/v_Times690_Output_0__w.bin --in-file zs_f857f857:consts/zs_f857f857.bin --out-file v_Plus692_Output_0:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\""
+      "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 150 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_Input3:inputs/in_0.bin --in-file bc_Plus364_Output_0_472abba7:consts/bc_Plus364_Output_0_472abba7.bin --in-file bc_Plus382_Output_0_0daac325:consts/bc_Plus382_Output_0_0daac325.bin --in-file bc_Plus420_Output_0_5f2f9e2f:consts/bc_Plus420_Output_0_5f2f9e2f.bin --in-file bc_Plus438_Output_0_5a9e12b0:consts/bc_Plus438_Output_0_5a9e12b0.bin --in-file bc_Plus476_Output_0_caa29ba9:consts/bc_Plus476_Output_0_caa29ba9.bin --in-file bc_Plus494_Output_0_07986b30:consts/bc_Plus494_Output_0_07986b30.bin --in-file bc_Plus512_Output_0_712d85ae:consts/bc_Plus512_Output_0_712d85ae.bin --in-file bc_Plus550_Output_0_eeaa842c:consts/bc_Plus550_Output_0_eeaa842c.bin --in-file bc_Plus568_Output_0_b128c5a7:consts/bc_Plus568_Output_0_b128c5a7.bin --in-file bc_Plus586_Output_0_08ad90a9:consts/bc_Plus586_Output_0_08ad90a9.bin --in-file bc_Plus624_Output_0_9c98601a:consts/bc_Plus624_Output_0_9c98601a.bin --in-file bc_Plus658_Output_0_202b9b26:consts/bc_Plus658_Output_0_202b9b26.bin --in-file bc_Plus692_Output_0_d73ac534:consts/bc_Plus692_Output_0_d73ac534.bin --in-file divrec_Block352_Output_0_8180803b:consts/divrec_Block352_Output_0_8180803b.bin --in-file s_cchunk_0_2__w:consts/s_cchunk_0_2__w.bin --in-file s_cchunk_0_3__w:consts/s_cchunk_0_3__w.bin --in-file s_cchunk_0_4__w:consts/s_cchunk_0_4__w.bin --in-file s_cchunk_0__w:consts/s_cchunk_0__w.bin --in-file s_cchunk_14__w:consts/s_cchunk_14__w.bin --in-file s_cchunk_21_2__w:consts/s_cchunk_21_2__w.bin --in-file s_cchunk_21__w:consts/s_cchunk_21__w.bin --in-file s_cchunk_23__w:consts/s_cchunk_23__w.bin --in-file s_cchunk_28__w:consts/s_cchunk_28__w.bin --in-file s_cchunk_42__w:consts/s_cchunk_42__w.bin --in-file s_cchunk_44__w:consts/s_cchunk_44__w.bin --in-file s_cchunk_63__w:consts/s_cchunk_63__w.bin --in-file s_cchunk_7__w:consts/s_cchunk_7__w.bin --in-file v_Convolution474_Output_0__w_c0:consts/v_Convolution474_Output_0__w_c0.bin --in-file v_Convolution474_Output_0__w_c208:consts/v_Convolution474_Output_0__w_c208.bin --in-file v_Convolution492_Output_0__w_c0:consts/v_Convolution492_Output_0__w_c0.bin --in-file v_Convolution492_Output_0__w_c192:consts/v_Convolution492_Output_0__w_c192.bin --in-file v_Convolution492_Output_0__w_c96:consts/v_Convolution492_Output_0__w_c96.bin --in-file v_Convolution510_Output_0__w_c0:consts/v_Convolution510_Output_0__w_c0.bin --in-file v_Convolution510_Output_0__w_c192:consts/v_Convolution510_Output_0__w_c192.bin --in-file v_Convolution510_Output_0__w_c96:consts/v_Convolution510_Output_0__w_c96.bin --in-file v_Convolution548_Output_0__w_c0:consts/v_Convolution548_Output_0__w_c0.bin --in-file v_Convolution548_Output_0__w_c192:consts/v_Convolution548_Output_0__w_c192.bin --in-file v_Convolution548_Output_0__w_c96:consts/v_Convolution548_Output_0__w_c96.bin --in-file v_Convolution566_Output_0__w_c0:consts/v_Convolution566_Output_0__w_c0.bin --in-file v_Convolution566_Output_0__w_c192:consts/v_Convolution566_Output_0__w_c192.bin --in-file v_Convolution566_Output_0__w_c96:consts/v_Convolution566_Output_0__w_c96.bin --in-file v_Convolution584_Output_0__w_c0:consts/v_Convolution584_Output_0__w_c0.bin --in-file v_Convolution584_Output_0__w_c192:consts/v_Convolution584_Output_0__w_c192.bin --in-file v_Convolution584_Output_0__w_c96:consts/v_Convolution584_Output_0__w_c96.bin --in-file v_Pooling398_Output_0__pool26_idx0:consts/v_Pooling398_Output_0__pool26_idx0.bin --in-file v_Pooling398_Output_0__pool26_idx1:consts/v_Pooling398_Output_0__pool26_idx1.bin --in-file v_Pooling398_Output_0__pool26_idx2:consts/v_Pooling398_Output_0__pool26_idx2.bin --in-file v_Pooling398_Output_0__pool26_idx3:consts/v_Pooling398_Output_0__pool26_idx3.bin --in-file v_Pooling398_Output_0__pool26_idx4:consts/v_Pooling398_Output_0__pool26_idx4.bin --in-file v_Pooling398_Output_0__pool26_idx5:consts/v_Pooling398_Output_0__pool26_idx5.bin --in-file v_Pooling454_Output_0__pool52_idx0:consts/v_Pooling454_Output_0__pool52_idx0.bin --in-file v_Pooling454_Output_0__pool52_idx1:consts/v_Pooling454_Output_0__pool52_idx1.bin --in-file v_Pooling528_Output_0__pool207_idx0:consts/v_Pooling528_Output_0__pool207_idx0.bin --in-file v_Pooling528_Output_0__pool207_idx1:consts/v_Pooling528_Output_0__pool207_idx1.bin --in-file v_Pooling602_Output_0__pool286_idx0:consts/v_Pooling602_Output_0__pool286_idx0.bin --in-file v_Pooling602_Output_0__pool286_idx1:consts/v_Pooling602_Output_0__pool286_idx1.bin --in-file v_Times622_Output_0__w_c0:consts/v_Times622_Output_0__w_c0.bin --in-file v_Times622_Output_0__w_c1008:consts/v_Times622_Output_0__w_c1008.bin --in-file v_Times622_Output_0__w_c144:consts/v_Times622_Output_0__w_c144.bin --in-file v_Times622_Output_0__w_c192:consts/v_Times622_Output_0__w_c192.bin --in-file v_Times622_Output_0__w_c240:consts/v_Times622_Output_0__w_c240.bin --in-file v_Times622_Output_0__w_c288:consts/v_Times622_Output_0__w_c288.bin --in-file v_Times622_Output_0__w_c336:consts/v_Times622_Output_0__w_c336.bin --in-file v_Times622_Output_0__w_c384:consts/v_Times622_Output_0__w_c384.bin --in-file v_Times622_Output_0__w_c432:consts/v_Times622_Output_0__w_c432.bin --in-file v_Times622_Output_0__w_c48:consts/v_Times622_Output_0__w_c48.bin --in-file v_Times622_Output_0__w_c480:consts/v_Times622_Output_0__w_c480.bin --in-file v_Times622_Output_0__w_c528:consts/v_Times622_Output_0__w_c528.bin --in-file v_Times622_Output_0__w_c576:consts/v_Times622_Output_0__w_c576.bin --in-file v_Times622_Output_0__w_c624:consts/v_Times622_Output_0__w_c624.bin --in-file v_Times622_Output_0__w_c672:consts/v_Times622_Output_0__w_c672.bin --in-file v_Times622_Output_0__w_c720:consts/v_Times622_Output_0__w_c720.bin --in-file v_Times622_Output_0__w_c768:consts/v_Times622_Output_0__w_c768.bin --in-file v_Times622_Output_0__w_c816:consts/v_Times622_Output_0__w_c816.bin --in-file v_Times622_Output_0__w_c864:consts/v_Times622_Output_0__w_c864.bin --in-file v_Times622_Output_0__w_c912:consts/v_Times622_Output_0__w_c912.bin --in-file v_Times622_Output_0__w_c96:consts/v_Times622_Output_0__w_c96.bin --in-file v_Times622_Output_0__w_c960:consts/v_Times622_Output_0__w_c960.bin --in-file v_Times656_Output_0__w_c0:consts/v_Times656_Output_0__w_c0.bin --in-file v_Times656_Output_0__w_c224:consts/v_Times656_Output_0__w_c224.bin --in-file v_Times656_Output_0__w_c448:consts/v_Times656_Output_0__w_c448.bin --in-file v_Times656_Output_0__w_c672:consts/v_Times656_Output_0__w_c672.bin --in-file v_Times656_Output_0__w_c896:consts/v_Times656_Output_0__w_c896.bin --in-file v_Times690_Output_0__w:consts/v_Times690_Output_0__w.bin --in-file zs_f857f857:consts/zs_f857f857.bin --out-file v_Plus692_Output_0:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\""
      ],
      "rc": 0,
-     "elapsed_s": 0.705,
+     "elapsed_s": 0.677,
      "timeout": false
     },
     {
@@ -3105,14 +3116,14 @@
      "args": [
       "pull",
       "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus/outputs/out_0.bin",
-      "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/outputs/out_0.bin"
+      "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/outputs/out_0.bin"
      ],
      "rc": 0,
-     "elapsed_s": 0.025,
+     "elapsed_s": 0.06,
      "timeout": false
     }
    ],
-   "device_log": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/device.log",
+   "device_log": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/device.log",
    "probe": {
     "adb": "adb",
     "serial": "192.168.233.158:5555",
@@ -3128,7 +3139,7 @@
      "out": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracef"
     }
    },
-   "command": "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 90 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_Input3:inputs/in_0.bin --in-file bc_Plus364_Output_0_472abba7:consts/bc_Plus364_Output_0_472abba7.bin --in-file bc_Plus382_Output_0_0daac325:consts/bc_Plus382_Output_0_0daac325.bin --in-file bc_Plus420_Output_0_5f2f9e2f:consts/bc_Plus420_Output_0_5f2f9e2f.bin --in-file bc_Plus438_Output_0_5a9e12b0:consts/bc_Plus438_Output_0_5a9e12b0.bin --in-file bc_Plus476_Output_0_caa29ba9:consts/bc_Plus476_Output_0_caa29ba9.bin --in-file bc_Plus494_Output_0_07986b30:consts/bc_Plus494_Output_0_07986b30.bin --in-file bc_Plus512_Output_0_712d85ae:consts/bc_Plus512_Output_0_712d85ae.bin --in-file bc_Plus550_Output_0_eeaa842c:consts/bc_Plus550_Output_0_eeaa842c.bin --in-file bc_Plus568_Output_0_b128c5a7:consts/bc_Plus568_Output_0_b128c5a7.bin --in-file bc_Plus586_Output_0_08ad90a9:consts/bc_Plus586_Output_0_08ad90a9.bin --in-file bc_Plus624_Output_0_9c98601a:consts/bc_Plus624_Output_0_9c98601a.bin --in-file bc_Plus658_Output_0_202b9b26:consts/bc_Plus658_Output_0_202b9b26.bin --in-file bc_Plus692_Output_0_d73ac534:consts/bc_Plus692_Output_0_d73ac534.bin --in-file divrec_Block352_Output_0_8180803b:consts/divrec_Block352_Output_0_8180803b.bin --in-file s_cchunk_0_2__w:consts/s_cchunk_0_2__w.bin --in-file s_cchunk_0_3__w:consts/s_cchunk_0_3__w.bin --in-file s_cchunk_0_4__w:consts/s_cchunk_0_4__w.bin --in-file s_cchunk_0__w:consts/s_cchunk_0__w.bin --in-file s_cchunk_14__w:consts/s_cchunk_14__w.bin --in-file s_cchunk_21_2__w:consts/s_cchunk_21_2__w.bin --in-file s_cchunk_21__w:consts/s_cchunk_21__w.bin --in-file s_cchunk_23__w:consts/s_cchunk_23__w.bin --in-file s_cchunk_28__w:consts/s_cchunk_28__w.bin --in-file s_cchunk_42__w:consts/s_cchunk_42__w.bin --in-file s_cchunk_44__w:consts/s_cchunk_44__w.bin --in-file s_cchunk_63__w:consts/s_cchunk_63__w.bin --in-file s_cchunk_7__w:consts/s_cchunk_7__w.bin --in-file v_Convolution474_Output_0__w_c0:consts/v_Convolution474_Output_0__w_c0.bin --in-file v_Convolution474_Output_0__w_c208:consts/v_Convolution474_Output_0__w_c208.bin --in-file v_Convolution492_Output_0__w_c0:consts/v_Convolution492_Output_0__w_c0.bin --in-file v_Convolution492_Output_0__w_c192:consts/v_Convolution492_Output_0__w_c192.bin --in-file v_Convolution492_Output_0__w_c96:consts/v_Convolution492_Output_0__w_c96.bin --in-file v_Convolution510_Output_0__w_c0:consts/v_Convolution510_Output_0__w_c0.bin --in-file v_Convolution510_Output_0__w_c192:consts/v_Convolution510_Output_0__w_c192.bin --in-file v_Convolution510_Output_0__w_c96:consts/v_Convolution510_Output_0__w_c96.bin --in-file v_Convolution548_Output_0__w_c0:consts/v_Convolution548_Output_0__w_c0.bin --in-file v_Convolution548_Output_0__w_c192:consts/v_Convolution548_Output_0__w_c192.bin --in-file v_Convolution548_Output_0__w_c96:consts/v_Convolution548_Output_0__w_c96.bin --in-file v_Convolution566_Output_0__w_c0:consts/v_Convolution566_Output_0__w_c0.bin --in-file v_Convolution566_Output_0__w_c192:consts/v_Convolution566_Output_0__w_c192.bin --in-file v_Convolution566_Output_0__w_c96:consts/v_Convolution566_Output_0__w_c96.bin --in-file v_Convolution584_Output_0__w_c0:consts/v_Convolution584_Output_0__w_c0.bin --in-file v_Convolution584_Output_0__w_c192:consts/v_Convolution584_Output_0__w_c192.bin --in-file v_Convolution584_Output_0__w_c96:consts/v_Convolution584_Output_0__w_c96.bin --in-file v_Pooling398_Output_0__pool26_idx0:consts/v_Pooling398_Output_0__pool26_idx0.bin --in-file v_Pooling398_Output_0__pool26_idx1:consts/v_Pooling398_Output_0__pool26_idx1.bin --in-file v_Pooling398_Output_0__pool26_idx2:consts/v_Pooling398_Output_0__pool26_idx2.bin --in-file v_Pooling398_Output_0__pool26_idx3:consts/v_Pooling398_Output_0__pool26_idx3.bin --in-file v_Pooling398_Output_0__pool26_idx4:consts/v_Pooling398_Output_0__pool26_idx4.bin --in-file v_Pooling398_Output_0__pool26_idx5:consts/v_Pooling398_Output_0__pool26_idx5.bin --in-file v_Pooling454_Output_0__pool52_idx0:consts/v_Pooling454_Output_0__pool52_idx0.bin --in-file v_Pooling454_Output_0__pool52_idx1:consts/v_Pooling454_Output_0__pool52_idx1.bin --in-file v_Pooling528_Output_0__pool207_idx0:consts/v_Pooling528_Output_0__pool207_idx0.bin --in-file v_Pooling528_Output_0__pool207_idx1:consts/v_Pooling528_Output_0__pool207_idx1.bin --in-file v_Pooling602_Output_0__pool286_idx0:consts/v_Pooling602_Output_0__pool286_idx0.bin --in-file v_Pooling602_Output_0__pool286_idx1:consts/v_Pooling602_Output_0__pool286_idx1.bin --in-file v_Times622_Output_0__w_c0:consts/v_Times622_Output_0__w_c0.bin --in-file v_Times622_Output_0__w_c1008:consts/v_Times622_Output_0__w_c1008.bin --in-file v_Times622_Output_0__w_c144:consts/v_Times622_Output_0__w_c144.bin --in-file v_Times622_Output_0__w_c192:consts/v_Times622_Output_0__w_c192.bin --in-file v_Times622_Output_0__w_c240:consts/v_Times622_Output_0__w_c240.bin --in-file v_Times622_Output_0__w_c288:consts/v_Times622_Output_0__w_c288.bin --in-file v_Times622_Output_0__w_c336:consts/v_Times622_Output_0__w_c336.bin --in-file v_Times622_Output_0__w_c384:consts/v_Times622_Output_0__w_c384.bin --in-file v_Times622_Output_0__w_c432:consts/v_Times622_Output_0__w_c432.bin --in-file v_Times622_Output_0__w_c48:consts/v_Times622_Output_0__w_c48.bin --in-file v_Times622_Output_0__w_c480:consts/v_Times622_Output_0__w_c480.bin --in-file v_Times622_Output_0__w_c528:consts/v_Times622_Output_0__w_c528.bin --in-file v_Times622_Output_0__w_c576:consts/v_Times622_Output_0__w_c576.bin --in-file v_Times622_Output_0__w_c624:consts/v_Times622_Output_0__w_c624.bin --in-file v_Times622_Output_0__w_c672:consts/v_Times622_Output_0__w_c672.bin --in-file v_Times622_Output_0__w_c720:consts/v_Times622_Output_0__w_c720.bin --in-file v_Times622_Output_0__w_c768:consts/v_Times622_Output_0__w_c768.bin --in-file v_Times622_Output_0__w_c816:consts/v_Times622_Output_0__w_c816.bin --in-file v_Times622_Output_0__w_c864:consts/v_Times622_Output_0__w_c864.bin --in-file v_Times622_Output_0__w_c912:consts/v_Times622_Output_0__w_c912.bin --in-file v_Times622_Output_0__w_c96:consts/v_Times622_Output_0__w_c96.bin --in-file v_Times622_Output_0__w_c960:consts/v_Times622_Output_0__w_c960.bin --in-file v_Times656_Output_0__w_c0:consts/v_Times656_Output_0__w_c0.bin --in-file v_Times656_Output_0__w_c224:consts/v_Times656_Output_0__w_c224.bin --in-file v_Times656_Output_0__w_c448:consts/v_Times656_Output_0__w_c448.bin --in-file v_Times656_Output_0__w_c672:consts/v_Times656_Output_0__w_c672.bin --in-file v_Times656_Output_0__w_c896:consts/v_Times656_Output_0__w_c896.bin --in-file v_Times690_Output_0__w:consts/v_Times690_Output_0__w.bin --in-file zs_f857f857:consts/zs_f857f857.bin --out-file v_Plus692_Output_0:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\"",
+   "command": "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/emotion_ferplus && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 150 /data/local/tmp/fsr4_npu/xmnpu/m1_e2e/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_Input3:inputs/in_0.bin --in-file bc_Plus364_Output_0_472abba7:consts/bc_Plus364_Output_0_472abba7.bin --in-file bc_Plus382_Output_0_0daac325:consts/bc_Plus382_Output_0_0daac325.bin --in-file bc_Plus420_Output_0_5f2f9e2f:consts/bc_Plus420_Output_0_5f2f9e2f.bin --in-file bc_Plus438_Output_0_5a9e12b0:consts/bc_Plus438_Output_0_5a9e12b0.bin --in-file bc_Plus476_Output_0_caa29ba9:consts/bc_Plus476_Output_0_caa29ba9.bin --in-file bc_Plus494_Output_0_07986b30:consts/bc_Plus494_Output_0_07986b30.bin --in-file bc_Plus512_Output_0_712d85ae:consts/bc_Plus512_Output_0_712d85ae.bin --in-file bc_Plus550_Output_0_eeaa842c:consts/bc_Plus550_Output_0_eeaa842c.bin --in-file bc_Plus568_Output_0_b128c5a7:consts/bc_Plus568_Output_0_b128c5a7.bin --in-file bc_Plus586_Output_0_08ad90a9:consts/bc_Plus586_Output_0_08ad90a9.bin --in-file bc_Plus624_Output_0_9c98601a:consts/bc_Plus624_Output_0_9c98601a.bin --in-file bc_Plus658_Output_0_202b9b26:consts/bc_Plus658_Output_0_202b9b26.bin --in-file bc_Plus692_Output_0_d73ac534:consts/bc_Plus692_Output_0_d73ac534.bin --in-file divrec_Block352_Output_0_8180803b:consts/divrec_Block352_Output_0_8180803b.bin --in-file s_cchunk_0_2__w:consts/s_cchunk_0_2__w.bin --in-file s_cchunk_0_3__w:consts/s_cchunk_0_3__w.bin --in-file s_cchunk_0_4__w:consts/s_cchunk_0_4__w.bin --in-file s_cchunk_0__w:consts/s_cchunk_0__w.bin --in-file s_cchunk_14__w:consts/s_cchunk_14__w.bin --in-file s_cchunk_21_2__w:consts/s_cchunk_21_2__w.bin --in-file s_cchunk_21__w:consts/s_cchunk_21__w.bin --in-file s_cchunk_23__w:consts/s_cchunk_23__w.bin --in-file s_cchunk_28__w:consts/s_cchunk_28__w.bin --in-file s_cchunk_42__w:consts/s_cchunk_42__w.bin --in-file s_cchunk_44__w:consts/s_cchunk_44__w.bin --in-file s_cchunk_63__w:consts/s_cchunk_63__w.bin --in-file s_cchunk_7__w:consts/s_cchunk_7__w.bin --in-file v_Convolution474_Output_0__w_c0:consts/v_Convolution474_Output_0__w_c0.bin --in-file v_Convolution474_Output_0__w_c208:consts/v_Convolution474_Output_0__w_c208.bin --in-file v_Convolution492_Output_0__w_c0:consts/v_Convolution492_Output_0__w_c0.bin --in-file v_Convolution492_Output_0__w_c192:consts/v_Convolution492_Output_0__w_c192.bin --in-file v_Convolution492_Output_0__w_c96:consts/v_Convolution492_Output_0__w_c96.bin --in-file v_Convolution510_Output_0__w_c0:consts/v_Convolution510_Output_0__w_c0.bin --in-file v_Convolution510_Output_0__w_c192:consts/v_Convolution510_Output_0__w_c192.bin --in-file v_Convolution510_Output_0__w_c96:consts/v_Convolution510_Output_0__w_c96.bin --in-file v_Convolution548_Output_0__w_c0:consts/v_Convolution548_Output_0__w_c0.bin --in-file v_Convolution548_Output_0__w_c192:consts/v_Convolution548_Output_0__w_c192.bin --in-file v_Convolution548_Output_0__w_c96:consts/v_Convolution548_Output_0__w_c96.bin --in-file v_Convolution566_Output_0__w_c0:consts/v_Convolution566_Output_0__w_c0.bin --in-file v_Convolution566_Output_0__w_c192:consts/v_Convolution566_Output_0__w_c192.bin --in-file v_Convolution566_Output_0__w_c96:consts/v_Convolution566_Output_0__w_c96.bin --in-file v_Convolution584_Output_0__w_c0:consts/v_Convolution584_Output_0__w_c0.bin --in-file v_Convolution584_Output_0__w_c192:consts/v_Convolution584_Output_0__w_c192.bin --in-file v_Convolution584_Output_0__w_c96:consts/v_Convolution584_Output_0__w_c96.bin --in-file v_Pooling398_Output_0__pool26_idx0:consts/v_Pooling398_Output_0__pool26_idx0.bin --in-file v_Pooling398_Output_0__pool26_idx1:consts/v_Pooling398_Output_0__pool26_idx1.bin --in-file v_Pooling398_Output_0__pool26_idx2:consts/v_Pooling398_Output_0__pool26_idx2.bin --in-file v_Pooling398_Output_0__pool26_idx3:consts/v_Pooling398_Output_0__pool26_idx3.bin --in-file v_Pooling398_Output_0__pool26_idx4:consts/v_Pooling398_Output_0__pool26_idx4.bin --in-file v_Pooling398_Output_0__pool26_idx5:consts/v_Pooling398_Output_0__pool26_idx5.bin --in-file v_Pooling454_Output_0__pool52_idx0:consts/v_Pooling454_Output_0__pool52_idx0.bin --in-file v_Pooling454_Output_0__pool52_idx1:consts/v_Pooling454_Output_0__pool52_idx1.bin --in-file v_Pooling528_Output_0__pool207_idx0:consts/v_Pooling528_Output_0__pool207_idx0.bin --in-file v_Pooling528_Output_0__pool207_idx1:consts/v_Pooling528_Output_0__pool207_idx1.bin --in-file v_Pooling602_Output_0__pool286_idx0:consts/v_Pooling602_Output_0__pool286_idx0.bin --in-file v_Pooling602_Output_0__pool286_idx1:consts/v_Pooling602_Output_0__pool286_idx1.bin --in-file v_Times622_Output_0__w_c0:consts/v_Times622_Output_0__w_c0.bin --in-file v_Times622_Output_0__w_c1008:consts/v_Times622_Output_0__w_c1008.bin --in-file v_Times622_Output_0__w_c144:consts/v_Times622_Output_0__w_c144.bin --in-file v_Times622_Output_0__w_c192:consts/v_Times622_Output_0__w_c192.bin --in-file v_Times622_Output_0__w_c240:consts/v_Times622_Output_0__w_c240.bin --in-file v_Times622_Output_0__w_c288:consts/v_Times622_Output_0__w_c288.bin --in-file v_Times622_Output_0__w_c336:consts/v_Times622_Output_0__w_c336.bin --in-file v_Times622_Output_0__w_c384:consts/v_Times622_Output_0__w_c384.bin --in-file v_Times622_Output_0__w_c432:consts/v_Times622_Output_0__w_c432.bin --in-file v_Times622_Output_0__w_c48:consts/v_Times622_Output_0__w_c48.bin --in-file v_Times622_Output_0__w_c480:consts/v_Times622_Output_0__w_c480.bin --in-file v_Times622_Output_0__w_c528:consts/v_Times622_Output_0__w_c528.bin --in-file v_Times622_Output_0__w_c576:consts/v_Times622_Output_0__w_c576.bin --in-file v_Times622_Output_0__w_c624:consts/v_Times622_Output_0__w_c624.bin --in-file v_Times622_Output_0__w_c672:consts/v_Times622_Output_0__w_c672.bin --in-file v_Times622_Output_0__w_c720:consts/v_Times622_Output_0__w_c720.bin --in-file v_Times622_Output_0__w_c768:consts/v_Times622_Output_0__w_c768.bin --in-file v_Times622_Output_0__w_c816:consts/v_Times622_Output_0__w_c816.bin --in-file v_Times622_Output_0__w_c864:consts/v_Times622_Output_0__w_c864.bin --in-file v_Times622_Output_0__w_c912:consts/v_Times622_Output_0__w_c912.bin --in-file v_Times622_Output_0__w_c96:consts/v_Times622_Output_0__w_c96.bin --in-file v_Times622_Output_0__w_c960:consts/v_Times622_Output_0__w_c960.bin --in-file v_Times656_Output_0__w_c0:consts/v_Times656_Output_0__w_c0.bin --in-file v_Times656_Output_0__w_c224:consts/v_Times656_Output_0__w_c224.bin --in-file v_Times656_Output_0__w_c448:consts/v_Times656_Output_0__w_c448.bin --in-file v_Times656_Output_0__w_c672:consts/v_Times656_Output_0__w_c672.bin --in-file v_Times656_Output_0__w_c896:consts/v_Times656_Output_0__w_c896.bin --in-file v_Times690_Output_0__w:consts/v_Times690_Output_0__w.bin --in-file zs_f857f857:consts/zs_f857f857.bin --out-file v_Plus692_Output_0:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\"",
    "rc": 0,
    "timeout": false,
    "stdout_tail": "4_Output_0 va=0x280e000 size=4096 fnv64=3f0432dfbf995375 changed_vs_0x55=2045\nbuf v_ReLU636_Output_0 va=0x280f000 size=4096 fnv64=d1ef71b9e7ae9804 changed_vs_0x55=2048\nbuf v_Times656_Output_0__xpad va=0x2810000 size=36864 fnv64=7f14b5b3b277a004 changed_vs_0x55=36864\nbuf v_Times656_Output_0__oc0_r0_out va=0x2819000 size=11264 fnv64=6a1b2a14edb6b54f changed_vs_0x55=7167\nbuf v_Times656_Output_0__full va=0x281c000 size=32768 fnv64=8b2fe8a02f153fff changed_vs_0x55=32763\nbuf v_Times656_Output_0__oc224_r0_out va=0x2824000 size=11264 fnv64=94d7ad12ce4fb5df changed_vs_0x55=7167\nbuf v_Times656_Output_0__oc448_r0_out va=0x2827000 size=11264 fnv64=12ec971892c816b7 changed_vs_0x55=7166\nbuf v_Times656_Output_0__oc672_r0_out va=0x282a000 size=11264 fnv64=abe45c76c804084c changed_vs_0x55=7167\nbuf v_Times656_Output_0__oc896_r0_out va=0x282d000 size=8192 fnv64=f851d547508b4c18 changed_vs_0x55=4096\nbuf v_Times656_Output_0 va=0x282f000 size=4096 fnv64=8eef0e6db486ffff changed_vs_0x55=4091\nbuf v_Plus658_Output_0 va=0x2830000 size=4096 fnv64=7216bdb90a4f2baa changed_vs_0x55=2048\nbuf v_ReLU670_Output_0 va=0x2831000 size=6144 fnv64=b46eced7f304c99f changed_vs_0x55=2048\nbuf v_Times690_Output_0__w va=0x2833000 size=36864 fnv64=f013bbedae4cb845 changed_vs_0x55=36823\nbuf v_Times690_Output_0 va=0x283c000 size=4128 fnv64=225e72add6ff0a18 changed_vs_0x55=32\nbuf v_Plus692_Output_0 va=0x283e000 size=4096 fnv64=5504f256aacf267a changed_vs_0x55=31\nwrote outputs/out_0.bin <- buf v_Plus692_Output_0 (4096 bytes)\n",
@@ -3154,7 +3165,7 @@
      "posinf_count": 0,
      "neginf_count": 0,
      "finite_count": 8,
-     "local_path": "/tmp/xmnpu_m1_queue_0116/emotion_ferplus/device_20261222_011640/device/outputs/out_0.bin"
+     "local_path": "/tmp/xmnpu_p4_queue_1012/work/emotion_ferplus/device/outputs/out_0.bin"
     }
    ],
    "tolerance": {
@@ -3404,6 +3415,7 @@
   "ok": true,
   "mode": "device",
   "precision": "f16",
+  "tile_backend": "off",
   "tolerance": {
    "schema": "xmnpu.m1.tolerance.v1",
    "model": "emotion_ferplus",
@@ -3586,6 +3598,7 @@
     }
    ]
   },
+  "tile_elf": null,
   "max_abs": 0.001530960202217102,
   "max_ulp": 41.0,
   "max_ulp_all": 41.0,
@@ -3622,6 +3635,5 @@
    }
   },
   "device_ran": true
- },
- "report_path": "models/reports/m1_emotion_ferplus.json"
+ }
 }

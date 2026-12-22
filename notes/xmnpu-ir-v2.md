@@ -9,7 +9,8 @@
 >   （shape/type 推导规则表、广播、动态维绑定、常量折叠、structured `E_*` 诊断、
 >   CLI 入口、legacy P0 桥接）。
 > - `tools/test_xmnpu_ir.py`：本地测试（onnx 包构造模型 + onnxruntime 参考 +
->   `models/prepared` 真实模型抽查），**29/29 通过**。
+>   `models/prepared` 真实模型抽查），**34/34 通过**（2026-12-22 增量覆盖 int8
+>   QLinearMatMul/QLinearAdd/QLinearGlobalAveragePool 与 `com.microsoft` 域）。
 
 ---
 
@@ -95,7 +96,9 @@
   `MAX_NUMEL`（`E_LIMIT`）；const 长度与 dtype×shape 一致（`E_SHAPE_INFER`）。
 - 每条 `Node`：op 必须在 `IR_OPS`（`E_UNSUPPORTED_OP`，带支持 op 列表/提示）；
   inputs/outputs 必须已定义/唯一（`E_SSA` / `E_GRAPH`）；`attrs` 必须可 JSON 序列化
-  （`E_ATTR_VALUE`）；domain 仅 `ai.onnx`（`E_UNSUPPORTED_OP`）。
+  （`E_ATTR_VALUE`）；domain 仅 `""`/`ai.onnx`，或 `com.microsoft` 且 op 在白名单
+  `COM_MICROSOFT_OPS = ("QLinearAdd", "QLinearGlobalAveragePool")`
+  （`QLinearMatMul` 等规范 op 必须在默认域 `ai.onnx`）；其他自定义域 → `E_UNSUPPORTED_OP`。
 - SSA：每个 value 至多一个定义者（graph input / const / 某 node 唯一输出），不能重复
   定义或被多个 node 输出重名（`E_SSA`）。
 - 拓扑：node 只能使用 graph inputs、const 或**更早 node** 的输出；存在环 → 对环上每个
@@ -166,7 +169,7 @@ bytes_to_array(raw: bytes, dtype: str, shape: Sequence[int] = ()) -> np.ndarray
 
 P0_LOWERABLE_OPS: tuple[str, ...]      # 15 个 legacy P0 前端可降级 op
 REQUIRED_OPS: tuple[str, ...]          # 41 个任务要求覆盖 op
-EXTRA_OPS: tuple[str, ...]             # 30 个附加 op
+EXTRA_OPS: tuple[str, ...]             # 34 个附加 op（含 3 个 int8 QLinear* 与 FusedPointwise）
 OP_CATEGORY: Dict[str, str]
 IR_OPS: Dict[str, Dict[str, Any]]      # {"lowerable": bool, "category": str}
 op_is_lowerable(op: str) -> bool
@@ -220,7 +223,7 @@ class Graph:
 ```python
 IMPORTER_VERSION = "2.0"
 DEFAULT_FOLD_MAX_ELEMS = 1 << 20
-IMPLEMENTED_OPS: frozenset[str]                 # 71 = 全部 IR_OPS
+IMPLEMENTED_OPS: frozenset[str]                 # 75 = 全部 IR_OPS
 implemented_ops() -> List[str]
 
 parse_shape_spec(shape: Any) -> Dict[str, Tuple[Optional[int], ...]]
@@ -268,12 +271,13 @@ IR v2 JSON（等价 `graph.to_json()`）。`--require-lowerable` 在写输出前
 
 ## 4. ONNX importer v2 覆盖
 
-opset 13–17（模型有多个 default-domain opset 且冲突 → `E_MODEL_PARSE`；非 default
-domain（如 `com.microsoft`）的 opset 导入项忽略，但节点使用自定义域 → `E_UNSUPPORTED_OP`；
+opset 13–17（模型有多个 default-domain opset 且冲突 → `E_MODEL_PARSE`；`com.microsoft`
+域的 `QLinearAdd`/`QLinearGlobalAveragePool` 必须同时声明 `com.microsoft` 的 opset_import
+（否则 `E_UNSUPPORTED_OPSET`），未声明或非白名单的自定义域 op 仍 → `E_UNSUPPORTED_OP`；
 opset 12/18/19 等 → `E_UNSUPPORTED_OPSET`）。`CastLike` 也接受（折叠/分解为 `Cast`，
 不作为 IR op 暴露），`Dropout` 是 `inference` 语义并有训练/seed 诊断。
 
-### 4.1 覆盖算子（71 个 IR op，全部在 `IMPLEMENTED_OPS`）
+### 4.1 覆盖算子（75 个 IR op，全部在 `IMPLEMENTED_OPS`）
 
 | 类别 | 算子 |
 |---|---|
@@ -285,9 +289,47 @@ opset 12/18/19 等 → `E_UNSUPPORTED_OPSET`）。`CastLike` 也接受（折叠/
 | pool | `MaxPool AveragePool GlobalAveragePool GlobalMaxPool` |
 | norm | `BatchNormalization InstanceNormalization LRN` |
 | reduce | `ReduceMean ReduceMax ReduceMin ReduceSum ReduceProd` |
-| quant | `QuantizeLinear DequantizeLinear` |
+| quant | `QuantizeLinear DequantizeLinear QLinearConv QLinearMatMul QLinearAdd QLinearGlobalAveragePool` |
 | resize | `Resize Upsample`（nearest/linear/cubic 属性记录于 IR attrs；float16/32 等） |
 | const/shape | `Constant Shape ConstantOfShape` |
+
+> 另有 IR 内部 op `FusedPointwise`（由 `xmnpu_passes.optimize_graph` 产生、在 lowering 前由
+> `expand_fused` 还原，`lowerable=False`），importer 对其 ONNX 输入抛 `E_UNSUPPORTED_OP`。
+> `QLinear*` 中 `QLinearConv` 为 `ai.onnx` 规范 op（已在表内），`QLinearMatMul` 为规范
+> 默认域 op，`QLinearAdd`/`QLinearGlobalAveragePool` 为 `com.microsoft` 域白名单 op。
+
+#### 4.1.1 int8 量化算子（QLinearMatMul / QLinearAdd / QLinearGlobalAveragePool）
+
+- `QLinearMatMul`（默认域，8 输入 `A,a_scale,a_zero_point,B,b_scale,b_zero_point,
+  y_scale,y_zero_point`）：A/B 为 `u8`/`i8`（可混合），scale 为 `f32`（有限且 >0），
+  zero_point 与对应输入同 dtype；输出 dtype = `y_zero_point` dtype；shape 按 MatMul
+  含 1-D/批广播。a 侧 aux 形状允许 scalar、1 元素、`[M]` 或 `(..., M, 1)`；b 侧允许
+  scalar、1 元素、`[N]` 或 `(..., 1, N)`，且 `a_scale` 与 `a_zero_point` 同形、
+  `b_scale` 与 `b_zero_point` 同形，`y_scale`/`y_zero_point` 必须 scalar/1 元素（否则
+  `E_SHAPE_INFER`）。折叠语义按 ONNX 参考：int32 累加（减去 zero_point）→
+  `rint(acc * (a_scale*b_scale/y_scale))` → **再加 y_zero_point** → 饱和到输出 dtype
+  （与 `onnx.reference.ReferenceEvaluator` 位一致；注意 ORT 1.32 QLinearMatMul 仅接受
+  scalar zp，不接受 per-row/col）。非标量常量 aux 也可折叠（参考实现虽拒绝 flat
+  `[M]`/`[N]`，我方允许）。
+- `QLinearAdd`（`com.microsoft` 域，8 输入）：A/B 为 `u8`/`i8`，按 NumPy 广播到输出
+  shape；aux（scale/zp）形状必须可广播到输出 shape（a_scale/a_zp 等）；scale f32>0；
+  zp 同输入 dtype / C_zp 决定输出 dtype。折叠语义按 ORT 1.32 实测：float32 反量化
+  `a_q=(A-A_zp)*A_scale`、`b_q=(B-B_zp)*B_scale` → `rint((a_q+b_q)/C_scale + C_zp)` →
+  饱和。A/B/aux 为常量时折叠；**注意** ORT 对 1-D B 广播实现有差异（用 `(1,N)`），我方
+  按 NumPy 规则支持 1-D 广播。
+- `QLinearGlobalAveragePool`（`com.microsoft` 域，5 输入 `X,x_scale,x_zero_point,y_scale,
+  y_zero_point` + attr `channels_last`）：X 为 `u8`/`i8`，aux 必须 scalar/1 元素（否则
+  `E_SHAPE_INFER`）；`channels_last=0` 输入 rank 3..5：NCHW 语义对 C 之后所有空间轴
+  求均值 → `[N,C,1,...]`；`channels_last=1`：仅 rank 4 NHWC → `[N,1,1,C]`；输出 dtype =
+  `y_zero_point` dtype。折叠按 ORT 语义：`rint(mean((X - x_zp)*x_scale) / y_scale) +
+  y_zp` 再饱和。**边界**：在恰好 `.5` 的 tie（如采样均值使比值精确 7.5）ORT 1.32 输出
+  7 而 `rint`（RNE）给出 8，二者差 1；我们按 ONNX 参考 RNE 语义实现（测试改用非 tie
+  随机种子；已有探针记录该差异）。`channels_last` 非 0/1 或 rank 不合法 →
+  `E_UNSUPPORTED_OP` / `E_ATTR_VALUE`。
+- `MaxPool` 放宽到 `u8`/`i8`（常量折叠逐元素最大值）；`AveragePool` 仍仅 float。
+- 量化算子不在 `P0_LOWERABLE_OPS`（`lowerable=False`, category `quant`），由 P1 的 int8
+  lowering/内核路径消费；`QLinearConv` 的参考语义（先加 y_zp 再 rint）与 ORT QLinearConv
+  的 int16 成对饱和 bug 不同，int8 对拍应使用 ONNX ReferenceEvaluator 或直接 int32 公式。
 
 - 41 个 `REQUIRED_OPS` 全部覆盖（`REQUIRED_OPS ⊆ IMPLEMENTED_OPS`）；`P0_LOWERABLE_OPS`
   为 15 个：`Add Sub Mul Min Max Relu Neg Abs Identity QuantizeLinear DequantizeLinear
@@ -382,7 +424,10 @@ import_onnx("m.onnx", default_batch=1, default_dims={"H": 8}) # 按符号名绑�
   折叠（`skipped_size`），不是全局预算。
 - 跳过安全策略：浮点折叠对 NaN/Inf 保守（`skipped_unsafe`）；`QuantizeLinear/
   DequantizeLinear/QLinearConv` 在 `fold_constants=True` 且输入常量时折叠，数值按
-  int/float 参考实现与 ORT 逐位一致（量化用 round-half-to-even）。
+  int/float 参考实现与 ORT 逐位一致（量化用 round-half-to-even）；`QLinearMatMul/
+  QLinearAdd/QLinearGlobalAveragePool` 在输入及 aux 全为常量时按 §4.1.1 语义折叠
+  （`QLinearMatMul` 对拍 ReferenceEvaluator，`QLinearAdd`/`QLinearGlobalAveragePool`
+  对拍 ORT 1.32；`QLinearGlobalAveragePool` exact-tie 例外见 §4.1.1）。
 - `metadata["fold"]` 字段：`enabled, max_elems, constant_nodes, folded_nodes,
   folded_ops, skipped_disabled, skipped_size, skipped_unsafe`。
 - 默认 `fold_constants=True`；`fold_constants=False` 时只折 `Shape/ConstantOfShape`
@@ -429,14 +474,15 @@ fold: {...}; stats: {...}; notes: [...]
 
 已知旧前端限制（IR v2 接受但桥接会 `E_LOWERING`）：Conv `C=1`（旧 convSplitHW 不支持）、
 仅 `f16` Conv/weights、旧前端支持子集外的形状/属性/多输出等；`legacy` 仅支持 15 个
-P0 op，其他 56 个 op 属于后续 P1/P2 lowering 范围。
+P0 op，其他 60 个 op 属于后续 P1/P2 lowering 范围。
 
 ---
 
 ## 6. 限制与未解决项
 
 - v1 范围外：训练/反向、控制流（If/Loop/Scan）、动态 shape（运行期可变）、多 NPU 并行、
-  自定义域 op（`com.microsoft.QLinearAdd` 等会 `E_UNSUPPORTED_OP`）、sparse tensor、
+  白名单以外的自定义域 op（除 `com.microsoft.QLinearAdd/QLinearGlobalAveragePool` 外的
+  自定义域/未声明域仍 → `E_UNSUPPORTED_OP`）、sparse tensor、
   bfloat16/fp8 ONNX 类型以外扩展（IR 支持 fp8/fp8e5m2 存储，但数值折叠仅覆盖现有
   测试用例涉及的 f32/f16/u8/i8 等）。
 - 动态 shape 参数只支持常量（initializer/Constant/折叠得到）；来自运行时输入的 shape
@@ -445,11 +491,11 @@ P0 op，其他 56 个 op 属于后续 P1/P2 lowering 范围。
   后端提供降级。`cubic` 模式允许属性记录但不折叠。
 - 折叠对量化只覆盖 per-tensor 与 per-axis 的常见 dtype/属性组合；若遇到未覆盖组合，
   节点会保留（而非错误折叠），并由后续 lowering 决定。
-- `models/prepared` 18 个模型中 15 个可导入，3 个已知 v1 范围外（任务基线）：
-  `mobilenetv2_int8` → `E_UNSUPPORTED_OP`（`com.microsoft` 域 QLinearAdd）、
-  `shufflenetv2_int8` → `E_DTYPE`（u8 输入 MaxPool）、`tinyyolov3` → `E_ATTR_VALUE`
-  （If/Loop 控制流）；均为结构化诊断非崩溃。`models/onnx` 原始下载模型为 opset 7–12，
-  报 `E_UNSUPPORTED_OPSET`（需用 prepared 的 opset 13 版本）。
+- `models/prepared` 18 个模型中 17 个可导入（含 `mobilenetv2_int8` 69 节点、
+  `shufflenetv2_int8` 189 节点；QLinear* + com.microsoft 域通过验证），仅 `tinyyolov3`
+  仍为已知 v1 范围外 → `E_ATTR_VALUE`（If/Loop 控制流）；均为结构化诊断非崩溃。
+  `models/onnx` 原始下载模型为 opset 7–12，报 `E_UNSUPPORTED_OPSET`（需用 prepared 的
+  opset 13 版本）。
 - IR 层没有运行时执行器：本任务只做导入/校验/JSON，不做数值 `interpret`；语义测试通过
   onnxruntime 对照常量折叠结果完成。
 - `IF`/`Loop` 等控制流 op 明确不支持；`CastLike` 未列入 `IR_OPS`（作为 importer 兼容
@@ -466,16 +512,15 @@ tools/mlvenv/bin/python tools/test_xmnpu_ir.py          # 全部
 tools/mlvenv/bin/python tools/test_xmnpu_ir.py -k conv  # 过滤
 ```
 
-当前结果（2026-12-21，`tools/mlvenv/bin/python`）：
+当前结果（2026-12-22，`tools/mlvenv/bin/python`）：
 
 ```
-29/29 passed in 5.5s, 0 failed
-imported 15/18 prepared models in 1.39s;
-fails: [('mobilenetv2_int8','E_UNSUPPORTED_OP'), ('shufflenetv2_int8','E_DTYPE'),
-        ('tinyyolov3','E_ATTR_VALUE')]
+34/34 passed in 5.81s, 0 failed
+imported 17/18 prepared models in 1.44s;
+fails: [('tinyyolov3','E_ATTR_VALUE')]
 ```
 
-测试覆盖（29 个 case）：IR 模型/JSON round-trip/topo 确定性/verify 各错误码/const 编解码；
+测试覆盖（34 个 case）：IR 模型/JSON round-trip/topo 确定性/verify 各错误码/const 编解码；
 shape 表（Conv/QLinearConv/Gemm/MatMul/Transpose/Concat/Pad/Pool/Reduce/Softmax/Reshape/
 Flatten/Split/Unsqueeze/Broadcast/ConstantOfShape 等）；动态维（`--shape`/default_batch/
 default_dims/未知名/非正维/冲突绑定）；常量折叠语义与 ORT 对比（逐点、广播、Conv、
@@ -483,7 +528,9 @@ QLinearConv、Pool、Norm、Reduce、Where、Slice、Gather、QDQ、Cast 等，�
 负步长 Slice）；错误诊断（不支持 op/域、opset、属性、dtype、shape 不匹配、SSA 未定义/
 重复定义、控制流、模型解析错误、限制）；lowerable gate + legacy 桥接（Add/Conv f16
 成功，Softmax/C=1 失败诊断，bytes 无源报错）；metadata/确定性；`models/prepared` 真实
-模型导入；CLI 冒烟。
+模型导入；int8 量化算子（QLinearMatMul/QLinearAdd/QLinearGlobalAveragePool 形状/类型/
+折叠对拍 ReferenceEvaluator 与 ORT/canonical 域校验/错误诊断、MaxPool u8 与 AveragePool
+仍 E_DTYPE、IR 手工 domain verify、FusedPointwise 拒绝导入）；CLI 冒烟。
 
 ---
 

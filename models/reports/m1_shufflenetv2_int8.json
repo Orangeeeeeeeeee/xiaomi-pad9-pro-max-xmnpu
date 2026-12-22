@@ -3,8 +3,10 @@
  "tool": "xmnpu_e2e_model",
  "version": "1.0",
  "id": "shufflenetv2_int8",
- "mode": "local",
- "precision": "f16",
+ "mode": "dry_run",
+ "precision": "f32",
+ "precision_requested": "f16",
+ "tile_backend": "off",
  "strict_ulp": false,
  "tolerance": {
   "schema": "xmnpu.m1.tolerance.v1",
@@ -61,21 +63,23 @@
   ],
   "precision_route": "exact"
  },
- "generated_at": "2026-12-21T09:25:50Z",
+ "generated_at": "2026-12-22T03:27:10Z",
  "model": {
   "path": "models/prepared/shufflenetv2_int8.onnx",
   "sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b"
  },
  "golden": {
-  "path": "models/golden/shufflenetv2_int8.npz",
-  "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+  "path": "models/golden/shufflenetv2_int8.ref.npz",
+  "sha256": "6549549e16264fe184632a9c41180d75b8f4284b9af45e8aa5806ac989e7fa81",
   "model_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
   "meta": {
    "id": "shufflenetv2_int8",
    "seed": 0,
-   "created_at": "2026-12-21T04:09:35Z",
-   "ort_version": "1.32.0",
-   "provider": "CPUExecutionProvider",
+   "created_at": "2026-12-21T22:54:29Z",
+   "provider": "ReferenceEvaluator",
+   "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+   "reference_backend": "onnx.reference.ReferenceEvaluator",
+   "onnx_version": "1.24.0",
    "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
    "input_spec": [
     {
@@ -92,6 +96,7 @@
     }
    ]
   },
+  "golden_source": "onnx.reference.ReferenceEvaluator/int32",
   "input_names": [
    "input"
   ],
@@ -103,20 +108,22 @@
   "spec_id": "shufflenetv2_int8",
   "spec_checked": true
  },
- "work_dir": "/tmp/xmnpu_ext_work/shufflenetv2_int8/shufflenetv2_int8",
+ "work_dir": "/tmp/xmnpu_m1_e2e/shufflenetv2_int8",
  "checks": {
   "golden": {
    "ran": true,
    "ok": true,
-   "path": "models/golden/shufflenetv2_int8.npz",
-   "sha256": "09800512d9b15b0c6aecb6b27f6219317c3746fe80f901a38afb25e86fefe811",
+   "path": "models/golden/shufflenetv2_int8.ref.npz",
+   "sha256": "6549549e16264fe184632a9c41180d75b8f4284b9af45e8aa5806ac989e7fa81",
    "model_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
    "meta": {
     "id": "shufflenetv2_int8",
     "seed": 0,
-    "created_at": "2026-12-21T04:09:35Z",
-    "ort_version": "1.32.0",
-    "provider": "CPUExecutionProvider",
+    "created_at": "2026-12-21T22:54:29Z",
+    "provider": "ReferenceEvaluator",
+    "golden_source": "onnx.reference.ReferenceEvaluator/int32",
+    "reference_backend": "onnx.reference.ReferenceEvaluator",
+    "onnx_version": "1.24.0",
     "prepared_sha256": "dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b",
     "input_spec": [
      {
@@ -133,6 +140,7 @@
      }
     ]
    },
+   "golden_source": "onnx.reference.ReferenceEvaluator/int32",
    "input_names": [
     "input"
    ],
@@ -147,23 +155,23 @@
   "compile": {
    "ran": true,
    "ok": false,
-   "precision": "f16",
+   "precision": "f32",
    "status": "error",
    "error": {
     "error": {
-     "code": "E_DTYPE",
-     "message": "MaxPool input '341_quantized' has dtype 'u8', expected one of: f16, f32, f64",
-     "node": "MaxPool_3_quant",
-     "op": "MaxPool",
-     "hint": "dtype is outside the supported IR v2 subset for this op"
+     "code": "E_INT8_COMPILE_NOTIMPL",
+     "message": "node op 'quant_u8_f32' is lowered semantically by xmnpu_onnx_int8 (task-79 skeleton); no device kernel/compile path is validated yet and no fake plan may be emitted. Use xmnpu_onnx_int8.interpret_ir for local golden checks.",
+     "node": "",
+     "op": "quant_u8_f32",
+     "hint": "int8 semantic lowering is local-only until qconv/dwconv kernels are wired"
     },
     "diagnostics": [
      {
-      "code": "E_DTYPE",
-      "node": "MaxPool_3_quant",
-      "op": "MaxPool",
-      "message": "MaxPool input '341_quantized' has dtype 'u8', expected one of: f16, f32, f64",
-      "hint": "dtype is outside the supported IR v2 subset for this op"
+      "code": "E_INT8_COMPILE_NOTIMPL",
+      "node": "",
+      "op": "quant_u8_f32",
+      "message": "node op 'quant_u8_f32' is lowered semantically by xmnpu_onnx_int8 (task-79 skeleton); no device kernel/compile path is validated yet and no fake plan may be emitted. Use xmnpu_onnx_int8.interpret_ir for local golden checks.",
+      "hint": "int8 semantic lowering is local-only until qconv/dwconv kernels are wired"
      }
     ]
    }
@@ -191,7 +199,7 @@
   {
    "stage": "compile",
    "code": "E_COMPILE_ERROR",
-   "message": "XmnpuError: [E_DTYPE] node='MaxPool_3_quant' op=MaxPool MaxPool input '341_quantized' has dtype 'u8', expected one of: f16, f32, f64 (hint: dtype is outside the supported IR v2 subset for this op)"
+   "message": "XmnpuError: [E_INT8_COMPILE_NOTIMPL] op=quant_u8_f32 node op 'quant_u8_f32' is lowered semantically by xmnpu_onnx_int8 (task-79 skeleton); no device kernel/compile path is validated yet and no fake plan may be emitted. Use xmnpu_onnx_int8.interpret_ir for local golden checks. (hint: int8 semantic lowering is local-only until qconv/dwconv kernels are wired)"
   }
  ],
  "status": "fail",
@@ -199,8 +207,9 @@
  "summary": {
   "status": "fail",
   "ok": false,
-  "mode": "local",
-  "precision": "f16",
+  "mode": "dry_run",
+  "precision": "f32",
+  "tile_backend": "off",
   "tolerance": {
    "schema": "xmnpu.m1.tolerance.v1",
    "model": "shufflenetv2_int8",
@@ -231,6 +240,7 @@
   "device_pass": null,
   "plan_sha256": null,
   "compare": {},
+  "tile_elf": null,
   "max_abs": null,
   "max_ulp": null,
   "max_ulp_all": null,

@@ -142,6 +142,29 @@ struct xnode {
 - 两条路径真机结果一致（同一 ELF/参数/输出；DemoAdd 数值 1+2=3、1.5+2.25=3.75 已验证）。
 - 内嵌路径不需要 `--elf`，但只能跑 xnnl 内置配置的内核（且 planner 生成的 TMA 带 bit22=1，在 DequantAdd 上会静默失败）；文件路径可跑任意 ELF/kernel，参数完全由命令行控制。
 
+## 图规模上限与自动分段（task-70，2026-12-22）
+
+- **单次 instantiate 实测边界**：`libxnumd` 的 `midaGraphInstantiate` 有硬上限。见
+  `notes/xmnpu-fsr402-fast.md` §9.1（旧 runner 探针）：compiled **7081** 节点 /
+  **1,622,452** arg-bytes OK；**7082** 节点 / **1,622,560** arg-bytes FAIL；纯合成
+  8000 节点单 buffer OK、多 buffer 6000 节点即崩（多个内部资源上限叠加，不做单点
+  归因）。最稳的单次 instantiate 为 **≤3000 节点**；更大的 plan 必须分段执行，
+  不能直接单次实例化整图。
+- **runner 门控与分段**：`--no-inspect` 关闭 graph inspection（旧路径对 n=11020 分配
+  `vector<void*>(n*n)` ≈1.94 GB 导致 SIGABRT）；`--split-nodes N` 把 plan 节点表按 N
+  分片并逐片 instantiate。二者一起用于大图；`tools/xmnpu_e2e_model.py:2244-2247`
+  在 `plan_node_count > 4096` 时自动设 `split_nodes=3000`，`:2324` 追加
+  `--split-nodes 3000 --no-inspect`（已知 FSR4 安全实践）。
+- **guard/preflight 预警（不替代分段）**：`tools/xmnpu_guard.py` 对
+  `len(nodes) > 4096` 报不可豁免的 `WARN PLAN_LARGE_INSTANTIATE`（默认不阻断，
+  `--fail-on-warn` 时 preflight rc=1）；节点数 >7081 时消息明确写超过已观测的
+  libxnumd 单次 instantiate 上限，并提示用 runner 的 `--split-nodes 3000
+  --no-inspect` 规避。规则详见 `notes/xmnpu-guard.md` §9.24.1；guard 不重写 plan、
+  不自动加 runner 参数。
+- **假阳性/限制**：>4096 的合法大图不是错误，只要 runner 分段；4096/7081 是经验边界，
+  节点数之外还有 arg-bytes、buffer 数等资源限制，因此 WARN 不是“已安全”证书。实际
+  设备放行仍以最小规模、持锁、timeout 的真机验证为准。
+
 ## 未解决问题 / 后续
 
 1. DemoAddKernel 只验证了 W=512, R=1（xnnl 的 `xnnlDemoAddCreateKernel` 对 R=2/W=1024 返回 rc=1 校验失败）；其他形状/维度布局（NHWC vs NCHW 对应 `layout` 字段）未探索。
