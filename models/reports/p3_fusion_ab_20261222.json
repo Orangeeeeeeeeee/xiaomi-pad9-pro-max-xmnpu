@@ -1,0 +1,313 @@
+{
+  "schema": "xmnpu.p3.fusion_ab.v1",
+  "tool": "kc-model task-108",
+  "generated_at": "2026-12-22T11:30:03Z",
+  "model": "densenet121",
+  "precision": "f16",
+  "tile_backend": "tileir",
+  "default_batch": 1,
+  "task": "task-108",
+  "device_access": false,
+  "device_run_reused": true,
+  "device_access_note": "No new device window opened for task-108 (lead decision option b); device evidence is reused from existing p3_device_20261222_1134.json, cross-checked against fresh local rebuild (plan sha/bytes and local outputs sha identical).",
+  "source_device_report": {
+    "path": "models/reports/p3_device_20261222_1134.json",
+    "sha256": "1a86ff53ba5e5ef2b69d19360b5edef9507ecb211b450273cf1c557264d5e288",
+    "run_ts": "20261222_1134",
+    "generated_at": "2026-12-22T03:33:42Z",
+    "started_at": "2026-12-22T03:33:42Z",
+    "finished_at": "2026-12-22T03:39:24Z",
+    "status": "pass",
+    "ok": true
+  },
+  "caveat": "Historical P3 queue runner_args include --split-nodes 3000 --no-inspect (not final M3 no-manual-split criterion); base and affine use identical split arguments so A/B comparison is valid.",
+  "local_rebuild": {
+    "plan_match_device": {
+      "base": true,
+      "affine": true
+    },
+    "local_outputs_match_device_local": {
+      "base": true,
+      "affine": true
+    },
+    "base": {
+      "plan_sha256": "74a6edaf405d79e080bca6569218669994bbc42fbafd5ea69339f7dc183c7833",
+      "plan_bytes": 4357751,
+      "compile_s": 1.342,
+      "interpret_ms": 3830.345,
+      "golden": {
+        "pass": true,
+        "fail_count": 0,
+        "max_abs": 0.021592140197753906,
+        "max_ulp": 11634.0,
+        "max_ulp_all": 11634.0,
+        "max_ulp_nonzero": 561.0,
+        "nan_ref": 0,
+        "nan_test": 0,
+        "inf_ref": 0,
+        "inf_test": 0,
+        "finite_count": 1000
+      }
+    },
+    "affine": {
+      "plan_sha256": "36e446834caae7be1329d93ed79a5ec2d8f84b67623a28d6fa84c2bb51199967",
+      "plan_bytes": 4361315,
+      "compile_s": 1.469,
+      "interpret_ms": 3523.906,
+      "golden": {
+        "pass": true,
+        "fail_count": 0,
+        "max_abs": 0.028682589530944824,
+        "max_ulp": 10812.0,
+        "max_ulp_all": 10812.0,
+        "max_ulp_nonzero": 1305.0,
+        "nan_ref": 0,
+        "nan_test": 0,
+        "inf_ref": 0,
+        "inf_test": 0,
+        "finite_count": 1000
+      }
+    },
+    "local_ab": {
+      "max_abs": 0.01953125,
+      "max_ulp": 13729.0,
+      "max_ulp_nonzero": 13729.0,
+      "fail_count": 0,
+      "pass": true,
+      "n_diff": 926,
+      "numel": 1000,
+      "mean_abs": 0.0038532160688191652,
+      "bitwise_equal": false
+    }
+  },
+  "device_ab": {
+    "base": {
+      "plan_sha256": "74a6edaf405d79e080bca6569218669994bbc42fbafd5ea69339f7dc183c7833",
+      "plan_bytes": 4357751,
+      "plan_nodes": 8042,
+      "runner_args": [
+        "--in-list",
+        "inlist.txt",
+        "--out-file",
+        "v_fc6_1:outputs/out_0.bin",
+        "--split-nodes",
+        "3000",
+        "--no-inspect"
+      ],
+      "split_nodes": 3000,
+      "status": "pass",
+      "device_skipped": false,
+      "device": {
+        "ok": true,
+        "fail_count": 0,
+        "max_abs": 0.023545265197753906,
+        "max_ulp": 10554.0,
+        "max_ulp_all": 10554.0,
+        "max_ulp_nonzero": 1372.0,
+        "finite_count": 1000,
+        "nan_ref": 0,
+        "nan_test": 0,
+        "inf_ref": 0,
+        "inf_test": 0
+      },
+      "device_outputs": {
+        "fc6_1": "0edc800c978d0490d527a4a53bd550861b92af96e627d8acb1972a6fb3f4805d"
+      },
+      "local_outputs": {
+        "fc6_1": "fdf5d40d4484bf5c82d84ec15240b4de1f5a5bdaad33457f6226d0ecfd6d33fa"
+      },
+      "local": {
+        "ok": true,
+        "fail_count": 0,
+        "max_abs": 0.021592140197753906,
+        "max_ulp": 11634.0,
+        "max_ulp_all": 11634.0,
+        "max_ulp_nonzero": 561.0
+      },
+      "guard": {
+        "ok": true,
+        "errors_total": 0,
+        "warnings_total": 1,
+        "waived": 4216
+      },
+      "tile_elf": {
+        "name": "tile_861b64d7bd92.elf",
+        "path": "/tmp/xmnpu_p3_queue_run_1133/work/densenet121/base_device/elfs/tile_861b64d7bd92.elf",
+        "bytes": 235800,
+        "sha256": "ceb5e531228921e0804fc311ab3c76f10cd16d743432baf02e1ce8ce00679401"
+      },
+      "host_elapsed_s": 36.245,
+      "host_rc": 0,
+      "host_timeout": false,
+      "health_before": {
+        "label": "before_device_densenet121_base",
+        "ok": true,
+        "reason": null,
+        "checked_at": "2026-12-22T03:36:27Z",
+        "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "root_uid_0": true,
+        "uptime_s": 373560.51,
+        "mem_avail_kb": 8333812,
+        "fsr4_npu_rc": 0
+      },
+      "health_after": {
+        "label": "after_device_densenet121_base",
+        "ok": true,
+        "reason": null,
+        "checked_at": "2026-12-22T03:37:04Z",
+        "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "root_uid_0": true,
+        "uptime_s": 373597.08,
+        "mem_avail_kb": 8337224,
+        "fsr4_npu_rc": 0
+      },
+      "snapshot_before": {
+        "ok": true,
+        "checked": 69,
+        "missing": [],
+        "changed": [],
+        "missing_count": 0,
+        "changed_count": 0,
+        "label": "before_device_densenet121_base"
+      },
+      "snapshot_after": {
+        "ok": true,
+        "checked": 69,
+        "missing": [],
+        "changed": [],
+        "missing_count": 0,
+        "changed_count": 0,
+        "label": "after_device_densenet121_base"
+      },
+      "device_work_dir": "/tmp/xmnpu_p3_queue_run_1133/work/densenet121/base_device"
+    },
+    "affine": {
+      "plan_sha256": "36e446834caae7be1329d93ed79a5ec2d8f84b67623a28d6fa84c2bb51199967",
+      "plan_bytes": 4361315,
+      "plan_nodes": 7924,
+      "runner_args": [
+        "--in-list",
+        "inlist.txt",
+        "--out-file",
+        "v_fc6_1:outputs/out_0.bin",
+        "--split-nodes",
+        "3000",
+        "--no-inspect"
+      ],
+      "split_nodes": 3000,
+      "status": "pass",
+      "device_skipped": false,
+      "device": {
+        "ok": true,
+        "fail_count": 0,
+        "max_abs": 0.027706027030944824,
+        "max_ulp": 10428.0,
+        "max_ulp_all": 10428.0,
+        "max_ulp_nonzero": 1456.0,
+        "finite_count": 1000,
+        "nan_ref": 0,
+        "nan_test": 0,
+        "inf_ref": 0,
+        "inf_test": 0
+      },
+      "device_outputs": {
+        "fc6_1": "b3ec99c9c106e2965a3d6272b3d79052c9c4c42e9013da0eb59d19521c335088"
+      },
+      "local_outputs": {
+        "fc6_1": "48ea76d8da47a68bcc33d25a201092b92c8a6ccd42b31c8e54a205900c6e0a4b"
+      },
+      "local": {
+        "ok": true,
+        "fail_count": 0,
+        "max_abs": 0.028682589530944824,
+        "max_ulp": 10812.0,
+        "max_ulp_all": 10812.0,
+        "max_ulp_nonzero": 1305.0
+      },
+      "guard": {
+        "ok": true,
+        "errors_total": 0,
+        "warnings_total": 1,
+        "waived": 4172
+      },
+      "tile_elf": {
+        "name": "tile_59ee74fd916e.elf",
+        "path": "/tmp/xmnpu_p3_queue_run_1133/work/densenet121/affine_device/elfs/tile_59ee74fd916e.elf",
+        "bytes": 232896,
+        "sha256": "8615334beae194add460f58f85469e34952dcc9e466c6e95b8f89504646dc409"
+      },
+      "host_elapsed_s": 30.575,
+      "host_rc": 0,
+      "host_timeout": false,
+      "health_before": {
+        "label": "before_device_densenet121_affine",
+        "ok": true,
+        "reason": null,
+        "checked_at": "2026-12-22T03:38:52Z",
+        "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "root_uid_0": true,
+        "uptime_s": 373705.63,
+        "mem_avail_kb": 8304444,
+        "fsr4_npu_rc": 0
+      },
+      "health_after": {
+        "label": "after_device_densenet121_affine",
+        "ok": true,
+        "reason": null,
+        "checked_at": "2026-12-22T03:39:23Z",
+        "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+        "root_uid_0": true,
+        "uptime_s": 373736.44,
+        "mem_avail_kb": 8334252,
+        "fsr4_npu_rc": 0
+      },
+      "snapshot_before": {
+        "ok": true,
+        "checked": 69,
+        "missing": [],
+        "changed": [],
+        "missing_count": 0,
+        "changed_count": 0,
+        "label": "before_device_densenet121_affine"
+      },
+      "snapshot_after": {
+        "ok": true,
+        "checked": 69,
+        "missing": [],
+        "changed": [],
+        "missing_count": 0,
+        "changed_count": 0,
+        "label": "after_device_densenet121_affine"
+      },
+      "device_work_dir": "/tmp/xmnpu_p3_queue_run_1133/work/densenet121/affine_device"
+    },
+    "device_base_vs_affine": {
+      "max_abs": 0.01953125,
+      "max_ulp": 13081.0,
+      "max_ulp_nonzero": 13081.0,
+      "fail_count": 0,
+      "pass": true,
+      "bitwise_equal": false,
+      "n_diff": 932,
+      "numel": 1000,
+      "mean_abs": 0.00390422809869051,
+      "policy": {
+        "model": "densenet121",
+        "precision": "f16",
+        "atol": 0.02,
+        "rtol": 0.02,
+        "declared": true
+      }
+    },
+    "raw_output_sha256": {
+      "base": "b15fb27a7d7b227c743de79667809f05e073b486da7f005dd81d925af7060f7d",
+      "affine": "cd21afcd6356dd57f0ae44a8e9d921ea06f909f21f045a113155a707697167c2"
+    },
+    "raw_output_files": {
+      "base": "artifacts/xmnpu/p3fusion/device_outputs/densenet121_base_out_0.bin",
+      "affine": "artifacts/xmnpu/p3fusion/device_outputs/densenet121_affine_out_0.bin"
+    },
+    "raw_output_note": "Runner --out-file writes 4096-byte f16 physical buffer; EM.decode_output extracts logical [1,1000,1,1] (1000 elements) and sha256 matches report device_outputs."
+  },
+  "conclusion": "Both base and affine device runs PASS golden (fail_count=0); affine is declared non-bitwise vs base but within tolerance. A/B device diff: max_abs 0.01953125, max_ulp 13081, 932/1000 elements differ, fail0. Local rebuild reproduces device plan sha/bytes and local output sha exactly."
+}

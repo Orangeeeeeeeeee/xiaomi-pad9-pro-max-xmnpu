@@ -44,6 +44,16 @@
 //   --dump NAME[:N]    hex dump first N bytes (default 64) after run
 //   --lib PATH         libxnumd path (default $XNUMD_LIB or /vendor/lib64/libxnumd.so)
 //   --verbose          extra logs
+//   --timing           opt-in: emit one machine-readable TIMING JSON line per plan/batch job
+//                      (phase ms/calls/bytes; default output unchanged when flag absent)
+//   --quiet            opt-in: suppress per-node/alloc/elf/deps/graph logs and skip the
+//                      post-run fnv64/changed buffer scan (explicitly marked in output;
+//                      default safety/checks unchanged when flag absent)
+//   --reuse N          opt-in R1: run N frames in one process, reusing modules, buffers,
+//                      aliases, segment graphs and execs; each frame resets buffers to
+//                      their plan init and reloads in-files; output paths containing
+//                      {frame} expand per frame (otherwise frame>=1 gets ".frame<k>").
+//                      --serve N is an alias for --reuse N.  Default one-shot unchanged.
 //
 // Kernel ABI notes: see xmnpu_elf_run.cpp / notes/xmnpu-runner.md.
 // Buffer init "in": byte i = (i*37+11)&0xff; "out": 0x55 sentinel.
@@ -116,6 +126,36 @@ static void *g_hnumd = nullptr;
 static bool g_verbose = false;
 static std::string g_elf_dir;
 static int g_mem_flag = 5;
+static bool g_timing_on = false;
+static bool g_quiet = false;
+static bool g_reuse_progress = false;
+static int g_timing_job = 0;
+
+// R0 instrumentation: all fields are only touched when g_timing_on is true.
+struct PhaseStat {
+    double ms = 0.0;
+    uint64_t calls = 0;
+    uint64_t bytes = 0;
+};
+struct Timing {
+    std::string label;
+    double start_ms = 0.0;
+    PhaseStat plan_parse, build, instantiate, input_load, launch, stream_sync, device_sync;
+    PhaseStat post_fnv, dump, write, graph_destroy, buffer_free, mod_unload;
+    PhaseStat reset;  // R1 reuse: per-frame buffer init reset (not emitted in one-shot TIMING)
+    PhaseStat alloc, alloc_init, module_load, inspect;
+    uint64_t plan_lines = 0, plan_bytes = 0;
+    uint64_t nodes = 0, edges = 0, bufs = 0, segments = 0;
+    uint64_t inst_calls = 0, launch_calls = 0;
+    uint64_t graph_nodes = 0, graph_deps = 0;
+    uint64_t mod_loads = 0, elf_bytes = 0;
+    uint64_t alloc_calls = 0, alloc_req_bytes = 0, alloc_bytes = 0;
+    uint64_t input_files = 0, input_unique_files = 0, input_read_bytes = 0, input_write_bytes = 0;
+    uint64_t fnv_buffers = 0, fnv_bytes = 0, fnv_skipped = 0;
+    uint64_t out_files = 0, out_bytes = 0;
+    uint64_t dump_calls = 0, dump_bytes = 0;
+};
+static Timing g_timing;
 
 template <typename T>
 static void need(void *lib, T &fn, const char *name) {
@@ -168,6 +208,105 @@ static double now_ms() {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
+}
+
+// ---- opt-in timing (R0): all counters are touched only when --timing is set ----
+static std::string json_escape(const std::string &s) {
+    std::string o;
+    o.reserve(s.size() + 8);
+    for (unsigned char c : s) {
+        if (c == '"' || c == '\\') {
+            o += '\\';
+            o += (char)c;
+        } else if (c == '\n') {
+            o += "\\n";
+        } else if (c == '\r') {
+            o += "\\r";
+        } else if (c == '\t') {
+            o += "\\t";
+        } else if (c < 0x20) {
+            char buf[8];
+            snprintf(buf, sizeof buf, "\\u%04x", c);
+            o += buf;
+        } else {
+            o += (char)c;
+        }
+    }
+    return o;
+}
+static void timing_begin(const std::string &label) {
+    if (!g_timing_on) return;
+    g_timing = Timing();
+    g_timing.label = label;
+    g_timing.start_ms = now_ms();
+}
+static void add_phase(PhaseStat &p, double t0) {
+    if (!g_timing_on) return;
+    p.ms += now_ms() - t0;
+    p.calls++;
+}
+static void emit_timing(int rc) {
+    if (!g_timing_on) return;
+    double total = now_ms() - g_timing.start_ms;
+    double sync_ms = g_timing.stream_sync.ms + g_timing.device_sync.ms;
+    double teardown_ms = g_timing.graph_destroy.ms + g_timing.buffer_free.ms +
+                         g_timing.mod_unload.ms;
+    printf("TIMING {\"schema\":\"xmnpu.runner.timing.v1\",\"label\":\"%s\",\"job\":%d,"
+           "\"rc\":%d,\"quiet\":%s,\"fnv_skipped\":%s,\"total_ms\":%.3f,\"upload_ms\":0.0,"
+           "\"launch_sync_ms\":%.3f,\"sync_ms\":%.3f,\"teardown_ms\":%.3f,\"phases\":{",
+           json_escape(g_timing.label).c_str(), g_timing_job, rc, g_quiet ? "true" : "false",
+           g_quiet ? "true" : "false", total, g_timing.launch.ms + sync_ms, sync_ms,
+           teardown_ms);
+    bool first = true;
+    auto ph = [&](const char *name, const PhaseStat &p) {
+        printf("%s\"%s\":{\"ms\":%.3f,\"calls\":%llu,\"bytes\":%llu}", first ? "" : ",",
+               name, p.ms, (unsigned long long)p.calls, (unsigned long long)p.bytes);
+        first = false;
+    };
+    ph("plan_parse", g_timing.plan_parse);
+    ph("alloc", g_timing.alloc);
+    ph("alloc_init", g_timing.alloc_init);
+    ph("input_load", g_timing.input_load);
+    ph("module_load", g_timing.module_load);
+    ph("build", g_timing.build);
+    ph("inspect", g_timing.inspect);
+    ph("instantiate", g_timing.instantiate);
+    ph("launch", g_timing.launch);
+    ph("stream_sync", g_timing.stream_sync);
+    ph("device_sync", g_timing.device_sync);
+    ph("post_fnv", g_timing.post_fnv);
+    ph("dump", g_timing.dump);
+    ph("write", g_timing.write);
+    ph("graph_destroy", g_timing.graph_destroy);
+    ph("buffer_free", g_timing.buffer_free);
+    ph("mod_unload", g_timing.mod_unload);
+    printf("},\"counters\":{\"plan_lines\":%llu,\"plan_bytes\":%llu,\"nodes\":%llu,"
+           "\"edges\":%llu,\"bufs\":%llu,\"segments\":%llu,\"inst_calls\":%llu,"
+           "\"launch_calls\":%llu,\"graph_nodes\":%llu,\"graph_deps\":%llu,"
+           "\"mod_loads\":%llu,\"elf_bytes\":%llu,\"alloc_calls\":%llu,"
+           "\"alloc_req_bytes\":%llu,\"alloc_bytes\":%llu,\"input_files\":%llu,"
+           "\"input_unique_files\":%llu,\"input_read_bytes\":%llu,"
+           "\"input_write_bytes\":%llu,\"fnv_buffers\":%llu,\"fnv_bytes\":%llu,"
+           "\"fnv_skipped\":%llu,\"out_files\":%llu,\"out_bytes\":%llu,"
+           "\"dump_calls\":%llu,\"dump_bytes\":%llu},"
+           "\"note\":\"upload is host adb push; runner measures input_load; plan_parse "
+           "includes nested alloc; launch/stream_sync/device_sync separate\"}\n",
+           (unsigned long long)g_timing.plan_lines, (unsigned long long)g_timing.plan_bytes,
+           (unsigned long long)g_timing.nodes, (unsigned long long)g_timing.edges,
+           (unsigned long long)g_timing.bufs, (unsigned long long)g_timing.segments,
+           (unsigned long long)g_timing.inst_calls, (unsigned long long)g_timing.launch_calls,
+           (unsigned long long)g_timing.graph_nodes, (unsigned long long)g_timing.graph_deps,
+           (unsigned long long)g_timing.mod_loads, (unsigned long long)g_timing.elf_bytes,
+           (unsigned long long)g_timing.alloc_calls, (unsigned long long)g_timing.alloc_req_bytes,
+           (unsigned long long)g_timing.alloc_bytes, (unsigned long long)g_timing.input_files,
+           (unsigned long long)g_timing.input_unique_files,
+           (unsigned long long)g_timing.input_read_bytes,
+           (unsigned long long)g_timing.input_write_bytes,
+           (unsigned long long)g_timing.fnv_buffers, (unsigned long long)g_timing.fnv_bytes,
+           (unsigned long long)g_timing.fnv_skipped, (unsigned long long)g_timing.out_files,
+           (unsigned long long)g_timing.out_bytes, (unsigned long long)g_timing.dump_calls,
+           (unsigned long long)g_timing.dump_bytes);
+    fflush(stdout);
 }
 
 // ---- generic parsing helpers -------------------------------------------------
@@ -266,6 +405,7 @@ static int rt_init(Rt &rt) {
     return 0;
 }
 static int alloc_buffer(Rt &rt, Buffer &b, const std::string &name, uint64_t size, int init) {
+    double ta = g_timing_on ? now_ms() : 0.0;
     b = Buffer();
     b.name = name;
     b.size = size;
@@ -288,6 +428,7 @@ static int alloc_buffer(Rt &rt, Buffer &b, const std::string &name, uint64_t siz
         return -1;
     }
     A->mem_cache_start(b.mem);
+    double ti = g_timing_on ? now_ms() : 0.0;
     if (init == 1)
         fill_pattern(b.cpu, size);
     else if (init == 2)
@@ -295,8 +436,21 @@ static int alloc_buffer(Rt &rt, Buffer &b, const std::string &name, uint64_t siz
     else
         memset(b.cpu, 0, size);
     A->mem_cache_end(b.mem);
-    printf("alloc %-10s req=%llu alloc=%llu va=0x%llx init=%d\n", name.c_str(),
-           (unsigned long long)size, (unsigned long long)want, (unsigned long long)b.va, init);
+    if (g_timing_on) {
+        double te = now_ms();
+        g_timing.alloc.ms += te - ta;
+        g_timing.alloc.calls++;
+        g_timing.alloc.bytes += size;
+        g_timing.alloc_init.ms += te - ti;
+        g_timing.alloc_init.calls++;
+        g_timing.alloc_init.bytes += size;
+        g_timing.alloc_calls++;
+        g_timing.alloc_req_bytes += size;
+        g_timing.alloc_bytes += want;
+    }
+    if (!g_quiet)
+        printf("alloc %-10s req=%llu alloc=%llu va=0x%llx init=%d\n", name.c_str(),
+               (unsigned long long)size, (unsigned long long)want, (unsigned long long)b.va, init);
     return 0;
 }
 static Buffer *find_buf(const std::string &name) {
@@ -380,6 +534,7 @@ static std::pair<int, void *> get_func(Rt &rt, const std::string &path_in,
     size_t mi;
     auto it = g_mod_idx.find(path);
     if (it == g_mod_idx.end()) {
+        double tm = g_timing_on ? now_ms() : 0.0;
         FILE *f = fopen(path.c_str(), "rb");
         if (!f) {
             fprintf(stderr, "cannot open ELF %s\n", path.c_str());
@@ -402,16 +557,26 @@ static std::pair<int, void *> get_func(Rt &rt, const std::string &path_in,
             fprintf(stderr, "short read %zu/%ld on %s\n", got, sz, path.c_str());
             return {5, nullptr};
         }
-        printf("elf file: %s size=%zu magic=%02x %02x %02x %02x\n", path.c_str(), m.data.size(),
-               m.data[0], m.data[1], m.data[2], m.data[3]);
+        if (!g_quiet)
+            printf("elf file: %s size=%zu magic=%02x %02x %02x %02x\n", path.c_str(),
+                   m.data.size(), m.data[0], m.data[1], m.data[2], m.data[3]);
         if (m.data.size() < 64 || m.data[0] != 0x7f || m.data[1] != 'E' || m.data[2] != 'L' ||
             m.data[3] != 'F') {
             fprintf(stderr, "not an ELF file: %s\n", path.c_str());
             return {5, nullptr};
         }
         int rc = A->mod_load(&m.mod, rt.dev, m.data.data(), (uint32_t)m.data.size());
-        printf("midaModuleLoadData -> %d mod=%p\n", rc, m.mod);
+        if (g_timing_on) {
+            g_timing.module_load.ms += now_ms() - tm;
+            g_timing.module_load.calls++;
+        }
+        if (!g_quiet || rc || !m.mod)
+            printf("midaModuleLoadData -> %d mod=%p\n", rc, m.mod);
         if (rc || !m.mod) return {5, nullptr};
+        if (g_timing_on) {
+            g_timing.mod_loads++;
+            g_timing.elf_bytes += m.data.size();
+        }
         mi = g_mods.size();
         g_mod_idx[path] = mi;
         g_mods.push_back(std::move(m));
@@ -423,7 +588,8 @@ static std::pair<int, void *> get_func(Rt &rt, const std::string &path_in,
     if (fit != m.funcs.end()) return {0, fit->second};
     void *fn = nullptr;
     int rc = A->mod_fn(&fn, m.mod, kernel.c_str());
-    printf("midaModuleGetFunction(%s:%s) -> %d fn=%p\n", m.path.c_str(), kernel.c_str(), rc, fn);
+    if (!g_quiet || rc || !fn)
+        printf("midaModuleGetFunction(%s:%s) -> %d fn=%p\n", m.path.c_str(), kernel.c_str(), rc, fn);
     if (rc || !fn) return {5, nullptr};
     m.funcs[kernel] = fn;
     return {0, fn};
@@ -574,6 +740,8 @@ struct GraphOpts {
     bool chain = false;
     bool expect_inst_fail = false;
     bool no_inspect = false;
+    bool reuse_progress = false;
+    bool reuse_preload = false;
 };
 
 static std::string node_label(const std::vector<NodeDef> &nodes, const std::vector<void *> &h,
@@ -621,6 +789,7 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
         fprintf(stderr, "error: empty node list\n");
         return 7;
     }
+    double tb = g_timing_on ? now_ms() : 0.0;
     // ---- build nodes ---------------------------------------------------------
     for (auto &nd : nodes) {
         auto pr = get_func(rt, nd.elf, nd.kernel);
@@ -737,11 +906,12 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
             }
         }
         nd.xn.params = nd.xps.empty() ? nullptr : nd.xps.data();
-        printf("node %-4s kernel=%-16s fn=%p args=%zu dispatch=%u,%u,%u block=%u,%u,%u "
-               "shared=%u il=%u tr=%u\n",
-               nd.id.c_str(), nd.kernel.c_str(), nd.fn, nd.params.size(), nd.dispatch[0],
-               nd.dispatch[1], nd.dispatch[2], nd.block[0], nd.block[1], nd.block[2], nd.shared,
-               nd.interleave, nd.traversal);
+        if (!g_quiet)
+            printf("node %-4s kernel=%-16s fn=%p args=%zu dispatch=%u,%u,%u block=%u,%u,%u "
+                   "shared=%u il=%u tr=%u\n",
+                   nd.id.c_str(), nd.kernel.c_str(), nd.fn, nd.params.size(), nd.dispatch[0],
+                   nd.dispatch[1], nd.dispatch[2], nd.block[0], nd.block[1], nd.block[2],
+                   nd.shared, nd.interleave, nd.traversal);
     }
 
     // ---- graph validation (one id map for the whole plan) -------------------
@@ -762,6 +932,12 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
             if (it->second >= i) die("dep must refer to an earlier node", nodes[i].id + ":" + d);
         }
     }
+    if (g_timing_on) {
+        add_phase(g_timing.build, tb);
+        g_timing.nodes = nodes.size();
+        g_timing.edges = edges.size();
+        g_timing.bufs = g_bufs.size();
+    }
     // ---- graph creation + nodes (optionally split into sequential subgraphs) --
     const size_t ntotal = nodes.size();
     const size_t split = o.split_nodes > 0 ? (size_t)o.split_nodes : ntotal;
@@ -772,10 +948,13 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
         for (size_t seg_start = 0; seg_start < ntotal; seg_start += split) {
             size_t seg_end = std::min(ntotal, seg_start + split);
             size_t seg_len = seg_end - seg_start;
+            double tseg = g_timing_on ? now_ms() : 0.0;
+            if (g_timing_on) g_timing.segments++;
             void *graph = nullptr;
             int rc = A->g_create(&graph, rt.dev);
-            printf("midaGraphCreate -> %d graph=%p (segment %zu..%zu)\n", rc, graph, seg_start,
-                   seg_end - 1);
+            if (!g_quiet || rc || !graph)
+                printf("midaGraphCreate -> %d graph=%p (segment %zu..%zu)\n", rc, graph, seg_start,
+                       seg_end - 1);
             if (rc || !graph) return 7;
             std::map<std::string, size_t> local_idx;
             for (size_t i = 0; i < seg_len; i++)
@@ -794,8 +973,10 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
                 void *h = nullptr;
                 rc = A->g_add(&h, graph, dh.empty() ? nullptr : dh.data(), (uint32_t)dh.size(),
                               &nd.xn);
-                printf("midaGraphAddKernelNode[%s] -> %d node=%p deps=%zu\n", nd.id.c_str(), rc, h,
-                       dh.size());
+                if (g_timing_on) g_timing.graph_nodes++;
+                if (!g_quiet || rc || !h)
+                    printf("midaGraphAddKernelNode[%s] -> %d node=%p deps=%zu\n", nd.id.c_str(),
+                           rc, h, dh.size());
                 if (rc || !h) {
                     if (A->g_destroy) A->g_destroy(graph);
                     return 7;
@@ -807,8 +988,10 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
                 size_t fi = id2idx[e.first], ti = id2idx[e.second];
                 if (fi < seg_start || fi >= seg_end || ti < seg_start || ti >= seg_end) continue;
                 rc = A->g_add_deps(graph, &handles[fi - seg_start], &handles[ti - seg_start], 1);
-                printf("midaGraphAddDependencies(%s->%s) -> %d\n", e.first.c_str(),
-                       e.second.c_str(), rc);
+                if (g_timing_on) g_timing.graph_deps++;
+                if (!g_quiet || rc)
+                    printf("midaGraphAddDependencies(%s->%s) -> %d\n", e.first.c_str(),
+                           e.second.c_str(), rc);
                 if (rc) {
                     if (A->g_destroy) A->g_destroy(graph);
                     return 7;
@@ -817,8 +1000,11 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
             if (o.chain) {
                 for (size_t i = 1; i < seg_len; i++) {
                     rc = A->g_add_deps(graph, &handles[i - 1], &handles[i], 1);
-                    printf("midaGraphAddDependencies(chain %s->%s) -> %d\n",
-                           nodes[seg_start + i - 1].id.c_str(), nodes[seg_start + i].id.c_str(), rc);
+                    if (g_timing_on) g_timing.graph_deps++;
+                    if (!g_quiet || rc)
+                        printf("midaGraphAddDependencies(chain %s->%s) -> %d\n",
+                               nodes[seg_start + i - 1].id.c_str(),
+                               nodes[seg_start + i].id.c_str(), rc);
                     if (rc) {
                         if (A->g_destroy) A->g_destroy(graph);
                         return 7;
@@ -826,7 +1012,8 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
                 }
             }
             if (round == 0) {
-                if (!o.no_inspect) {
+                double tins = g_timing_on ? now_ms() : 0.0;
+                if (!o.no_inspect && !g_quiet) {
                     size_t n = seg_len;
                     std::vector<void *> roots(n, nullptr);
                     uint32_t rn = (uint32_t)n;
@@ -863,9 +1050,10 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
                         printf("graph node-type inspection skipped (n=%zu > 4096; --verbose to force)\n",
                                n);
                     }
-                } else {
+                } else if (o.no_inspect && !g_quiet) {
                     printf("graph inspection skipped (--no-inspect)\n");
                 }
+                if (g_timing_on) add_phase(g_timing.inspect, tins);
             }
             if (o.clobber) {
                 for (size_t i = 0; i < seg_len; i++) {
@@ -879,16 +1067,27 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
                     nd.xn.params = nullptr;
                     nd.xn.func = nullptr;
                 }
-                printf("clobber-after-add: blobs->0xEE, xps.data=NULL, xn.params=NULL, xn.func=NULL\n");
+                if (!g_quiet)
+                    printf("clobber-after-add: blobs->0xEE, xps.data=NULL, xn.params=NULL, "
+                           "xn.func=NULL\n");
             }
+            if (g_timing_on) add_phase(g_timing.build, tseg);
             void *exec = nullptr;
             double t0 = now_ms();
-            printf("instantiate: graph nodes=%zu (segment %zu..%zu)\n", seg_len, seg_start,
-                   seg_end - 1);
-            fflush(stdout);
+            if (!g_quiet) {
+                printf("instantiate: graph nodes=%zu (segment %zu..%zu)\n", seg_len, seg_start,
+                       seg_end - 1);
+                fflush(stdout);
+            }
             rc = A->g_inst(&exec, graph);
             double tinst = now_ms() - t0;
-            printf("midaGraphInstantiate -> %d exec=%p (%.3f ms)\n", rc, exec, tinst);
+            if (g_timing_on) {
+                g_timing.instantiate.ms += tinst;
+                g_timing.instantiate.calls++;
+                g_timing.inst_calls++;
+            }
+            if (!g_quiet || rc || !exec)
+                printf("midaGraphInstantiate -> %d exec=%p (%.3f ms)\n", rc, exec, tinst);
             if (rc || !exec) {
                 if (o.expect_inst_fail) {
                     printf("expected-instantiate-failure observed: rc=%d\n", rc);
@@ -909,17 +1108,37 @@ static int run_graph_nodes(Rt &rt, std::vector<NodeDef> &nodes,
             }
             if (o.iters > 0) {
                 double l0 = now_ms();
+                double tl0 = l0;
                 int lrc = A->g_launch(exec, nullptr, rt.stream);
+                double tlaunch = g_timing_on ? now_ms() : 0.0;
                 int src = lrc == 0 ? A->stream_sync(rt.stream) : lrc;
+                double tstream = g_timing_on ? now_ms() : 0.0;
                 int drc = (lrc == 0 && src == 0) ? A->dev_sync(rt.dev) : (src ? src : lrc);
                 double dt = now_ms() - l0;
+                if (g_timing_on) {
+                    double lend = l0 + dt;
+                    g_timing.launch.ms += tlaunch - tl0;
+                    g_timing.launch.calls++;
+                    if (lrc == 0) {
+                        g_timing.stream_sync.ms += tstream - tlaunch;
+                        g_timing.stream_sync.calls++;
+                    }
+                    if (lrc == 0 && src == 0) {
+                        g_timing.device_sync.ms += lend - tstream;
+                        g_timing.device_sync.calls++;
+                    }
+                    g_timing.launch_calls++;
+                }
                 sum += dt;
-                printf("LaunchGraphAsync=%d StreamSync=%d DeviceSync=%d (%.3f ms)\n", lrc, src, drc,
-                       dt);
+                if (!g_quiet || lrc || src || drc)
+                    printf("LaunchGraphAsync=%d StreamSync=%d DeviceSync=%d (%.3f ms)\n", lrc, src,
+                           drc, dt);
                 if (lrc || src || drc) fail = 1;
             }
+            double td = g_timing_on ? now_ms() : 0.0;
             if (A->g_exec_destroy) A->g_exec_destroy(exec);
             if (A->g_destroy) A->g_destroy(graph);
+            if (g_timing_on) add_phase(g_timing.graph_destroy, td);
             for (size_t i = 0; i < seg_len; i++) nodes[seg_start + i].handle = nullptr;
             if (fail) break;
         }
@@ -1187,8 +1406,19 @@ struct DumpReq {
 static int run_plan_on(Rt &rt, const std::string &plan_path, const GraphOpts &gopts,
                        const std::vector<OutFileReq> &out_files,
                        const std::vector<DumpReq> &dumps, bool keep_mods) {
+    timing_begin(plan_path);
+    if (g_quiet)
+        printf("QUIET mode: per-node/alloc/elf/deps/graph logs suppressed; post-run "
+               "fnv64/changed buffer scan skipped (explicit --quiet; outputs unchanged)\n");
+    double tp = g_timing_on ? now_ms() : 0.0;
     std::ifstream f(plan_path);
     if (!f) die("cannot open plan", plan_path);
+    if (g_timing_on) {
+        f.seekg(0, std::ios::end);
+        std::streamoff sz = f.tellg();
+        g_timing.plan_bytes = sz > 0 ? (uint64_t)sz : 0;
+        f.seekg(0, std::ios::beg);
+    }
     std::vector<NodeDef> nodes;
     std::vector<std::pair<std::string, std::string>> edges;
     std::vector<std::string> buf_order;
@@ -1279,10 +1509,15 @@ static int run_plan_on(Rt &rt, const std::string &plan_path, const GraphOpts &go
             die("unknown plan directive", kw);
         }
     }
+    if (g_timing_on) {
+        g_timing.plan_lines = (uint64_t)lineno;
+        add_phase(g_timing.plan_parse, tp);
+    }
     printf("plan: %s nodes=%zu edges=%zu bufs=%zu\n", plan_path.c_str(), nodes.size(),
            edges.size(), g_bufs.size());
     // Read each unique in-file path once (content cache; --io-cache maps many
     // buffer names to one sha256 file, --pool-in-files to one pool file).
+    double ti = g_timing_on ? now_ms() : 0.0;
     {
         std::map<std::string, std::vector<uint8_t>> cache;
         for (auto &inf : g_in_files) {
@@ -1293,28 +1528,61 @@ static int run_plan_on(Rt &rt, const std::string &plan_path, const GraphOpts &go
                 std::vector<uint8_t> data((std::istreambuf_iterator<char>(fi)),
                                           std::istreambuf_iterator<char>());
                 it = cache.emplace(inf.second, std::move(data)).first;
+                if (g_timing_on) {
+                    g_timing.input_unique_files++;
+                    g_timing.input_read_bytes += it->second.size();
+                }
+            }
+            if (g_timing_on) {
+                g_timing.input_files++;
+                g_timing.input_write_bytes += it->second.size();
             }
             write_buf(inf.first, 0, it->second);
         }
     }
+    if (g_timing_on) add_phase(g_timing.input_load, ti);
     int rc = run_graph_nodes(rt, nodes, edges, gopts);
     if (rc) {
         fprintf(stderr, "graph run failed rc=%d\n", rc);
+        double tf = g_timing_on ? now_ms() : 0.0;
         free_all_bufs();
+        if (g_timing_on) add_phase(g_timing.buffer_free, tf);
+        double tu = g_timing_on ? now_ms() : 0.0;
         if (!keep_mods) unload_all_mods();
+        if (g_timing_on && !keep_mods) add_phase(g_timing.mod_unload, tu);
+        emit_timing(rc);
         return rc;
     }
     // ---- post-run buffer summaries -------------------------------------------
-    for (auto &b : g_bufs) {
-        if (b.alias) continue;
-        auto v = read_buf(b.name, 0, b.size);
-        uint64_t diff = 0;
-        for (uint8_t x : v)
-            if (x != 0x55) diff++;
-        printf("buf %-10s va=0x%llx size=%llu fnv64=%016llx changed_vs_0x55=%llu\n",
-               b.name.c_str(), (unsigned long long)b.va, (unsigned long long)b.size,
-               (unsigned long long)fnv64(v.data(), v.size()), (unsigned long long)diff);
+    if (g_quiet) {
+        if (g_timing_on) g_timing.fnv_skipped = 1;
+        size_t nb = 0;
+        for (auto &b : g_bufs)
+            if (!b.alias) nb++;
+        printf("buf-summary skipped (--quiet): %zu non-alias buffers; fnv64/changed_vs_0x55 "
+               "not computed\n",
+               nb);
+    } else {
+        double tf = g_timing_on ? now_ms() : 0.0;
+        for (auto &b : g_bufs) {
+            if (b.alias) continue;
+            auto v = read_buf(b.name, 0, b.size);
+            uint64_t diff = 0;
+            for (uint8_t x : v)
+                if (x != 0x55) diff++;
+            printf("buf %-10s va=0x%llx size=%llu fnv64=%016llx changed_vs_0x55=%llu\n",
+                   b.name.c_str(), (unsigned long long)b.va, (unsigned long long)b.size,
+                   (unsigned long long)fnv64(v.data(), v.size()), (unsigned long long)diff);
+            if (g_timing_on) {
+                g_timing.post_fnv.calls++;
+                g_timing.post_fnv.bytes += b.size;
+                g_timing.fnv_buffers++;
+                g_timing.fnv_bytes += b.size;
+            }
+        }
+        if (g_timing_on) g_timing.post_fnv.ms += now_ms() - tf;
     }
+    double tdump = g_timing_on ? now_ms() : 0.0;
     for (auto &d : dumps) {
         Buffer *b = find_buf(d.name);
         if (!b) {
@@ -1323,6 +1591,12 @@ static int run_plan_on(Rt &rt, const std::string &plan_path, const GraphOpts &go
         }
         uint64_t n = d.n < b->size ? d.n : b->size;
         auto v = read_buf(d.name, 0, n);
+        if (g_timing_on) {
+            g_timing.dump.calls++;
+            g_timing.dump.bytes += n;
+            g_timing.dump_calls++;
+            g_timing.dump_bytes += n;
+        }
         printf("dump %s (%llu bytes):\n", d.name.c_str(), (unsigned long long)n);
         for (uint64_t i = 0; i < n; i += 16) {
             printf("  %04llx:", (unsigned long long)i);
@@ -1330,6 +1604,8 @@ static int run_plan_on(Rt &rt, const std::string &plan_path, const GraphOpts &go
             printf("\n");
         }
     }
+    if (g_timing_on) g_timing.dump.ms += now_ms() - tdump;
+    double twrite = g_timing_on ? now_ms() : 0.0;
     for (auto &o : out_files) {
         Buffer *b = find_buf(o.name);
         if (!b) {
@@ -1344,10 +1620,22 @@ static int run_plan_on(Rt &rt, const std::string &plan_path, const GraphOpts &go
         }
         fwrite(v.data(), 1, v.size(), of);
         fclose(of);
+        if (g_timing_on) {
+            g_timing.write.calls++;
+            g_timing.write.bytes += v.size();
+            g_timing.out_files++;
+            g_timing.out_bytes += v.size();
+        }
         printf("wrote %s <- buf %s (%zu bytes)\n", o.path.c_str(), o.name.c_str(), v.size());
     }
+    if (g_timing_on) g_timing.write.ms += now_ms() - twrite;
+    double tfree = g_timing_on ? now_ms() : 0.0;
     free_all_bufs();
+    if (g_timing_on) add_phase(g_timing.buffer_free, tfree);
+    double tunload = g_timing_on ? now_ms() : 0.0;
     if (!keep_mods) unload_all_mods();
+    if (g_timing_on && !keep_mods) add_phase(g_timing.mod_unload, tunload);
+    emit_timing(0);
     return 0;
 }
 
@@ -1357,6 +1645,879 @@ static int run_plan(const std::string &plan_path, const GraphOpts &gopts,
     Rt rt;
     if (rt_init(rt)) return 3;
     return run_plan_on(rt, plan_path, gopts, out_files, dumps, false);
+}
+
+// ---- R1 reuse mode: build/instantiate once, reset buffers + reload inputs per frame ----
+// Opt-in (--reuse N / --serve N).  Default one-shot and batch paths are untouched.
+struct ReuseSeg {
+    void *graph = nullptr;
+    void *exec = nullptr;
+};
+
+static int parse_plan_reuse(Rt &rt, const std::string &plan_path,
+                            std::vector<NodeDef> &nodes,
+                            std::vector<std::pair<std::string, std::string>> &edges,
+                            uint64_t &plan_lines, uint64_t &plan_bytes) {
+    std::ifstream f(plan_path);
+    if (!f) die("cannot open plan", plan_path);
+    plan_bytes = 0;
+    {
+        std::ifstream fs(plan_path, std::ios::binary);
+        fs.seekg(0, std::ios::end);
+        std::streamoff sz = fs.tellg();
+        plan_bytes = sz > 0 ? (uint64_t)sz : 0;
+    }
+    std::string line;
+    int lineno = 0;
+    while (std::getline(f, line)) {
+        lineno++;
+        size_t hash = line.find('#');
+        if (hash != std::string::npos) line = line.substr(0, hash);
+        std::istringstream ss(line);
+        std::string kw;
+        if (!(ss >> kw)) continue;
+        if (kw == "buf") {
+            std::string name, inits;
+            uint64_t size = 0;
+            if (!(ss >> name >> size)) die("bad buf line", std::to_string(lineno));
+            int init = 0;
+            if (ss >> inits) init = parse_init(inits);
+            auto it = g_buf_idx.find(name);
+            if (it != g_buf_idx.end()) {
+                if (g_bufs[it->second].size < size)
+                    die("buffer redeclared with larger size", name);
+            } else {
+                if (ensure_buf(rt, name, size, init)) return 6;
+            }
+        } else if (kw == "subbuf") {
+            std::string name, parent;
+            uint64_t off = 0, size = 0;
+            if (!(ss >> name >> parent >> off))
+                die("bad subbuf line", std::to_string(lineno));
+            bool has_size = bool(ss >> size);
+            Buffer *pb = find_buf(parent);
+            if (!pb) die("subbuf: unknown parent", parent);
+            if (find_buf(name)) die("subbuf: duplicate buffer", name);
+            if (off > pb->size) die("subbuf: offset beyond parent", name);
+            if (has_size && off + size > pb->size)
+                die("subbuf: size beyond parent", name);
+            Buffer ab;
+            ab.name = name;
+            ab.mem = pb->mem;
+            ab.cpu = (uint8_t *)pb->cpu + off;
+            ab.va = pb->va + off;
+            ab.size = has_size ? size : (pb->size - off);
+            ab.init = 0;
+            ab.alias = true;
+            g_buf_idx[name] = g_bufs.size();
+            g_bufs.push_back(ab);
+        } else if (kw == "node") {
+            NodeDef nd;
+            if (!(ss >> nd.id >> nd.elf >> nd.kernel)) die("bad node line", std::to_string(lineno));
+            std::string tok;
+            while (ss >> tok) {
+                if (tok.rfind("arg=", 0) == 0) {
+                    nd.params.push_back(parse_param(tok.substr(4)));
+                    continue;
+                }
+                size_t eq = tok.find('=');
+                if (eq == std::string::npos) die("bad node token", tok);
+                std::string k = tok.substr(0, eq), v = tok.substr(eq + 1);
+                if (k == "deps")
+                    nd.deps = split_char(v, ',');
+                else if (k == "dispatch")
+                    parse_dims(v, nd.dispatch);
+                else if (k == "block")
+                    parse_dims(v, nd.block);
+                else if (k == "grid")
+                    parse_dims(v, nd.grid);
+                else if (k == "shared")
+                    nd.shared = (uint32_t)parse_u64(v);
+                else if (k == "interleave")
+                    nd.interleave = (uint32_t)parse_u64(v);
+                else if (k == "traversal")
+                    nd.traversal = (uint32_t)parse_u64(v);
+                else if (k == "subgrid")
+                    nd.subgrid = (uint32_t)parse_u64(v);
+                else if (k == "gridid")
+                    nd.gridid = (uint32_t)parse_u64(v);
+                else
+                    die("unknown node key", k);
+            }
+            nodes.push_back(std::move(nd));
+        } else if (kw == "edge") {
+            std::string from, to;
+            if (!(ss >> from >> to)) die("bad edge line", std::to_string(lineno));
+            edges.push_back({from, to});
+        } else {
+            die("unknown plan directive", kw);
+        }
+    }
+    plan_lines = (uint64_t)lineno;
+    return 0;
+}
+
+// Build xnodes/xparams once, validating the graph before any segment is created.
+static int prepare_reuse_nodes(Rt &rt, std::vector<NodeDef> &nodes,
+                               const std::vector<std::pair<std::string, std::string>> &edges) {
+    if (nodes.empty()) {
+        fprintf(stderr, "error: empty node list\n");
+        return 7;
+    }
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P prepare start nodes=%zu edges=%zu\n", nodes.size(), edges.size());
+        fflush(stderr);
+    }
+    double tb = g_timing_on ? now_ms() : 0.0;
+    for (size_t ni = 0; ni < nodes.size(); ni++) {
+        auto &nd = nodes[ni];
+        auto pr = get_func(rt, nd.elf, nd.kernel);
+        if (pr.first) {
+            fprintf(stderr, "node %s: load kernel %s/%s failed rc=%d\n", nd.id.c_str(),
+                    nd.elf.c_str(), nd.kernel.c_str(), pr.first);
+            return 6;
+        }
+        nd.fn = pr.second;
+        for (auto &p : nd.params) {
+            if ((p.kind == 5 || p.kind == 6 || p.kind == 7) && !find_buf(p.name)) {
+                if (ensure_buf(rt, p.name, p.size ? p.size : 0x1000, p.init)) return 6;
+            }
+        }
+        memset(&nd.xn, 0, sizeof nd.xn);
+        for (int j = 0; j < 3; j++) {
+            nd.xn.dispatchDim[j] = nd.dispatch[j];
+            nd.xn.thdblkDim[j] = nd.block[j];
+            nd.xn.gridDim[j] = nd.grid[j];
+        }
+        nd.xn.sharedMemBytes = nd.shared;
+        nd.xn.func = nd.fn;
+        nd.xn.subGridId = nd.subgrid;
+        nd.xn.gridId = nd.gridid;
+        nd.xn.interleave = nd.interleave;
+        nd.xn.traversal = nd.traversal;
+        nd.xps.assign(nd.params.size(), xparam{nullptr, 0, 0});
+        nd.blobs.resize(nd.params.size());
+        for (size_t i = 0; i < nd.params.size(); i++) {
+            Param &p = nd.params[i];
+            xparam &xp = nd.xps[i];
+            switch (p.kind) {
+                case 0:
+                case 5: {
+                    Buffer *b = find_buf(p.name);
+                    if (!b) {
+                        fprintf(stderr, "node %s: no buffer %s\n", nd.id.c_str(), p.name.c_str());
+                        return 6;
+                    }
+                    nd.blobs[i].resize(8);
+                    memcpy(nd.blobs[i].data(), &b->va, 8);
+                    xp.data = nd.blobs[i].data();
+                    xp.size = 8;
+                    xp.type = 0;
+                    break;
+                }
+                case 1: {
+                    uint32_t v = (uint32_t)p.val;
+                    nd.blobs[i].resize(4);
+                    memcpy(nd.blobs[i].data(), &v, 4);
+                    xp.data = nd.blobs[i].data();
+                    xp.size = 4;
+                    xp.type = 0;
+                    break;
+                }
+                case 2:
+                    nd.blobs[i].resize(8);
+                    memcpy(nd.blobs[i].data(), &p.val, 8);
+                    xp.data = nd.blobs[i].data();
+                    xp.size = 8;
+                    xp.type = 0;
+                    break;
+                case 3: {
+                    Buffer *b = find_buf(p.name);
+                    if (!b) {
+                        fprintf(stderr, "node %s: no buffer %s\n", nd.id.c_str(), p.name.c_str());
+                        return 6;
+                    }
+                    uint64_t va = b->va;
+                    nd.blobs[i].resize(8);
+                    memcpy(nd.blobs[i].data(), &va, 8);
+                    xp.data = nd.blobs[i].data();
+                    xp.size = 8;
+                    xp.type = 0;
+                    break;
+                }
+                case 4:
+                    nd.blobs[i] = p.raw;
+                    xp.data = nd.blobs[i].data();
+                    xp.size = (uint32_t)nd.blobs[i].size();
+                    xp.type = (uint32_t)p.type;
+                    break;
+                case 6: {
+                    Buffer *b = find_buf(p.name);
+                    if (!b) {
+                        fprintf(stderr, "node %s: no buffer %s\n", nd.id.c_str(), p.name.c_str());
+                        return 6;
+                    }
+                    nd.blobs[i].resize(64);
+                    build_tma_desc(b->va, p.fmt, p.p1, p.p2, p.p3, p.gid, nd.blobs[i].data());
+                    xp.data = nd.blobs[i].data();
+                    xp.size = 64;
+                    xp.type = 1;
+                    break;
+                }
+                case 7: {
+                    Buffer *b = find_buf(p.name);
+                    if (!b) {
+                        fprintf(stderr, "node %s: no buffer %s\n", nd.id.c_str(), p.name.c_str());
+                        return 6;
+                    }
+                    nd.blobs[i] = p.raw;
+                    uint64_t va = b->va & 0xffffffffffULL;
+                    for (int k = 0; k < 5; k++) nd.blobs[i][0x15 + k] = (uint8_t)((va >> (8 * k)) & 0xff);
+                    xp.data = nd.blobs[i].data();
+                    xp.size = (uint32_t)nd.blobs[i].size();
+                    xp.type = (uint32_t)p.type;
+                    break;
+                }
+                default:
+                    fprintf(stderr, "node %s: bad param kind %d\n", nd.id.c_str(), p.kind);
+                    return 6;
+            }
+        }
+        nd.xn.params = nd.xps.empty() ? nullptr : nd.xps.data();
+        if (!g_quiet)
+            printf("node %-4s kernel=%-16s fn=%p args=%zu dispatch=%u,%u,%u block=%u,%u,%u "
+                   "shared=%u il=%u tr=%u\n",
+                   nd.id.c_str(), nd.kernel.c_str(), nd.fn, nd.params.size(), nd.dispatch[0],
+                   nd.dispatch[1], nd.dispatch[2], nd.block[0], nd.block[1], nd.block[2],
+                   nd.shared, nd.interleave, nd.traversal);
+        if (g_reuse_progress && ((ni + 1) % 20000 == 0 || ni + 1 == nodes.size())) {
+            fprintf(stderr, "R1P prepare %zu/%zu bufs=%zu\n", ni + 1, nodes.size(), g_bufs.size());
+            fflush(stderr);
+        }
+    }
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P validate start\n");
+        fflush(stderr);
+    }
+    std::map<std::string, size_t> id2idx;
+    for (size_t i = 0; i < nodes.size(); i++) {
+        if (id2idx.count(nodes[i].id)) die("duplicate node id", nodes[i].id);
+        id2idx[nodes[i].id] = i;
+    }
+    for (auto &e : edges) {
+        if (id2idx.find(e.first) == id2idx.end()) die("edge unknown from", e.first);
+        if (id2idx.find(e.second) == id2idx.end()) die("edge unknown to", e.second);
+    }
+    for (size_t i = 0; i < nodes.size(); i++) {
+        for (auto &d : nodes[i].deps) {
+            auto it = id2idx.find(d);
+            if (it == id2idx.end()) die("unknown dep id in node", nodes[i].id + ":" + d);
+            if (it->second >= i) die("dep must refer to an earlier node", nodes[i].id + ":" + d);
+        }
+    }
+    if (g_timing_on) {
+        add_phase(g_timing.build, tb);
+        g_timing.nodes = nodes.size();
+        g_timing.edges = edges.size();
+        g_timing.bufs = g_bufs.size();
+    }
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P prepare done bufs=%zu\n", g_bufs.size());
+        fflush(stderr);
+    }
+    return 0;
+}
+
+static int create_reuse_graphs(Rt &rt, std::vector<NodeDef> &nodes,
+                               const std::vector<std::pair<std::string, std::string>> &edges,
+                               const GraphOpts &o, std::vector<ReuseSeg> &segs) {
+    std::map<std::string, size_t> id2idx;
+    for (size_t i = 0; i < nodes.size(); i++) id2idx[nodes[i].id] = i;
+    const size_t ntotal = nodes.size();
+    const size_t split = o.split_nodes > 0 ? (size_t)o.split_nodes : ntotal;
+    size_t seg_idx = 0;
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P create start nodes=%zu split=%zu\n", ntotal, split);
+        fflush(stderr);
+    }
+    for (size_t seg_start = 0; seg_start < ntotal; seg_start += split) {
+        size_t seg_end = std::min(ntotal, seg_start + split);
+        size_t seg_len = seg_end - seg_start;
+        double tseg = g_timing_on ? now_ms() : 0.0;
+        if (g_timing_on) g_timing.segments++;
+        void *graph = nullptr;
+        int rc = A->g_create(&graph, rt.dev);
+        if (!g_quiet || rc || !graph)
+            printf("midaGraphCreate -> %d graph=%p (segment %zu..%zu)\n", rc, graph, seg_start,
+                   seg_end - 1);
+        if (rc || !graph) return 7;
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu start=%zu len=%zu graph_created\n", seg_idx, seg_start,
+                    seg_len);
+            fflush(stderr);
+        }
+        std::map<std::string, size_t> local_idx;
+        for (size_t i = 0; i < seg_len; i++) local_idx[nodes[seg_start + i].id] = i;
+        std::vector<void *> handles(seg_len, nullptr);
+        for (size_t i = 0; i < seg_len; i++) {
+            NodeDef &nd = nodes[seg_start + i];
+            std::vector<void *> dh;
+            for (auto &d : nd.deps) {
+                auto it = local_idx.find(d);
+                if (it == local_idx.end()) continue;
+                if (it->second >= i || !handles[it->second])
+                    die("dep must refer to an earlier node", nd.id + ":" + d);
+                dh.push_back(handles[it->second]);
+            }
+            void *h = nullptr;
+            rc = A->g_add(&h, graph, dh.empty() ? nullptr : dh.data(), (uint32_t)dh.size(),
+                          &nd.xn);
+            if (g_timing_on) g_timing.graph_nodes++;
+            if (!g_quiet || rc || !h)
+                printf("midaGraphAddKernelNode[%s] -> %d node=%p deps=%zu\n", nd.id.c_str(),
+                       rc, h, dh.size());
+            if (rc || !h) {
+                if (A->g_destroy) A->g_destroy(graph);
+                return 7;
+            }
+            handles[i] = h;
+            nd.handle = h;
+        }
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu nodes_added=%zu\n", seg_idx, seg_len);
+            fflush(stderr);
+        }
+        for (auto &e : edges) {
+            size_t fi = id2idx[e.first], ti = id2idx[e.second];
+            if (fi < seg_start || fi >= seg_end || ti < seg_start || ti >= seg_end) continue;
+            rc = A->g_add_deps(graph, &handles[fi - seg_start], &handles[ti - seg_start], 1);
+            if (g_timing_on) g_timing.graph_deps++;
+            if (!g_quiet || rc)
+                printf("midaGraphAddDependencies(%s->%s) -> %d\n", e.first.c_str(),
+                       e.second.c_str(), rc);
+            if (rc) {
+                if (A->g_destroy) A->g_destroy(graph);
+                return 7;
+            }
+        }
+        if (o.chain) {
+            for (size_t i = 1; i < seg_len; i++) {
+                rc = A->g_add_deps(graph, &handles[i - 1], &handles[i], 1);
+                if (g_timing_on) g_timing.graph_deps++;
+                if (!g_quiet || rc)
+                    printf("midaGraphAddDependencies(chain %s->%s) -> %d\n",
+                           nodes[seg_start + i - 1].id.c_str(),
+                           nodes[seg_start + i].id.c_str(), rc);
+                if (rc) {
+                    if (A->g_destroy) A->g_destroy(graph);
+                    return 7;
+                }
+            }
+        }
+        double tins = g_timing_on ? now_ms() : 0.0;
+        if (!o.no_inspect && !g_quiet) {
+            size_t n = seg_len;
+            std::vector<void *> roots(n, nullptr);
+            uint32_t rn = (uint32_t)n;
+            int rrc = A->g_roots(graph, roots.data(), &rn);
+            auto label = [&](void *p) -> std::string {
+                for (size_t j = 0; j < n; j++)
+                    if (handles[j] == p) return nodes[seg_start + j].id;
+                return "?";
+            };
+            printf("graph roots(%u) rc=%d:", rn, rrc);
+            for (uint32_t i = 0; i < rn && i < n; i++)
+                printf(" %s", label(roots[i]).c_str());
+            printf("\n");
+            if (n <= 4096) {
+                std::vector<void *> ef(n * n, nullptr), et(n * n, nullptr);
+                uint32_t en = (uint32_t)(n * n);
+                int erc = A->g_edges(graph, ef.data(), et.data(), &en);
+                printf("graph edges(%u) rc=%d:", en, erc);
+                for (uint32_t i = 0; i < en && (size_t)i < n * n; i++)
+                    printf(" %s->%s", label(ef[i]).c_str(), label(et[i]).c_str());
+                printf("\n");
+            } else {
+                printf("graph edges skipped (n=%zu > 4096; n*n inspection too large)\n", n);
+            }
+            if (g_verbose || n <= 4096) {
+                for (size_t i = 0; i < n; i++) {
+                    uint32_t t = 0xffffffffu;
+                    int trc = A->g_node_type(handles[i], &t);
+                    if (g_verbose)
+                        printf("nodeType[%s] -> rc=%d type=%u\n",
+                               nodes[seg_start + i].id.c_str(), trc, t);
+                }
+            } else {
+                printf("graph node-type inspection skipped (n=%zu > 4096; --verbose to force)\n",
+                       n);
+            }
+        } else if (o.no_inspect && !g_quiet) {
+            printf("graph inspection skipped (--no-inspect)\n");
+        }
+        if (g_timing_on) add_phase(g_timing.inspect, tins);
+        if (o.clobber) {
+            for (size_t i = 0; i < seg_len; i++) {
+                NodeDef &nd = nodes[seg_start + i];
+                for (auto &b : nd.blobs)
+                    for (auto &c : b) c = 0xEE;
+                for (auto &xp : nd.xps) {
+                    xp.data = nullptr;
+                    xp.size = 0;
+                }
+                nd.xn.params = nullptr;
+                nd.xn.func = nullptr;
+            }
+            if (!g_quiet)
+                printf("clobber-after-add: blobs->0xEE, xps.data=NULL, xn.params=NULL, "
+                       "xn.func=NULL\n");
+        }
+        if (g_timing_on) add_phase(g_timing.build, tseg);
+        void *exec = nullptr;
+        double t0 = now_ms();
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu instantiate start\n", seg_idx);
+            fflush(stderr);
+        }
+        if (!g_quiet) {
+            printf("instantiate: graph nodes=%zu (segment %zu..%zu)\n", seg_len, seg_start,
+                   seg_end - 1);
+            fflush(stdout);
+        }
+        rc = A->g_inst(&exec, graph);
+        double tinst = now_ms() - t0;
+        if (g_timing_on) {
+            g_timing.instantiate.ms += tinst;
+            g_timing.instantiate.calls++;
+            g_timing.inst_calls++;
+        }
+        if (!g_quiet || rc || !exec)
+            printf("midaGraphInstantiate -> %d exec=%p (%.3f ms)\n", rc, exec, tinst);
+        if (rc || !exec) {
+            if (A->g_destroy) A->g_destroy(graph);
+            return 7;
+        }
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu instantiated rc=%d exec=%p ms=%.1f\n", seg_idx, rc, exec,
+                    tinst);
+            fflush(stderr);
+        }
+        segs.push_back({graph, exec});
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu kept segs=%zu\n", seg_idx, segs.size());
+            fflush(stderr);
+        }
+        seg_idx++;
+    }
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P create done segments=%zu\n", segs.size());
+        fflush(stderr);
+    }
+    return 0;
+}
+
+static void destroy_reuse_segs(std::vector<ReuseSeg> &segs) {
+    for (auto &s : segs) {
+        double td = g_timing_on ? now_ms() : 0.0;
+        if (s.exec && A->g_exec_destroy) A->g_exec_destroy(s.exec);
+        if (s.graph && A->g_destroy) A->g_destroy(s.graph);
+        if (g_timing_on) add_phase(g_timing.graph_destroy, td);
+        s.exec = s.graph = nullptr;
+    }
+    segs.clear();
+}
+
+static void cleanup_reuse_all(std::vector<ReuseSeg> &segs) {
+    destroy_reuse_segs(segs);
+    double tf = g_timing_on ? now_ms() : 0.0;
+    free_all_bufs();
+    if (g_timing_on) add_phase(g_timing.buffer_free, tf);
+    double tu = g_timing_on ? now_ms() : 0.0;
+    unload_all_mods();
+    if (g_timing_on) add_phase(g_timing.mod_unload, tu);
+}
+
+static std::string frame_out_path(const std::string &path, int frame) {
+    const std::string tok = "{frame}";
+    std::string out = path;
+    size_t pos = 0;
+    bool replaced = false;
+    while ((pos = out.find(tok, pos)) != std::string::npos) {
+        out.replace(pos, tok.size(), std::to_string(frame));
+        pos += std::to_string(frame).size();
+        replaced = true;
+    }
+    if (!replaced && frame > 0) out += ".frame" + std::to_string(frame);
+    return out;
+}
+
+static void reset_all_bufs_for_reuse() {
+    for (auto &b : g_bufs) {
+        if (b.alias) continue;
+        reset_buf(b.name, b.init);
+    }
+}
+
+static void load_in_files_frame() {
+    double ti = g_timing_on ? now_ms() : 0.0;
+    std::map<std::string, std::vector<uint8_t>> cache;
+    for (auto &inf : g_in_files) {
+        auto it = cache.find(inf.second);
+        if (it == cache.end()) {
+            std::ifstream fi(inf.second, std::ios::binary);
+            if (!fi) die("cannot open in-file", inf.second);
+            std::vector<uint8_t> data((std::istreambuf_iterator<char>(fi)),
+                                      std::istreambuf_iterator<char>());
+            it = cache.emplace(inf.second, std::move(data)).first;
+            if (g_timing_on) {
+                g_timing.input_unique_files++;
+                g_timing.input_read_bytes += it->second.size();
+            }
+        }
+        if (g_timing_on) {
+            g_timing.input_files++;
+            g_timing.input_write_bytes += it->second.size();
+        }
+        write_buf(inf.first, 0, it->second);
+    }
+    if (g_timing_on) add_phase(g_timing.input_load, ti);
+}
+
+static int launch_reuse_frame(Rt &rt, const std::vector<ReuseSeg> &segs,
+                              uint64_t &launch_total) {
+    for (auto &s : segs) {
+        double l0 = now_ms();
+        double tl0 = l0;
+        int lrc = A->g_launch(s.exec, nullptr, rt.stream);
+        double tlaunch = g_timing_on ? now_ms() : 0.0;
+        int src = lrc == 0 ? A->stream_sync(rt.stream) : lrc;
+        double tstream = g_timing_on ? now_ms() : 0.0;
+        int drc = (lrc == 0 && src == 0) ? A->dev_sync(rt.dev) : (src ? src : lrc);
+        double dt = now_ms() - l0;
+        if (g_timing_on) {
+            double lend = l0 + dt;
+            g_timing.launch.ms += tlaunch - tl0;
+            g_timing.launch.calls++;
+            if (lrc == 0) {
+                g_timing.stream_sync.ms += tstream - tlaunch;
+                g_timing.stream_sync.calls++;
+            }
+            if (lrc == 0 && src == 0) {
+                g_timing.device_sync.ms += lend - tstream;
+                g_timing.device_sync.calls++;
+            }
+            g_timing.launch_calls++;
+        }
+        launch_total++;
+        if (!g_quiet || lrc || src || drc)
+            printf("LaunchGraphAsync=%d StreamSync=%d DeviceSync=%d (%.3f ms)\n", lrc, src,
+                   drc, dt);
+        if (lrc || src || drc) return 8;
+    }
+    return 0;
+}
+
+static void post_frame_summaries() {
+    if (g_quiet) {
+        if (g_timing_on) g_timing.fnv_skipped = 1;
+        size_t nb = 0;
+        for (auto &b : g_bufs)
+            if (!b.alias) nb++;
+        printf("buf-summary skipped (--quiet): %zu non-alias buffers; fnv64/changed_vs_0x55 "
+               "not computed\n",
+               nb);
+        return;
+    }
+    double tf = g_timing_on ? now_ms() : 0.0;
+    for (auto &b : g_bufs) {
+        if (b.alias) continue;
+        auto v = read_buf(b.name, 0, b.size);
+        uint64_t diff = 0;
+        for (uint8_t x : v)
+            if (x != 0x55) diff++;
+        printf("buf %-10s va=0x%llx size=%llu fnv64=%016llx changed_vs_0x55=%llu\n",
+               b.name.c_str(), (unsigned long long)b.va, (unsigned long long)b.size,
+               (unsigned long long)fnv64(v.data(), v.size()), (unsigned long long)diff);
+        if (g_timing_on) {
+            g_timing.post_fnv.calls++;
+            g_timing.post_fnv.bytes += b.size;
+            g_timing.fnv_buffers++;
+            g_timing.fnv_bytes += b.size;
+        }
+    }
+    if (g_timing_on) g_timing.post_fnv.ms += now_ms() - tf;
+}
+
+static void run_dumps_frame(const std::vector<DumpReq> &dumps, int frame) {
+    double tdump = g_timing_on ? now_ms() : 0.0;
+    for (auto &d : dumps) {
+        Buffer *b = find_buf(d.name);
+        if (!b) {
+            fprintf(stderr, "dump: no buffer %s\n", d.name.c_str());
+            continue;
+        }
+        uint64_t n = d.n < b->size ? d.n : b->size;
+        auto v = read_buf(d.name, 0, n);
+        if (g_timing_on) {
+            g_timing.dump.calls++;
+            g_timing.dump.bytes += n;
+            g_timing.dump_calls++;
+            g_timing.dump_bytes += n;
+        }
+        printf("dump frame=%d %s (%llu bytes):\n", frame, d.name.c_str(),
+               (unsigned long long)n);
+        for (uint64_t i = 0; i < n; i += 16) {
+            printf("  %04llx:", (unsigned long long)i);
+            for (uint64_t j = i; j < n && j < i + 16; j++) printf(" %02x", v[j]);
+            printf("\n");
+        }
+    }
+    if (g_timing_on) g_timing.dump.ms += now_ms() - tdump;
+}
+
+static void write_frame_outputs(const std::vector<OutFileReq> &out_files, int frame) {
+    double twrite = g_timing_on ? now_ms() : 0.0;
+    for (auto &o : out_files) {
+        Buffer *b = find_buf(o.name);
+        if (!b) {
+            fprintf(stderr, "out-file: no buffer %s\n", o.name.c_str());
+            continue;
+        }
+        auto v = read_buf(o.name, 0, b->size);
+        std::string path = frame_out_path(o.path, frame);
+        FILE *of = fopen(path.c_str(), "wb");
+        if (!of) {
+            fprintf(stderr, "cannot write %s\n", path.c_str());
+            continue;
+        }
+        fwrite(v.data(), 1, v.size(), of);
+        fclose(of);
+        if (g_timing_on) {
+            g_timing.write.calls++;
+            g_timing.write.bytes += v.size();
+            g_timing.out_files++;
+            g_timing.out_bytes += v.size();
+        }
+        printf("wrote %s <- buf %s (%zu bytes)\n", path.c_str(), o.name.c_str(), v.size());
+    }
+    if (g_timing_on) g_timing.write.ms += now_ms() - twrite;
+}
+
+static void emit_frame_timing(int frame, int rc) {
+    if (!g_timing_on) return;
+    double total = now_ms() - g_timing.start_ms;
+    double sync_ms = g_timing.stream_sync.ms + g_timing.device_sync.ms;
+    printf("FRAME_TIMING {\"schema\":\"xmnpu.runner.frame_timing.v1\",\"label\":\"%s\","
+           "\"frame\":%d,\"rc\":%d,\"quiet\":%s,\"fnv_skipped\":%s,\"total_ms\":%.3f,"
+           "\"launch_sync_ms\":%.3f,\"sync_ms\":%.3f,\"phases\":{",
+           json_escape(g_timing.label).c_str(), frame, rc, g_quiet ? "true" : "false",
+           g_quiet ? "true" : "false", total, g_timing.launch.ms + sync_ms, sync_ms);
+    bool first = true;
+    auto ph = [&](const char *name, const PhaseStat &p) {
+        printf("%s\"%s\":{\"ms\":%.3f,\"calls\":%llu,\"bytes\":%llu}", first ? "" : ",",
+               name, p.ms, (unsigned long long)p.calls, (unsigned long long)p.bytes);
+        first = false;
+    };
+    ph("plan_parse", g_timing.plan_parse);
+    ph("reset", g_timing.reset);
+    ph("alloc", g_timing.alloc);
+    ph("alloc_init", g_timing.alloc_init);
+    ph("input_load", g_timing.input_load);
+    ph("module_load", g_timing.module_load);
+    ph("build", g_timing.build);
+    ph("inspect", g_timing.inspect);
+    ph("instantiate", g_timing.instantiate);
+    ph("launch", g_timing.launch);
+    ph("stream_sync", g_timing.stream_sync);
+    ph("device_sync", g_timing.device_sync);
+    ph("post_fnv", g_timing.post_fnv);
+    ph("dump", g_timing.dump);
+    ph("write", g_timing.write);
+    printf("},\"counters\":{\"plan_lines\":%llu,\"plan_bytes\":%llu,\"nodes\":%llu,"
+           "\"edges\":%llu,\"bufs\":%llu,\"segments\":%llu,\"inst_calls\":%llu,"
+           "\"launch_calls\":%llu,\"graph_nodes\":%llu,\"graph_deps\":%llu,"
+           "\"mod_loads\":%llu,\"elf_bytes\":%llu,\"alloc_calls\":%llu,"
+           "\"alloc_req_bytes\":%llu,\"alloc_bytes\":%llu,\"input_files\":%llu,"
+           "\"input_unique_files\":%llu,\"input_read_bytes\":%llu,"
+           "\"input_write_bytes\":%llu,\"fnv_buffers\":%llu,\"fnv_bytes\":%llu,"
+           "\"fnv_skipped\":%llu,\"out_files\":%llu,\"out_bytes\":%llu,"
+           "\"dump_calls\":%llu,\"dump_bytes\":%llu}}\n",
+           (unsigned long long)g_timing.plan_lines, (unsigned long long)g_timing.plan_bytes,
+           (unsigned long long)g_timing.nodes, (unsigned long long)g_timing.edges,
+           (unsigned long long)g_timing.bufs, (unsigned long long)g_timing.segments,
+           (unsigned long long)g_timing.inst_calls, (unsigned long long)g_timing.launch_calls,
+           (unsigned long long)g_timing.graph_nodes, (unsigned long long)g_timing.graph_deps,
+           (unsigned long long)g_timing.mod_loads, (unsigned long long)g_timing.elf_bytes,
+           (unsigned long long)g_timing.alloc_calls, (unsigned long long)g_timing.alloc_req_bytes,
+           (unsigned long long)g_timing.alloc_bytes, (unsigned long long)g_timing.input_files,
+           (unsigned long long)g_timing.input_unique_files,
+           (unsigned long long)g_timing.input_read_bytes,
+           (unsigned long long)g_timing.input_write_bytes,
+           (unsigned long long)g_timing.fnv_buffers, (unsigned long long)g_timing.fnv_bytes,
+           (unsigned long long)g_timing.fnv_skipped, (unsigned long long)g_timing.out_files,
+           (unsigned long long)g_timing.out_bytes, (unsigned long long)g_timing.dump_calls,
+           (unsigned long long)g_timing.dump_bytes);
+    fflush(stdout);
+}
+
+static void emit_reuse_timing(const std::string &label, int frames, size_t segments, int rc, double total_ms,
+                              double setup_ms, double teardown_ms,
+                              const std::vector<double> &frame_totals, uint64_t launch_total,
+                              uint64_t mod_loads, uint64_t alloc_calls, uint64_t graph_nodes,
+                              uint64_t graph_deps) {
+    if (!g_timing_on) return;
+    printf("REUSE_TIMING {\"schema\":\"xmnpu.runner.reuse_timing.v1\",\"label\":\"%s\","
+           "\"frames\":%d,\"segments\":%zu,\"rc\":%d,\"quiet\":%s,\"total_ms\":%.3f,"
+           "\"setup_ms\":%.3f,\"teardown_ms\":%.3f,\"frame_total_ms\":[",
+           json_escape(label).c_str(), frames, segments, rc,
+           g_quiet ? "true" : "false", total_ms, setup_ms, teardown_ms);
+    for (size_t i = 0; i < frame_totals.size(); i++)
+        printf("%s%.3f", i ? "," : "", frame_totals[i]);
+    printf("],\"phases\":{\"graph_destroy\":{\"ms\":%.3f,\"calls\":%llu},"
+           "\"buffer_free\":{\"ms\":%.3f,\"calls\":%llu},"
+           "\"mod_unload\":{\"ms\":%.3f,\"calls\":%llu}},"
+           "\"counters\":{\"inst_calls\":%zu,\"launch_calls\":%llu,\"mod_loads\":%llu,"
+           "\"alloc_calls\":%llu,\"graph_nodes\":%llu,\"graph_deps\":%llu}}\n",
+           g_timing.graph_destroy.ms, (unsigned long long)g_timing.graph_destroy.calls,
+           g_timing.buffer_free.ms, (unsigned long long)g_timing.buffer_free.calls,
+           g_timing.mod_unload.ms, (unsigned long long)g_timing.mod_unload.calls, segments,
+           (unsigned long long)launch_total, (unsigned long long)mod_loads,
+           (unsigned long long)alloc_calls, (unsigned long long)graph_nodes,
+           (unsigned long long)graph_deps);
+    fflush(stdout);
+}
+
+static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
+                     const std::vector<OutFileReq> &out_files,
+                     const std::vector<DumpReq> &dumps, int frames) {
+    Rt rt;
+    if (rt_init(rt)) return 3;
+    double run_start = g_timing_on ? now_ms() : 0.0;
+    g_reuse_progress = gopts.reuse_progress;
+    timing_begin(plan_path);
+    if (g_quiet)
+        printf("QUIET mode: per-node/alloc/elf/deps/graph logs suppressed; post-run "
+               "fnv64/changed buffer scan skipped (explicit --quiet; outputs unchanged)\n");
+    double tp = g_timing_on ? now_ms() : 0.0;
+    std::vector<NodeDef> nodes;
+    std::vector<std::pair<std::string, std::string>> edges;
+    uint64_t plan_lines = 0, plan_bytes = 0;
+    int rc = parse_plan_reuse(rt, plan_path, nodes, edges, plan_lines, plan_bytes);
+    if (rc) {
+        std::vector<ReuseSeg> empty;
+        cleanup_reuse_all(empty);
+        return rc;
+    }
+    if (g_timing_on) {
+        g_timing.plan_lines = plan_lines;
+        g_timing.plan_bytes = plan_bytes;
+        add_phase(g_timing.plan_parse, tp);
+    }
+    printf("plan: %s nodes=%zu edges=%zu bufs=%zu\n", plan_path.c_str(), nodes.size(),
+           edges.size(), g_bufs.size());
+    bool preloaded = false;
+    if (gopts.reuse_preload) {
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P preload in-files start\n");
+            fflush(stderr);
+        }
+        load_in_files_frame();
+        preloaded = true;
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P preload in-files done\n");
+            fflush(stderr);
+        }
+    }
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P prepare call\n");
+        fflush(stderr);
+    }
+    rc = prepare_reuse_nodes(rt, nodes, edges);
+    std::vector<ReuseSeg> segs;
+    if (rc) {
+        cleanup_reuse_all(segs);
+        return rc;
+    }
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P create call\n");
+        fflush(stderr);
+    }
+    rc = create_reuse_graphs(rt, nodes, edges, gopts, segs);
+    if (rc) {
+        cleanup_reuse_all(segs);
+        return rc;
+    }
+    size_t nsegments = segs.size();
+    double setup_ms = g_timing_on ? now_ms() - run_start : 0.0;
+    uint64_t mod_loads = g_timing_on ? g_timing.mod_loads : 0;
+    uint64_t alloc_calls = g_timing_on ? g_timing.alloc_calls : 0;
+    uint64_t graph_nodes = g_timing_on ? g_timing.graph_nodes : 0;
+    uint64_t graph_deps = g_timing_on ? g_timing.graph_deps : 0;
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P setup done segments=%zu ms=%.1f\n", segs.size(), setup_ms);
+        fflush(stderr);
+    }
+    printf("REUSE mode: frames=%d segments=%zu (graphs/execs/buffers/modules reused; buffers "
+           "reset + in-files reloaded each frame)\n",
+           frames, segs.size());
+    std::vector<double> frame_totals;
+    uint64_t launch_total = 0;
+    for (int k = 0; k < frames; k++) {
+        if (k > 0) {
+            timing_begin(plan_path + "#frame" + std::to_string(k));
+            if (g_timing_on) {
+                g_timing.nodes = nodes.size();
+                g_timing.edges = edges.size();
+                g_timing.bufs = g_bufs.size();
+                g_timing.segments = segs.size();
+            }
+        } else if (g_timing_on) {
+            g_timing.label = plan_path + "#frame0";
+        }
+        double tf0 = g_timing_on ? now_ms() : 0.0;
+        printf("REUSE_FRAME %d\n", k);
+        bool skip_load = (k == 0 && preloaded);
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P frame=%d start preloaded=%d\n", k, skip_load ? 1 : 0);
+            fflush(stderr);
+        }
+        double tr = g_timing_on ? now_ms() : 0.0;
+        if (!skip_load) {
+            reset_all_bufs_for_reuse();
+            if (g_timing_on) add_phase(g_timing.reset, tr);
+            load_in_files_frame();
+        }
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P frame=%d launch start\n", k);
+            fflush(stderr);
+        }
+        rc = launch_reuse_frame(rt, segs, launch_total);
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P frame=%d launch done rc=%d\n", k, rc);
+            fflush(stderr);
+        }
+        if (rc == 0) {
+            post_frame_summaries();
+            run_dumps_frame(dumps, k);
+            write_frame_outputs(out_files, k);
+        }
+        if (g_timing_on) {
+            double ft = now_ms() - tf0;
+            frame_totals.push_back(ft);
+            emit_frame_timing(k, rc);
+        }
+        if (rc) break;
+    }
+    double td0 = g_timing_on ? now_ms() : 0.0;
+    timing_begin(plan_path + "#teardown");
+    cleanup_reuse_all(segs);
+    double teardown_ms = g_timing_on ? now_ms() - td0 : 0.0;
+    double total_ms = g_timing_on ? now_ms() - run_start : 0.0;
+    if (g_timing_on)
+        emit_reuse_timing(plan_path, frames, nsegments, rc, total_ms, setup_ms, teardown_ms,
+                          frame_totals, launch_total, mod_loads, alloc_calls, graph_nodes,
+                          graph_deps);
+    return rc;
 }
 
 // ---- batch mode: one process / one Rt / modules kept resident ---------------
@@ -1436,6 +2597,7 @@ static int run_batch(const std::string &batch_path) {
         printf("batch job %d: plan=%s in=%zu out=%zu split=%d no_inspect=%d\n",
                job, plan.c_str(), g_in_files.size(), out_files.size(),
                gopts.split_nodes, gopts.no_inspect ? 1 : 0);
+        g_timing_job = job;
         int rc = run_plan_on(rt, plan, gopts, out_files, dumps, true);
         if (rc) {
             printf("BATCH_JOB_FAIL %d rc=%d\n", job, rc);
@@ -1446,7 +2608,14 @@ static int run_batch(const std::string &batch_path) {
         printf("BATCH_JOB_OK %d\n", job);
     }
     free_all_bufs();
+    double tu = g_timing_on ? now_ms() : 0.0;
     unload_all_mods();
+    if (g_timing_on) {
+        printf("BATCH_TIMING {\"schema\":\"xmnpu.runner.batch_timing.v1\",\"jobs\":%d,"
+               "\"mod_unload_ms\":%.3f}\n",
+               job, now_ms() - tu);
+        fflush(stdout);
+    }
     printf("BATCH_DONE jobs=%d\n", job);
     return 0;
 }
@@ -1455,6 +2624,13 @@ static void usage() {
     printf("usage: xmnpu_kgraph_run --plan FILE [options] | --batch FILE | --selftest [--elf-dir DIR]\n"
            "  --iters N --split-nodes N --mem-flag N --chain --clobber-after-add --lib PATH\n"
            "  --out-file NAME:PATH --dump NAME[:N] --elf-dir DIR --verbose --no-inspect\n"
+           "  --timing  (emit TIMING JSON line; opt-in, default output unchanged)\n"
+           "  --quiet   (suppress per-node/alloc/elf/deps/graph logs + post-run fnv; explicit opt-in)\n"
+           "  --reuse N | --serve N  (R1: N frames in one process; reuse modules/buffers/aliases/\n"
+           "                 segment graphs+execs; reset buffers + reload in-files per frame;\n"
+           "                 out paths with {frame} expand, else frame>=1 gets .frame<k>)\n"
+           "  --reuse-progress  (R1 diagnostics: stderr progress markers, unbuffered)\n"
+           "  --reuse-preload   (R1: load in-files before graph creation; frame 0 skips reset/load)\n"
            "  --batch FILE  (one job per line: plan=... in_list=... out_list=... elf_dir=...\n"
            "                 [split_nodes=N] [no_inspect=0|1] [iters=N]; single Rt, modules resident)\n");
 }
@@ -1463,6 +2639,7 @@ int main(int argc, char **argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string plan, lib, batch;
     bool selftest_mode = false;
+    int reuse_frames = 0;
     GraphOpts gopts;
     std::vector<OutFileReq> out_files;
     std::vector<DumpReq> dumps;
@@ -1533,6 +2710,19 @@ int main(int argc, char **argv) {
             g_verbose = true;
         else if (a == "--no-inspect")
             gopts.no_inspect = true;
+        else if (a == "--timing")
+            g_timing_on = true;
+        else if (a == "--quiet")
+            g_quiet = true;
+        else if (a == "--reuse" || a == "--serve") {
+            std::string v = next();
+            reuse_frames = (int)parse_u64(v);
+            if (reuse_frames < 1) die("--reuse/--serve must be >= 1", v);
+        }
+        else if (a == "--reuse-progress")
+            gopts.reuse_progress = true;
+        else if (a == "--reuse-preload")
+            gopts.reuse_preload = true;
         else if (a == "--help" || a == "-h") {
             usage();
             return 0;
@@ -1552,11 +2742,23 @@ int main(int argc, char **argv) {
             fprintf(stderr, "error: --batch and --plan are mutually exclusive\n");
             return 2;
         }
+        if (reuse_frames > 0) {
+            fprintf(stderr, "error: --batch and --reuse/--serve are mutually exclusive\n");
+            return 2;
+        }
         return run_batch(batch);
     }
     if (plan.empty()) {
         usage();
         return 2;
+    }
+    g_timing_job = 0;
+    if (reuse_frames > 0) {
+        if (gopts.iters != 1) {
+            fprintf(stderr, "error: --reuse/--serve requires --iters 1 (default)\n");
+            return 2;
+        }
+        return run_reuse(plan, gopts, out_files, dumps, reuse_frames);
     }
     return run_plan(plan, gopts, out_files, dumps);
 }

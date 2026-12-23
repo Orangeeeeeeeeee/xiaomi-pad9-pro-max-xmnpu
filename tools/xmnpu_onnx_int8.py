@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 import numpy as np
 
 from xmnpu_lowering import LoweringResult, _err
+from xmnpu_ir import XmnpuError
 
 try:  # ONNX reference convolution implementation (int32 im2col matmul)
     from onnx.reference.ops.op_conv import _conv_implementation
@@ -36,6 +37,105 @@ _NP = {
     "i32": np.int32, "i64": np.int64, "bool": np.bool_,
 }
 _BYTES = {k: np.dtype(v).itemsize for k, v in _NP.items()}
+
+# Dtype-neutral aliases accepted by the interpreter (task-114).  The lowering
+# keeps emitting the historical ``*_f32`` names for compatibility with
+# kc-ir/task-107; they are dtype-agnostic in the reference implementation.
+_OP_ALIASES = {
+    "quant_f32_q": "quant_u8_f32",
+    "dequant_q_f32": "dequant_u8_f32",
+    "reshape": "reshape_f32",
+    "transpose": "transpose_f32",
+    "concat": "concat_f32",
+    "split": "split_f32",
+    "reduce_mean": "reduce_mean_f32",
+    "maxpool": "maxpool_u8",
+}
+
+
+def _rt_err(code: str, msg: str, nd: Dict[str, Any], hint: str = None) -> XmnpuError:
+    return XmnpuError(code, msg, node=str(nd.get("name") or nd.get("out") or ""),
+                      op=str(nd.get("op", "")), hint=hint)
+
+
+def _canonical_op(op: str) -> str:
+    return _OP_ALIASES.get(op, op)
+
+
+def _axis_param(param: Any, shape: Sequence[int], axis: int, nd: Dict[str, Any],
+                what: str) -> np.ndarray:
+    """Broadcast a per-tensor / 1-D per-axis Q/DQ parameter (strict checks)."""
+    p = np.asarray(param)
+    r = len(shape)
+    ax = int(axis)
+    if r > 0:
+        if ax < -r or ax >= r:
+            raise _rt_err("E_INT8_RUNTIME",
+                          "%s axis %d out of range for rank %d" % (what, ax, r), nd)
+        ax %= r
+    if p.size == 1:
+        return p.reshape(())
+    if p.ndim != 1:
+        raise _rt_err("E_INT8_RUNTIME",
+                      "%s must be scalar or 1-D per-axis, got shape %r" % (what, p.shape),
+                      nd)
+    if r == 0:
+        raise _rt_err("E_INT8_RUNTIME", "%s per-axis param on scalar input" % what, nd)
+    if p.shape[0] != int(shape[ax]):
+        raise _rt_err("E_INT8_RUNTIME",
+                      "%s length %d != input dim %d at axis %d"
+                      % (what, p.shape[0], int(shape[ax]), ax), nd)
+    sh = [1] * r
+    sh[ax] = p.size
+    return p.reshape(sh)
+
+
+def quantize_linear_ref(x: np.ndarray, scale: Any, zero_point: Any, axis: int = 0,
+                        out_dtype: Any = np.uint8, nd: Dict[str, Any] = None) -> np.ndarray:
+    """Exact ONNX ReferenceEvaluator QuantizeLinear (f32 in -> u8/i8 out).
+
+    Formula: ``clip(rint(x / scale) + zp, qmin, qmax)`` in float32, preserving
+    the exact arithmetic used by the model interpreter (np.rint = ties-to-even).
+    """
+    nd = nd or {"op": "quant_u8_f32", "out": "?"}
+    x = np.asarray(x, dtype=np.float32)
+    sc = np.asarray(scale, dtype=np.float32)
+    zpi = np.asarray(zero_point)
+    if sc.size == 1 and float(sc.reshape(())) <= 0.0:
+        raise _rt_err("E_INT8_RUNTIME", "quantize scale must be > 0", nd)
+    if sc.ndim == 1 and not np.all(sc > 0):
+        raise _rt_err("E_INT8_RUNTIME", "quantize per-axis scale must be > 0", nd)
+    if zpi.dtype not in (np.dtype(np.uint8), np.dtype(np.int8),
+                         np.dtype(np.int32), np.dtype(np.int64)):
+        raise _rt_err("E_INT8_RUNTIME", "quantize zero_point dtype %s unsupported" % zpi.dtype, nd)
+    dt = np.dtype(out_dtype)
+    if dt not in (np.dtype(np.uint8), np.dtype(np.int8)):
+        raise _rt_err("E_INT8_RUNTIME", "quantize out_dtype %s unsupported" % dt, nd)
+    scb = _axis_param(sc, x.shape, axis, nd, "scale")
+    zpb = _axis_param(zpi, x.shape, axis, nd, "zero_point")
+    with np.errstate(over="ignore"):
+        q = x / scb
+    qi = np.rint(q).astype(np.int32)
+    qi = qi + zpb.astype(np.int32)
+    lo, hi = (0, 255) if dt == np.uint8 else (-128, 127)
+    return np.clip(qi, lo, hi).astype(dt)
+
+
+def dequantize_linear_ref(x: np.ndarray, scale: Any, zero_point: Any,
+                          axis: int = 0, nd: Dict[str, Any] = None) -> np.ndarray:
+    """Exact ONNX ReferenceEvaluator DequantizeLinear (u8/i8 in -> f32 out)."""
+    nd = nd or {"op": "dequant_u8_f32", "out": "?"}
+    x = np.asarray(x)
+    if x.dtype not in (np.dtype(np.uint8), np.dtype(np.int8)):
+        raise _rt_err("E_INT8_RUNTIME", "dequantize input dtype %s unsupported" % x.dtype, nd)
+    sc = np.asarray(scale, dtype=np.float32)
+    zpi = np.asarray(zero_point)
+    if sc.size == 1 and float(sc.reshape(())) <= 0.0:
+        raise _rt_err("E_INT8_RUNTIME", "dequantize scale must be > 0", nd)
+    scb = _axis_param(sc, x.shape, axis, nd, "scale")
+    zpb = _axis_param(zpi, x.shape, axis, nd, "zero_point")
+    dx = x.astype(np.float32) - zpb.astype(np.float32)
+    return (dx * scb).astype(np.float32)
 
 
 def _san(name: str) -> str:
@@ -161,7 +261,7 @@ def _ref_qconv(x, w, b, xs, xzp, ws, wzp, ys, yzp, attrs, out_dtype):
 
 def _exec_node(nd: Dict[str, Any], env: Dict[str, np.ndarray],
                metas: Dict[str, Dict[str, Any]]) -> None:
-    op = nd["op"]
+    op = _canonical_op(nd["op"])
     ins = [b for b in nd.get("in", [])]
     out = nd.get("out")
     outs = nd.get("outs") or ([out] if out is not None else [])
@@ -178,31 +278,16 @@ def _exec_node(nd: Dict[str, Any], env: Dict[str, np.ndarray],
     attrs = nd.get("attrs", {})
 
     if op == "quant_u8_f32":
-        x = L(ins[0])
-        scale = np.asarray(A(ins[1]), dtype=np.float32)
-        zp = A(ins[2])
         axis = int(attrs.get("axis", 1))
-        scale = _broadcast_axis(scale, x.shape, axis)
-        zp = _broadcast_axis(zp, x.shape, axis)
-        with np.errstate(over="ignore"):
-            q = x / scale
-        qi = np.rint(q).astype(np.int32)
-        qi = qi + zp.astype(np.int32)
-        dt = _NP[metas[outs[0]]["dtype"]]
-        lo, hi = (0, 255) if dt == np.uint8 else (-128, 127)
-        put(outs[0], np.clip(qi, lo, hi).astype(dt))
+        y = quantize_linear_ref(L(ins[0]), A(ins[1]), A(ins[2]), axis=axis,
+                               out_dtype=_NP[metas[outs[0]]["dtype"]], nd=nd)
+        put(outs[0], y)
         return
 
     if op == "dequant_u8_f32":
-        x = L(ins[0])
-        scale = np.asarray(A(ins[1]), dtype=np.float32)
-        zp = A(ins[2])
         axis = int(attrs.get("axis", 1))
-        scale = _broadcast_axis(scale, x.shape, axis)
-        zp = _broadcast_axis(zp.astype(np.float32), x.shape, axis)
-        dx = x.astype(np.float32) - zp
-        y = dx * scale
-        put(outs[0], y.astype(np.float32))
+        y = dequantize_linear_ref(L(ins[0]), A(ins[1]), A(ins[2]), axis=axis, nd=nd)
+        put(outs[0], y)
         return
 
     if op == "qconv_i8":
@@ -271,10 +356,21 @@ def _exec_node(nd: Dict[str, Any], env: Dict[str, np.ndarray],
 
     if op == "maxpool_u8":
         x = L(ins[0])
-        y = _maxpool2d(x, int(attrs["kernel_shape"][0]), int(attrs["kernel_shape"][1]),
-                       attrs.get("pads") or [0, 0, 0, 0],
-                       attrs.get("strides") or [1, 1],
-                       attrs.get("dilations") or [1, 1],
+        ks = attrs.get("kernel_shape")
+        if not ks or len(ks) != 2:
+            raise _rt_err("E_INT8_RUNTIME", "maxpool requires 2-D kernel_shape", nd)
+        pads = list(attrs.get("pads") or [0, 0, 0, 0])
+        strides = list(attrs.get("strides") or [1, 1])
+        dil = list(attrs.get("dilations") or [1, 1])
+        if len(pads) not in (0, 4) or len(strides) != 2 or len(dil) != 2:
+            raise _rt_err("E_INT8_RUNTIME", "maxpool pads/strides/dilations rank mismatch", nd)
+        if any(int(v) < 0 for v in pads):
+            raise _rt_err("E_INT8_RUNTIME", "maxpool negative pads unsupported", nd)
+        if any(int(v) <= 0 for v in strides) or any(int(v) <= 0 for v in dil):
+            raise _rt_err("E_INT8_RUNTIME", "maxpool strides/dilations must be > 0", nd)
+        if str(attrs.get("auto_pad", "NOTSET") or "NOTSET") not in ("NOTSET", ""):
+            raise _rt_err("E_INT8_RUNTIME", "maxpool auto_pad != NOTSET unsupported", nd)
+        y = _maxpool2d(x, int(ks[0]), int(ks[1]), pads, strides, dil,
                        int(attrs.get("ceil_mode", 0) or 0))
         put(outs[0], y)
         return
@@ -286,39 +382,75 @@ def _exec_node(nd: Dict[str, Any], env: Dict[str, np.ndarray],
             axes_t = None
         else:
             axes_t = tuple(int(a) for a in axes)
+            for a in axes_t:
+                if a < -x.ndim or a >= x.ndim:
+                    raise _rt_err("E_INT8_RUNTIME",
+                                  "reduce_mean axis %d out of range for rank %d" % (a, x.ndim), nd)
         y = np.mean(x, axis=axes_t, keepdims=bool(attrs.get("keepdims", 1)))
         put(outs[0], np.asarray(y, dtype=np.float32))
         return
 
     if op == "reshape_f32":
         x = L(ins[0])
-        y = x.reshape(tuple(int(v) for v in metas[outs[0]]["shape"]))
+        out_shape = tuple(int(v) for v in metas[outs[0]]["shape"])
+        if int(np.prod(x.shape)) != int(np.prod(out_shape)):
+            raise _rt_err("E_INT8_RUNTIME",
+                          "reshape element count mismatch: %r -> %r" % (x.shape, out_shape), nd)
+        y = x.reshape(out_shape)
         put(outs[0], y)
         return
 
     if op == "transpose_f32":
         x = L(ins[0])
-        y = np.transpose(x, tuple(int(p) for p in attrs["perm"]))
+        perm = tuple(int(p) for p in attrs.get("perm", ()))
+        if sorted(perm) != list(range(x.ndim)) or len(perm) != x.ndim:
+            raise _rt_err("E_INT8_RUNTIME",
+                          "transpose perm %r is not a permutation of rank %d" % (perm, x.ndim), nd)
+        y = np.transpose(x, perm)
         put(outs[0], y)
         return
 
     if op == "concat_f32":
         xs = [L(b) for b in ins]
-        y = np.concatenate(xs, axis=int(attrs["axis"]))
+        r = xs[0].ndim
+        axis = int(attrs.get("axis", 0))
+        if axis < -r or axis >= r:
+            raise _rt_err("E_INT8_RUNTIME", "concat axis %d out of range for rank %d" % (axis, r), nd)
+        axis %= r
+        if any(x.ndim != r or x.dtype != xs[0].dtype for x in xs):
+            raise _rt_err("E_INT8_RUNTIME", "concat rank/dtype mismatch", nd)
+        for x in xs[1:]:
+            if any(int(a) != int(b) for i, (a, b) in enumerate(zip(x.shape, xs[0].shape)) if i != axis):
+                raise _rt_err("E_INT8_RUNTIME", "concat non-axis dims mismatch %r" % (x.shape,), nd)
+        y = np.concatenate(xs, axis=axis)
         put(outs[0], y)
         return
 
     if op == "split_f32":
         x = L(ins[0])
         axis = int(attrs["axis"])
+        r = x.ndim
+        if axis < -r or axis >= r:
+            raise _rt_err("E_INT8_RUNTIME", "split axis %d out of range for rank %d" % (axis, r), nd)
+        axis %= r
         split = attrs.get("split")
         if split:
+            split = [int(s) for s in split]
+            if len(split) != len(outs):
+                raise _rt_err("E_INT8_RUNTIME",
+                              "split lengths %d != outputs %d" % (len(split), len(outs)), nd)
+            if sum(split) != int(x.shape[axis]):
+                raise _rt_err("E_INT8_RUNTIME",
+                              "split sum %d != dim %d at axis %d" % (sum(split), int(x.shape[axis]), axis), nd)
             idx = [0]
             for s in split:
-                idx.append(idx[-1] + int(s))
+                idx.append(idx[-1] + s)
             for k, ob in enumerate(outs):
                 put(ob, np.take(x, range(idx[k], idx[k + 1]), axis=axis))
         else:
+            if int(x.shape[axis]) % len(outs) != 0:
+                raise _rt_err("E_INT8_RUNTIME",
+                              "equal split of dim %d into %d outputs" % (int(x.shape[axis]), len(outs)), nd)
             parts = np.split(x, len(outs), axis=axis)
             for k, ob in enumerate(outs):
                 put(ob, parts[k])
@@ -478,6 +610,21 @@ def lower_int8_graph(graph: Any, *, strict: bool = True) -> LoweringResult:
                 raise _err("E_INT8_ATTR", "QuantizeLinear %r requires constant scale/zp" % nd.name,
                            node=nd.name, op=gop)
             sb = const_buf(sc, graph.values[sc]); zb = const_buf(zp, graph.values[zp])
+            if odt not in ("u8", "i8"):
+                raise _err("E_INT8_DTYPE",
+                           "QuantizeLinear %r output dtype %s unsupported (u8/i8 only)"
+                           % (nd.name, odt), node=nd.name, op=gop)
+            xsh = [int(v) for v in graph.values[x].shape]
+            ax = int(nd.attrs.get("axis", 1))
+            scv = graph.values[sc]
+            sv = np.frombuffer(bytes(scv.const), dtype=_NP[str(scv.dtype)]).reshape(
+                [int(d) for d in scv.shape])
+            if sv.size > 1:
+                ar = len(xsh)
+                if ar == 0 or ax < -ar or ax >= ar or sv.ndim != 1 or sv.size != xsh[ax % ar]:
+                    raise _err("E_INT8_ATTR",
+                               "QuantizeLinear %r per-axis scale shape %r invalid for x %r axis %d"
+                               % (nd.name, list(sv.shape), xsh, ax), node=nd.name, op=gop)
             ob = out_buf(outs[0], odt, oshape, _layout_of(oshape))
             add("quant_u8_f32", [val_buf(x), sb, zb], ob,
                 {"axis": int(nd.attrs.get("axis", 1)),
@@ -494,6 +641,21 @@ def lower_int8_graph(graph: Any, *, strict: bool = True) -> LoweringResult:
                 raise _err("E_INT8_ATTR", "DequantizeLinear %r requires constant scale/zp" % nd.name,
                            node=nd.name, op=gop)
             sb = const_buf(sc, graph.values[sc]); zb = const_buf(zp, graph.values[zp])
+            if str(graph.values[x].dtype) not in ("u8", "i8"):
+                raise _err("E_INT8_DTYPE",
+                           "DequantizeLinear %r input dtype %s unsupported (u8/i8 only)"
+                           % (nd.name, graph.values[x].dtype), node=nd.name, op=gop)
+            xsh = [int(v) for v in graph.values[x].shape]
+            ax = int(nd.attrs.get("axis", 1))
+            scv = graph.values[sc]
+            sv = np.frombuffer(bytes(scv.const), dtype=_NP[str(scv.dtype)]).reshape(
+                [int(d) for d in scv.shape])
+            if sv.size > 1:
+                ar = len(xsh)
+                if ar == 0 or ax < -ar or ax >= ar or sv.ndim != 1 or sv.size != xsh[ax % ar]:
+                    raise _err("E_INT8_ATTR",
+                               "DequantizeLinear %r per-axis scale shape %r invalid for x %r axis %d"
+                               % (nd.name, list(sv.shape), xsh, ax), node=nd.name, op=gop)
             ob = out_buf(outs[0], odt, oshape, _layout_of(oshape))
             add("dequant_u8_f32", [val_buf(x), sb, zb], ob,
                 {"axis": int(nd.attrs.get("axis", 1)),
@@ -584,10 +746,29 @@ def lower_int8_graph(graph: Any, *, strict: bool = True) -> LoweringResult:
             if list(nd.attrs.get("dilations") or [1, 1]) != [1, 1]:
                 raise _err("E_INT8_ATTR", "MaxPool %r: dilations != 1 unsupported" % nd.name,
                            node=nd.name, op=gop)
+            if str(nd.attrs.get("auto_pad", "NOTSET") or "NOTSET") not in ("NOTSET", ""):
+                raise _err("E_INT8_ATTR",
+                           "MaxPool %r: auto_pad %r unsupported (NOTSET only)" % (nd.name, nd.attrs.get("auto_pad")),
+                           node=nd.name, op=gop)
+            if int(nd.attrs.get("storage_order", 0) or 0) != 0:
+                raise _err("E_INT8_ATTR", "MaxPool %r: storage_order != 0 unsupported" % nd.name,
+                           node=nd.name, op=gop)
+            if len(list(nd.attrs.get("kernel_shape") or [])) != 2:
+                raise _err("E_INT8_ATTR", "MaxPool %r: kernel_shape must be 2-D" % nd.name,
+                           node=nd.name, op=gop)
+            pads = list(nd.attrs.get("pads") or [0, 0, 0, 0])
+            if len(pads) != 4 or any(int(v) < 0 for v in pads):
+                raise _err("E_INT8_ATTR", "MaxPool %r: pads must be 4 non-negative ints" % nd.name,
+                           node=nd.name, op=gop)
+            if str(graph.values[nd.inputs[0]].dtype) not in ("u8", "i8"):
+                raise _err("E_INT8_DTYPE",
+                           "MaxPool %r input dtype %s unsupported (u8/i8 only)"
+                           % (nd.name, graph.values[nd.inputs[0]].dtype), node=nd.name, op=gop)
             ob = out_buf(outs[0], odt, oshape, _layout_of(oshape))
             add("maxpool_u8", [val_buf(nd.inputs[0])], ob,
-                {"kernel_shape": list(nd.attrs.get("kernel_shape") or []),
-                 "pads": list(nd.attrs.get("pads") or [0, 0, 0, 0]),
+                {"dtype": odt,
+                 "kernel_shape": list(nd.attrs.get("kernel_shape") or []),
+                 "pads": pads,
                  "strides": list(nd.attrs.get("strides") or [1, 1]),
                  "dilations": list(nd.attrs.get("dilations") or [1, 1]),
                  "ceil_mode": int(nd.attrs.get("ceil_mode", 0) or 0),
@@ -595,42 +776,89 @@ def lower_int8_graph(graph: Any, *, strict: bool = True) -> LoweringResult:
             continue
 
         if gop == "ReduceMean":
+            if odt != "f32":
+                raise _err("E_INT8_DTYPE",
+                           "ReduceMean %r output dtype %s unsupported (f32 only)"
+                           % (nd.name, odt), node=nd.name, op=gop)
             ob = out_buf(outs[0], odt, oshape, _layout_of(oshape))
             add("reduce_mean_f32", [val_buf(nd.inputs[0])], ob,
-                {"axes": list(nd.attrs.get("axes") or []),
+                {"dtype": odt,
+                 "axes": list(nd.attrs.get("axes") or []),
                  "keepdims": int(nd.attrs.get("keepdims", 1))})
             continue
 
         if gop == "Reshape":
+            if int(nd.attrs.get("allowzero", 0) or 0) != 0:
+                raise _err("E_INT8_ATTR", "Reshape %r: allowzero=1 unsupported" % nd.name,
+                           node=nd.name, op=gop)
+            xsh = [int(v) for v in graph.values[nd.inputs[0]].shape]
+            if int(np.prod(xsh)) != int(np.prod(oshape)):
+                raise _err("E_INT8_ATTR",
+                           "Reshape %r element count mismatch %r -> %r" % (nd.name, xsh, oshape),
+                           node=nd.name, op=gop)
             ob = out_buf(outs[0], odt, oshape, _layout_of(oshape))
-            add("reshape_f32", [val_buf(nd.inputs[0])], ob, {})
+            add("reshape_f32", [val_buf(nd.inputs[0])], ob, {"dtype": odt})
             continue
 
         if gop == "Transpose":
+            rank = len(oshape)
+            perm = list(nd.attrs.get("perm") or reversed(range(rank)))
+            perm_i = [int(p) for p in perm]
+            if sorted(perm_i) != list(range(rank)):
+                raise _err("E_INT8_ATTR", "Transpose %r: invalid perm %r for rank %d"
+                           % (nd.name, perm_i, rank), node=nd.name, op=gop)
             ob = out_buf(outs[0], odt, oshape, _layout_of(oshape))
             add("transpose_f32", [val_buf(nd.inputs[0])], ob,
-                {"perm": list(nd.attrs.get("perm") or reversed(range(len(oshape))))})
+                {"dtype": odt, "perm": perm_i})
             continue
 
         if gop == "Concat":
-            ins = [val_buf(x) for x in nd.inputs[:1]] if False else [
+            in_shapes = [[int(v) for v in graph.values[x].shape] for x in nd.inputs]
+            rank = len(in_shapes[0])
+            axis = int(nd.attrs.get("axis", 0))
+            if axis < -rank or axis >= rank:
+                raise _err("E_INT8_ATTR", "Concat %r: axis %d out of range" % (nd.name, axis),
+                           node=nd.name, op=gop)
+            axis %= rank
+            for sh in in_shapes[1:]:
+                if len(sh) != rank or any(sh[i] != in_shapes[0][i] for i in range(rank) if i != axis):
+                    raise _err("E_INT8_ATTR",
+                               "Concat %r: incompatible input shapes %r" % (nd.name, in_shapes),
+                               node=nd.name, op=gop)
+            ins = [
                 (const_buf(x, graph.values[x]) if graph.values[x].is_const else val_buf(x))
                 for x in nd.inputs]
             ob = out_buf(outs[0], odt, oshape, _layout_of(oshape))
-            add("concat_f32", ins, ob, {"axis": int(nd.attrs.get("axis", 0))})
+            add("concat_f32", ins, ob, {"dtype": odt, "axis": axis})
             continue
 
         if gop == "Split":
             if len(nd.inputs) > 1 and nd.inputs[1]:
                 # shape input present but importer should have folded split attr
                 pass
+            xsh = [int(v) for v in graph.values[nd.inputs[0]].shape]
+            rank = len(xsh)
+            axis = int(nd.attrs.get("axis", 0))
+            if axis < -rank or axis >= rank:
+                raise _err("E_INT8_ATTR", "Split %r: axis %d out of range" % (nd.name, axis),
+                           node=nd.name, op=gop)
+            axis %= rank
+            split = [int(s) for s in (nd.attrs.get("split") or [])]
+            if split:
+                if len(split) != len(outs) or sum(split) != xsh[axis]:
+                    raise _err("E_INT8_ATTR",
+                               "Split %r: split %r invalid for dim %d and %d outputs"
+                               % (nd.name, split, xsh[axis], len(outs)), node=nd.name, op=gop)
+            elif xsh[axis] % len(outs) != 0:
+                raise _err("E_INT8_ATTR",
+                           "Split %r: cannot equally split dim %d into %d outputs"
+                           % (nd.name, xsh[axis], len(outs)), node=nd.name, op=gop)
             obs = [out_buf(o, odt, list(graph.values[o].shape), _layout_of(list(graph.values[o].shape)))
                    for o in outs]
             counts["split_f32"] = counts.get("split_f32", 0) + 1
             nodes.append({"op": "split_f32", "name": "", "in": [val_buf(nd.inputs[0])],
                           "outs": obs,
-                          "attrs": {"axis": int(nd.attrs.get("axis", 0)),
-                                    "split": list(nd.attrs.get("split") or [])}})
+                          "attrs": {"dtype": odt, "axis": axis, "split": split}})
             continue
 
         raise _err("E_INT8_UNSUPPORTED",

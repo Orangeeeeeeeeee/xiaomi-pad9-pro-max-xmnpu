@@ -755,3 +755,83 @@ tie 风险；DD 除法作为严格模式后置/可选项，不进本轮交付。
     清单 `artifacts/xmnpu/int8/quant_dd_slice/manifest.json`（含 n/n_blocks/golden sha/
     input sha）。preflight 以 `--elf-root artifacts/xmnpu/kernels` 解析 ELF，仅剩既有
     policy 错误（待 kc-guard2 立项登记；本轮未写 guard）。
+
+## 13. Shuffle / ReduceMean / MaxPool plan 原型（task-106，离线，2026-12-22 19:30）
+
+- 文件：`tools/xmnpu_int8_ops_proto.py` + `tools/test_xmnpu_int8_ops_proto.py`；
+  只使用现有已验证 ELF（`demo_add_f32_copy/add/mul/sub.elf`、
+  `demo_add_u8_max.elf`、`elf30_gatherFloat.elf`），不新增内核、不改 GC/lowering；
+  `GC.compile_graph` 生成 plan 文本，`GC.interpret` 与 golden 逐字节比较。
+  计划与输入写 `/tmp/kc_conv2_int8/ops_proto/{shuffle_layout,reduce_mean_f32,maxpool_u8}/`。
+- **Shuffle 布局**（13 块，f32，物理 NHWC flat）：concat 2 copy2d + interleave
+  2B copy2d + split 2 copy2d = 2B+4 节点/块。块分布：B=58/H=W=28 ×3（120 节点/块）、
+  B=116/H=W=14 ×7（236）、B=232/H=W=7 ×3（468），合计 **3,416 节点**。
+  结果：`sh` 与 golden reshape2 f32 物理缓冲 0 mismatch；split 两半与 sh 的
+  前/后半通道 0 mismatch（共 13 块）。注意 split 输出基于交织后通道的半切，
+  **不等于** concat 的两个输入；且模型里 split 输入是 quantized u8（本原型只做到
+  f32 reshape2/split，quant 节点未入）。
+- **ReduceMean**（shuffle `v_610` `[1,7,7,1024]` NHWC f32 → `v_611` `[1,1024]`）：
+  49 平面 copy2d（copy=1024 由 GC 拆 2 段 = 98 节点）+ 48 个 `tile_add_f32` 顺序
+  累加（与 numpy f32 顺序一致）+ 14 个 `tile_{mul,sub,add}_f32` 精确 `/49`
+  （simple2：`q0=x*ih; (p,e)=two_prod(q0,n); r=(x-p)-e; q=q0+r*ih`，
+  `ih=f32(1/49)`；two_prod 的 split 用 `SPLIT=4097.0`，`split(49)=(49,0)` 化简；
+  已验证实际 0/1024、随机 1.4M 0、构造 ties 0；f32 逐 op 舍入，无 FMA 依赖）。
+  合计 **160 节点**（原 147 是“1 个新 kernel”估算口径；现改用现有 tile 原语
+  14 节点替代 1 个除法 op）。结果 **0/1024 mismatch**，输出 sha 与 golden 一致。
+  注：输入/常量均为 plan `in` 文件（原型；生产需常量固化/GC 集成）；1D tile 节点
+  R=2（len=1024）走 TMA `p1=(512,2,1)`。
+- **MaxPool u8**（shuffle `v_341_quantized` `[1,112,112,24]` → `v_342_quantized`
+  `[1,56,56,24]`，3×3 pad1 stride2）：**17 节点 = 9 gather + 8 tile_max_u8**，
+  0/75,264 mismatch。实现要点：
+  * 无 pad buffer / 无 copy2d / 无新 ELF；gather 直接从未 pad 输入 NHWC 物理
+    flat 取窗口：`inner=24`、`D=224`（2 行像素，使 outer 组步长 = 2 行）、
+    `K=OW=56`、`outer=OH`（di=0 时 55，输出行 1..55，`dst_off=56*24=1344` 元素，
+    输出 row0 由零初始化 input buffer 保持 0；`src_off=2688` 即 1 行）。
+    di=1: outer=56, src_off=0；di=2: outer=56, src_off=2688。
+  * padding 幂等技巧（仅 u8 非负 max 有效）：左 pad（dj=0,ow=0）索引用 0 代替
+    -1，读取的 col0 值也由相邻 dj=1 tap 包含（同输出位置）；上 pad（di=0,oh=0）
+    整行输出保持 0；因此 max 结果与真零 pad 一致。索引向量：dj=0 →
+    `[0,1,3,...,109]`（2*ow-1, ow≥1），dj=1 → `2*ow`，dj=2 → `2*ow+1`。
+  * gather guard 约束满足：K=56≤64（32*K=1792≤2048）；subbuf offsets
+    1344B/2688B 均 16B 对齐；di=2 时 GC 会扩展输入 buffer 到
+    2688+56*224*24+4096（尾部补零，不 OOB 读）。输出 `out` 由 gather 描述符写入，
+    `dst_off` 用 subbuf 别名。
+  * 9 tap buffer 用 `tile_max_u8` 链（len=75,264, R=147）归约到 golden。
+- 测试：`tools/mlvenv/bin/python tools/test_xmnpu_int8_ops_proto.py` PASS
+  （shuffle 3,416/13、reduce 160、maxpool 17；全部 0 mismatch）。
+  本轮**未跑 guard/preflight/真机**（原型 plan 输入为 in 文件，生产集成时由
+  GC/lowering 生成常量与 buffer；需 kc-guard2 审核新 plan 形态后才有设备资格）。
+- kc-ir（task-107）接口：可直接调用 `build_shuffle_ir/build_reduce_ir/build_maxpool_ir`
+  得到 GC 原语 IR（或复制节点构造）；`shuffle_blocks` 元数据与 bytes 见返回的
+  `blocks_meta`。我没有修改任何 GC/lowering/compile/ir 文件。
+
+## 14. task-114：语义层健壮性、负例诊断与传入约束（kc-conv2，2026-12-23 08:57）
+
+- 范围：不改 `xmnpu_lowering/compile/ir/gc/guard`；仅 `tools/xmnpu_onnx_int8.py` 与
+  `tools/test_xmnpu_onnx_int8.py`。补充算子清单/原型此前已在 task-89/106/109 完成
+  （mobile 69 节点：52 qconv、11 qadd、1 qgap、1 qmm、1 quant、2 dequant、1 reshape；
+  shuffle 189 节点：56 qconv、18 quant、34 dequant、16 concat、32 reshape、16 transpose、
+  13 split、1 reduce_mean、1 maxpool、1 qadd、1 qmm；全部语义 interpret 逐位 0 mismatch）。
+- 语义层改动：
+  * 别名规范化 `_OP_ALIASES`（quant/dequant/reshape/transpose/concat/split/reduce_mean/maxpool
+    的 dtype 中性名 → 历史 `*_f32`/`*_u8` 名），解释器通过 `_canonical_op` 接受两种命名，
+    不改变 lowering 产物与 golden。
+  * `quantize_linear_ref/dequantize_linear_ref`：输出/输入 dtype 限 u8/i8，scale>0，
+    0-D 标量/1-D per-axis（含负 axis 规范化）严格校验；`_axis_param` 即使标量参数也校验
+    axis 范围（rank>0）。
+  * `lower_int8_graph(..., strict=True)` 提前 fail-closed（`E_INT8_*`）：
+    - QuantizeLinear/DequantizeLinear：输出/输入 dtype、const scale/zp、per-axis scale
+      形状与 axis（按常量字节 + dtype 解析）；
+    - MaxPool：dilations=1、auto_pad=NOTSET、storage_order=0、2-D kernel_shape、
+      pads 4 个非负、u8/i8 输入；
+    - ReduceMean：仅 f32 输出；Reshape：allowzero=0 + 元素数一致；Transpose：perm 为排列；
+      Concat：axis 合法 + rank/非 axis 维一致；Split：axis 合法、split 长度/总和或等分整除。
+  * `_exec_node` 运行时同样执行上述校验并抛 `E_INT8_RUNTIME`（负例与直接解释器调用也受保护）；
+    可处理 Reshape/Transpose/Concat/Split/ReduceMean/MaxPool 的 u8/u8/i8 激活（语义保持）。
+- 测试：`tools/test_xmnpu_onnx_int8.py` 现 3/3 PASS（2 模型 golden bitwise + 负例/边界块：
+  quant tie/clip、u8 maxpool pad、别名布局链、量化/布局非法输入错误码）；`tools/test_xmnpu_int8_*.py`
+  全 PASS（device/qadd/qmm/qgap/qdq/quant_dd/survey/ops_proto）；QA 26/26 PASS（38.7s）。
+- 未做/剩余（整图 compile 阻塞）：`xmnpu_int8_ops.compile_node` 仍 `E_INT8_COMPILE_NOTIMPL`
+  （需 kc-ir task-107 接线 + GC 原语/新内核评审）；Shuffle 3,416 节点/ReduceMean 160/MaxPool 17
+  已 plan 原型验证但未生产化；TMA broadcast 未真机验证（切片用 replicated）；严格 DD quant
+  未真机/未入整图；所有真机窗口须 lead 批准。写范围未触 guard/lowering/GC/设备。

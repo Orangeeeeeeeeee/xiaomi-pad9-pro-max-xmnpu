@@ -448,8 +448,11 @@ def compile_model(
     lowering 前经 expand_fused 还原。
     passes: 传给 optimize_graph 的 pass 列表（None 用默认 fold/simplify/identity/fuse/dce）。
     memplan: opt-in liveness 内存规划（xmnpu_memplan.plan_memory，默认 False 时 plan 不变）。
-    memplan_regions: 与 memplan 配合的区域级写覆盖规划（xmnpu_memplan.plan_memory(regions=True)），
-    默认 False；只在显式开启时启用，失败即保守 pin（fail-closed），不改变默认/memplan plan。
+    开启后 arena 复用始终受 fail-closed 写覆盖证明门控：按每 kernel 精确读写几何验证读区间，
+    未证明的 temp 以 ``needs_fresh:<reason>`` 钉在顶层（不回退到复用），证明通过的软 pin
+    （existing_subbuf_parent/multi_producer/zero_written/read_before_write）才解锁并加顺序边。
+    memplan_regions: 兼容别名（``--memplan-regions``，隐含 memplan）；写覆盖证明始终开启，
+    regions=True 与默认 memplan 产出同一 plan。默认 False 时 plan 不变。
     split_nodes: 大图自动分段（P3）：None=自动（plan 节点 > 4096 时采用 3000 节点/段并给出
     runner ``--split-nodes 3000 --no-inspect``；显式 N 强制按 N 分段；0 关闭自动分段）；
     只生成分段元数据/report，不改写 plan 文本（小模型 plan sha 不变）。
@@ -921,10 +924,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="--opt 的 pass 列表（逗号分隔；默认 fold,simplify,identity,fuse,dce；"
                          "可选 conv_affine=Conv+BN/scale+bias 融合，opt-in）")
     ap.add_argument("--memplan", action="store_true",
-                    help="启用 P3 liveness 内存规划（arena/zero 去重/只读共享；默认关闭，plan 不变）")
+                    help="启用 P3 liveness 内存规划（arena/zero 去重/只读共享；arena 复用受"
+                         "精确读写几何的 fail-closed 写覆盖证明门控，未证明 temp 钉顶层；"
+                         "默认关闭，plan 不变）")
     ap.add_argument("--memplan-regions", action="store_true",
-                    help="区域级写覆盖规划（嵌套 arena subbuf + 节点顺序边；fail-closed；"
-                         "隐含 --memplan；默认关闭，plan 不变）")
+                    help="兼容别名（隐含 --memplan）；写覆盖证明始终开启，与默认 memplan 产出"
+                         "同一 plan（嵌套 arena subbuf + 节点顺序边；fail-closed）")
     ap.add_argument("--split-nodes", type=int, default=None, metavar="N",
                     help="大图自动分段：plan 节点 > %d 时自动按 %d 节点/段并在报告中给出 runner "
                          "--split-nodes N --no-inspect；显式 N 强制该段大小；0 关闭自动分段"

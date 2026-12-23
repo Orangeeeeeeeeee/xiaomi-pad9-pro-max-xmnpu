@@ -108,6 +108,7 @@ def build_slice(tag: str, w_mode: str = "replicated") -> Dict[str, Any]:
     add_buf("z_s32", TILE * 4, "zero", np.zeros(TILE, dtype="<i4").tobytes())
 
     out_chunks: List[Tuple[int, int, np.ndarray]] = []  # (o0, oc, bytes[R,oc])
+    out_expected: Dict[str, bytes] = {}
     sim_merge_bad = 0
     sim_dd_bad = 0
     sim_total_bad = 0
@@ -204,6 +205,7 @@ def build_slice(tag: str, w_mode: str = "replicated") -> Dict[str, Any]:
                              np.broadcast_to(r_row.astype(F).view(np.uint32),
                                              (1, TILE)), yzp_f32=float(yzp))
         y512 = (dd_regs[10] & 0xFF).astype(np.uint8).reshape(512)
+        out_expected[y_nm] = bytes(y512.tobytes())
         row = y512[:oc].copy()
         out_chunks.append((o0, oc, row))
         # exact merge checks
@@ -246,6 +248,7 @@ def build_slice(tag: str, w_mode: str = "replicated") -> Dict[str, Any]:
                 out_paths=out_paths, out_chunks=out_chunks,
                 out_row=out_row, gold_bad=gold_bad, exact64_bad=ex_full_bad,
                 sim_total_bad=sim_total_bad, sim_dd_bad=sim_dd_bad,
+                out_expected=out_expected,
                 nodes=len(nodes),
                 node_breakdown=dict(exact=sum(ch["nk"] for ch in chunks),
                                     merge=sum(ch["nk"] for ch in chunks),
@@ -262,7 +265,8 @@ def run_model(tag: str) -> Dict[str, Any]:
         raise AssertionError("%s mismatch: gold=%d exact64=%d merge=%d dd=%d"
                              % (tag, r["gold_bad"], r["exact64_bad"],
                                 r["sim_total_bad"], r["sim_dd_bad"]))
-    return {k: v for k, v in r.items() if k not in ("files", "plan", "out_row", "out_chunks")}
+    return {k: v for k, v in r.items()
+            if k not in ("files", "plan", "out_row", "out_chunks", "out_expected")}
 
 
 def main(argv=None) -> int:
@@ -281,7 +285,8 @@ def main(argv=None) -> int:
             for name, data in r["files"].items():
                 (outd / name).write_bytes(data)
         results[tag] = {k: v for k, v in r.items()
-                        if k not in ("files", "plan", "out_row", "out_chunks")}
+                        if k not in ("files", "plan", "out_row", "out_chunks",
+                                     "out_expected")}
     print(json.dumps(results, indent=2))
     if args.json:
         Path(args.json).write_text(json.dumps(results, indent=2))

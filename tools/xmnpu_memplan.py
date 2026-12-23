@@ -61,21 +61,25 @@ data is untouched, so staging/``EC.emit_in_files`` keep working).
 :func:`_verify_packed_plan` checks name/size/line preservation, pool layout
 and a runner-mock byte simulation.  This path is also strictly opt-in.
 
-Region-level write-coverage planning (opt-in, ``regions=True`` /
-``--memplan-regions``)
+Write-coverage proof for arena packing (always on; ``regions=True`` /
+``--memplan-regions`` kept as an accepted alias)
 ---------------------------------------------------------------------
-The base planner only packs ``out`` temporaries with a single producer wrote
-the whole buffer.  With ``regions=True`` it additionally unlocks **zero**
-buffers that have writers, **multi-producer** buffers and parents of existing
-``subbuf`` views, using a *fail-closed region-level write-coverage proof*:
-every read interval ``[off, off+size)`` of a candidate (resolved through the
-existing subbuf aliases) must be covered by the union of write intervals of
-strictly earlier nodes; access intervals are chained with ordering edges and
-the parent becomes a nested ``subbuf`` of the arena (declared before its
-existing children).  Any buffer whose proof fails (uncovered read, unknown
-writer view, malformed kind, hard pin such as graph output/input/explicit pin,
-or a graph with non-forward edges) stays top-level exactly as before.  The
-default layout (``regions=False``, ``--memplan``) is byte-for-byte unchanged.
+Arena sharing is gated by a *fail-closed write-coverage proof* that models the
+exact per-kernel access geometry (TMA descriptors, conv ``va5`` blobs, gather
+index/data spans, small ALU/dense kernels, zero fill): every read interval
+``[off, off+size)`` of a candidate (resolved through the existing subbuf
+aliases) must be covered by the union of write intervals of strictly earlier
+nodes.  Buffers whose proof succeeds are packed into the arena (including
+**zero** buffers that have writers, **multi-producer** buffers and parents of
+existing ``subbuf`` views), their access nodes are chained with ordering edges
+and unlocked parents become nested ``subbuf`` views of the arena (declared
+before their existing children).  Any buffer whose proof fails (uncovered
+read, partial-payload producer such as a row copy2d with gaps read by a wider
+TMA box, unknown kernel geometry, unknown writer view, malformed kind, hard
+pin such as graph output/input/explicit pin, or a graph with non-forward
+edges) is pinned top-level with ``needs_fresh:<reason>`` so its initial zero
+state cannot be clobbered by reuse.  ``regions=True`` is accepted for
+backward compatibility and produces the same plan as the default.
 
 The module is self-contained (stdlib only) so it can be used from
 ``xmnpu_compile.compile_model(..., memplan=True)`` without extra imports.
@@ -181,6 +185,315 @@ def _arg_refs_multi(tokens: Sequence[str]) -> List[str]:
         if name:
             refs.append(name)
     return refs
+
+
+# ---------------------------------------------------------------------------
+# Exact kernel access geometry (fail-closed, used by the region proof)
+# ---------------------------------------------------------------------------
+# A kernel does not necessarily touch the full declared buffer view: copy2d
+# writes only ``seg_len`` elements per row (row gaps keep stale/zero bytes),
+# tile kernels read column tiles, convSplitHW / asm kernels touch the payload
+# only (4 KB tail untouched), quant_u8/i8 write sparse 1-byte lanes.  Treating
+# the full view as written is unsound once an arena slot is reused (it lets a
+# consumer read stale bytes from a previous arena member).  The region proof
+# therefore derives exact byte intervals from each node's descriptors.
+# Anything we cannot decode exactly falls back to the conservative "reads
+# every referenced full view, writes nothing" model, so the buffer stays
+# top-level (unproven) instead of risking stale reads.
+
+_GEOM_TMA_ELEM = {1: 1, 2: 2, 3: 4}
+_GEOM_MAX_ROWS = 65536
+
+# asm ABI kernels: arg=ptr:out arg=ptr:in arg=u64:len [+ u32 scale/bias].
+# Values are element sizes in bytes (CVT uses the 4-byte lane model).
+_GEOM_ASM_BYTES = {
+    "copyKernel": 1, "zeroKernel": 1, "fillKernelAB": 1, "fillKernelA5": 1,
+    "notU8Kernel": 1, "absF16Kernel": 2, "absF32Kernel": 4, "negF32Kernel": 4,
+    "fmaF32Kernel": 4, "scaleF32U64Kernel": 4, "clampFmaF32Kernel": 4,
+    "f32_to_s32": 4, "s32_to_f32": 4, "clamp_s32": 4,
+    "f32ToF16Kernel": 4, "f16ToF32Kernel": 4, "f32ToS32Kernel": 4,
+    "s32ToF32Kernel": 4, "f32ToU32Kernel": 4, "u32ToF32Kernel": 4,
+    "s8ToF32Kernel": 4, "u8ToF32Kernel": 4,
+}
+_GEOM_SPARSE_WRITE = {"quant_u8", "quant_i8"}
+_GEOM_TMA3_PREFIXES = (
+    "DemoAddKernel", "tile_", "ElemAffineF32Kernel_",
+    "DenseF16ToF32Kernel", "DenseF32ToF16Kernel",
+    "Fp8QuantF32Kernel", "Fp8DequantF16Kernel",
+    "TileClipF16Kernel", "TileAddBcastF16Kernel", "TileMulBcastF16Kernel",
+    "PhaseDeintF16_", "PhaseIntF16_", "ExactConv_",
+)
+# convSplitHW VA5 blob role byte -> "r" (read) / "w" (write).
+_GEOM_CONV_ROLE = {
+    0x1A: "r", 0x19: "r",   # input activation (f16 / u8|i8)
+    0x3A: "r", 0x39: "r",   # weight
+    0x7B: "r",              # SDP
+    0x5A: "w", 0x59: "w",   # output
+}
+
+
+def _geom_tma(token: str) -> Optional[Dict[str, Any]]:
+    """Parse ``arg=tma:NAME:FMT:GID:P1:P2:P3``; None if malformed."""
+    parts = token.split(":")
+    if len(parts) != 7 or parts[0] != "arg=tma":
+        return None
+    try:
+        fmt = int(parts[2])
+        gid = int(parts[3])
+        p1 = tuple(int(x) for x in parts[4].split(","))
+        p2 = tuple(int(x) for x in parts[5].split(","))
+        p3 = tuple(int(x) for x in parts[6].split(","))
+    except ValueError:
+        return None
+    return {"name": parts[1], "fmt": fmt, "gid": gid,
+            "p1": p1, "p2": p2, "p3": p3}
+
+
+def _geom_tma_ivs(t: Dict[str, Any],
+                  view: Dict[str, Any]) -> Optional[List[Tuple[int, int]]]:
+    """View-relative byte intervals touched by a TMA descriptor.
+
+    Returns None when the geometry is not provably exact.  The descriptor is
+    a 3-D box: d0 = row stride (elements), d1 = rows, d2 = outer; p3 is the
+    box size.  ``box0 == d0`` means every element of every row/outer block is
+    touched (dispatch grids of the known TMA families cover all blocks);
+    otherwise only a contiguous box per row is touched.
+    """
+    es = _GEOM_TMA_ELEM.get(t["fmt"])
+    if es is None:
+        return None
+    p1, p2, p3 = t["p1"], t["p2"], t["p3"]
+    if len(p1) < 2 or len(p2) < 2 or len(p3) < 1:
+        return None
+    if len(p2) >= 4 and p2[3] != 1:
+        # p2[3] is the outer repeat count in the descriptor; non-1 layouts
+        # are not emitted by the graph compiler and stay fail-closed.
+        return None
+    d0, d1 = p2[0], p2[1]
+    d2 = p2[2] if len(p2) >= 3 else 1
+    box0 = p3[0]
+    box1 = p3[1] if len(p3) >= 2 else 1
+    box2 = p3[2] if len(p3) >= 3 else 1
+    if d0 <= 0 or d1 <= 0 or d2 <= 0 or box0 <= 0 or box1 <= 0 or box2 <= 0:
+        return None
+    if box0 > d0 or box1 > d1 or box2 > d2:
+        return None
+    size = int(view["size"])
+    if box0 == d0:
+        ext = d0 * d1 * d2 * es
+        if ext > size:
+            return None
+        return [(0, ext)]
+    if box1 == 1 and box2 == 1 and d1 <= _GEOM_MAX_ROWS:
+        stride = d0 * es
+        row = box0 * es
+        if (d1 - 1) * stride + row > size:
+            return None
+        return [(r * stride, r * stride + row) for r in range(d1)]
+    return None
+
+
+def _geom_full_reads(pn: Dict[str, Any],
+                     views: Dict[str, Dict[str, Any]]) -> Dict[str, List[Tuple[int, int]]]:
+    reads: Dict[str, List[Tuple[int, int]]] = {}
+    for nm in _arg_refs_multi(pn["line"].split()[4:]):
+        v = views.get(nm)
+        if v is None:
+            continue
+        a = int(v["off"])
+        reads.setdefault(v["root"], []).append((a, a + int(v["size"])))
+    return reads
+
+
+def _geom_unknown(pn: Dict[str, Any], views: Dict[str, Dict[str, Any]],
+                  reason: str) -> Dict[str, Any]:
+    return {"known": False, "reason": reason,
+            "reads": _geom_full_reads(pn, views), "writes": {}}
+
+
+def _node_geometry(pn: Dict[str, Any],
+                   views: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """Exact root-relative read/write byte intervals for one plan node.
+
+    Returns ``{"known": bool, "reason": str, "reads": {root: [(a, b)]},
+    "writes": {root: [(a, b)]}}``.  ``known=False`` falls back to full-view
+    reads and no writes (fail-closed).
+    """
+    kernel = pn.get("kernel") or ""
+    tokens = [tok[4:] for tok in pn["line"].split()[4:] if tok.startswith("arg=")]
+
+    # ---- TMA demo-add ABI: 3 descriptors gid0/1 read, gid2 write ----
+    if any(kernel == p or kernel.startswith(p) for p in _GEOM_TMA3_PREFIXES):
+        tmas = []
+        for t in tokens:
+            if t.startswith("tma:"):
+                d = _geom_tma("arg=" + t)
+                if d is None:
+                    return _geom_unknown(pn, views, "tma_geometry")
+                tmas.append(d)
+        if len(tmas) != 3 or [t["gid"] for t in tmas] != [0, 1, 2]:
+            return _geom_unknown(pn, views, "tma_geometry")
+        reads: Dict[str, List[Tuple[int, int]]] = {}
+        writes: Dict[str, List[Tuple[int, int]]] = {}
+        for t in tmas:
+            v = views.get(t["name"])
+            if v is None:
+                return _geom_unknown(pn, views, "unknown_ref")
+            ivs = _geom_tma_ivs(t, v)
+            if ivs is None:
+                return _geom_unknown(pn, views, "tma_geometry")
+            off = int(v["off"])
+            dst = writes if t["gid"] == 2 else reads
+            for a, b in ivs:
+                dst.setdefault(v["root"], []).append((off + a, off + b))
+        return {"known": True, "reason": "", "reads": reads, "writes": writes}
+
+    # ---- convSplitHW: 3 VA5 blobs (role byte + dims at 0x1a) ----
+    if kernel == "convSplitHW":
+        reads = {}
+        writes = {}
+        for t in tokens:
+            if not t.startswith("va5:"):
+                continue
+            parts = t.split(":")
+            if len(parts) < 3:
+                return _geom_unknown(pn, views, "conv_blob")
+            try:
+                raw = bytes.fromhex(parts[1])
+            except ValueError:
+                return _geom_unknown(pn, views, "conv_blob")
+            v = views.get(parts[2])
+            if v is None:
+                return _geom_unknown(pn, views, "unknown_ref")
+            if len(raw) < 0x20:
+                return _geom_unknown(pn, views, "conv_blob")
+            role = raw[0]
+            es = _GEOM_TMA_ELEM.get(role & 7)
+            if es is None or role not in _GEOM_CONV_ROLE:
+                return _geom_unknown(pn, views, "conv_blob")
+            dims = [int.from_bytes(raw[0x1a + 2 * k:0x1c + 2 * k], "little")
+                    for k in range(3)]
+            ext = dims[0] * dims[1] * dims[2] * es
+            if ext <= 0 or ext > int(v["size"]):
+                return _geom_unknown(pn, views, "conv_blob")
+            off = int(v["off"])
+            if _GEOM_CONV_ROLE[role] == "w":
+                writes.setdefault(v["root"], []).append((off, off + ext))
+            else:
+                reads.setdefault(v["root"], []).append((off, off + ext))
+        if not writes:
+            return _geom_unknown(pn, views, "conv_blob")
+        return {"known": True, "reason": "", "reads": reads, "writes": writes}
+
+    # ---- stock gather*TmaSt: 1 TMA + 2 VA + 8 u32 ----
+    if kernel.startswith("gather") and kernel.endswith("TmaSt"):
+        tmas = [_geom_tma("arg=" + t) for t in tokens if t.startswith("tma:")]
+        vas = [t[3:] for t in tokens if t.startswith("va:")]
+        u32s: List[int] = []
+        for t in tokens:
+            if t.startswith("u32:"):
+                try:
+                    u32s.append(int(t[4:]))
+                except ValueError:
+                    return _geom_unknown(pn, views, "gather_args")
+        if len(tmas) != 1 or tmas[0] is None or len(vas) != 2 or len(u32s) != 8:
+            return _geom_unknown(pn, views, "gather_args")
+        t = tmas[0]
+        outer, inner, K, D = u32s[0], u32s[1], u32s[2], u32s[3]
+        es = _GEOM_TMA_ELEM.get(t["fmt"])
+        if es is None or outer <= 0 or inner <= 0 or K <= 0 or D <= 0:
+            return _geom_unknown(pn, views, "gather_args")
+        if u32s[4:6] != [inner, K]:
+            return _geom_unknown(pn, views, "gather_args")
+        p2, p3 = t["p2"], t["p3"]
+        if (len(p2) < 3 or len(p3) < 2 or p2[0] != inner or p2[1] != K
+                or p2[2] != outer or p3[0] != inner or p3[1] != K):
+            return _geom_unknown(pn, views, "gather_args")
+        vout = views.get(t["name"])
+        vdata = views.get(vas[0])
+        vidx = views.get(vas[1])
+        if vout is None or vdata is None or vidx is None:
+            return _geom_unknown(pn, views, "unknown_ref")
+        out_ext = outer * K * inner * es
+        data_ext = outer * D * inner * es
+        idx_ext = 4 * K
+        if (out_ext > int(vout["size"]) or data_ext > int(vdata["size"])
+                or idx_ext > int(vidx["size"])):
+            return _geom_unknown(pn, views, "bad_range")
+        reads = {
+            vdata["root"]: [(int(vdata["off"]), int(vdata["off"]) + data_ext)],
+            vidx["root"]: [(int(vidx["off"]), int(vidx["off"]) + idx_ext)],
+        }
+        writes = {vout["root"]: [(int(vout["off"]),
+                                  int(vout["off"]) + out_ext)]}
+        return {"known": True, "reason": "", "reads": reads, "writes": writes}
+
+    # ---- stock quant kernels: 2 TMA (gid2 out, gid1 in) + 2 VA ----
+    if kernel.startswith("Quant_In") and kernel.endswith("_Gen"):
+        tmas = [_geom_tma("arg=" + t) for t in tokens if t.startswith("tma:")]
+        vas = [t[3:] for t in tokens if t.startswith("va:")]
+        if len(tmas) != 2 or any(t is None for t in tmas) or len(vas) != 2:
+            return _geom_unknown(pn, views, "quant_args")
+        by_gid = {t["gid"]: t for t in tmas}
+        if set(by_gid) != {1, 2}:
+            return _geom_unknown(pn, views, "quant_args")
+        reads = {}
+        writes = {}
+        for gid in (1, 2):
+            t = by_gid[gid]
+            v = views.get(t["name"])
+            if v is None:
+                return _geom_unknown(pn, views, "unknown_ref")
+            ivs = _geom_tma_ivs(t, v)
+            if ivs is None:
+                return _geom_unknown(pn, views, "tma_geometry")
+            off = int(v["off"])
+            dst = writes if gid == 2 else reads
+            for a, b in ivs:
+                dst.setdefault(v["root"], []).append((off + a, off + b))
+        for nm in vas:
+            v = views.get(nm)
+            if v is None:
+                return _geom_unknown(pn, views, "unknown_ref")
+            off = int(v["off"])
+            reads.setdefault(v["root"], []).append((off, off + int(v["size"])))
+        return {"known": True, "reason": "", "reads": reads, "writes": writes}
+
+    # ---- asm ABI kernels: ptr out, ptr in, u64 length ----
+    if kernel in _GEOM_ASM_BYTES or kernel in _GEOM_SPARSE_WRITE:
+        ptrs = [t[4:] for t in tokens if t.startswith("ptr:")]
+        lens = [t[4:] for t in tokens if t.startswith("u64:")]
+        if len(ptrs) < 2 or not lens:
+            return _geom_unknown(pn, views, "asm_args")
+        try:
+            n = int(lens[0])
+        except ValueError:
+            return _geom_unknown(pn, views, "asm_args")
+        if n < 0:
+            return _geom_unknown(pn, views, "asm_args")
+        vout = views.get(ptrs[0])
+        vin = views.get(ptrs[1])
+        if vout is None or vin is None:
+            return _geom_unknown(pn, views, "unknown_ref")
+        es = _GEOM_ASM_BYTES.get(kernel, 4)
+        nb = n * es
+        if nb > int(vin["size"]):
+            return _geom_unknown(pn, views, "bad_range")
+        a_in = int(vin["off"])
+        reads = {vin["root"]: [(a_in, a_in + nb)]}
+        a_out = int(vout["off"])
+        if kernel in _GEOM_SPARSE_WRITE:
+            if n > _GEOM_MAX_ROWS or 4 * n > int(vout["size"]):
+                return _geom_unknown(pn, views, "sparse_write")
+            writes = {vout["root"]: [(a_out + 4 * i, a_out + 4 * i + 1)
+                                     for i in range(n)]}
+        else:
+            if nb > int(vout["size"]):
+                return _geom_unknown(pn, views, "bad_range")
+            writes = {vout["root"]: [(a_out, a_out + nb)]}
+        return {"known": True, "reason": "", "reads": reads, "writes": writes}
+
+    return _geom_unknown(pn, views, "unknown_kernel")
 
 
 class ParsedPlan:
@@ -1246,10 +1559,18 @@ def _region_plan_proof(ctx: Dict[str, Any], *, align: int) -> Dict[str, Any]:
         if isinstance(nid, str):
             cnode_by_id[nid] = nd
 
+    # Exact per-node access geometry (fail-closed): kernels do not always
+    # touch the full declared view (copy2d row gaps, column tiles, conv/asm
+    # 4 KB tail, sparse quant writes).  Unknown kernels read full views and
+    # write nothing, so any buffer they produce stays unproven/top-level.
+    geos = [_node_geometry(pn, views) for pn in plan.nodes]
     writers: Dict[str, List[Tuple[int, int, int, str]]] = defaultdict(list)
-    node_wref: Dict[int, str] = {}
     bad_roots: Dict[str, str] = {}
     unknown_out = 0
+    for i, g in enumerate(geos):
+        for root in g["writes"]:
+            if root in g["reads"]:
+                bad_roots.setdefault(root, "self_rw")
     for nd in comp_nodes:
         nid = nd.get("id")
         oname = nd.get("out")
@@ -1266,37 +1587,23 @@ def _region_plan_proof(ctx: Dict[str, Any], *, align: int) -> Dict[str, Any]:
         root = v["root"]
         if root not in root_size:
             continue
+        g = geos[i]
+        if not g["known"]:
+            bad_roots.setdefault(root, g["reason"] or "unknown_kernel")
+            continue
         # The comp node's `out` may be a parent buffer while the plan node
-        # actually writes through a subbuf alias (e.g. copy2d chunk dst).
-        # Attribute the write region from the plan node's own arguments: the
-        # node must reference exactly one alias/view of the same root; zero or
-        # multiple references cannot be attributed safely (fail closed).
-        raw_refs = _arg_refs_multi(plan.nodes[i]["line"].split()[4:])
-        for k, val in nd.items():
-            if k.endswith("_name") and isinstance(val, str) and val not in raw_refs:
-                raw_refs.append(val)
-        out_ref_list = []
-        for nm in raw_refs:
-            rv = views.get(nm)
-            if rv is not None and rv["root"] == root:
-                out_ref_list.append(nm)
-        if len(out_ref_list) == 0:
+        # writes through a subbuf alias (e.g. copy2d chunk dst); geometry
+        # intervals are already root-relative, so attribute them to the
+        # comp node's out root and fail closed on any extra write root.
+        w = g["writes"].get(root)
+        if not w:
             bad_roots.setdefault(root, "writer_unattributed")
             continue
-        if len(out_ref_list) > 1:
-            bad_roots.setdefault(root, "self_rw")
-            continue
-        wref = out_ref_list[0]
-        wv = views[wref]
-        size = int(wv["size"])
-        off = int(wv["off"])
-        if size <= 0:
-            continue
-        if off < 0 or off + size > root_size[root]:
-            writers[root].append((i, off, size, "__bad_range__"))
-            continue
-        writers[root].append((i, off, size, nid))
-        node_wref[i] = wref
+        for wroot in g["writes"]:
+            if wroot != root:
+                bad_roots.setdefault(wroot, "writer_unattributed")
+        for a, b in w:
+            writers[root].append((i, a, b - a, nid))
     out["unknown_out"] = unknown_out
     if unknown_out:
         out["disabled_reason"] = "unknown_out"
@@ -1304,26 +1611,16 @@ def _region_plan_proof(ctx: Dict[str, Any], *, align: int) -> Dict[str, Any]:
         return out
 
     reads: Dict[str, List[Tuple[int, int, int, str]]] = defaultdict(list)
-    for i, pn in enumerate(plan.nodes):
-        wref = node_wref.get(i)
-        for nm in ctx["plan_refs_by_node"][i]:
-            if wref is not None and nm == wref:
-                # The node's own output argument is a write, not a read.
-                continue
-            v = views.get(nm)
-            if v is None:
-                continue
-            root = v["root"]
+    for i, g in enumerate(geos):
+        nid = plan.nodes[i]["id"]
+        for root, ivs in g["reads"].items():
             if root not in root_size:
                 continue
-            size = int(v["size"])
-            off = int(v["off"])
-            if size <= 0:
-                continue
-            if off < 0 or off + size > root_size[root]:
-                reads[root].append((i, off, size, "__bad_range__"))
-                continue
-            reads[root].append((i, off, size, nm))
+            for a, b in ivs:
+                if a < 0 or b <= a or b > root_size[root]:
+                    reads[root].append((i, a, b - a, "__bad_range__"))
+                else:
+                    reads[root].append((i, a, b - a, nid))
 
     for name in plan.buf_order:
         info = infos.get(name)
@@ -1398,7 +1695,7 @@ def _region_plan_proof(ctx: Dict[str, Any], *, align: int) -> Dict[str, Any]:
             "region": True,
             "unlocked_reasons": [r for r in reasons if r in REGION_SOFT_PINS],
             "order_edges": order_edges,
-            "writes": len(ws),
+            "writes": len({w[0] for w in ws}),
             "read_regions": len(rs),
         }
         out["proven"][name] = cand
@@ -1630,14 +1927,13 @@ def plan_memory(comp: Dict[str, Any], *,
     include_liveness : bool
         Include per-buffer liveness in :meth:`MemPlanResult.to_dict`.
     regions : bool
-        Opt-in region-level write-coverage planning (a.k.a. ``--memplan-regions``).
-        Default False keeps the historical layout byte-for-byte unchanged.
-        When True, soft-pinned zero/multi-producer/existing-subbuf-parent
-        buffers are unlocked only if every read interval is proven covered by
-        strictly earlier writes; access nodes are chained with ordering edges
-        and unlocked parents become nested arena subbufs.  Fail-closed: any
-        unproven buffer stays top-level; graphs with backward edges or
-        multi-output comp nodes disable the feature with a warning.
+        Accepted for backward compatibility (``--memplan-regions``): the
+        write-coverage proof, soft-pin unlocking, ordering edges and nested
+        arena subbufs are always on, so ``regions=True`` produces the same
+        plan as the default.  Fail-closed: any unproven buffer stays top-level
+        with a ``needs_fresh:<reason>`` pin; graphs with backward edges or
+        multi-output comp nodes disable the proof with a warning and pin all
+        unproven temps.
     """
     if align <= 0 or (align & (align - 1)) != 0:
         raise MemPlanError("E_MEM_ALIGN", "align must be a positive power of two, got %r" % align)
@@ -1679,24 +1975,31 @@ def plan_memory(comp: Dict[str, Any], *,
 
     before_total = sum(b["size"] for b in plan.bufs.values())
 
-    # ---- region-level write-coverage proof (opt-in) ----------------------
+    # ---- exact write-coverage proof (always on for arena packing) --------
+    # The proof is the soundness gate for *every* arena member: a buffer may
+    # only share arena memory when every read interval is covered by strictly
+    # earlier writes (exact kernel geometry, fail-closed).  Otherwise its
+    # untouched bytes depend on the initial zero state and reuse would expose
+    # stale bytes from a previous arena member.  ``regions=True`` additionally
+    # unlocks soft-pinned buffers (multi_producer / existing_subbuf_parent /
+    # zero_written / read_before_write) when the same proof succeeds.
     proven: Dict[str, Dict[str, Any]] = {}
     regions_proof: Dict[str, Any] = {
         "proven": {}, "unproven": {}, "examples": [], "disabled_reason": None,
         "unlocked_by_reason": {}, "counts": {},
     }
-    if regions:
-        if not share_arena:
-            regions_proof["disabled_reason"] = "arena_disabled"
-        else:
-            regions_proof = _region_plan_proof(ctx, align=align)
-        if regions_proof.get("disabled_reason"):
-            warnings.append("W_MEM_REGIONS_DISABLED: %s"
-                            % regions_proof["disabled_reason"])
-        proven = dict(regions_proof.get("proven") or {})
-        notes.append("region-level write-coverage planning enabled: %d buffer(s) "
-                     "unlocked, %d unproven" % (len(proven),
-                                                len(regions_proof.get("unproven") or {})))
+    if share_arena:
+        regions_proof = _region_plan_proof(ctx, align=align)
+    else:
+        regions_proof["disabled_reason"] = "arena_disabled"
+    if regions_proof.get("disabled_reason"):
+        warnings.append("W_MEM_REGIONS_DISABLED: %s"
+                        % regions_proof["disabled_reason"])
+    proven_all = dict(regions_proof.get("proven") or {})
+    proven = proven_all
+    notes.append("write-coverage proof: %d buffer(s) proven, %d unproven"
+                 % (len(proven_all),
+                    len(regions_proof.get("unproven") or {})))
 
     # ---- read-only groups -------------------------------------------------
     readonly_groups: List[Dict[str, Any]] = []
@@ -1754,6 +2057,8 @@ def plan_memory(comp: Dict[str, Any], *,
 
     # ---- arena candidates -------------------------------------------------
     candidates: List[Dict[str, Any]] = []
+    unlocked_names: Set[str] = set()
+    needs_fresh: Dict[str, str] = {}
     for name in plan.buf_order:
         info = infos[name]
         if name in proven:
@@ -1761,8 +2066,21 @@ def plan_memory(comp: Dict[str, Any], *,
             # read interval is covered by strictly earlier writes, so it can
             # be packed and its access nodes will be chained by order edges.
             candidates.append(dict(proven[name]))
+            if info.get("pin_reasons"):
+                unlocked_names.add(name)
             continue
         if info["kind"] != KIND_TEMP or info["pinned"]:
+            continue
+        if name not in proven_all:
+            # TEMP buffer whose reads are not fully covered by earlier writes
+            # (init-dependent / partial-payload producer): keep it top-level
+            # so its zero-initialised bytes cannot be clobbered by reuse.
+            reason = regions_proof.get("unproven", {}).get(
+                name, regions_proof.get("disabled_reason") or "uncovered")
+            needs_fresh[name] = reason
+            info["pinned"] = True
+            info["pin_reasons"] = list(info.get("pin_reasons") or ()) + [
+                "needs_fresh:%s" % reason]
             continue
         prod = info["producer"]
         if prod is None:
@@ -1788,7 +2106,7 @@ def plan_memory(comp: Dict[str, Any], *,
     if not share_arena:
         candidates = []
     # Unlocked (soft-pinned) buffers are no longer pinned in the final stats.
-    for name in proven:
+    for name in unlocked_names:
         info = infos[name]
         info["pinned"] = False
         info["region_unlocked"] = True
@@ -1829,15 +2147,14 @@ def plan_memory(comp: Dict[str, Any], *,
         for src, dst in arena_info["reuse_edges"]:
             if _add_edge(src, dst):
                 reuse_edges_added += 1
-    if regions:
-        # Region candidates carry their access-node order edges (producer and
-        # read nodes on the same buffer), enforced regardless of --strong-edges.
-        for c in candidates:
-            if not c.get("region"):
-                continue
-            for src, dst in c.get("order_edges") or ():
-                if _add_edge(src, dst):
-                    order_edges_added += 1
+    # Proven candidates carry their access-node order edges (producer and read
+    # nodes on the same buffer), enforced regardless of --strong-edges.
+    for c in candidates:
+        if not c.get("region"):
+            continue
+        for src, dst in c.get("order_edges") or ():
+            if _add_edge(src, dst):
+                order_edges_added += 1
 
     # ---- assemble new plan ------------------------------------------------
     aliased: Set[str] = set()
@@ -1874,14 +2191,14 @@ def plan_memory(comp: Dict[str, Any], *,
                 a = arena_info["assign"][n]
                 new_alias_lines.append("subbuf %s %s %d %d"
                                        % (n, arena_parent, a["off"], plan.bufs[n]["size"]))
-    region_layout = bool(regions and proven)
+    region_layout = bool(proven)
     if region_layout:
-        # In regions mode unlocked parents may have pre-existing children, so
-        # all new aliases must be declared before the original subbuf lines.
+        # Unlocked parents may have pre-existing children, so all new aliases
+        # must be declared before the original subbuf lines.
         out_lines.extend(new_alias_lines)
         out_lines.extend(plan.sub_lines)
     else:
-        # default layout: byte-for-byte unchanged from the historical order
+        # no proven candidates: keep the historical alias order
         out_lines.extend(plan.sub_lines)
         out_lines.extend(new_alias_lines)
     # nodes: raw lines
@@ -1982,29 +2299,28 @@ def plan_memory(comp: Dict[str, Any], *,
         "warnings": len(warnings),
         "warning_counts": _warning_counts(warnings),
     }
-    if regions:
-        unproven = regions_proof.get("unproven") or {}
-        unproven_counts: Dict[str, int] = {}
-        for _nm, reason in unproven.items():
-            unproven_counts[reason] = unproven_counts.get(reason, 0) + 1
-        stats["regions"] = {
-            "enabled": True,
-            "disabled_reason": regions_proof.get("disabled_reason"),
-            "proven_bufs": len(proven),
-            "proven_bytes": sum(infos[n]["size"] for n in proven),
-            "unproven_bufs": len(unproven),
-            "unproven_counts": dict(sorted(unproven_counts.items())),
-            "unproven_examples": [list(e) for e in
-                                  (regions_proof.get("examples") or [])[:12]],
-            "unlocked_by_reason": dict(sorted(
-                (regions_proof.get("unlocked_by_reason") or {}).items())),
-            "proven": sorted(proven),
-            "proven_excluded_pins": sorted({
-                r for n in proven for r in (proven[n].get("unlocked_reasons") or ())}),
-            "edge_lines_added": edge_lines_added,
-            "order_edges_added": order_edges_added,
-            "reuse_edges_added": reuse_edges_added,
-        }
+    unproven = regions_proof.get("unproven") or {}
+    unproven_counts: Dict[str, int] = {}
+    for _nm, reason in unproven.items():
+        unproven_counts[reason] = unproven_counts.get(reason, 0) + 1
+    stats["regions"] = {
+        "enabled": True,
+        "disabled_reason": regions_proof.get("disabled_reason"),
+        "proven_bufs": len(proven),
+        "proven_bytes": sum(infos[n]["size"] for n in proven),
+        "unproven_bufs": len(unproven),
+        "unproven_counts": dict(sorted(unproven_counts.items())),
+        "unproven_examples": [list(e) for e in
+                              (regions_proof.get("examples") or [])[:12]],
+        "unlocked_by_reason": dict(sorted(
+            (regions_proof.get("unlocked_by_reason") or {}).items())),
+        "proven": sorted(proven),
+        "proven_excluded_pins": sorted({
+            r for n in proven for r in (proven[n].get("unlocked_reasons") or ())}),
+        "edge_lines_added": edge_lines_added,
+        "order_edges_added": order_edges_added,
+        "reuse_edges_added": reuse_edges_added,
+    }
     liveness_doc: Optional[Dict[str, Any]] = None
     if include_liveness:
         live = {}
@@ -2238,8 +2554,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--include-liveness", action="store_true")
     ap.add_argument("--memplan-regions", "--regions", dest="memplan_regions",
                     action="store_true",
-                    help="opt-in region-level write-coverage planning "
-                         "(nested arena subbufs + ordering edges; fail-closed)")
+                    help="accepted alias: write-coverage proof and soft-pin "
+                         "unlocking are always on")
     ap.add_argument("--out-plan", default=None, help="write rewritten plan text here")
     ap.add_argument("--json", action="store_true", help="JSON output")
     ap.add_argument("--out-json", default=None, help="write JSON report here")

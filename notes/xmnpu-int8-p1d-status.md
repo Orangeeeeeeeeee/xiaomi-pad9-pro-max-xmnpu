@@ -1,4 +1,4 @@
-# xmnpu int8 P1-d 现状总结（task-89，kc-conv2，2026-12-22 18:25 更新）
+# xmnpu int8 P1-d 现状总结（task-89，kc-conv2，2026-12-22 19:40 更新）
 
 > 供 kc-ir 与后续接手：已完成离线原型/真机证据/生产集成待办/未真机清单/已知限制。
 > 结论口径：**Exact-First**（u8×s8 整数精确累加 → int32 → f64/DD requant），
@@ -6,9 +6,11 @@
 > bug，不能当 golden；QLinearAdd 另见 §10 的 ORT 探针 3/786,432 差异）。
 > 所有真机操作仅 v_480 一次单节点窗口（lead 15:55 批准，单次、持锁、timeout 20s）。
 >
-> **lead 17:58 裁决更新（kc-ir 标注）**：QDQ quant 生产口径采用 **(b) 严格 DD 除法**
-> （需新 DD quant 内核，待实现）；当前 (a) 两项倒数乘近似仅作离线原型，**不得计入验收
+> **lead 17:58 裁决更新（kc-ir 标注）**：QDQ quant 生产口径采用 **(b) 严格 DD 除法**；
+> 严格 DD quant 内核已离线实现（`xmnpu_int8_quant_dd.py`，§2.7）并由 kc-guard2 登记
+> （task-105），但**未真机**；当前 (a) 两项倒数乘近似仅作离线原型，**不得计入验收
 > PASS**。QGAP 折叠 r32 配方在当前 mobile 节点参数下对任意 u8 输入精确，泛化参数需校验。
+> **19:40 task-106 更新**：Shuffle / ReduceMean / MaxPool 已出 plan 原型（§8）。
 
 ## 1. 总览
 
@@ -19,13 +21,14 @@
 | QLinearMatMul（final） | `tools/xmnpu_int8_qmm.py` + `test_xmnpu_int8_qmm.py` 5/5 | mobile 336 / shuffle 270 切片节点，0 mismatch | 未真机 | lowering §11.3, §11.8 |
 | QGAP（mobile） | `tools/xmnpu_int8_qgap.py` + `test_xmnpu_int8_qgap.py` 5/5 | 4 节点切片 0 mismatch；当前节点任意 u8 输入精确（S∈[0,12495] 穷举 0 mismatch），泛化参数需校验 | 未真机 | lowering §11.1, §11.9 |
 | QDQ（19 quant + 36 dequant） | `tools/xmnpu_int8_qdq.py` + `test_xmnpu_int8_qdq.py` 6/6 | dequant 933,392 元素 0 mismatch；**quant 当前 2 项倒数近似仅离线（1,120,576 元素实际输入 0 mismatch，真实 scale 有可观测反例），严格 DD 除法版已离线实现（见下行/§2.7）**，近似版不得计入验收 PASS；生产化 175 节点 | 未真机 | lowering §11.2, §12 |
-| 严格 DD quant（可选/后置） | `tools/xmnpu_int8_quant_dd.py` + `test_xmnpu_int8_quant_dd.py` 全 PASS | 2 模型 19 quant 节点 1,120,576 元素 0；near-half±256ulp+随机 7,662,000 0；独立 ELF 3,776 B sha 35ad9ba5… | 未真机（待 guard2 登记） | lowering §12.4 |
-| Shuffle 布局（13 块） | 数值/节点估计（survey） | copy2d 3,416 节点、0 mismatch | 未实现 plan 原型 | lowering §11.4 |
-| ReduceMean | 数值/节点估计（survey） | 147 节点+1 kernel；`/49` 真 f32 除法 0（乘倒数 64、f64 mean 114） | 未实现 plan 原型 | lowering §11.5 |
-| MaxPool u8 | 数值/节点估计（survey） | 17 节点+1 gather kernel，0 mismatch | 未实现 plan 原型 | lowering §11.6 |
+| 严格 DD quant（生产口径 (b)，已登记） | `tools/xmnpu_int8_quant_dd.py` + `test_xmnpu_int8_quant_dd.py` 全 PASS；ELF `artifacts/xmnpu/kernels/int8_quant_dd.elf` | 2 模型 19 quant 节点 1,120,576 元素 0；near-half±256ulp+随机 7,662,000 0；独立 ELF 3,776 B sha 35ad9ba5…；guard2 任务 #105 登记，preflight PASS | 未真机 | lowering §12.4，guard §9.42 |
+| Shuffle 布局（13 块） | `tools/xmnpu_int8_ops_proto.py` + `test_xmnpu_int8_ops_proto.py` | **3,416 节点**（2B+4/块）plan 原型；GC.interpret 与 golden 0 mismatch | 未真机 | lowering §13 |
+| ReduceMean | 同上 | **160 节点** plan 原型（49 copy2d×2 + 48 add + 14 除法原语）；0/1024 | 未真机 | lowering §13 |
+| MaxPool u8 | 同上 | **17 节点**（9 gather + 8 tile_max_u8）plan 原型；0/75,264 | 未真机 | lowering §13 |
 
-节点估计合计（非 QConv naive）：**4,903**（QMM 672+540 已按 merge 每 OC 块 nk 次修正；
-Shuffle 3,416、ReduceMean 147、MaxPool 17、QGAP 4、QDQ 107 core）。详见 lowering §11.7。
+节点合计（非 QConv，现有原型实测/估计）：**4,916**（QMM 672+540 已按 merge 每 OC 块
+nk 次修正；Shuffle 3,416、ReduceMean 160（原 147 为新 kernel 估算，现用 14 个 tile
+原语实现）、MaxPool 17、QGAP 4、QDQ 107 core）。详见 lowering §11.7、§13。
 
 ## 2. 已完成离线证据
 
@@ -143,25 +146,30 @@ Shuffle 3,416、ReduceMean 147、MaxPool 17、QGAP 4、QDQ 107 core）。详见 
   （sha256 59ba1761… / c4c83c7e…）；清单 `artifacts/xmnpu/int8/quant_dd_slice/manifest.json`。
   本轮按 kc-guard2 口径暂不登记 guard，待 lead 立项后再走固定 SHA+builder provenance。
 
-## 3. Shuffle / ReduceMean / MaxPool（已设计并数值验证，未实现 plan 原型）
+## 3. Shuffle / ReduceMean / MaxPool（已出 plan 原型，离线 GC.interpret 0 mismatch）
 依据 `tools/xmnpu_int8_survey.py` + `test_xmnpu_int8_survey.py`（8/8 PASS）与 lowering §11.4–11.6。
 
 - **Shuffle 布局**（13 块 concatenate 2 路→reshape→transpose→reshape→split）：
-  每块 `2B+4` 个 copy2d 节点（B=58/116/232 → 120/236/468），合计 **3,416**；
-  survey 对 13 块真实物理输出 vs golden 0 mismatch（`B` 用 f32 元素计、字节为 4B）。
-  未实现：需要把 copy2d 链（含 2B 交织，用 f16 视角拆 2 字节）落成 plan 并验证；
-  注意布局在 quant 之前（f32）进行，需还原 seq（concat(2 路)→reshape→transpose→
-  reshape）后与 golden 的 f32 布局一致。
+  `tools/xmnpu_int8_ops_proto.py` `build_shuffle_ir`；concat 2 copy2d + interleave
+  2B copy2d + split 2 copy2d = `2B+4` 节点/块（B=58/116/232 → 120×3/236×7/468×3），
+  合计 **3,416 节点**；GC.compile_graph/interpret 后 `sh` 对 golden reshape2 f32
+  0 mismatch、split 两半对 sh 前半/后半通道 0 mismatch。注：split 输出是交织后
+  通道的半切，不等于 concat 的两输入；模型里 split 输入是 quantized u8，本原型
+  只做到 f32 reshape2/split（quant 节点按 QDQ 方案）。
 - **ReduceMean**（shuffle v_611 `[1,1024,7,7]` f32 axes[2,3]→`[1,1024]`）：
-  节点估计 **147**（每通道 slice 2 copy2d → 49 个 f32→`/49` 逐项加：48 个 add +
-  1 个除法/最终 op；新内核需要 1 个精确 f32 除法（现有 602 只有 mul/add，
-  可用 DD 除法或复用 dd_div 逻辑））+ 现有 op 147。语义：**必须真 f32 除法 `/49`**
-  （seqdiv 0 mismatch；seqmul 倒数 64 mismatch；f64 mean 114 mismatch）。
-  估计新内核 1 个（或复用现有除法若存在）。未实现 plan 原型。
+  `build_reduce_ir`；49 平面 copy2d（copy=1024 由 GC 拆 2 段 = 98 节点）+ 48 个
+  `tile_add_f32` 顺序累加 + 14 个 `tile_{mul,sub,add}_f32` 精确 `/49`（simple2
+  recipe，无 FMA 依赖）= **160 节点**；结果 0/1024 mismatch。语义：**必须真 f32
+  除法 `/49`**（seqdiv 0；乘倒数 64；f64 mean 114）。输入/常量为 plan `in` 文件
+  （原型）；生产需 GC 固化常量。
 - **MaxPool u8**（shuffle v_342 3x3 pad1 stride2，24ch，112→56）：
-  估计 **17 节点**（gather/窗口拷贝 + max 归约；`maxpool_u8` 现有语义已对 golden 0），
-  需 1 个 gather 内核（现有 `gatherUint8TmaSt` 类似）+ 现有 reduce/max 组合或
-  新 maxpool kernel；节点估计 17。未实现 plan 原型。
+  `build_maxpool_ir`；**17 节点 = 9 gather（K=56≤64，inner=24，D=224，outer=55/56，
+  dst_off=1344，src_off=2688/0）+ 8 个 `tile_max_u8`**；无 pad buffer、无新 ELF；
+  padding 幂等技巧（左 pad 用 idx=0 由相邻 tap 覆盖、上 pad 输出 row0 保持零输入）；
+  输出 0/75,264 mismatch；subbuf offsets 16B 对齐。
+- 原型计划/输入落在 `/tmp/kc_conv2_int8/ops_proto/{shuffle_layout,reduce_mean_f32,maxpool_u8}/`；
+  尚未跑 guard/preflight/真机（原型 plan 的 `in` 文件形态生产化前需 kc-ir 集成与
+  kc-guard2 审核）。
 
 ## 4. 生产集成待办（未动生产 GC/lowering/semantic IR）
 1. **GC compile/interpret 接入**：`tools/xmnpu_graph_compiler.py` 的 int8 分支
@@ -181,21 +189,24 @@ Shuffle 3,416、ReduceMean 147、MaxPool 17、QGAP 4、QDQ 107 core）。详见 
 4. **节点/常量预算优化**：QMM r32/p_f32/bias 常量目前 replicated（避免未验证的
    TMA broadcast P1 pitch=0）；待单节点真机验证 broadcast descriptor 后再切换
    （常量字节数可降 ~2 个数量级）。QAdd 每层 DD 8 个 slice 可考虑共享 partial。
-5. **新内核/新 op 缺口**：ReduceMean 精确 `/49` f32 除法；MaxPool gather_u8；
-   Shuffle 2-byte 交织布局 copy2d 链；QAdd 可选严格 DD 除法在 quant 路径的复用；
-   `int8_quant_dd.elf` builder/provenance 登记与 plan 生产接入（严格 DD quant）；
+5. **新内核/新 op 缺口**：ReduceMean 精确 `/49` f32 除法（原型用 14 个现有 tile
+   原语替代，生产中可保留或换 DD 内核）；MaxPool gather_u8 与 Shuffle 2-byte
+   交织 copy2d 链（原型已用现有 ELF 组合验证，生产需 GC 节点生成）；
+   QAdd 可选严格 DD 除法在 quant 路径的复用；
+   `int8_quant_dd.elf` 生产接入（guard2 登记与 preflight 已完成，待 GC/lead 放行）；
    QConv 的 group>1 / stride>1 / depthwise 在 int8 生产路径中的展开（Stage-1
    已按 per-OC 展开并验证两个模型的全部 52/56 qconv，但生产 parser 需调用）。
 6. **接口/文档**：`notes/xmnpu-int8-p1d-design.md` 与 `notes/xmnpu-int8-p1d-skeleton.md`
    由 kc-ir 维护；本文件 §12 为实际落地数值与节点清单。生产落地需回填 task-89
    进度与 m1 int8 报告（`m1_mobilenetv2_int8`/`m1_shufflenetv2_int8`）。
 
-## 5. 未真机清单（截至 17:50）
+## 5. 未真机清单（截至 19:40）
 - 已真机：仅 v_480 单节点链（exactconv→merge→dd，PASS，15:59）。
 - 未真机：QAdd 任一层（建议 v_339 单层 DD，计划单节点窗口但**未申请**）；
   QMM 切片（mobile/shuffle）；QGAP 切片（4 节点）；QDQ 任一层；严格 DD quant 单层
-  （quant_dd 切片已备）；Shuffle 布局链；
-  ReduceMean/MaxPool；整模型 int8（mobile/shuffle）。所有新真机窗口需 lead 批准。
+  （quant_dd 切片已备、guard2 登记/#105 preflight PASS）；Shuffle 布局链（3,416 节点 plan 原型）；
+  ReduceMean（160 节点）/MaxPool（17 节点）plan 原型；整模型 int8（mobile/shuffle）。
+  所有新真机窗口需 lead 批准。
 
 ## 6. 已知限制与风险
 1. **DD 舍入近似**：`Int8DdRequantU8Kernel` 在真实/随机数据上 0 mismatch
@@ -240,12 +251,82 @@ tools/mlvenv/bin/python tools/test_xmnpu_int8_qmm.py         # 5/5
 tools/mlvenv/bin/python tools/test_xmnpu_int8_qgap.py        # 5/5
 tools/mlvenv/bin/python tools/test_xmnpu_int8_qdq.py         # 6/6
 tools/mlvenv/bin/python tools/test_xmnpu_int8_quant_dd.py    # 严格 DD quant
+tools/mlvenv/bin/python tools/test_xmnpu_int8_ops_proto.py    # task-106 shuffle/reduce/maxpool
 # v_480 切片生成（离线）：
 tools/mlvenv/bin/python tools/xmnpu_int8_plan.py build-v480 --bundle-dir /tmp/kc_conv2_int8/v480_bundle
 # 真机（历史，单次、lead 已批准，勿重复运行）：
 tools/mlvenv/bin/python tools/test_xmnpu_int8_slice.py --device
 ```
-参考：`notes/xmnpu-int8-lowering.md` §6–§12（完整数值/清单）、
+参考：`notes/xmnpu-int8-lowering.md` §6–§13（完整数值/清单）、
 `notes/xmnpu-guard.md` §9.37–§9.39、`tools/xmnpu_int8_*.py`。
 
-*（本文件为 task-89 离线阶段状态快照；后续生产集成或真机验证后更新。）*
+## 8. task-106（19:40）：Shuffle / ReduceMean / MaxPool plan 原型
+
+- 文件：`tools/xmnpu_int8_ops_proto.py`、`tools/test_xmnpu_int8_ops_proto.py`；仅
+  使用现有已验证 ELF（demo_add_f32_copy/add/mul/sub.elf、demo_add_u8_max.elf、
+  elf30_gatherFloat.elf），不改 GC/lowering、不新增内核。
+- 结果：Shuffle 13 块/3,416 节点 0 mismatch（split 对 sh 半切 0）；ReduceMean
+  160 节点 0/1024；MaxPool 17 节点 0/75,264；合计 3,593 节点。
+- 计划/输入（`/tmp/kc_conv2_int8/ops_proto/`）：shuffle_layout/plan.xkg
+  1,612,373 B sha256 `427fc87a9267110a511d2d3df3fad2171f9fbdf42186cd4d3a95ceaf3f2477bf`；
+  reduce_mean_f32/plan.xkg 65,035 B sha256
+  `8e6871c5bf58618d494d2674094a9cb6f375b1828d12d4f831ded05a9d14c783`；
+  maxpool_u8/plan.xkg 6,900 B sha256
+  `22d9b5390e12d84dc947d0558dd7271247073d17e7277779ea022f55afaa30fb`。
+  未跑 guard/preflight/真机。
+- 供 kc-ir（task-107）集成：`build_shuffle_ir` / `build_reduce_ir` / `build_maxpool_ir`
+  返回 GC 原语 IR；详见 lowering §13。
+
+
+
+## 9. task-109（20:18 准备；20:45–20:54 真机执行）：int8 最小设备探针 batch
+
+- 文件：`artifacts/xmnpu/int8/device_probes/{run_probe.py,manifest.json,probes/qadd_v339/,
+  dryrun/*.json}`；说明/哈希/命令见 `notes/xmnpu-int8-device-probe-plan.md`。
+- 三探针：`quant_dd_mobile`（plan `59ba1761…` 421B，1 node，294 blocks）、
+  `quant_dd_shuffle`（`c4c83c7e…` 419B，1 node，178 blocks）、`qadd_v339`（`ba213683…`
+  1447B，4 nodes，147 blocks：dense_cvt×2 → elem_affine(2 项) → quant_dd）。
+- 离线：本地模拟全部 0 mismatch（qadd 另 65536 全对穷举 0）；三探针预检
+  `--allow-waiver --template-policy` 均 PASS（errors=0；waived 11/11/88）；
+  `test_xmnpu_int8_device.py` 14/14（新增两测试覆盖探针哈希/重建/dry-run）。
+- 设备执行脚本 `--device ID --lead-approved-sha256 <plan_sha>` 强制 SHA 匹配 + 先
+  dry-run/preflight PASS + 前后健康（root/boot_id/uptime）+ 持锁 `.devlock` +
+  timeout 20s + 单次无重试。
+- **已按 lead 批准窗口执行（20:45:30 / 20:53:20 / 20:54:05，各单次），三探针全部
+  PASS，详见 §10 与 `notes/xmnpu-int8-device-probe-plan.md` §5。**
+
+## 10. 真机探针结果（task-109/112，2026-12-22 20:45–20:54，三探针 PASS）
+
+- 窗口：lead 批准；runner sha256 `6cccfb7a…` == manifest；boot_id 始终
+  `26dedf3e-08ea-45fa-84f7-a615a0c1101a`，每次执行前后 uid=0、uptime 单调 +0.4~0.6s；
+  每探针单次、无重试、持 `.devlock`、timeout 20s、无 timeout/fault；除探针文件外
+  未改设备（仅写 `/data/local/tmp/fsr4_npu/xmnpu/int8probe/` 与 `/tmp`）。
+- `quant_dd_shuffle`（plan `c4c83c7e…`，0.254/1.293 ms）：前 90,944 B bitwise ==
+  golden（trim sha `26a16286…`，0 diff），尾部 192 B 全 0x00 = zp；首轮脚本比较 bug
+  误报后**未重跑**，用 `_compare_output` 离线复核
+  `pad_ok=true, trim_ndiff=0` → **PASS**（`postfix_recheck.json`）。
+- `quant_dd_mobile`（plan `59ba1761…`，0.282/1.416 ms）：150,528 B，sha
+  `51c86f9b…` == golden，ndiff=0，pad=0 → **PASS**。
+- `qadd_v339` 4-node 整层流水线（plan `ba213683…`，0.557/1.337 ms）：75,264 B，sha
+  `ca24b00c…` == golden，ndiff=0，pad=0 → **PASS**（dense_cvt×2 → elem_affine 2项 →
+  quant_dd，Y 语义行为 golden）。
+- 证据归档：`artifacts/xmnpu/int8/device_probes/evidence/{quant_dd_shuffle_20261222_204530,
+  quant_dd_mobile_20261222_205320,qadd_v339_20261222_205405}/`（out.bin、device_run.log、
+  summary.json、dryrun/；shuffle 另有 analysis.json、postfix_recheck.json）。
+
+*（本文件为 task-89 离线阶段状态快照；后续生产集成或更多真机验证后更新。）*
+
+## 11. task-114（2026-12-23 08:57）：语义健壮性与负例诊断补齐
+
+- 文件：`tools/xmnpu_onnx_int8.py`、`tools/test_xmnpu_onnx_int8.py`（不改 GC/lowering/
+  guard、不触设备）。type-中性别名（`_OP_ALIASES`）解释器支持；Q/DQ 标量/per-axis
+  （含负 axis、严格 axis 范围）与 u8/i8 约束、scale>0、dtype 检查；lower 提前 fail-closed：
+  Q/DQ、MaxPool（dilations/auto_pad/storage_order/pads/2-D kernel/u8-i8 输入）、ReduceMean
+  （f32）、Reshape（allowzero、元素数）、Transpose（perm）、Concat（axis/形状）、Split
+  （axis/split 总和/等分）；`_exec_node` 运行时同类 `E_INT8_RUNTIME` 检查。修复 per-axis
+  scale 常量字节解析（按 dtype frombuffer）。
+- 测试：`test_xmnpu_onnx_int8.py` **3/3 PASS**（mobile/shuffle golden bitwise + 负例/边界块：
+  quant tie/clip/per-axis、u8 maxpool pad、别名布局链、q/dq/layout 非法路径）；所有
+  `test_xmnpu_int8_*.py` PASS；QA **26/26**（38.7s）；默认 f16 路径未变。
+- 剩余阻塞不变：整图 compile 仍 `E_INT8_COMPILE_NOTIMPL`（kc-ir task-107）；Shuffle/ReduceMean/
+  MaxPool 仅 plan 原型（未生产化/未 guard/未真机）；TMA broadcast 未验证；DD quant 未真机。

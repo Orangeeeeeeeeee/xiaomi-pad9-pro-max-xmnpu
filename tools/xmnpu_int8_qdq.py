@@ -258,6 +258,7 @@ def build_slice(models: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str,
                 mismatches=int(sum(a != b for a, b in zip(y_compact, rec["gold_phys_bytes"]))),
                 out_sha=hashlib.sha256(y_compact).hexdigest(),
                 gold_sha=hashlib.sha256(rec["gold_phys_bytes"]).hexdigest(),
+                out_buf=qsp, expected=sp_bytes,
                 node_ids=[nid1, nid2], core_nodes=2,
                 trim_nodes=int(math.ceil(n / MAX_ROWS)),
             ))
@@ -305,6 +306,7 @@ def build_slice(models: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str,
                 mismatches=int(y_compact != rec["gold_phys_bytes"]),
                 out_sha=hashlib.sha256(y_compact).hexdigest(),
                 gold_sha=hashlib.sha256(rec["gold_phys_bytes"]).hexdigest(),
+                out_buf=y_buf, expected=y_pad_bytes,
                 node_ids=ids, core_nodes=len(ids),
                 trim_nodes=int(math.ceil(n / MAX_ROWS)),
             ))
@@ -342,7 +344,8 @@ def _summary(r: Dict[str, Any]) -> Dict[str, Any]:
     out = {k: v for k, v in r.items() if k not in drop}
     out = dict(out)
     out["node_results"] = [
-        {k: v for k, v in x.items() if k not in ("node_ids",)}
+        {k: v for k, v in x.items()
+         if k not in ("node_ids", "expected", "out_buf")}
         for x in r["node_results"]
     ]
     return out

@@ -472,6 +472,314 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **P3 IO/内存**：memplan 默认 15 模型 top buf 6093→3651 MB（-40.1%，1.67×）；`--memplan-regions` 设计 1210.8 MB（5.03×）但真机抽验 **FAIL**（mobilenetv2 s_cwidth_573/582/591/510 带 pad 全 payload 读、copy2d 行内 2 列未写，regions 复用残留；根因已定位、修复设计已记录；默认关闭、实验性、不进 bench，`p3_regions_spotcheck.json` 保留）。IO A/B（`p3_fsr4_io_bench.json`，6 变体全部 14/14 逐位 0 mismatch）：opt_warm vs legacy 960 46.7→36.7 s（-21.4%）、1080 260.7→196.2 s（-24.7%），stage -54~-55%，runner -20~-28%，warm upload 1.82GB→0；`--batch` 64x40 2 job PASS（`p3_batch_64x40_smoke.json`）。
 - **P2 生成内核**：TileIR v2b 8/8 真机 PASS；aluLoop 计数循环真机 PASS；reduce_anyd **行带化后 8/8 真机 PASS（18:37，rb2 R=600 prefix sha `15ea185c…`、452 节点、inst 43.3ms + launch 8.2ms，health ok）**——根因确认为 stock tile_reduce 大 grid（R=600）失败，已实现 R>7 行带化（MAX_R_PER_NODE=7/BAND_ROWS=4，本地 406/406）；新 ELF `tile_1179fe1d8031.elf` 入册、旧 rb2 ELF `tile_69281184bb4f`/plan `d0090cf0…` fail-closed、`TILE_REDUCE_MAX_DISPATCH=7` 规则生效（task-101 完成）。`tma_loop_v1` P-L2a v2a 真机 FAIL 冻结（`DEVICE_FAILED_ELF_SHA256/PLAN_PL1_DEVICE_FAILED`）。
 - **int8 P1-d 离线**：语义 lowering+interpret 两模型 0 mismatch（max_abs=0），`E_INT8_COMPILE_NOTIMPL` 仍在；exactconv_int8/merge/DD v480 单节点真机 PASS（15:59，ndiff=0，sha `76572381…`）；QAdd/QMM/QGAP/QDQ 切片离线 0 mismatch（QMM mobile 336/shuffle 270；QGAP 4 节点；QDQ 112 core/175 生产化），Shuffle/ReduceMean/MaxPool 设计验证；**QDQ quant 2 项倒数近似被真实 scale 反例否决（shuffle v_409 x=0.035825423896312714 → golden 2/原型 1；mobile v_input_quantized x=-0.5131072998046875 → golden 87/原型 86），生产口径=严格 DD 除法待实现**；见 `notes/xmnpu-int8-p1d-status.md`、`notes/xmnpu-int8-lowering.md` §10–§12。
-- **守卫/测试**：guard **166/166**、preflight **53/53**、QA 26/26、reduce_anyd 406/406、tileir loopgen 391 PASS、p3_compare 17/17；v2a/旧大 R ELF fail-closed；TileIR v1/v2/v2b/行带 reduce/elem_affine/quant/dense/int8 slice/FSR4 等 ELF provenance 入册。
+- **守卫/测试**：guard **171/171**、preflight **56/56**、QA 26/26（37.7 s）、reduce_anyd 406/406、tileir loopgen 391 PASS、p3_compare 17/17；v2a/旧大 R ELF fail-closed；TileIR v1/v2/v2b/行带 reduce/elem_affine/quant/dense/int8 slice/FSR4 等 ELF provenance 入册；`int8_quant_dd.elf`（3,776 B sha 35ad9ba5…）builder provenance + SHA pin 入册，slice 两 plan preflight PASS（ waived=22，无 waiver 仍 FAIL）、登记时 device NOT RUN（task-105，§9.42；后续 20:45–20:54 三探针真机 PASS，见 §31）。
 - **验收/交付**：`notes/xmnpu-v1-acceptance.md`（逐条+限制）、`notes/xmnpu-p4-final.md`（15 模型真机表+bench）；README 根文档已更新 v1.0 现状；SDK 快照同步与最终 commit 收尾；int8 严格 DD quant 内核离线 PASS（未真机/未登记，不计验收 PASS）。
 - **设备**：全程 boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 不变、root uid=0、未重启、未改系统分区；最近真机操作 17:58（IO A/B 结束）。
+
+## 22. 2026-12-22 20:00 里程碑（P3 fusion 真机 A/B 归档、融合后续设计、1080p runner 构成）
+
+- **task-108（kc-model）真机 A/B**：按 lead option (b) 复用既有 P3 队列证据（源
+  `models/reports/p3_device_20261222_1134.json` sha256 `1a86ff53…`，2026-12-22 03:33–03:39Z，status pass），
+  **未新开设备窗口**；新报告 `models/reports/p3_fusion_ab_20261222.json`（sha256 `422c0935…`）。densenet121
+  tileir f16：base plan `74a6edaf…`，device max_abs 0.023545/ULP10554/fail0/36.245s；affine plan
+  `36e44683…`，device max_abs 0.027706/ULP10428/fail0/30.575s；device A/B 932/1000 diff、max_abs
+  0.01953125、ULP13081、fail0（声明非逐位，容差内）；local fresh rebuild plan sha/bytes 与 local outputs sha
+  与设备报告一致；raw 输出副本 `artifacts/xmnpu/p3fusion/device_outputs/`。历史队列 runner_args 含
+  `--split-nodes 3000 --no-inspect`（非 M3 无手工 split 口径，base/affine 同参数，A/B 有效）。
+  `notes/xmnpu-p3-fusion.md` §4.4 已补真机 A/B 并更正“未触设备”旧述。
+- **融合后续量化**：`artifacts/xmnpu/p3fusion/fusion_next_survey.json`（sha256 `431196ad…`）+
+  `survey_fusion_next.py`：15 模型中仅 5 个有 `FusedPointwise` 链；default 142 组/409 子算子/省 264.27MB
+  流量 → affine 71 组/208 子算子/省 174.05MB（densenet121 121→62 组，占 affine 流量 97.0%；emotion 13→3、
+  mnist 2→0、tinyyolov2 1、ultraface 5 不变）；设计/验收/TileIR 约束与分阶段计划见
+  `notes/xmnpu-p3-fusion-next.md` §1（尚未实现新融合内核，densenet 3 输入链与 Div/Exp 需 TileIR 扩展）。
+- **FSR4 1080p runner 构成**：`opt_warm` `runner_s=103.987s`（wall_s 196.2，stage_s 19.162，pull_s 1.779，
+  runner_seconds 128.0）日志分解：instantiate 25.603s + launch/sync 11.024s + 未计时残余 67.36s（64.8%）；
+  残余与 71.7MB 逐行日志/2.17GB post-run fnv/1.84GB 输入/118MB plan 解析相关，但无逐阶段计时不能精确归因；
+  `--batch` 仅复用 Rt/模块，不缓存 plan/graph/buffer。常驻/异步方案与收益上限（R0 计时/quiet → R1 常驻 →
+  R2 IO/流式 → R3 异步）见 `notes/xmnpu-p3-fusion-next.md` §2，**未改 runner C++、未新上机**。
+- **回归（task-108 本地复跑）**：`test_xmnpu_passes` 24/24、`test_xmnpu_p3_compare` 17/17、
+  `test_xmnpu_p3_compat` 5/5、`test_xmnpu_guard` 171/171、`test_xmnpu_preflight` 56/56、QA 26/26 全 PASS。
+- **设备**：无新真机操作；历史证据 boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 未变、health ok；
+  task-108 仍为 local-only 收尾（无 C++/设备改动）。
+
+## 23. 2026-12-22 20:45 里程碑（P3 调度 R0 runner 计时/quiet、R1 常驻设计）
+
+- **task-110（kc-model）**：`tools/npu/src/xmnpu_kgraph_run.cpp` 新增 opt-in `--timing`/`--quiet`，默认
+  one-shot/batch 输出不变。`--timing` 输出 `TIMING {json}`（schema `xmnpu.runner.timing.v1`，阶段
+  plan_parse/build/instantiate/input_load/launch/stream_sync/device_sync/post_fnv/dump/write/graph_destroy/
+  buffer_free/mod_unload/alloc/alloc_init/module_load/inspect + counters）及 batch `BATCH_TIMING`；
+  `--quiet` 抑制逐节点/alloc/图/buf 日志并跳过全量 post-run fnv/changed 扫描（`fnv_skipped=1`），保留摘要、
+  错误与 `RUNNER_EXIT`。`upload_ms` 固定 0（host adb 侧不计入 runner）。
+- **主机验证**：`tools/test_xmnpu_kgraph_runner_cli.py` **7/7 PASS**（mock libxnumd + host runner；默认/--
+  timing/--quiet/--quiet --timing/--iters 2/batch/--help）；旧源码 vs 新源码 host 二进制在默认、`--iters 2`、
+  `--split-nodes 1`、`--dump out:8`、`--clobber-after-add`、`--chain`、`--no-inspect`、`--verbose` 下归一化
+  输出全部相等。旧二进制备份 `artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_old_6cccfb7a`（179,896B，sha256
+  `6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986`）；新交叉编译
+  `artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r0`（AArch64 PIE，189,504B，sha256
+  `2302b996521c4bd4cdbfa992c89faa6499866e52b8464f85889f2d527da1fbc0`，构建命令见
+  `notes/xmnpu-p3-fusion-next.md` §3）。`tools/npu/out/xmnpu_kgraph_run` 未覆盖。
+- **R1 结论**：常驻 runner（R1）只完成设计与评估，未在 task-110 实现最小 `--reuse`；需把 62 段
+  graph/exec 句柄与 353,855 buffer/alias 映射跨帧持有并重构 per-job 清理，风险超出离线小补丁，建议先经
+  lead 批准 R0 真机窗口确认 25.603s instantiate + 67.36s 残余归因后再另立任务实现。设计见
+  `notes/xmnpu-p3-fusion-next.md` §2.4/§2.5（含 R1 句柄/每帧缓冲重置/协议/内存风险拆解；R2/R3 后续）。
+- **文档/证据**：`notes/xmnpu-p3-fusion-next.md` §2.4/§3/§4 更新（R0 已实现、R1 仅设计）；`notes/xmnpu-p3-bench.md`
+  §3.4 补 R0 使用/回滚/证据；`artifacts/xmnpu/p3fusion/runner_r0_evidence.md` 记录 host 测试、构建命令与
+  二进制 sha256。
+- **设备**：未触设备；R0 真机 A/B 命令、预期（输出逐位一致、TIMING 阶段分解、quiet 日志 KB 级）与回滚
+  （push 回旧二进制备份，仅 `/data/local/tmp/fsr4_npu`，不改系统分区/root/ABI）已写入 notes，待 lead 批准。
+- **回归**：host runner 7/7；默认/旧源码等价性对比 8 种模式全相等；`test_xmnpu_p3_compare` 17/17、
+  `test_xmnpu_p3_compat` 5/5、`test_xmnpu_guard` 171/171、`test_xmnpu_preflight` 56/56、QA 26/26（见本次汇报）。
+
+## 24. 2026-12-22 21:45 里程碑（P3 内存写覆盖证明修复：默认 memplan 4.11×）
+
+- **task-104（kc-p3）**：修复 §21 记录的 regions 真机 FAIL 根因。`tools/xmnpu_memplan.py` 新增按 kernel 精确读写几何
+  （TMA3 box / `convSplitHW` VA5 blob / `gather*TmaSt` / `Quant_In*_Gen` / asm ABI 内核，含 `quant_u8/i8` 稀疏写；
+  未识别/不可解码 → fail-closed 回退全视图读、不写）；写覆盖证明在 `--memplan` 下**始终开启**：每个读区间须被严格更早
+  节点写区间并集覆盖才进 arena（解锁 existing_subbuf_parent/multi_producer/zero_written/read_before_write 软 pin），
+  否则 TEMP 顶层 pin `needs_fresh:<reason>`（保留初始零）；`--memplan-regions` 成为兼容别名（同 plan）；
+  `tools/xmnpu_compile.py` docstring/CLI help 已同步（与 kc-ir 协调后最小 hunk，仅文档）。
+- **结果**：15 个 M1 模型 top-level buf **6093.2→1482.3 MB（-75.7%，4.11×）**（旧默认 3651.4MB/1.67×、旧 regions
+  1210.8MB/5.03× 但真机 FAIL）；15/15 模型 base vs 新默认 memplan 本地 e2e **bitwise_equal=True**、全回归通过
+  （memplan 37/37、p3_compare 17/17、compat 5/5、compile 28/28、passes 24/24、ir 34/34、lowering 99/99、
+  conv_guard 11/11、guard 171/171、preflight 56/56、QA 26/26、fsr402_full/chunks/autosplit 通过）。
+  未证明 TEMP 均为真实越界读（gather payload+4096 slack、conv +4096 slack；mnist 14、mobilenetv2 50、densenet 0 等）。
+- **文档**：`notes/xmnpu-p3-memory.md` §3.8/§4/§5、`notes/xmnpu-p3-bench.md` §1.1/§4/§5、README P3 行更新。
+- **设备**：本轮未触设备；新默认 memplan 真机抽验见 §26（2026-12-22 22:08–22:13 完成，6/6 PASS）。旧 regions FAIL 记录保留于
+  `p3_regions_spotcheck.json` 与 §3.7.4。
+
+## 25. 2026-12-22 21:45 里程碑（P3 调度 R0 真机 A/B 通过、残余 67.36s 归因）
+
+- **task-110（kc-model）R0 真机 A/B**：lead 批准单次窗口内执行 `artifacts/xmnpu/p3fusion/r0_device_ab.py
+  --run-device --window-approved`，`verdict=pass`、`issues=[]`、A/B 输出逐位相等且 14/14 与 baseline
+  raw sha256/declared size/+4096 tail zero/decoded fnv64 一致；preflight/postcheck OK，boot_id
+  `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 不变，MemAvailable 9,256,652kB、/data free 182,838,468kB；
+  旧 runner 未覆盖，新二进制仅 `/data/local/tmp/fsr4_npu/xmnpu/fsr402_full/xmnpu_kgraph_run_r0`（sha
+  `2302b996…`）。证据 `artifacts/xmnpu/p3fusion/evidence/r0_20261222_2140/`（result/summary/health/
+  timing/runA.log.gz/runB.log/sha256sums）。
+- **Run A（`--timing`）**：host_wall 100.917s，TIMING total 100.599s，log 71,703,003B/798,077 行；
+  instantiate 23.571s、launch+sync 10.988s、graph_destroy 43.578s、build 12.150s、input_load 4.696s、
+  plan_parse 2.554s（含嵌套 alloc 0.918s）、post_fnv 2.853s、write 0.059s、buffer_free 0.092s、未归属
+  0.049s。**Run B（`--timing --quiet`）**：host_wall 97.259s，TIMING total 96.887s，log 2,836B/22 行；
+  quiet=true、fnv_skipped=1、post_fnv=0；输出仍 14/14 逐位一致。quiet 节省 host -3.658s（-3.62%）、
+  TIMING -3.712s（-3.69%）、日志 -71,700,167B（-99.996%），其中 post_fnv 2.853s。
+- **残余 67.36s 归因**：graph_destroy 43.58s + build 12.15s + input_load 4.70s + plan_parse 2.55s +
+  post_fnv 2.85s + write/其他 0.15s；launch/sync 11.0s 与 instantiate 23.6s 单列。R1 第 2 帧起理论上限：
+  省 plan_parse+build+instantiate+graph_destroy+buffer_free/mod_unload≈81.96s，保留 input_load 4.70 +
+  launch/sync 10.99 + write 0.06（quiet；默认再加 post_fnv 2.85）≈15.8s/18.6s，需 R1 实现与多帧逐位/
+  冷启动验证；单次采样有波动。
+- **文档/工具**：`artifacts/xmnpu/p3fusion/r0_timing_parse.py` 增加 decoded prefix fnv64 校验并修正
+  alloc/alloc_init 嵌套重复计算（unattributed 转正；已用保存日志重算 result）；`r0_device_ab.py` 支持
+  dry-run/selftest 与 double-gated 真机执行；`notes/xmnpu-p3-fusion-next.md` §2.4/§2.6/§3/§4、
+  `artifacts/xmnpu/p3fusion/runner_r0_evidence.md` 已更新。本轮未改其他工具；未提交 git。
+
+## 26. 2026-12-22 22:15 里程碑（P3 内存 task-104 真机抽验 6/6 PASS）
+
+- **窗口**：lead 批准单次窗口（22:08–22:13），仅 `mnist` / `mobilenetv2` / `densenet121` 的 base（无 `--memplan`）vs 新默认
+  `--memplan` 各一次，共 6 次 device 运行；驱动 `/tmp/kc_p3_run/dev_window_memplan_t104.py`（先 `--check` 本地 dry-run
+  PASS；`E2E.run_case(mode="device", timeout=600, allow_extended_device=(densenet121))`，持 `.devlock` flock + timeout；
+  每次前后 health：uid=0、boot_id 必须 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uptime 单调、无残留 runner；失败即停）。
+- **记录**：22:03 首次 preflight 因驱动 `health()` 键名 bug（`root_uid0` vs 实际 `root_ok`/`root_id`）中止、`models=[]`、
+  0 次 device 运行，保留 `models/reports/p3_memplan_spotcheck_aborted.json`；22:08 首轮（mnist/mobilenetv2 4 次 PASS；
+  densenet121 因缺 `allow_extended_device` 被 extended-suite gate 拦截、未触设备）保留 `p3_memplan_spotcheck.json`；
+  加 `--resume` 合并后最终报告 **`models/reports/p3_memplan_spotcheck_2.json`**（status=pass），证据
+  `models/reports/evidence/p3_memplan_20261222_221209/`（6 份 device.log/report.json + driver.py + report + sha256sums）。
+- **结果**（base → memplan；6 次 device rc=0、device compare pass、local interpret vs golden pass、输出逐位一致 0 mismatch；
+  plan sha 均可区分）：
+  - mnist（off）：plan `5c650c47…` → `57a9f87f…`，plan bytes 26,354→29,615，top buf 650,336→435,296B，
+    compile 0.0054→0.0113s，device run 0.148→0.139s，push 0.48→0.52s。
+  - mobilenetv2（off）：plan `04a6102f…` → `8fd64076…`，plan bytes 6,862,858→7,727,965，top buf 257,008,572→142,326,328B，
+    compile 1.2054→2.8060s，device run 6.232→5.265s，push 11.76→11.87s；旧 regions 失配不复现。
+  - densenet121（tileir）：plan `74a6edaf…` → `e3ad7dde…`，plan bytes 4,357,751→4,917,540，top buf 677,481,492→269,134,928B，
+    compile 2.137→3.687s，device run 5.013→4.712s，push 19.44→17.73s。
+  - 健康：pre/post ok、boot_id 全程不变、root_ok True、uptime 411,461.86→411,772.42s 单调、MemAvailable 9,372,716→8,913,300 kB、
+    /data free 182,828,676 kB、other_runner_pids=[]；只写 `/data/local/tmp/fsr4_npu/xmnpu/m1_e2e` 与 `/tmp`，未触系统分区。
+- **文档**：`notes/xmnpu-p3-memory.md` 新增 §3.8.1 并更新 §3.8/§4/§5；`notes/xmnpu-p3-bench.md` 头部/§4/§5；README P3/M3 行；
+  本文件 §24/§26。默认仍不开启 `--memplan`、冻结 plan sha 未变；task-104 待 lead 确认后 complete；未 git commit。
+
+## 27. 2026-12-22 22:45 里程碑（P3 常驻/复用 runner R1 离线实现完成，未触设备）
+
+- **task-112（kc-model）R1 常驻/复用 runner 离线实现**：`tools/npu/src/xmnpu_kgraph_run.cpp` 新增显式
+  opt-in `--reuse N`/`--serve N`（与 `--batch` 互斥、要求 `--iters 1`，默认 one-shot/batch 不变）：
+  plan/模块/函数/段句柄（graph/exec）与 353,855 buffer/alias 映射一次性解析/构建并跨帧持有；每帧
+  `reset_all_bufs_for_reuse`（in pattern、out/sentinel 0x55、zero 0）→ 重读输入 → 逐段 launch+sync →
+  post/write；frame>=1 `inst_calls=0/mod_loads=0/alloc_calls=0`；输出 `FRAME_TIMING`
+  （`xmnpu.runner.frame_timing.v1`）逐帧、`REUSE_TIMING`（`xmnpu.runner.reuse_timing.v1`）末尾；
+  `{frame}` 输出占位符；instantiate/launch 失败 rc=7/8 统一释放。
+- **主机测试**：`tools/test_xmnpu_kgraph_runner_cli.py` 扩为 mock libxnumd（计数/模拟 k0 copy+k1/k2 xor/
+  instantiate/launch 故障注入）**12/12 PASS**（原 R0 7 项 + R1 5 项：多帧逐位一致/单次 create+instantiate+
+  module load、split 两段、quiet+init 重置、失败清理无泄漏、选项冲突）。
+- **交叉编译**：`artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r1`，AArch64 ELF64 PIE，221,992 B，sha256
+  `5d80c232c20a40bceec5100422ee0960ae74802d088a83a264da11e5069fb0f7`；复编 sha 一致；仅 4 个原有
+  unused-function warning。旧备份 `xmnpu_kgraph_run_old_6cccfb7a`（179,896B）、R0 `xmnpu_kgraph_run_r0`
+  （189,504B）与 `tools/npu/out/xmnpu_kgraph_run` 均未覆盖。
+- **回归（22:44–22:45）**：p3_compare **17/17**、p3_compat **5/5**、guard **184/184**、preflight **60/60**（当时；22:55 起 65/65 见 §28）、
+  QA **26/26** 全 PASS；证据 `artifacts/xmnpu/p3fusion/evidence/r1_offline_20261222/`（runner_cli_test.txt、
+  regressions.txt、sha256sums.txt）。
+- **文档**：`notes/xmnpu-p3-runner-r1.md`（新增，实现/测试/构建/真机窗口计划/局限）；
+  `notes/xmnpu-p3-fusion-next.md` §2.5.1/§4、`artifacts/xmnpu/p3fusion/runner_r0_evidence.md` R1 节、
+  `notes/xmnpu-p3-bench.md` §3.4/§4 已更新。
+- **未执行**：真机多帧（先 64x40/960x544 快速逐位，再 1080p 冷启动+≥2 稳态帧）**待 lead 精确批准单次窗口**；
+  计划只 push 独立 `xmnpu_kgraph_run_r1` 到 `/data/local/tmp/fsr4_npu/xmnpu/fsr402_full/`，持 `.devlock`、
+  `timeout`、前后健康检查（boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 不变），1080p 复用 R0 staging
+  并用含 `{frame}` 的新 out_list 逐帧对照 baseline `output_sha256`/fnv64；回滚=继续用旧/R0 runner。
+  R1 未真机验证前不宣称收益，15.8–18.6s/帧仍为 R0 阶段扣除后的估算上界。
+
+## 28. 2026-12-22 22:55 里程碑（task-105 item3：P-G1 `gemm_probe_f32` 守卫登记，离线；v3a 已冻结）
+
+- **v3a 冻结**：P-L2a v3a 候选 ELF `7d922e37…b14ff` / plan `1355c70c…4f3ad` 2026-12-22 21:50 单次真机
+  FAIL（rc=8，StreamSync/DeviceSync=14，12.070 ms，无输出；control stock unary PASS 1.018 ms，设备健康
+  boot_id 不变）。已加入 `DEVICE_FAILED_ELF_SHA256`/`DEVICE_FAILED_PLAN_SHA256`，从 REVIEWED/TEMPLATE
+  移出，checker 仅留 forensic；control 保持可用。详见 `notes/xmnpu-guard.md §9.44`。
+- **P-G1 gemm 探针登记**（task-103 kc-elem 产出，task-105 item3 kc-guard2 审计；**device NOT RUN**）：
+  ELF `artifacts/xmnpu/p2gemm/probe_ProbeGemmOuterF32_9b1b771b76.elf`
+  sha `9b1b771b765ea42900939fb2643bb5b137de45b1f75827343ae8946af7f35e66`（2560 B，96 words，86 逻辑）；
+  plan K=1/2/3 sha `463ccf1e…3957e` / `7749646a…a6bb0` / `29fbb9ae…5f51a`（与 `arg=u64:1/2/3` 一一绑定）。
+  guard 新增 `gemm_probe_f32` 精确 SHA 结构契约（prefix/suffix、A/C 描述符 slot0/2、loop 两次 a00+单 wait+
+  f32 MUL/ADD、post a20、markers、count、SYNC7/SYNC3、NOP pad）、plan 精确 SHA 绑定及
+  `PLAN_GEMM_PROBE_*` nonwaivable 码、REVIEWED/TEMPLATE 登记、CLI/preflight 支持；未注册/篡改
+  `ProbeGemmOuterF32` 报 hard `TEMPLATE_SHA_UNKNOWN`，不可 waiver。详见
+  `notes/xmnpu-p2-gemm-audit.md` 与 `notes/xmnpu-guard.md §9.45`。
+- **回归数字**：`test_xmnpu_guard.py` **184/184 PASS**；`test_xmnpu_preflight.py` **65/65 PASS**；
+  `artifacts/xmnpu/qa/run_local_tests.py` **26/26 PASS**；kc-elem `test_xmnpu_p2_gemm_probe.py` 119/119 PASS，
+  `xmnpu_p2_gemm_probe_device.py --check` → LOCAL PREFLIGHT PASS（dry-run）。既有 15 模型/冻结 plan SHA 未变；
+  未触设备、未 git 提交。
+- **风险与窗口建议**：gemm 与冻结 v3a 共享 stock unary prefix/count word/A_SETUP/`d4c/06` markers/
+  计数循环+回边/循环后 SYNC7+SYNC3/stock C_SETUP+`f10`/EXIT+suffix；v3a、v2a 均 FAIL，共享循环/同步
+  语义从未真机 PASS。建议先由 kc-elem 做无回边静态展开对照；若 lead 要跑，**仅批准 count=1 单探针首窗口**
+  （ELF `9b1b771b…` + `gemm_probe_count1.xkg` `463ccf1e…`），count=2/3 待 count=1 PASS 后另开窗口；
+  任何 FAIL 即冻结实际 ELF/plan SHA。当前**未批准/未放行**任何设备窗口。
+
+## 29. 2026-12-22 22:59 R1 真机窗口 1 preflight 失败（已停止，未触运行）
+
+- lead 批准 R1 单次窗口后，`artifacts/xmnpu/p3fusion/r1_device_ab.py --run-device --window-approved`
+  在 preflight 阶段失败并停止：960x544 staging 的 14 个 `io_cache` pool 输入文件缺失（设备 io_cache 仅剩
+  55 个 1080p 输入；1080p in_list 55/55 在，960 plan sha `1952a35b…`/13 ELF/基线输出均在）；未 push R1、
+  未运行任何帧、未尝试 1080p、未重试；old/R0 runner 与基线输出未覆盖；健康正常（boot_id
+  `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uid=0、MemAvailable 9,304,684kB、/data free 182,864,864kB、
+  runner_pids=[]）。证据 `artifacts/xmnpu/p3fusion/evidence/r1_20261222_2258/`；待 lead 指示下一步。
+
+## 30. 2026-12-23 08:08 R1 真机窗口 2（1080p）失败——runner SIGSEGV（已停止，未重试）
+
+- lead 执行 `r1_device_ab.py --run-device --window-approved --shapes 1080p`（单次、持锁、timeout 900s、
+  前后健康检查；1080p 62 段基线 plan `c1d51098…`）：**RUNNER_EXIT=139（SIGSEGV）**，host_wall 9.764s；
+  日志 302B，打印 `plan: ../plan.xkg nodes=185541 edges=558244 bufs=353855` 后崩溃；0 帧输出
+  （0/14×3）、无 FRAME_TIMING/REUSE_TIMING。preflight PASS、postcheck PASS（boot_id 不变、uid=0、
+  runner_pids=[]）。证据 `artifacts/xmnpu/p3fusion/evidence/r1_1080p_20261223_0808/`；远端失败 run_dir
+  已清理；R1 二进制（221,992B sha `5d80c232…`）保留但不覆盖 old/R0；未重试。
+- 判定：R1 新复用路径在 plan 解析/阶段初始化段 segfault，未进入 NPU launch/sync；非内核崩溃、设备未重启。
+  下一步：kc-model 离线根因并出新候选（新文件名/新 SHA）；P3 常驻 runner 收益在本轮窗口未验证。
+
+## 31. 2026-12-23 08:18 补记（int8 task-109/112 设备探针真机 PASS 归档；task-105 §9.42/§9.43 叙述同步）
+
+- **真机结果（2026-12-22 20:45–20:54，lead 批准单次窗口，各单次）**：`quant_dd_shuffle`（plan
+  `c4c83c7e…6999`，0.254/1.293 ms）前 90,944 B bitwise == golden（trim sha `26a16286…`，ndiff=0；
+  尾 192 B 全 0x00 = zp；首轮比较脚本 bug 的误报经离线复核，未重跑）；`quant_dd_mobile`（plan
+  `59ba1761…f370`，0.282/1.416 ms）150,528 B sha `51c86f9b…` == golden（ndiff=0）；`qadd_v339`
+  4 节点（plan `ba213683…1f76`，0.557/1.337 ms）75,264 B sha `ca24b00c…` == golden（ndiff=0）。
+  boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 始终不变，uid=0，uptime 单调 +0.4~0.6s，
+  无 timeout/fault/重启；仅写 `/data/local/tmp/fsr4_npu/xmnpu/int8probe/` 与 `/tmp`。
+  证据 `artifacts/xmnpu/int8/device_probes/evidence/{quant_dd_shuffle_20261222_204530,quant_dd_mobile_20261222_205320,qadd_v339_20261222_205405}/`；
+  详见 `notes/xmnpu-int8-p1d-status.md §9/§10`。
+- **守卫/文档同步**：`notes/xmnpu-guard.md §9.42` 原“device NOT RUN”限定为 19:10 登记时历史状态，
+  并指向 §9.43 后续 PASS；`§9.43` 标题与正文补记三探针 PASS（仅覆盖该三条 plan/输入，不等价于通用
+  DD quant 语义证明）。`int8_quant_dd.elf`（3,776 B sha `35ad9ba5…9073`）的 provenance/SHA pin
+  fail-closed 登记不变；guard **184/184**、preflight **65/65**、QA **26/26** 当前基线未变。
+
+## 32. 2026-12-23 08:14 P-G1 gemm 探针 count=1 真机单次窗口 FAIL（已停止，未重试）
+
+- lead 批准仅 **count=1** 单次窗口（m13995；count2/3 不跑）。执行前 08:13–08:14 复验：
+  `xmnpu_guard.py` sha `9f1e2a78…` / `notes/xmnpu-guard.md` sha `e7154932…` 未变；
+  `test_xmnpu_guard.py` **184/184 PASS**、`test_xmnpu_preflight.py` **65/65 PASS**；
+  `xmnpu_p2_gemm_probe_device.py --check` → `LOCAL PREFLIGHT PASS`（日志
+  `artifacts/xmnpu/p2gemm/evidence/check_pass_pre_window.log`）。
+- 实际执行（DEV_DIR `/data/local/tmp/fsr4_npu/xmnpu/p2gemm`，`.devlock` flock，timeout 30，
+  ELF `9b1b771b765ea42900939fb2643bb5b137de45b1f75827343ae8946af7f35e66` +
+  count1 plan `463ccf1e0cc8551f903a34517395b21604acb68c717266bd8bc5fd49af63957e`）：
+  **runner rc=8**，`midaModuleLoadData -> 0`、`midaGraphInstantiate -> 0 (0.257 ms)`、
+  `LaunchGraphAsync=0 StreamSync=10 DeviceSync=10 (3806.604 ms)`、`graph-launch FAILED`、
+  `graph run failed rc=8`；**无输出生成/未比对**；adb 封装 3.92s。与 v3a（`StreamSync=14`/12.070 ms）同为
+  launch 后 sync 失败但错误码/耗时不同。
+- 健康：before/after boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 不变；uptime
+  `447829.41 → 447833.72` 单调；`su -c id` 前后均 `uid=0(root)`/`u:r:ksu:s0`。
+  失败即停、未重试、count2/3 未跑、无其它设备操作。
+- 证据：`artifacts/xmnpu/p2gemm/evidence/result.json` sha
+  `db1facb772b838b920479b564203cfdb997f0dbbcac06ace57f740bf7f34e1e5`、`count1_runner.txt`
+  `04a2ceb3…`、`run_count1.sh` `06fca04b…`、`failure_summary.txt` `27c8f1a5…`。
+  已报 lead（08:21）并请 kc-guard2 冻结实际 ELF `9b1b771b…` + count1 plan `463ccf1e…`
+  （建议共享同一 ELF 的 count2/3 plan 一并冻结；待 kc-guard2 更新 §9.45）。
+- 文档：`notes/xmnpu-p2-gemm-probe.md` §0/§5/§8–§10 已更新（含失败证据、离线线索、无回边静态展开对照
+  S1/S2/S3 设计、gemm_v1 替代路径 A–D）；`notes/xmnpu-p2-reduce-gemm-design.md` 顶部补记 P-G1 FAIL。
+  后续只离线；任何新 ELF/plan 须先 guard 登记 + lead 新窗口批准。
+
+## 33. 2026-12-23 08:24–08:50 P-G1 gemm ELF/plan 冻结（kc-guard2，fail-closed；不触设备）
+
+- 依据 §32 真机 count=1 FAIL（08:14，runner rc=8/无输出，设备健康），lead 指示冻结实际 ELF
+  `9b1b771b765ea42900939fb2643bb5b137de45b1f75827343ae8946af7f35e66` 与三个 plan：
+  `463ccf1e…957e`（K=1，executed FAIL）、`7749646a…6bb0`（K=2，NOT executed）、
+  `29fbb9ae…f51a`（K=3，NOT executed）；K=2/3 与 FAILED ELF 共用 86-word 逻辑体/计数循环骨架。
+- `tools/xmnpu_guard.py`：`DEVICE_FAILED_ELF_SHA256`/`DEVICE_FAILED_PLAN_SHA256` 加入上述 SHA；
+  从 `REVIEWED_P1_ELF_SHA256`、`TEMPLATE_ELF_CONTRACTS`、`TEMPLATE_CONTRACTS` 移除
+  `gemm_probe_f32`；删除 `_validate_elf_with_template_policy`/`validate_template_policy_elf`/
+  `_tp_run_contract`/`validate_template_elf` 的 gemm 自动/显式通路（显式合同报
+  `TEMPLATE_CONTRACT_UNKNOWN`，CLI `--contract gemm_probe_f32` argparse rc=2）；`GEMM_PROBE_*`、
+  checker、plan hook 与 waiver reason 仅留 forensic 注释。control stock unary
+  （`9c2db867…`/`70117471…`，control PASS）保持可用。
+- 实测行为：gemm ELF `validate_elf` 4 种 waiver/template_policy 组合全 FAIL（errors=13：
+  `ELF_DEVICE_FAIL_RECORDED` + ISA_SYNC×10 + ISA_CTRL×2，waived=0）；三 plan `validate_plan`
+  全组合 FAIL（errors=15：`PLAN_PL1_DEVICE_FAILED`×2 + `ELF_DEVICE_FAIL_RECORDED` + ISA findings，
+  waived=0）；preflight 所有 aw/tp 组合 FAIL、waived=0。
+- 测试改写为 fail-closed：`TestGemmProbePolicy`（guard 7 项 / preflight 5 项）原正例全改为拒绝
+  断言、forensic checker 负例保留、tampered/合同/CLI 全部拒绝。回归：
+  `test_xmnpu_guard.py` **184/184 PASS**、`test_xmnpu_preflight.py` **65/65 PASS**、
+  `artifacts/xmnpu/qa/run_local_tests.py` **26/26 PASS**（38.7 s，`FAILS: []`）；15 模型/既有冻结
+  plan SHA 未变。
+- 文档：`notes/xmnpu-guard.md §9.45` 顶部 UPDATE 记录 FAIL/冻结与风险；
+  `notes/xmnpu-p2-gemm-audit.md` 顶部 UPDATE + §9 冻结记录；本 note §33。未改 kc-elem/kc-asm 文件；
+  未触设备；未 git 提交。
+- 风险：v3a（rc=8/StreamSync=14/12.070 ms）与本 gemm count=1（rc=8/StreamSync=10/3806.604 ms）
+  先后在计数循环写回探针上 FAIL；共享计数循环/`d02/13`+`d4c/02` 回边/TMA 自动推进与同步语义
+  仍无真机 PASS 证据。后续任何新探针（如静态展开对照）须新 ELF/plan SHA、重新登记、lead 新窗口。
+
+## 34. 2026-12-23 08:30 资产通用性再审计完成（`notes/xmnpu-generality-audit.md`；文档口径修正）
+
+- 产出 `notes/xmnpu-generality-audit.md`：实测清点（186 tools、76 test_xmnpu 文件/291 测试、175 notes、
+  18 模型=15 f16 真机 PASS+2 int8 仅离线语义+1 非目标；IR 接受 75 op vs `lowering_ops()` 33）、
+  分层结论（L1 f16 静态 CNN 子集可用；L2 生成式内核早期；L3 int8 垂直切片；L4 动态/控制流/非 CNN 未开始）、
+  关键阻塞（TMA/计数循环探针 v2a/v3a/P-G1 均 FAIL；R1 1080p SIGSEGV；int8 整图
+  `E_INT8_COMPILE_NOTIMPL`；P2 GEMM/Conv/Transpose 生成内核与 P3 融合/常驻未交付）与补齐顺序。
+- 文档口径修正：`README.md` 更新为 guard 184/184、preflight 65/65、int8 DD quant 3 探针真机 PASS
+  （仅 3 plan/输入）、memplan 默认 4.11×/旧 regions FAIL 默认关闭、P-G1/v2a/v3a 冻结、R1 SIGSEGV、notes 175 篇；
+  `notes/xmnpu-v1-acceptance.md` 头部加 2026-12-23 更新注（正文为 12-22 16:22 历史快照）；
+  `notes/xmnpu-p3-runner-r1.md §4.2` 记录 R1 1080p FAIL。
+- 新增离线工作（不触设备）：task-113 kc-elem P-G1-S1 无回边静态展开对照探针；task-114 kc-conv2 int8 剩余
+  算子原型；task-107 kc-ir int8 图级集成（重试）；task-102 kc-asm v2b（v4 生成器在写）；task-112 kc-model
+  R1 SIGSEGV 根因。当前真机无放行窗口；所有新内核/plan 需 guard 登记 + lead 批准单次窗口。
+
+## 35. 2026-12-23 08:57 task-114：int8 语义层健壮性/负例诊断补齐（kc-conv2）
+
+- `tools/xmnpu_onnx_int8.py`：`_OP_ALIASES` dtype 中性 op 别名解释器支持；Q/DQ 标量与
+  per-axis（负 axis、标量参数 axis 范围、scale>0、u8/i8）严格校验；`lower_int8_graph`
+  对 Q/DQ、MaxPool（auto_pad/dilations/storage_order/pads/kernel/u8-i8 输入）、ReduceMean
+  （仅 f32）、Reshape（allowzero+元素数）、Transpose（perm）、Concat（axis+形状）、Split
+  （axis/split/等分）提前 fail-closed 抛 `E_INT8_*`；解释器运行时同类 `E_INT8_RUNTIME`
+  检查；修复 per-axis scale 常量字节解析。
+- 测试：`test_xmnpu_onnx_int8.py` **3/3 PASS**（mobile/shuffle golden bitwise 0/1000
+  mismatch + 负例/边界）；`test_xmnpu_int8_*.py` 全部 PASS；`run_local_tests.py` **26/26**
+- 未改 guard/lowering/GC/ir、未触设备、未 git commit。整图 int8 仍阻塞于
+  `E_INT8_COMPILE_NOTIMPL`（kc-ir task-107）与生产化/guard/真机窗口；详见
+  `notes/xmnpu-int8-lowering.md §14`、`notes/xmnpu-int8-p1d-status.md §11`。
+
+## 36. 2026-12-23 10:30–11:14 P-L2a v4 探针两轮真机窗口：cleanup2 FAIL / static2 输出错误；guard 冻结（lead）
+
+- 10:30 单窗口 `cleanup2`（`803393d3…`/`4721dc01…`）：rc=8、StreamSync=14/DeviceSync=14 11.020 ms、
+  无输出；health OK。10:46 临时解冻 `static2`（`9d6c2735…`/`cc44a9c6…`，核对 stock unary 前导 0..7 +
+  计数读取 + 8 行 A/C setup 字节一致、本地 169/169）仅作单次诊断；10:53 运行 rc=0、无 stream 错误、
+  设备健康，但**输出错误**：4096 B，got sha `fca7197b…`，want `a4618f45…`；row0 全 1.0、row1
+  lanes 320..447=2.0（输入无 1.0）→ loop 去除后 A/TMA 数据通路仍异常；最可疑为 P3 行=2 与 stock unary
+  8 行 setup（f00=0x1700c、A 8 行偏移 v0/v2..v8）几何不匹配，或 v4 单行 a00/a20 T=4/5 与 sync 配方。
+- 冻结（10:31、11:13）：v4 家族四 ELF/四 plan 全部进 `DEVICE_FAILED_*`；static2 从 REVIEWED/baseline
+  移除；guard `test_xmnpu_guard.py` **184/184 PASS**（11:14 复跑）。`.bss=0x20000` 修复与去除循环均未
+  解决失败——`.bss` 非根因结论已写入 guard §9.46 / v4 note §7–§8。
+- 下一步：task-116（kc-asm）离线构建 v5 `static8`（P3 行=8/8 行 setup/静态展开 8 行）+ 逐词对照
+  stock 真 TMA-in-loop（elf17/elf50/Softmax）给 `loop8` 候选；所有新候选需 guard 登记 + lead 批准
+  单次窗口。当前无放行真机窗口。证据：`artifacts/xmnpu/p2tmaloop_v4/evidence/`。

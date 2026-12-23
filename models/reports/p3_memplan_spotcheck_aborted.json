@@ -1,0 +1,27 @@
+{
+ "schema": "xmnpu.p3.memplan_spotcheck.v1",
+ "run_ts": "20261222_220337",
+ "started_at": "2026-12-22T14:03:37Z",
+ "device_access": true,
+ "ok": false,
+ "status": "aborted_preflight",
+ "abort_reason": "pre root_uid0=None",
+ "expected_boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+ "runner_timeout_s": 600,
+ "driver_path": "/tmp/kc_p3_run/dev_window_memplan_t104.py",
+ "driver_sha256": "41a823d4cac86b7ba8bb7e387fff2e649c5085038a53e94af986535c25f64750",
+ "models": [],
+ "health_pre": {
+  "ok": true,
+  "issues": [],
+  "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+  "uptime_s": 411191.3,
+  "mem_available_kb": 9274552,
+  "data_free_kb": 182835812,
+  "root_uid0": null,
+  "other_runner_pids": []
+ },
+ "finished_at": "2026-12-22T14:03:38Z",
+ "report_path": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/p3_memplan_spotcheck.json",
+ "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/models/reports/evidence/p3_memplan_20261222_220337"
+}

@@ -1,6 +1,6 @@
 # P3 通用内存规划（`tools/xmnpu_memplan.py`）
 
-> task-81 `p3-memory` + task-88（FSR4 1080p 路线/自动分段/staging）+ task-96（M3 收尾：regions 内存优化/pack_in/IO 常驻/batch runner）· tree `tree-2cd485ec1476b647` · P3 阶段 · 本地/离线为主；真机仅经 lead 批准窗口执行（FSR4 1080p PASS 见 §3.6、regions 抽验 FAIL 见 §3.7.4、IO A/B 见 §3.7.5/`notes/xmnpu-p3-bench.md`）
+> task-81 `p3-memory` + task-88（FSR4 1080p 路线/自动分段/staging）+ task-96（M3 收尾：regions 内存优化/pack_in/IO 常驻/batch runner）+ task-104（写覆盖证明修复与默认 memplan 4.11×，见 §3.8；真机抽验 6/6 PASS 见 §3.8.1）· tree `tree-2cd485ec1476b647` · P3 阶段 · 本地/离线为主；真机仅经 lead 批准窗口执行（FSR4 1080p PASS 见 §3.6、旧 regions 抽验 FAIL 见 §3.7.4、IO A/B 见 §3.7.5/`notes/xmnpu-p3-bench.md`、task-104 真机抽验 PASS 见 §3.8.1）
 > 交付文件：`tools/xmnpu_memplan.py`、`tools/test_xmnpu_memplan.py`、`tools/xmnpu_p3_compare.py`、
 > `tools/test_xmnpu_p3_compare.py`、`tools/xmnpu_p3_compat.py` / `tools/test_xmnpu_p3_compat.py`（task-86）、
 > `tools/xmnpu_fsr402_full.py`（1080p route/stage-only/`--device-verify-1080p`、pack_in/IO flags 小 hunk）、
@@ -566,6 +566,109 @@ tools/mlvenv/bin/python tools/xmnpu_fsr402_full.py --device-verify-1080p --pack-
   本次 960/1080p A/B（单 plan 每 shape 仅 1 job，多 plan/多轮窗口才显收益；64x40 冒烟已 PASS）。详见
   `notes/xmnpu-p3-bench.md` §2.1/§3.3。
 
+### 3.8 写覆盖证明修复（精确 kernel 读写几何 + fail-closed）与默认 memplan 4.11×（task-104，2026-12-22）
+
+- **结论**：修复 §3.7.4 根因后，`--memplan`（默认 memplan 路径）的写覆盖证明**始终开启**并按每 kernel 精确读写几何验证；
+  15 个 M1 模型 top-level `buf` 总量 **6093.2 → 1482.3 MB（-75.7%，4.11×）**（task-96 时点默认 3651.4 MB/1.67×；
+  旧实验 regions 1210.8 MB/5.03× 但真机 FAIL，已由本实现取代）。`--memplan-regions` 保留为**兼容别名**（隐含
+  `--memplan`，产出同一 plan）；不开启 `--memplan` 时默认 plan/行为完全不变（冻结 sha 见 `models/reports/p3_plan_manifest.json`）。
+  15/15 模型 base vs 新默认 memplan 本地 e2e 逐位一致、全部回归通过；**真机抽验（mnist/mobilenetv2/densenet121）已通过
+  6/6 device 运行（§3.8.1，`models/reports/p3_memplan_spotcheck_2.json`）**。
+- **根因**（§3.7.4）：旧证明只按 buffer 视图大小 `[off, off+size)` 认定写；copy2d 行内只写 `W*C`（每行 2 列 pad 未写），
+  conv 读带 pad 的全 payload；gather 写 payload 但后续 TMA 读含 `+4096` slack 的 box；arena 复用把旧数据留给未写字节。
+- **精确几何模型**（`tools/xmnpu_memplan.py` `_node_geometry` / `_geom_tma_ivs`；未识别或不可证明 → fail-closed 回退
+  “读全部引用视图、不写”）：
+  - **TMA3 系列**（`DemoAddKernel*`/`tile_*`/`ElemAffineF32Kernel_*`/`DenseF16ToF32Kernel`/`DenseF32ToF16Kernel`/
+    `Fp8QuantF32Kernel`/`Fp8DequantF16Kernel`/`TileClipF16Kernel`/`TileAddBcastF16Kernel`/`TileMulBcastF16Kernel`/
+    `PhaseDeintF16_*`/`PhaseIntF16_*`/`ExactConv_*`）：要求 3 个 TMA 描述符 gid=[0,1,2]（0/1 读、2 写）；
+    3D box `d0=stride(elems), d1=rows, d2=outer`，`p3` 为 box；`box0==d0` → 连续 `[0, d0*d1*d2*es)`；
+    `box1==box2==1` → 每行 `[r*stride, r*stride+box0*es)`；否则 fail-closed `tma_geometry`。
+  - **`convSplitHW`**：VA5 blob 角色字节 `0x1a/0x19`=输入读、`0x3a/0x39`=权重读、`0x7b`=SDP 读、`0x5a/0x59`=输出写；
+    dims 在 `0x1a` 起 3×u16（输入 `(C,Wp,Hp)`、权重 `(Kp,C,Hp)`、输出 `(OC,OW,OH)`），extent=`d0*d1*d2*es` 必须
+    ≤ 视图 size；无写 → fail-closed `conv_blob`。
+  - **`gather*TmaSt`**：1 TMA + 2 VA + 8 u32（`outer,inner,K,D,inner,K,1,1`）；校验 `p2=(inner,K,outer)`、
+    `p3=(inner,K,…)`；out=`outer*K*inner*es`、data=`outer*D*inner*es`、idx=`4*K`。
+  - **`Quant_In*_Gen`**：2 TMA（gid1 读、gid2 写，几何同 box 规则）+ 2 VA 全视图读。
+  - **asm ABI 内核**（`copyKernel`/`zeroKernel`/`fill*`/`notU8` 1B；`absF16` 2B；`absF32`/`negF32`/`fmaF32`/
+    `scaleF32U64`/`clampFmaF32`/`f32_to_s32`/`s32_to_f32`/`clamp_s32`/`f32ToF16`/`f16ToF32`/`f32ToS32`/`s32ToF32`/
+    `f32ToU32`/`u32ToF32`/`s8ToF32`/`u8ToF32` 4B）：`ptr:out ptr:in u64:len` → 读 `[0, n*es)`、写 `[0, n*es)`；
+    `quant_u8`/`quant_i8` 为稀疏写每行 1B（偏移 `4*i`，n 行，`4*n ≤ out size`）。
+- **证明与策略**：每个候选 buffer 的每个读区间必须被**严格更早节点**的写区间并集覆盖（经 subbuf 别名解析到 root 偏移）；
+  通过 → 进 arena（解锁软 pin：`existing_subbuf_parent` 嵌套 subbuf、`multi_producer`、`zero_written`、
+  `read_before_write`，并加 order/reuse 强边）；未证明的 TEMP → 顶层 pin `needs_fresh:<reason>`
+  （`region_uncovered`/`no_writer`/`conv_blob`/`tma_geometry`/`gather_args`/`quant_args`/`asm_args`/`unknown_ref`/
+  `bad_range`/`unknown_kernel`/`self_rw` 等，fail-closed，保留初始零，避免 arena 残留）；硬 pin（模型输入/IO/图输出/
+  显式 pin）不变。图有反向边等全局不安全情况整体禁用证明并 fail-closed。
+- **未证明 TEMP 核查（合理，无无谓钉住）**：mnist 14 个 `needs_fresh:region_uncovered` = 12 个 pooling gather 中间缓冲
+  （`v_Pooling66_Output_0__pool5_v0..v3` 10368B、`v_Pooling160_Output_0__pool11_v0..v8` 4608B）+ `v_Times212_Output_0`
+  （4128B，conv 写 32B payload 后 `tile_add_f16` 读 1024B 含未写 slack）；mobilenetv2 50 个 =
+  `v_472__pool3886_v0..v48`（9216B，gather 写 5120B payload）+ `v_472__pool3886_scaled`；densenet121 0 个；
+  均为 gather payload/slack 或 conv `+4096` slack 被后续 TMA 读越出已写范围，必须钉。candy/mosaic 975、
+  squeezenet11 179、efficientnet 74、googlenet/inceptionv1 各 51 等同理。
+- **基线**（`/tmp/kc_p3_run/survey_t104_final.py` → `survey_t104_final.json`，2026-12-22 21:38，host-only）：
+  15 模型 before 6,093,246,944B → after 1,482,343,720B（**-75.7%，4.111×**）。
+
+| 模型 | before MB | after MB | saved | bufs 前→后 | plan MB（后） | edges 前→后 | proven / unproven | needs_fresh |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| candy | 1142.0 | 115.4 | 89.9% | 7255→1768 | 12.86 | 26861→76945 | 4974 / 1628 | 975 |
+| mosaic | 1142.0 | 115.4 | 89.9% | 7255→1768 | 12.86 | 26861→76945 | 4974 / 1628 | 975 |
+| googlenet | 761.1 | 98.1 | 87.1% | 2202→479 | 3.67 | 6358→19550 | 1643 / 276 | 51 |
+| inceptionv1 | 730.8 | 108.7 | 85.1% | 2201→572 | 3.45 | 6067→18681 | 1522 / 356 | 51 |
+| densenet121 | 677.5 | 269.1 | 60.3% | 2435→789 | 4.92 | 8450→23000 | 1436 / 327 | 0 |
+| efficientnet_lite4 | 520.4 | 233.8 | 55.1% | 11147→3106 | 34.54 | 43580→115742 | 7957 / 1507 | 74 |
+| tinyyolov2 | 257.8 | 126.8 | 50.8% | 10753→3432 | 8.53 | 16714→42592 | 7115 / 65 | 4 |
+| mobilenetv2 | 257.0 | 142.3 | 44.6% | 2726→516 | 7.73 | 13179→33455 | 2176 / 144 | 50 |
+| resnet18_v2 | 158.8 | 69.2 | 56.4% | 864→181 | 2.46 | 3772→9087 | 640 / 73 | 0 |
+| super_resolution | 145.2 | 70.9 | 51.2% | 406→143 | 3.53 | 7286→14954 | 139 / 130 | 0 |
+| squeezenet11 | 96.7 | 36.5 | 62.3% | 938→347 | 1.58 | 2570→7350 | 571 / 265 | 179 |
+| ultraface_rfb320 | 88.6 | 36.1 | 59.3% | 628→226 | 1.12 | 2301→6227 | 368 / 124 | 2 |
+| shufflenetv2 | 72.9 | 33.6 | 53.9% | 645→229 | 3.31 | 10461→22703 | 408 / 96 | 0 |
+| emotion_ferplus | 41.8 | 25.9 | 38.1% | 376→102 | 0.68 | 1060→2395 | 260 / 29 | 1 |
+| mnist | 0.7 | 0.4 | 33.1% | 63→33 | 0.030 | 59→104 | 30 / 20 | 14 |
+
+  plan 文本因 order/reuse 边增加约 +3–10%（edge 2.4–3×，内存优先）；buf 行数显著下降。
+- **测试/回归**（2026-12-22 21:31–21:38 本轮改后）：`test_xmnpu_memplan.py` **37/37**（57.20s；含精确几何 fail-closed
+  用例、mobilenetv2 `s_cwidth` 部分写/读 slack 回归用例、regions 别名与 compile opt-in）；`test_xmnpu_p3_compare.py`
+  17/17；p3_compat 5/5；compile 28/28；passes 24/24；ir 34/34；lowering 99/99；conv_guard 11/11；guard **171/171**；
+  preflight **56/56**；QA **26/26**；`test_xmnpu_fsr402_full.py` 本地全过；`test_xmnpu_fsr402_chunks.py` 5/5；
+  `test_xmnpu_p3_autosplit.py` 16/16。15 模型 base vs 新默认 memplan local-only e2e：**15/15 ok、bitwise_equal=True、
+  compare_pass=[True,True]、device_ran=False**（`/tmp/kc_p3_run/t104_e2e_all.json`，合计 212.8s）。
+- **开关/默认策略**：`--memplan`（默认 False）开启后写覆盖证明始终开启；`--memplan-regions` 为兼容别名（与默认
+  memplan 同 plan），不再有“实验 regions 更快但未证明”的独立路径；`tools/xmnpu_compile.py` docstring 与 CLI help
+  已同步（与 kc-ir 协调后最小 hunk，仅文档）。回滚：去掉 `--memplan` 即回默认冻结 plan。
+- **限制**：未知 kernel 或不可解码几何会保守回退（相应 TEMP 被 pin，收益降低）；gather/conv slack 读的 TEMP 仍被 pin
+  （后续可把 slack 纳入证明或改低层语义进一步优化，未做）；plan 文本略增；真机抽验已通过（见 §3.8.1）。
+
+### 3.8.1 真机抽验（2026-12-22 22:08–22:13，lead 批准窗口，6/6 device PASS）
+
+- **范围/流程**：lead 批准窗口内仅做 `mnist` / `mobilenetv2` / `densenet121` 的 base（无 `--memplan`）vs 新默认
+  `--memplan` 各一次，共 6 次 device 运行；驱动 `/tmp/kc_p3_run/dev_window_memplan_t104.py`（`--check` 本地 dry-run
+  先 PASS：3 模型 base/memplan local 逐位一致、plan sha 不同、top buf 下降；device 运行持 `.devlock` flock +
+  `timeout 600`，每次前后 health：uid=0、boot_id 必须为 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uptime 单调、
+  无其他 runner；失败即停不重试；`densenet121` 为 extended suite，按 lead 批准显式传 `allow_extended_device=True`）。
+- **记录**：22:03 首次 preflight 因驱动 `health()` 键名不一致（读 `root_uid0`，实际键为 `root_ok`/`root_id`）中止，
+  `models=[]`、0 次 device 运行，保留为 `models/reports/p3_memplan_spotcheck_aborted.json`；修正后重跑：
+  `models/reports/p3_memplan_spotcheck.json`（22:08–22:09，mnist/mobilenetv2 4 次 device 运行 PASS，densenet121
+  因缺 `allow_extended_device` 在 device 阶段被 suite gate 拦截、未触设备）；加 `--resume` 合并后最终报告
+  **`models/reports/p3_memplan_spotcheck_2.json`**（status=pass，6 次 device 运行全部 PASS），证据
+  `models/reports/evidence/p3_memplan_20261222_221209/`（6 份 device.log/report.json + driver.py + report + sha256sums）。
+- **结果**（base → memplan；输出均 `bitwise_equal=True`、0 sha mismatch、device rc=0、device compare pass、
+  local interpret vs golden pass；base/memplan 计划 sha 均可区分）：
+
+| 模型 | tile_backend | base plan sha256 | memplan plan sha256 | plan bytes | top buf bytes | compile s（base/mp） | device run s（base/mp） | push s（base/mp） | 输出 sha256 |
+|---|---|---|---|---:|---:|---|---|---|---|
+| mnist | off | `5c650c47…2393f4` | `57a9f87f…222e2c` | 26,354 → 29,615 | 650,336 → 435,296（-215,040） | 0.0054 / 0.0113 | 0.148 / 0.139 | 0.48 / 0.52 | `0c602f48…0fa13f` |
+| mobilenetv2 | off | `04a6102f…185ce6` | `8fd64076…b676b0` | 6,862,858 → 7,727,965 | 257,008,572 → 142,326,328（-114,682,244） | 1.2054 / 2.8060 | 6.232 / 5.265 | 11.76 / 11.87 | `e16bfe49…2dda` |
+| densenet121 | tileir | `74a6edaf…c7833` | `e3ad7dde…ce558` | 4,357,751 → 4,917,540 | 677,481,492 → 269,134,928（-408,346,564） | 2.137 / 3.6872 | 5.013 / 4.712 | 19.44 / 17.73 | `0edc800c…4805d` |
+
+- **健康**：pre/post `ok=True`、boot_id 全程 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、root_ok True、uptime
+  411,461.86 → 411,772.42s 单调、MemAvailable 9,372,716 → 8,913,300 kB、/data free 182,828,676 kB、
+  other_runner_pids=[]；未触系统分区，只写 `/data/local/tmp/fsr4_npu/xmnpu/m1_e2e` 与 `/tmp`。
+- **结论**：新默认 `--memplan`（精确读写几何 + fail-closed 写覆盖证明）在 mnist / mobilenetv2 / densenet121 真机输出
+  与 base 逐位一致，mobilenetv2 旧 regions 失配问题不再复现；默认仍不开启 `--memplan`、冻结 plan sha 未变。
+  复现：`tools/mlvenv/bin/python /tmp/kc_p3_run/dev_window_memplan_t104.py --check`（本地 dry-run）；
+  真机窗口需 lead 批准，驱动 `--resume models/reports/p3_memplan_spotcheck.json` 只补跑未完成模型。
+
 ## 4. 局限与后续
 
 - **运行时语义依赖强边**：arena 槽位复用通过 `edge prev_user new_producer` 保序；默认 `--strong-edges` 开启，
@@ -587,16 +690,30 @@ tools/mlvenv/bin/python tools/xmnpu_fsr402_full.py --device-verify-1080p --pack-
   `--split-nodes` 手工规避要求（auto-split 62 段）。P3 对照队列真机比对待后续窗口；若再跑失败仍按捕获输出离线分析。
 - `xmnpu_fsr402_full.py --device-verify-1080p` 默认 `host_compare=False`（主机 38GB interpret 不可行），只对 fsr4_ref golden
   `res[0..13]` 逐元素比对；如需中间层定位，单独用 `--stage-only`/compile-only 产物离线复现。
-- **regions 证明保守面（且真机抽验 FAIL）**：仅对可在节点序上证明的写覆盖区间解锁（existing_subbuf_parent/multi_producer/zero_written）；
-  unproven（efficientnet 1,247、densenet 139、candy 136 等）保持 top-level pin；`fallback_reason` 可查；不改变默认
-  `memplan`（3651.4MB/1.67×）行为，只由 `--memplan-regions` 启用；plan 文本 +12.8%、edge 约 3×。**2026-12-22 真机抽验：
-  mnist base vs regions 逐位通过，mobilenetv2 regions 失配（fail_count=431/1000、max_abs=0.3743）**，根因已离线定位为
-  部分写/init-dependent 读（见 §3.7.4）；当前为默认关闭的实验特性，**不纳入 bench/M3 结论**，修复与复验后置。
+- **写覆盖证明保守面（task-104 已修复，§3.8）**：写覆盖证明在 `--memplan` 下始终开启，按每 kernel 精确读写几何
+  验证每个读区间是否被严格更早写覆盖；通过才进 arena 并解锁软 pin（existing_subbuf_parent/multi_producer/
+  zero_written/read_before_write）；未证明 TEMP 顶层 pin `needs_fresh:<reason>`（fail-closed，保留初始零）；未知 kernel/
+  不可解码几何保守回退。15 模型默认 memplan **6093.2→1482.3 MB（4.11×，-75.7%）**；`--memplan-regions` 为兼容别名
+  （同 plan）。旧实验 regions 于 2026-12-22 16:26 真机抽验 FAIL（mobilenetv2 431/1000、max_abs=0.3743；mnist PASS；
+  densenet121 未跑，fail-stop）已由精确几何修复取代；**新默认/新证明的真机抽验（mnist/mobilenetv2/densenet121 base vs
+  memplan）已通过 6/6 device 运行（§3.8.1）**。plan 文本因 edge 增约 +3–10%（edge 2.4–3×）。
+- **未证明 TEMP 与 slack 读**：gather payload（+4096 slack）与 conv 部分写/读 slack 的 TEMP 被 `needs_fresh:region_uncovered`
+  钉顶层（mnist 14、mobilenetv2 50、candy/mosaic 975、squeezenet11 179、efficientnet 74 等，均核查为真实越界读，§3.8）；
+  后续可把 slack 读纳入几何或改低层语义以减少 pin（未做）。
 - **IO/常驻优化真机 A/B（已完成）**：`--pool-in-files`/`--io-cache`/`--pull-tar`/`--batch` 全部 opt-in，默认路径不变；
   960x544/1920x1080 A/B 全 PASS、14/14 逐位一致（§3.7.5，报告 `models/reports/p3_fsr4_io_bench.json`，不覆盖
   `p3_fsr4_1080p_device_3.*`）；opt_warm wall -21.4%/-24.7%、stage -54.3%/-55.3%、runner -19.8%/-28.3%；
   首轮 cache 失败（shell 引号）已修复并单测覆盖；IO cache 仅在 `/data/local/tmp/fsr4_npu/io_cache` 写文件，失败回退 legacy；
   opt_warm 1080p stage 19.2s 仍可优化（plan/ELF 缓存）。
+- **task-104 真机抽验（已完成，2026-12-22 22:08–22:13，lead 批准窗口）**：模型 mnist（off）、mobilenetv2（off）、
+  densenet121（auto→tileir）；base vs 新默认 `--memplan` 各一次 device，共 6 次运行全部 PASS、输出逐位一致、
+  rc=0、健康检查（preflight/postcheck、boot_id 不变、uptime 单调、无残留 runner）。报告
+  `models/reports/p3_memplan_spotcheck_2.json`（schema `xmnpu.p3.memplan_spotcheck.v1`，自动唯一名，不覆盖旧报告；
+  22:03 首次 preflight 键名 bug 中止记录保留为 `p3_memplan_spotcheck_aborted.json`，22:08 首轮 4 次 PASS 记录保留为
+  `p3_memplan_spotcheck.json`），证据 `models/reports/evidence/p3_memplan_20261222_221209/`。driver：
+  `/tmp/kc_p3_run/dev_window_memplan_t104.py`（`--check` 本地 dry-run，`--resume <report>` 只补跑未完成模型；
+  `E2E.run_case(mode="device", timeout=600, allow_extended_device=(densenet121))`，持 `.devlock` + timeout）。
+  命令：`tools/mlvenv/bin/python /tmp/kc_p3_run/dev_window_memplan_t104.py --check`（本地）；真机需 lead 批准。
 - **`--batch` runner 状态**：已本地交叉编译（aarch64 179,896B）；2026-12-22 16:21 真机 64x40 冒烟 PASS（3 jobs 单 Rt、
   `BATCH_JOB_OK 0/1/2`、`BATCH_DONE jobs=3`、job2 warm 1.0s vs cold 3.5s、输出与逐次运行逐位一致）；默认非 batch 路径未改；
   若异常按 AGENTS.md 立即停止、离线复现，不试错。
@@ -606,14 +723,14 @@ tools/mlvenv/bin/python tools/xmnpu_fsr402_full.py --device-verify-1080p --pack-
 ```bash
 cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
 
-# 测试（36/36：含 4 模型 local-only e2e 逐位、regions/pack_in/IO 相关用例）
+# 测试（37/37：含 4 模型 local-only e2e 逐位、regions/pack_in/IO/精确几何 fail-closed 相关用例）
 tools/mlvenv/bin/python tools/test_xmnpu_memplan.py
 
 # 单模型分析与 plan 输出
 tools/mlvenv/bin/python tools/xmnpu_memplan.py models/prepared/mnist.onnx \
   --precision f16 --default-batch 1 --json --out-plan /tmp/mnist_mem.xkg
 
-# regions 分析（15 模型 survey / 单模型）
+# regions 兼容别名分析（15 模型 survey / 单模型；与默认 memplan 同 plan）
 tools/mlvenv/bin/python tools/xmnpu_memplan.py models/prepared/mnist.onnx \
   --precision f16 --default-batch 1 --memplan-regions --json --out-plan /tmp/mnist_regions.xkg
 tools/mlvenv/bin/python tools/xmnpu_compile.py models/prepared/mnist.onnx \
@@ -621,6 +738,11 @@ tools/mlvenv/bin/python tools/xmnpu_compile.py models/prepared/mnist.onnx \
 
 # 15 个 M1 模型离线基线（JSON）
 tools/mlvenv/bin/python tools/xmnpu_memplan.py --all-m1 --json --out-json /tmp/memplan_all_m1.json
+
+# task-104 15 模型最终 survey（host-only；before→默认 memplan 1482.3MB / 4.11×）
+tools/mlvenv/bin/python /tmp/kc_p3_run/survey_t104_final.py
+# 15 模型 base vs 新默认 memplan local-only e2e 逐位（device 未触）
+tools/mlvenv/bin/python /tmp/kc_p3_run/t104_e2e_all.py
 
 # compile opt-in 端到端
 tools/mlvenv/bin/python tools/xmnpu_compile.py models/prepared/mnist.onnx \
@@ -650,8 +772,9 @@ tools/mlvenv/bin/python tools/xmnpu_fsr402_full.py --device-verify-1080p
 tools/mlvenv/bin/python tools/test_xmnpu_fsr402_full.py    # 本地默认全通过（64x40/320x240/compile_only）
 tools/mlvenv/bin/python tools/test_xmnpu_fsr402_chunks.py  # 5/5（--full 6/6）
 
-# 回归底线（2026-12-22 实测：QA 26/26、guard 157/157、preflight 47/47、compile 28/28、
-# passes 24/24、memplan 36/36、compare 17/17、compat 5/5、ir 34/34、lowering 99/99、autosplit 16/16）
+# 回归底线（2026-12-22 task-104 实测：QA 26/26、guard 171/171、preflight 56/56、compile 28/28、
+# passes 24/24、memplan 37/37、compare 17/17、compat 5/5、ir 34/34、lowering 99/99、
+# conv_guard 11/11、autosplit 16/16、fsr402_chunks 5/5、fsr402_full 本地全过）
 tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py
 tools/mlvenv/bin/python tools/test_xmnpu_guard.py
 tools/mlvenv/bin/python tools/test_xmnpu_preflight.py
@@ -662,4 +785,4 @@ tools/mlvenv/bin/python tools/test_xmnpu_p3_compare.py
 tools/mlvenv/bin/python tools/test_xmnpu_p3_compat.py
 ```
 
-*最终更新：2026-12-22（kc-p3）*
+*最终更新：2026-12-22 21:45（kc-p3，task-104）*
