@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 05:27（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 06:32（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§58。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§59。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -29,11 +29,15 @@
 > - **P2**：v5 static8/v5safe chain1..8 真机 PASS；**S1i 真机 PASS**（8 行独立逐行乘积 probe，
 >   `evidence_s1i_20261224_045010`）；**AB0 真实 A·B 探针真机 PASS**（M=3,K=2,N=512 f32 预打包 A；
 >   仅比 rows0..2 的 6144 B，`evidence_ab0_20261224_052343`）；loop8 仍 offline-only；
->   S1d/S1h/S1i/AB0 为静态探针（不证明通用 M/K GEMM）；tma_loop v2a 仍 fail-closed；Gate M2 仍未达。
+>   S1d/S1h/S1i/AB0 为静态探针；**AB1a**（M=8,K=1,N=512 全 8 行有效 16384 B，A 窗口 T=9
+>   4B uniform 偏移/2 描述符/4 参数）guard 已登记（waived=26）并真机单窗 **PASS**
+>   （`evidence_ab1a_20261224_062910/`，out 全 8 行=expected，attempts=1）；静态探针不证明
+>   通用 M/K GEMM；AB1b/AB2 未实现；`tma_loop v2a` 仍 fail-closed；Gate M2 仍未达。
 > - **诊断**：tinyyolov3 的 `Loop` 现清晰报 `E_UNSUPPORTED_OP`（非 `E_ATTR_VALUE`），IR 34/34。
 > - **回归基线（2026-12-24 05:23 复跑口径）**：QA 26/26、guard 192/192、preflight 65/65、
 >   e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock 13/13、gemm static 1145/1145、
->   gemm static device 74/74、AB0 250/250、AB0 device 66/66、AB0 runner 6/6；guard/preflight 两处
+>   gemm static device 74/74、AB0 250/250、AB0 device 66/66、AB0 runner 6/6、AB1a 454/454、
+>   AB1a runner 8/8；guard 196/196、guard/preflight 两处
 >   测试改为隔离 `elf_root`，不受 `artifacts/xmnpu/p4_noncnn` 新 ELF 副本影响（见 §56）。
 
 ---
@@ -57,7 +61,7 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 ---
 
 > **以下 §1–§5 为 2026-12-22 技术/证据快照，保留作历史附录；当前验收口径只以 §0 与
-> `notes/xmnpu-toolchain-status.md` §20–§56 为准。**
+> `notes/xmnpu-toolchain-status.md` §20–§59 为准。**
 
 ## 1. §0 验收口径 1–4 逐条对照
 

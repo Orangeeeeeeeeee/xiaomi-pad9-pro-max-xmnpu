@@ -1249,3 +1249,33 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   gather、f16/int8、性能矩阵未做）。
 - 证据：`notes/xmnpu-p2-gemm-ab.md` §10、`notes/xmnpu-guard-review-gemm-ab0.md` §9、
   `notes/xmnpu-p2-gemm-next.md`、`artifacts/xmnpu/p2gemm_static/ab0/`。
+
+## 59. 2026-12-24 06:11–06:30 P2 AB1a 注册与真机单窗 PASS
+
+- **候选**：AB1a（M=8,K=1,N=512 f32）A 窗口 4B uniform 广播探针，验证
+  `a00 T=9` 的 `0x800+4m` 偏移在 A 窗口/2 描述符/4 参数 ABI 下工作，8 行 C 全部有效
+  （16384 B）。kc-elem 交付新隔离文件 `tools/xmnpu_p2_gemm_ab1.py`（1,081 行）、
+  `tools/test_xmnpu_p2_gemm_ab1.py`（840 行）、`notes/xmnpu-p2-gemm-ab1.md`，
+  产物 `artifacts/xmnpu/p2gemm_static/ab1/` 6 文件（192 词 ELF 3,184 B，sha
+  `85a8761e…`；plan 511 B sha `af07251a…`；input sha `be6462bb…`；expected sha
+  `086e8886…`；meta `f5161976…`；SHA256SUMS `2b9b8978…`）。测试 454/454；无设备。
+- **guard 独立复核与登记**（kc-guard3）：`notes/xmnpu-guard-review-gemm-ab1a.md`、
+  guard §9.63；新增 `gemm_probe_ab1a_f32` 模板契约/精确 SHA 映射/`_ab1a_plan_node_check`/
+  `PLAN_GEMM_AB1A_*` nonwaivable；登记前 26 条 policy-only strict error（2×d4c/06 +
+  24×d60，无新形式、未加自动 waiver）。登记后 strict `PASS (errors=0 waived=26)`；
+  `--no-waiver` 仍 FAIL 26。回归 guard 196/196、preflight 65/65、AB1a 454/454、
+  AB0 250/250、AB0 device 66/66、S1i static 1145/1145、S1i device 74/74、registry 7/7。
+- **专用单窗 runner**（lead）：新增 `tools/xmnpu_p2_gemm_ab1_run.py`（host `--check` /
+  `--run --confirm-window`；设备 `.devlock` flock、timeout 30、health 前后、boot_id
+  `26dedf3e…` 不变、push/pull、全 8 行 16384 B 比较、拒绝重试/变体切换、失败写 FROZEN）
+  与 `tools/test_xmnpu_p2_gemm_ab1_run.py`（8/8）；`--check` 为
+  `AB1a RUN PRECHECK: PASS`。
+- **唯一真机窗口 PASS（2026-12-24 06:29:10，lead 执行）**：
+  evidence `artifacts/xmnpu/p2gemm_static/evidence_ab1a_20261224_062910/`；attempts=1、
+  retry=false、runner adb_rc=0/rc=0（0.104 s）；out 16384 B、output_size_ok=true、
+  `out[0:16384]` sha `086e8886…` == expected、8 行全部逐字节相等（undefined_rows=[]）；
+  health 前后 ok、boot_id 未变、uid=0、remote cleanup rc=0；无 FROZEN。
+- **结论**：AB1a 新组合真机成立；AB1b（M=8,K=7 累加）与 AB2（3 描述符/更大 K）
+  仍未实现/未验证；Gate M2 仍未达。证据：`notes/xmnpu-p2-gemm-ab1.md` §10、
+  `notes/xmnpu-guard-review-gemm-ab1a.md` §9、`notes/xmnpu-guard.md` §9.63、
+  `artifacts/xmnpu/p2gemm_static/ab1/`；设备未重启。

@@ -1,6 +1,9 @@
 # P2 下一步设计：静态 A·B 点积链（离线可行性，2026-12-24）
 
 > 状态：**设计/可行性报告，未实现、未生成 ELF/plan/input/expected、未触设备、未改 guard、未 commit**。
+>
+> 进展补记（2026-12-24 06:29，lead）：§4.1 的 AB1a 已由 kc-elem 实现、kc-guard3 登记并完成单窗真机
+> PASS（`notes/xmnpu-p2-gemm-ab1.md` §10，evidence `evidence_ab1a_20261224_062910`）；AB1b/AB2 仍未实现。
 > 本任务只写 `notes/xmnpu-p2-gemm-next.md`；不改 S1i 的生成器/测试/设备脚本/产物，也不改
 > `notes/xmnpu-p2-gemm-static.md`。下面出现的 AB 编号、文件名都是**待批准的新候选**，不是已登记产物。
 >

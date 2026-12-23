@@ -7,6 +7,28 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 06:34 P2 AB1a 真机探针补同步
+
+- 触发：P2 GEMM 探针从 AB0（M=3,K=2,N=512，比较 6144 B）推进到 AB1a（M=8,K=1,N=512 f32，
+  A 窗口 T=9 4B uniform offset/2 描述符/4 参数，全 8 行 16384 B）；kc-guard3 独立复核登记
+  （`gemm_probe_ab1a_f32`，26 条既有 policy-only waiver），lead 专用 runner 的单窗真机
+  2026-12-24 06:29:10 PASS（`evidence_ab1a_20261224_062910`，out 16384 B、
+  `out[0:16384]` sha `086e88862911a91bb6650878faecc4250eec0807a54f0139bebe98ab0a9f8c9f`
+  == expected，attempts=1、无重试、health/boot/cleanup ok）。
+- copied 12（root/SDK 逐文件 SHA-256 一致）：新增 `tools/xmnpu_p2_gemm_ab1.py`、
+  `tools/test_xmnpu_p2_gemm_ab1.py`、`tools/xmnpu_p2_gemm_ab1_run.py`、
+  `tools/test_xmnpu_p2_gemm_ab1_run.py`；变更 `tools/xmnpu_guard.py`、
+  `tools/test_xmnpu_guard.py`；新增 `notes/xmnpu-guard-review-gemm-ab1a.md`、
+  `notes/xmnpu-p2-gemm-ab1.md`；变更 `notes/xmnpu-guard.md`（§9.63 真机回填）、
+  `notes/xmnpu-p2-gemm-next.md`（进展补记）、`notes/xmnpu-toolchain-status.md`（§59）、
+  `notes/xmnpu-v1-acceptance.md`（06:32 校准）。同步记录
+  `notes/xmnpu-p2-sdk-sync-20261224-ab1a.md` 随后加入；终版 **223 tools / 206 篇 notes**
+  （notes/ 209 文件），全 SDK 1,306 文件 / 约 294.9 MB。
+- 验证（离线、无设备）：guard 196/196、preflight 65/65、AB1a 454/454、AB1a run 8/8、
+  `xmnpu_p2_gemm_ab1_run.py --check` PASS（waived=26）、registry 3/3、QA 26/26（36.1 s）。
+  边界：AB1b/AB2 未实现/未验证，Gate M2 未达；`artifacts/`、ELF/plan/evidence、二进制与
+  `models/` 不随 SDK 同步。
+
 ## 2026-12-24 05:31 P2 GEMM 探针（S1i/AB0 真机）补同步
 
 - 触发：P2 GEMM 从 S1i（8 行独立逐行乘积探针，真机单窗 04:50:10 PASS，out 16384 B sha

@@ -1,6 +1,30 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 S1i/AB0 真机探针增量）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1a 真机探针增量）
 
-## 2026-12-24 05:31 P2 GEMM 探针（S1i/AB0）补同步（最新）
+## 2026-12-24 06:34 P2 AB1a 真机探针补同步（最新）
+
+> 最新状态：P2 GEMM 从 AB0（M=3,K=2,N=512，比较 6144 B）推进到 **AB1a**（M=8,K=1,N=512 f32；
+> A 窗口 T=9 4B uniform offset / 2 描述符 / 4 参数；全部 8 行有效共 16384 B）。`kc-guard3`
+> 独立复核并登记 `gemm_probe_ab1a_f32`（waived=26；`--no-waiver` 仍 FAIL 26）；lead 用专用
+> runner `tools/xmnpu_p2_gemm_ab1_run.py` 于 2026-12-24 06:29:10 单窗真机 **PASS**
+> （`evidence_ab1a_20261224_062910`，8 行逐字节等于 expected，out sha `086e8886…`；
+> attempts=1、无重试、health/boot/cleanup 正常）。`test_xmnpu_p2_gemm_ab1.py` 454/454、
+> `test_xmnpu_p2_gemm_ab1_run.py` 8/8。AB1a 仍是最小静态探针；AB1b（K=7 累加）与 AB2
+> （3 描述符/更大 K）未实现，Gate M2 未达；`loop8` 仍 fail-closed、device NOT RUN。
+
+- copied 12（root/SDK 逐文件 SHA-256 一致）：新增 tools 4（`xmnpu_p2_gemm_ab1.py`、
+  `test_xmnpu_p2_gemm_ab1.py`、`xmnpu_p2_gemm_ab1_run.py`、`test_xmnpu_p2_gemm_ab1_run.py`），
+  变更 tools 2（`xmnpu_guard.py`、`test_xmnpu_guard.py`）；新增 notes 2
+  （`xmnpu-guard-review-gemm-ab1a.md`、`xmnpu-p2-gemm-ab1.md`），变更 notes 4
+  （`xmnpu-guard.md` §9.63 真机回填、`xmnpu-p2-gemm-next.md` 进展补记、
+  `xmnpu-toolchain-status.md` §59、`xmnpu-v1-acceptance.md` 06:32 校准）。同步记录
+  `notes/xmnpu-p2-sdk-sync-20261224-ab1a.md`；终版 **223 tools / 206 篇 notes**（notes/ 209 文件），
+  全 SDK 1,306 文件 / 约 294.9 MB。
+- 验证（root 离线、无设备）：guard 196/196、preflight 65/65、AB1a 454/454、AB1a run 8/8、
+  `xmnpu_p2_gemm_ab1_run.py --check` → GUARD PASS (waived=26) / PRECHECK PASS、registry 3/3、
+  QA 26/26（36.1 s）。`artifacts/`、ELF/plan/evidence、二进制与 `models/` 不随 SDK 同步。
+  完整 SHA-256 与限制见 `notes/xmnpu-p2-sdk-sync-20261224-ab1a.md`。
+
+## 2026-12-24 05:31 P2 GEMM 探针（S1i/AB0）补同步
 
 > 最新状态：P2 GEMM 从 S1i（8 行独立逐行乘积探针，真机单窗 04:50:10 PASS，out 16384 B sha `ff0d6581…`）推进到 AB0（真实 A·B M=3,K=2,N=512 f32 预打包 A；guard 登记 `gemm_probe_ab0_f32`，唯一真机单窗 05:23:43 PASS，out[0:6144] sha `c49be999…`；runner rc=0、0.108 s；rows3..7 未定义未比较）。`notes/xmnpu-p2-loop8-analysis.md` 记录 loop8 REJECT，仍 fail-closed、device NOT RUN。AB0 仍为静态最小探针，Gate M2 未达；AB1a/AB1b、更大 M/K、f16/int8 与性能未做。
 
