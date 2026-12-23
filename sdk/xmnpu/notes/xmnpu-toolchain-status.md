@@ -1095,5 +1095,31 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 口径：通过条件是 M1 默认 f16 `atol=rtol=0.02` 对比 ORT golden（compare 的
   `dtype_ok=false` 仅表示 device f16 vs golden f32 的 schema 差异）；`wide_deep_rec`/
   `seq_tagging_mlp` 的 max_ulp 119/16 表明 **strict ≤2 ULP 未通过**（G4 未关闭）。
-  5 模型均为仓库内合成模型、非公开基准；`xmnpu_e2e_model.py` 注册表仍 18（G5 未扩），
+  5 模型均为仓库内合成模型、非公开基准；`xmnpu_e2e_model.py` 注册表当时仍 18（G5 未扩；
+  已于 2026-12-24 修复，见 §53），
   P4 的其余真实模型/最终验收结论不变；本次未触 P1/P2/P3 内核、未新增 guard pin。
+
+## 53. 2026-12-24 03:15 P4 23 模型 e2e 注册表统一（离线，无设备）
+
+- 目标与改动：把 `models/models.json`（23 模型）与 `tools/xmnpu_e2e_model.py`
+  registry 对齐：`ALL_MODELS`/`MODEL_SPECS` 18→23（manifest 顺序：原 18 +
+  `mlp_tabular`/`attn_pool`/`wide_deep_rec`/`seq_tagging_mlp`/`embedding_lookup`），
+  `EXTENDED_MODELS=18`，`TARGET_MODELS=5` 与默认 `--models` 仍为 M1 5 个。
+  非 CNN 仅以 `suite=extended` 纳入 host compile/interpret/dry-run registry，**未并入**
+  v1 的 15/18 device 验收矩阵（device 门禁仍独立为 `tools/xmnpu_noncnn_device.py`）。
+- 实现：新增 5 个 `_MODEL_ROWS`（IO 名称/shape/dtype/layout 按真实 manifest 与 golden）；
+  tolerance 声明为 f16 `atol=rtol=0.02`、`provisional=false`、`strict_ulp` 仅诊断
+  （明确不声称 ≤2 ULP）；`embedding_lookup` 的 int64 输入规则写入元数据；更新 18
+  硬编码、CLI help/提示和测试（27→29）。
+- 验证（均离线、无 adb/设备）：`tools/test_xmnpu_e2e_model.py` **29/29**；
+  `tools/test_xmnpu_noncnn.py` **52 passed / 0 failed**（5/5 compile+interpret）；
+  `tools/test_xmnpu_noncnn_device.py` **13/13**；QA **26/26**；`--list-models`
+  23 行（M1 5 / extended 18）；`--models all --dry-run --no-report` 产生 23 条报告
+  （22 条 `dry_run=true`，`tinyyolov3` 既有 `E_COMPILE_ERROR`，属 v1 非目标）。
+- 生成报告：重跑 noncnn 测试会更新 `models/reports/p4_noncnn_matrix.json` 中这 5 个
+  模型的 tolerance 字段（`declared=false→true` 等 40 行，无其它变化），仅根仓库、
+  不随 SDK 同步。`models/models.json` 顶层 `e2e_summary.model_count=18` 仍为历史快照
+  （见 `notes/xmnpu-p4-noncnn.md` §10 item 10）。
+- 文档/同步：`notes/xmnpu-p4-noncnn.md`（G5 标记已修复、§10.4、10 item10、§11 边界）、
+  根 `README.md` 与 SDK `README.md`/`CHANGELOG.md` 已更新；离线同步记录见
+  `notes/xmnpu-p4-sdk-sync-20261224-e2e23.md`。

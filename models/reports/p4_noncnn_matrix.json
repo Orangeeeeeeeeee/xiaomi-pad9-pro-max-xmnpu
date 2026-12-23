@@ -55,14 +55,14 @@
           "ulp_domain_min_abs": 0.001,
           "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
           "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
-          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
-          "declared": false,
-          "ruling": null,
+          "f16_reference_note": "P4 non-CNN f16 gate declaration (notes/xmnpu-p4-noncnn.md §10/§11; notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden. Host compile+interpret and the separate device gate both pass 5/5 under this default gate (2026-12-24); all-element and |ref|>=1e-3 ULP metrics remain diagnostic only and --strict-ulp is not claimed (host max_ulp diagnostics: mlp_tabular=1, attn_pool=1, wide_deep_rec=119, seq_tagging_mlp=16, embedding_lookup=0). These models are registered as suite=extended for host compile/interpret/dry-run metadata only; they are not in the original 18-model device matrix and keep the separate device gate tools/xmnpu_noncnn_device.py.",
+          "declared": true,
+          "ruling": "P4 non-CNN default f16 gate 2026-12-24 (atol=rtol=2e-2; max_ulp diagnostic only)",
           "kc_ir_f16_reference": null,
           "provisional": false,
           "quantized": false,
           "output_overrides": {},
-          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+          "source": "notes/xmnpu-v1-spec.md §2 + notes/xmnpu-p4-noncnn.md §10/§11 (P4 non-CNN declaration 2026-12-24)"
         }
       },
       "golden": {
@@ -149,14 +149,14 @@
           "ulp_domain_min_abs": 0.001,
           "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
           "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
-          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
-          "declared": false,
-          "ruling": null,
+          "f16_reference_note": "P4 non-CNN f16 gate declaration (notes/xmnpu-p4-noncnn.md §10/§11; notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden. Host compile+interpret and the separate device gate both pass 5/5 under this default gate (2026-12-24); all-element and |ref|>=1e-3 ULP metrics remain diagnostic only and --strict-ulp is not claimed (host max_ulp diagnostics: mlp_tabular=1, attn_pool=1, wide_deep_rec=119, seq_tagging_mlp=16, embedding_lookup=0). These models are registered as suite=extended for host compile/interpret/dry-run metadata only; they are not in the original 18-model device matrix and keep the separate device gate tools/xmnpu_noncnn_device.py.",
+          "declared": true,
+          "ruling": "P4 non-CNN default f16 gate 2026-12-24 (atol=rtol=2e-2; max_ulp diagnostic only)",
           "kc_ir_f16_reference": null,
           "provisional": false,
           "quantized": false,
           "output_overrides": {},
-          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+          "source": "notes/xmnpu-v1-spec.md §2 + notes/xmnpu-p4-noncnn.md §10/§11 (P4 non-CNN declaration 2026-12-24)"
         }
       },
       "golden": {
@@ -242,14 +242,14 @@
           "ulp_domain_min_abs": 0.001,
           "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
           "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
-          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
-          "declared": false,
-          "ruling": null,
+          "f16_reference_note": "P4 non-CNN f16 gate declaration (notes/xmnpu-p4-noncnn.md §10/§11; notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden. Host compile+interpret and the separate device gate both pass 5/5 under this default gate (2026-12-24); all-element and |ref|>=1e-3 ULP metrics remain diagnostic only and --strict-ulp is not claimed (host max_ulp diagnostics: mlp_tabular=1, attn_pool=1, wide_deep_rec=119, seq_tagging_mlp=16, embedding_lookup=0). These models are registered as suite=extended for host compile/interpret/dry-run metadata only; they are not in the original 18-model device matrix and keep the separate device gate tools/xmnpu_noncnn_device.py.",
+          "declared": true,
+          "ruling": "P4 non-CNN default f16 gate 2026-12-24 (atol=rtol=2e-2; max_ulp diagnostic only)",
           "kc_ir_f16_reference": null,
           "provisional": false,
           "quantized": false,
           "output_overrides": {},
-          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+          "source": "notes/xmnpu-v1-spec.md §2 + notes/xmnpu-p4-noncnn.md §10/§11 (P4 non-CNN declaration 2026-12-24)"
         }
       },
       "golden": {
@@ -336,14 +336,14 @@
           "ulp_domain_min_abs": 0.001,
           "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
           "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
-          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
-          "declared": false,
-          "ruling": null,
+          "f16_reference_note": "P4 non-CNN f16 gate declaration (notes/xmnpu-p4-noncnn.md §10/§11; notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden. Host compile+interpret and the separate device gate both pass 5/5 under this default gate (2026-12-24); all-element and |ref|>=1e-3 ULP metrics remain diagnostic only and --strict-ulp is not claimed (host max_ulp diagnostics: mlp_tabular=1, attn_pool=1, wide_deep_rec=119, seq_tagging_mlp=16, embedding_lookup=0). These models are registered as suite=extended for host compile/interpret/dry-run metadata only; they are not in the original 18-model device matrix and keep the separate device gate tools/xmnpu_noncnn_device.py.",
+          "declared": true,
+          "ruling": "P4 non-CNN default f16 gate 2026-12-24 (atol=rtol=2e-2; max_ulp diagnostic only)",
           "kc_ir_f16_reference": null,
           "provisional": false,
           "quantized": false,
           "output_overrides": {},
-          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+          "source": "notes/xmnpu-v1-spec.md §2 + notes/xmnpu-p4-noncnn.md §10/§11 (P4 non-CNN declaration 2026-12-24)"
         }
       },
       "golden": {
@@ -427,14 +427,14 @@
           "ulp_domain_min_abs": 0.001,
           "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
           "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
-          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
-          "declared": false,
-          "ruling": null,
+          "f16_reference_note": "P4 non-CNN f16 gate declaration (notes/xmnpu-p4-noncnn.md §10/§11; notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden. Host compile+interpret and the separate device gate both pass 5/5 under this default gate (2026-12-24); all-element and |ref|>=1e-3 ULP metrics remain diagnostic only and --strict-ulp is not claimed (host max_ulp diagnostics: mlp_tabular=1, attn_pool=1, wide_deep_rec=119, seq_tagging_mlp=16, embedding_lookup=0). These models are registered as suite=extended for host compile/interpret/dry-run metadata only; they are not in the original 18-model device matrix and keep the separate device gate tools/xmnpu_noncnn_device.py.",
+          "declared": true,
+          "ruling": "P4 non-CNN default f16 gate 2026-12-24 (atol=rtol=2e-2; max_ulp diagnostic only)",
           "kc_ir_f16_reference": null,
           "provisional": false,
           "quantized": false,
           "output_overrides": {},
-          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+          "source": "notes/xmnpu-v1-spec.md §2 + notes/xmnpu-p4-noncnn.md §10/§11 (P4 non-CNN declaration 2026-12-24)"
         }
       },
       "golden": {

@@ -70,15 +70,26 @@ import xmnpu_model_lib as ML  # noqa: E402
 SCHEMA = "xmnpu.m1.e2e.v1"
 TOOL_VERSION = "1.0"
 TARGET_MODELS = ["mnist", "super_resolution", "mobilenetv2", "squeezenet11", "resnet18_v2"]
-# Full 18-model registry (manifest order from models/models.json).  M1's five
-# device-approved targets remain the default CLI selection; the other 13 are
-# registered for local-only / dry-run driving (device is gated separately).
+# Full 23-model registry (manifest order from models/models.json: original 18 +
+# 5 P4 non-CNN models).  M1's five device-approved targets remain the default
+# CLI selection; the other 18 are registered as suite "extended" for local-only
+# / dry-run driving.  Device execution remains gated separately and the 5 P4
+# non-CNN models are NOT part of the original 18-model device matrix.
 ALL_MODELS = [
     "mnist", "super_resolution", "candy", "mosaic", "ultraface_rfb320",
     "mobilenetv2", "mobilenetv2_int8", "squeezenet11", "shufflenetv2",
     "shufflenetv2_int8", "googlenet", "inceptionv1", "densenet121",
     "emotion_ferplus", "tinyyolov2", "tinyyolov3", "efficientnet_lite4",
     "resnet18_v2",
+    "mlp_tabular", "attn_pool", "wide_deep_rec", "seq_tagging_mlp",
+    "embedding_lookup",
+]
+# P4 non-CNN host-registry models (2026-12-24); they use suite "extended" so
+# the existing extended-device gate stays in force, and keep their own
+# host+device evidence/declaration and separate device gate.
+P4_NONCNN_MODELS = [
+    "mlp_tabular", "attn_pool", "wide_deep_rec", "seq_tagging_mlp",
+    "embedding_lookup",
 ]
 EXTENDED_MODELS = [m for m in ALL_MODELS if m not in TARGET_MODELS]
 DEFAULT_PRECISION = "f16"
@@ -199,6 +210,56 @@ EXTENDED_TOLERANCE_OVERRIDES: Dict[str, Dict[str, Any]] = {
         },
     },
 }
+P4_NONCNN_F16_NOTE = (
+    "P4 non-CNN f16 gate declaration (notes/xmnpu-p4-noncnn.md §10/§11; "
+    "notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with "
+    "atol=rtol=2e-2 vs ORT CPU golden. Host compile+interpret and the separate "
+    "device gate both pass 5/5 under this default gate (2026-12-24); all-element "
+    "and |ref|>=1e-3 ULP metrics remain diagnostic only and --strict-ulp is not "
+    "claimed (host max_ulp diagnostics: mlp_tabular=1, attn_pool=1, "
+    "wide_deep_rec=119, seq_tagging_mlp=16, embedding_lookup=0). These models are "
+    "registered as suite=extended for host compile/interpret/dry-run metadata only; "
+    "they are not in the original 18-model device matrix and keep the separate "
+    "device gate tools/xmnpu_noncnn_device.py."
+)
+P4_NONCNN_ULP_DIAGNOSTIC: Dict[str, float] = {
+    "mlp_tabular": 1.0,
+    "attn_pool": 1.0,
+    "wide_deep_rec": 119.0,
+    "seq_tagging_mlp": 16.0,
+    "embedding_lookup": 0.0,
+}
+
+
+def _p4_noncnn_tolerance_decl(model_id: str) -> Dict[str, Any]:
+    return {
+        "precision": "f16",
+        "gate": "atol_rtol",
+        "atol": 2e-2,
+        "rtol": 2e-2,
+        "ulp_target": ULP_TARGET,
+        "ulp_domain_min_abs": ULP_NONZERO_ABS_MIN,
+        "strict_ulp_required": False,
+        "basis": "atol_rtol",
+        "declared": True,
+        "f16_reference_note": P4_NONCNN_F16_NOTE,
+        "ulp_metrics_retained": True,
+        "quantized": False,
+        "source": ("notes/xmnpu-v1-spec.md §2 + notes/xmnpu-p4-noncnn.md §10/§11 "
+                   "(P4 non-CNN declaration 2026-12-24)"),
+        "provisional": False,
+        "ruling": ("P4 non-CNN default f16 gate 2026-12-24 (atol=rtol=2e-2; "
+                   "max_ulp diagnostic only)"),
+        "evidence": {
+            "host_compile_interpret": "5/5 PASS",
+            "device_default_gate": ("5/5 PASS (separate gate; not the original "
+                                    "18-model device matrix)"),
+            "strict_ulp_passed": False,
+            "max_ulp_diagnostic": P4_NONCNN_ULP_DIAGNOSTIC.get(model_id),
+        },
+    }
+
+
 QUANT_TOLERANCE_NOTE = (
     "Quantized (QLinear int8/u8) model declaration (notes/xmnpu-v1-spec.md §2): quantized "
     "outputs must match the reference bit-for-bit, so the gate is exact bitwise equality "
@@ -308,7 +369,7 @@ def _exact_quant_tolerance_decl(model_id: str) -> Dict[str, Any]:
     }
 
 
-# Complete 18-model registry metadata (names/shapes/dtypes/layouts as exported by
+# Complete 23-model registry metadata (names/shapes/dtypes/layouts as exported by
 # each prepared ONNX and confirmed by golden; shapes are the static batch=1
 # golden shapes, onnx_shape is recorded when ONNX itself keeps a dynamic dim).
 _MODEL_ROWS: Dict[str, Dict[str, Any]] = {
@@ -444,12 +505,64 @@ _MODEL_ROWS: Dict[str, Dict[str, Any]] = {
         "inputs": [_io("data", [1, 3, 224, 224])],
         "outputs": [_io("resnetv22_dense0_fwd", [1, 1000])],
     },
+    "mlp_tabular": {
+        "category": "tabular_mlp", "suite": "extended",
+        "inputs": [_io("features", [1, 32])],
+        "outputs": [_io("probs", [1, 10])],
+        "notes": ("P4 synthetic tabular MLP (Gemm/Relu/Softmax, opset 13, static); "
+                  "host compile/interpret/dry-run registry only, not the original "
+                  "18-model device matrix; separate device gate "
+                  "tools/xmnpu_noncnn_device.py; f16 atol=rtol=2e-2; max_ulp=1 "
+                  "diagnostic."),
+    },
+    "attn_pool": {
+        "category": "attention_pooling", "suite": "extended",
+        "inputs": [_io("query", [1, 16])],
+        "outputs": [_io("embedding", [1, 16])],
+        "notes": ("P4 synthetic attention-pooling block (Gemm/Softmax/Add/Relu, "
+                  "opset 13, static); host registry only, not the original 18-model "
+                  "device matrix; separate device gate "
+                  "tools/xmnpu_noncnn_device.py; f16 atol=rtol=2e-2; max_ulp=1 "
+                  "diagnostic."),
+    },
+    "wide_deep_rec": {
+        "category": "recommendation", "suite": "extended",
+        "inputs": [_io("user_features", [1, 48])],
+        "outputs": [_io("logits", [1, 16])],
+        "notes": ("P4 synthetic Wide & Deep recommendation MLP (Gemm/Relu/Add, "
+                  "opset 13, static); host registry only, not the original 18-model "
+                  "device matrix; separate device gate "
+                  "tools/xmnpu_noncnn_device.py; f16 atol=rtol=2e-2; max_ulp=119 "
+                  "diagnostic, strict_ulp not passed/claimed."),
+    },
+    "seq_tagging_mlp": {
+        "category": "sequence_tagging", "suite": "extended",
+        "inputs": [_io("token_emb", [1, 16, 8], layout="linear")],
+        "outputs": [_io("logits", [1, 16, 2], layout="linear")],
+        "notes": ("P4 synthetic fixed-length sequence tagging MLP (rank-3 input, "
+                  "Flatten/Gemm/Relu/Reshape, opset 13, static); host registry only, "
+                  "not the original 18-model device matrix; separate device gate "
+                  "tools/xmnpu_noncnn_device.py; f16 atol=rtol=2e-2; max_ulp=16 "
+                  "diagnostic, strict_ulp not passed/claimed."),
+    },
+    "embedding_lookup": {
+        "category": "embedding", "suite": "extended",
+        "inputs": [_io("token_ids", [1, 8], dtype="int64", layout="linear")],
+        "outputs": [_io("embeddings", [1, 8, 8], layout="linear")],
+        "golden_input_rule": "randint[0,9], numpy default_rng(seed=0), int64",
+        "notes": ("P4 synthetic int64 embedding lookup (Gather, opset 13, static); "
+                  "rank-2 token_ids is linear (no NC padding); host registry only, "
+                  "not the original 18-model device matrix; separate device gate "
+                  "tools/xmnpu_noncnn_device.py; f16 atol=rtol=2e-2; max_ulp=0."),
+    },
 }
 
 
 def _build_model_spec(model_id: str, row: Dict[str, Any]) -> Dict[str, Any]:
     suite = str(row["suite"])
-    if suite == "M1":
+    if model_id in P4_NONCNN_MODELS:
+        tol = _p4_noncnn_tolerance_decl(model_id)
+    elif suite == "M1":
         tol = _m1_tolerance_decl(model_id)
         # Keep declaration dictionary JSON/report friendly; the override fields
         # themselves are read through MODEL_TOLERANCE_OVERRIDES below.
@@ -478,7 +591,9 @@ def _build_model_spec(model_id: str, row: Dict[str, Any]) -> Dict[str, Any]:
         "tolerance": tol,
         "precision_route": "exact" if tol.get("precision") == "exact" else "f16",
         "quantized": bool(row.get("quantized")),
-        "golden_input_rule": "uniform[-1,1], numpy default_rng(seed=0), float32",
+        "golden_input_rule": row.get(
+            "golden_input_rule",
+            "uniform[-1,1], numpy default_rng(seed=0), float32"),
         "notes": row.get("notes", ""),
     }
     return spec
@@ -729,7 +844,7 @@ def load_golden_checked(case: Case) -> Tuple[Dict[str, Any], Dict[str, Any]]:
                 hint="regenerate golden with tools/xmnpu_model_lib.py oracle <id> after prepare")
     if meta.get("seed") is not None and int(meta["seed"]) != 0:
         info["warnings"].append("golden meta seed=%r (spec default is 0)" % meta.get("seed"))
-    # Validate golden tensors against the registered metadata (18-model registry).
+    # Validate golden tensors against the registered metadata (23-model registry).
     spec = case.spec if case.spec is not None else get_model_spec(case.id)
     if spec is not None:
         spec_in = {x["name"]: x for x in spec["inputs"]}
@@ -1002,7 +1117,7 @@ def build_io_contract(io_layout: Optional[Dict[str, Any]],
                       spec: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Build the host<->plan IO contract from lowering metadata or golden shapes.
 
-    ``spec`` is the registered 18-model metadata (input/output logical layout,
+    ``spec`` is the registered 23-model metadata (input/output logical layout,
     dtype and shape).  Registry layout hints are needed for tensors whose
     logical layout cannot be inferred from the rank alone: efficientnet_lite4
     has a logical NHWC rank-4 input, and tinyyolov3 has rank-2/rank-3 "linear"
@@ -1067,7 +1182,7 @@ def build_io_contract(io_layout: Optional[Dict[str, Any]],
                 "E_IO_SHAPE_MISMATCH",
                 "%s: logical_shape / golden shape %r != registered layout shape %r" % (
                     what, logical_shape, list(hint_shape)),
-                hint="the 18-model registry and prepared model/golden disagree")
+                hint="the registered model spec and prepared model/golden disagree")
         rank = len(logical_shape)
         explicit_logical = ent.get("logical_layout")
         if explicit_logical is not None and str(explicit_logical).strip() != "":
@@ -3167,7 +3282,8 @@ def run_case(case: Any, *, mode: str = "local", precision: Optional[str] = None,
                             "blocked_reason": "E_EXTENDED_DEVICE_BLOCKED"}
         blockers.append(_blocker(
             "device", "E_EXTENDED_DEVICE_BLOCKED",
-            "model %r is in the extended 13-model suite; device execution is blocked by "
+            "model %r is in the extended suite (M1 targets excluded; includes the "
+            "5 P4 non-CNN host-registry models); device execution is blocked by "
             "default (local-only). Pass --allow-extended-device only after lead approval."
             % case_id, suite=spec.get("suite")))
         return finalize("blocked", False)
@@ -3515,13 +3631,14 @@ def _print_report(report: Dict[str, Any]) -> None:
 
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="xmnpu end-to-end model validation harness (M1 5 + extended 13 registered; "
-                    "dry-run / local-only / guarded device).")
+        description="xmnpu end-to-end model validation harness (23-model registry: "
+                    "M1 5 + extended 18; dry-run / local-only / guarded device).")
     p.add_argument("--models", "--model", dest="models", nargs="+", default=list(TARGET_MODELS),
                    metavar="ID",
-                   help="model ids or selectors: all | m1 | extended (default: all 5 M1 targets)")
+                   help="model ids or selectors: all (23) | m1 (5) | extended (18; "
+                        "device gated separately) (default: all 5 M1 targets)")
     p.add_argument("--list-models", action="store_true",
-                   help="print the 18-model registry metadata JSON and exit (no compile/device)")
+                   help="print the 23-model registry metadata JSON and exit (no compile/device)")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--dry-run", action="store_true",
                    help="compile + IO contract check only (no interpret/guard/device)")

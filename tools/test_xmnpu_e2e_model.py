@@ -1102,17 +1102,26 @@ def test_real_mnist_local_or_blocked(tmp):
         check(codes & allowed, "unexpected blockers for real mnist: %r" % (rep["blockers"],))
 
 
-# ------------------------------------------------- 18-model registry / extended
+# ------------------------------------------------- 23-model registry / extended
 @test
-def test_18_model_registry_and_golden_specs(tmp):
-    """All 18 registered models (5 M1 + 13 extended) resolve, spec-check and pass
-    metadata/layout checks against their prepared ONNX and golden npz."""
-    check(len(E.ALL_MODELS) == 18, len(E.ALL_MODELS))
-    check(len(E.TARGET_MODELS) == 5 and len(E.EXTENDED_MODELS) == 13,
+def test_23_model_registry_and_golden_specs(tmp):
+    """All 23 registered models (5 M1 + 13 original extended + 5 P4 non-CNN)
+    resolve, spec-check and pass metadata/layout checks against their prepared
+    ONNX and golden npz.  The 5 P4 models are host-registry entries only; the
+    original 18-model device matrix is unchanged."""
+    check(len(E.ALL_MODELS) == 23, len(E.ALL_MODELS))
+    check(len(E.TARGET_MODELS) == 5 and len(E.EXTENDED_MODELS) == 18,
           (len(E.TARGET_MODELS), len(E.EXTENDED_MODELS)))
     check(set(E.TARGET_MODELS) | set(E.EXTENDED_MODELS) == set(E.ALL_MODELS))
     check(set(E.TARGET_MODELS) & set(E.EXTENDED_MODELS) == set())
-    check(len(E.MODEL_SPECS) == 18, len(E.MODEL_SPECS))
+    check(len(E.MODEL_SPECS) == 23, len(E.MODEL_SPECS))
+    check(E.P4_NONCNN_MODELS == [
+        "mlp_tabular", "attn_pool", "wide_deep_rec", "seq_tagging_mlp",
+        "embedding_lookup"], E.P4_NONCNN_MODELS)
+    mj = json.load(open(os.path.join(E.ROOT, "models", "models.json"), encoding="utf-8"))
+    check(E.ALL_MODELS == list(mj["models"].keys()),
+          "ALL_MODELS must follow models/models.json manifest order")
+    check(E.ALL_MODELS[-5:] == E.P4_NONCNN_MODELS, E.ALL_MODELS[-5:])
     for mid in E.ALL_MODELS:
         case = E.default_case(mid)
         check(case.id == mid and case.spec is not None and case.spec["id"] == mid, mid)
@@ -1149,22 +1158,86 @@ def test_18_model_registry_and_golden_specs(tmp):
     check([x["name"] for x in uf["outputs"]] == ["scores", "boxes"], uf)
     dn = E.default_case("densenet121").spec
     check(dn["outputs"][0]["shape"] == [1, 1000, 1, 1], dn)
+    # P4 non-CNN rows: manifest IO names/shapes/dtypes, categories, tolerance.
+    p4_expected = {
+        "mlp_tabular": (
+            "tabular_mlp",
+            [("features", [1, 32], "float32", "NC")],
+            [("probs", [1, 10], "float32", "NC")],
+            "uniform[-1,1], numpy default_rng(seed=0), float32"),
+        "attn_pool": (
+            "attention_pooling",
+            [("query", [1, 16], "float32", "NC")],
+            [("embedding", [1, 16], "float32", "NC")],
+            "uniform[-1,1], numpy default_rng(seed=0), float32"),
+        "wide_deep_rec": (
+            "recommendation",
+            [("user_features", [1, 48], "float32", "NC")],
+            [("logits", [1, 16], "float32", "NC")],
+            "uniform[-1,1], numpy default_rng(seed=0), float32"),
+        "seq_tagging_mlp": (
+            "sequence_tagging",
+            [("token_emb", [1, 16, 8], "float32", "linear")],
+            [("logits", [1, 16, 2], "float32", "linear")],
+            "uniform[-1,1], numpy default_rng(seed=0), float32"),
+        "embedding_lookup": (
+            "embedding",
+            [("token_ids", [1, 8], "int64", "linear")],
+            [("embeddings", [1, 8, 8], "float32", "linear")],
+            "randint[0,9], numpy default_rng(seed=0), int64"),
+    }
+    for mid, (cat, ins, outs, rule) in p4_expected.items():
+        spec = E.default_case(mid).spec
+        check(spec["suite"] == "extended" and spec["category"] == cat, (mid, spec))
+        check(mid not in E.TARGET_MODELS and mid in E.EXTENDED_MODELS, mid)
+        check([(x["name"], x["shape"], x["dtype"], x["layout"])
+               for x in spec["inputs"]] == ins, (mid, spec["inputs"]))
+        check([(x["name"], x["shape"], x["dtype"], x["layout"])
+               for x in spec["outputs"]] == outs, (mid, spec["outputs"]))
+        check(spec["golden_input_rule"] == rule, (mid, spec["golden_input_rule"]))
+        check(spec["golden_path"] == "models/golden/%s.npz" % mid, spec["golden_path"])
+        tol = spec["tolerance"]
+        check(tol["precision"] == "f16" and tol["gate"] == "atol_rtol"
+              and tol["atol"] == 0.02 and tol["rtol"] == 0.02
+              and tol["provisional"] is False
+              and tol["strict_ulp_required"] is False,
+              (mid, tol))
+        check(tol["evidence"]["strict_ulp_passed"] is False
+              and tol["evidence"]["max_ulp_diagnostic"] == E.P4_NONCNN_ULP_DIAGNOSTIC[mid],
+              (mid, tol.get("evidence")))
 
 
 @test
 def test_extended_tolerance_declarations_and_policy(tmp):
-    """13 extended models declare tolerance (provisional f16 atol/rtol; exact bitwise
-    for quantized models; per-output override for tinyyolov3's int32 output).
-    Lead tolerance ruling 2026-12-22: candy/mosaic only use atol=0.6/rtol=0.02
-    (declared, no longer provisional; basis notes/xmnpu-candy-mosaic-f16-tolerance.md)."""
+    """The 18 extended models declare tolerance: the original 13 are provisional
+    f16 atol/rtol (exact bitwise for quantized models; per-output override for
+    tinyyolov3's int32 output), while the 5 P4 non-CNN models declare the
+    evidence-backed default f16 gate (atol=rtol=0.02, max_ulp diagnostic only,
+    strict_ulp not passed/claimed).  Lead tolerance ruling 2026-12-22:
+    candy/mosaic only use atol=0.6/rtol=0.02 (declared, no longer provisional;
+    basis notes/xmnpu-candy-mosaic-f16-tolerance.md)."""
     quant_by_name = {"mobilenetv2_int8", "shufflenetv2_int8"}
     declared_cm = {"candy", "mosaic"}
+    p4_noncnn = set(E.P4_NONCNN_MODELS)
     for mid in E.EXTENDED_MODELS:
         spec = E.default_case(mid).spec
         tol = spec["tolerance"]
         check(tol.get("declared") is True, "%s tolerance must be declared" % mid)
         pol = E.make_tolerance_policy("f16", model_id=mid)
         check(pol["declared"] is True, mid)
+        if mid in p4_noncnn:
+            check(tol.get("provisional") is False and pol["provisional"] is False, mid)
+            check(tol["precision"] == "f16" and tol["gate"] == "atol_rtol"
+                  and tol["atol"] == 0.02 and tol["rtol"] == 0.02
+                  and tol["quantized"] is False and tol["ulp_metrics_retained"] is True
+                  and tol.get("strict_ulp_required") is False, (mid, tol))
+            note = pol.get("f16_reference_note") or ""
+            check("P4 non-CNN" in note and "max_ulp diagnostics" in note
+                  and "wide_deep_rec=119" in note and "seq_tagging_mlp=16" in note
+                  and "strict-ulp is not claimed" in note
+                  and "not in the original 18-model device matrix" in note, (mid, note))
+            check(tol.get("evidence", {}).get("strict_ulp_passed") is False, mid)
+            continue
         if mid in declared_cm:
             exp_fail = 407 if mid == "candy" else 368
             check(tol.get("provisional") is False and pol["provisional"] is False, mid)
@@ -1245,6 +1318,10 @@ def test_extended_tolerance_declarations_and_policy(tmp):
               and "notes/xmnpu-candy-mosaic-f16-tolerance.md" in t.get("basis_detail", ""),
               (mid, t))
     for mid in E.EXTENDED_MODELS:
+        if mid in p4_noncnn:
+            # The P4 manifest entries carry inputs/golden/source but no e2e
+            # tolerance block; the registry declaration above is authoritative.
+            continue
         if mid in quant_by_name or mid in declared_cm:
             continue
         t = mj["models"][mid]["tolerance"]
@@ -1372,19 +1449,28 @@ def test_extended_local_drive_report_and_no_device(tmp):
 
 @test
 def test_cli_list_models_and_extended_selectors(tmp):
-    """--list-models exposes 18 registry rows; --models accepts all/m1/extended ids."""
+    """--list-models exposes 23 registry rows; --models accepts all/m1/extended ids."""
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc = E.main(["--list-models"])
     check(rc == 0, rc)
     rows = json.loads(buf.getvalue())
-    check(isinstance(rows, list) and len(rows) == 18, len(rows))
+    check(isinstance(rows, list) and len(rows) == 23, len(rows))
+    check([r["id"] for r in rows] == E.ALL_MODELS, [r["id"] for r in rows])
     check({r["id"] for r in rows} == set(E.ALL_MODELS))
-    check(sum(1 for r in rows if r["suite"] == "extended") == 13)
+    check(sum(1 for r in rows if r["suite"] == "extended") == 18)
     check(sum(1 for r in rows if r["suite"] == "M1") == 5)
     for r in rows:
         check(r["model_path"].endswith(".onnx") and r["golden_path"].endswith(".npz"), r)
         check(isinstance(r["tolerance"], dict) and r["tolerance"].get("declared") is True, r)
+    p4_rows = {r["id"]: r for r in rows if r["id"] in E.P4_NONCNN_MODELS}
+    check(set(p4_rows) == set(E.P4_NONCNN_MODELS), sorted(p4_rows))
+    for mid, row in p4_rows.items():
+        check(row["suite"] == "extended" and row["precision_route"] == "f16"
+              and row["golden_path"] == "models/golden/%s.npz" % mid, (mid, row))
+        check(row["tolerance"]["provisional"] is False
+              and row["tolerance"]["atol"] == 0.02
+              and row["tolerance"]["rtol"] == 0.02, (mid, row["tolerance"]))
     check(E._expand_model_tokens(["extended"]) == E.EXTENDED_MODELS)
     check(E._expand_model_tokens(["m1"]) == E.TARGET_MODELS)
     check(E._expand_model_tokens(["all"]) == E.ALL_MODELS)
@@ -1398,6 +1484,67 @@ def test_cli_list_models_and_extended_selectors(tmp):
         check(exc.code == 2)
     else:
         raise AssertionError("CLI accepted an unknown model id")
+
+
+@test
+def test_p4_noncnn_registry_stays_outside_device_matrix_and_selectors(tmp):
+    """P4 non-CNN models are in the 23-row host registry and the extended selector,
+    but not in TARGET_MODELS; device mode stays blocked before golden/compile/probe
+    (the original 18-model device matrix is unchanged)."""
+    called = []
+
+    def forbidden(*_a, **_k):
+        called.append("called")
+        raise AssertionError("device/probe hook must not be called for P4 non-CNN")
+
+    check(set(E.P4_NONCNN_MODELS).isdisjoint(E.TARGET_MODELS))
+    check(all(m in E.EXTENDED_MODELS for m in E.P4_NONCNN_MODELS))
+    for mid in E.P4_NONCNN_MODELS:
+        case = E.default_case(mid)
+        rep = E.run_case(case, mode="device",
+                         work_dir=os.path.join(tmp, "p4_gate_" + mid),
+                         report_dir=None, write_report=False,
+                         probe_fn=forbidden, adb_run_fn=forbidden)
+        check(rep["status"] == "blocked" and rep["ok"] is False,
+              (mid, rep.get("status")))
+        codes = [b["code"] for b in rep["blockers"]]
+        check(codes == ["E_EXTENDED_DEVICE_BLOCKED"], (mid, codes))
+        check(rep["checks"]["golden"]["ran"] is False
+              and rep["checks"]["compile"]["ran"] is False
+              and rep["checks"]["local"].get("ran") is False, mid)
+    check(called == [], called)
+    check(E._expand_model_tokens(["extended"]) == E.EXTENDED_MODELS)
+    check(E._build_parser().parse_args([]).models == E.TARGET_MODELS)
+
+
+@test
+def test_cli_models_all_and_default_selection_with_23(tmp):
+    """CLI --models all dispatches all 23 rows in manifest order; default --models
+    remains the 5 M1 TARGET_MODELS (run_case replaced to avoid compiling)."""
+    seen = []
+    orig_run_case = E.run_case
+
+    def fake_run_case(case, **kwargs):
+        seen.append((str(case.id), kwargs.get("mode")))
+        return {"id": case.id, "status": "dry_run", "ok": True,
+                "blockers": [], "summary": {}}
+
+    E.run_case = fake_run_case
+    try:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = E.main(["--models", "all", "--dry-run", "--json"])
+        check(rc == 0, rc)
+        check([x[0] for x in seen] == E.ALL_MODELS, seen)
+        check(all(x[1] == "dry_run" for x in seen), seen[:3])
+        seen.clear()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = E.main(["--dry-run", "--json"])
+        check(rc == 0, rc)
+        check([x[0] for x in seen] == E.TARGET_MODELS, seen)
+    finally:
+        E.run_case = orig_run_case
 
 
 # ---------------------------------------------------------------- runner

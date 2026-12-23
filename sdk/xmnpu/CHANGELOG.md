@@ -7,6 +7,19 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 03:15 P4 23 模型 e2e 注册表补同步
+
+- 触发：`models/models.json`（23 个）与 `tools/xmnpu_e2e_model.py` registry（18 个）口径统一；`notes/xmnpu-p4-noncnn.md` G5/§10.4、`notes/xmnpu-toolchain-status.md` §53。
+- copied 4（root/SDK 逐文件 SHA-256 一致）：
+  - `tools/xmnpu_e2e_model.py`（177,688 B，sha256 `b7f7fdc1e55ade3bdb4c5b0033847118bb7ed3f80704f7b7c387a89ba1ab08bd`）：`ALL_MODELS`/`MODEL_SPECS` 23、`EXTENDED_MODELS=18`、`TARGET_MODELS=5` 不变，新增 5 个非 CNN 的 host registry 元数据（`suite=extended`、IO/golden/tolerance 声明）；
+  - `tools/test_xmnpu_e2e_model.py`（87,628 B，sha256 `5b6c24f251ee243bbe8c3093d424e692ed2fbede0362df1badeb79287445c004`，27→29 tests）；
+  - `notes/xmnpu-p4-noncnn.md`（35,021 B，sha256 `96e390f2de2e410dbe7ff73d8a72f2cf9205412f5bfb0de5a4e147e8a7daef99`）；
+  - `notes/xmnpu-toolchain-status.md`（109,901 B，sha256 `b3bd00995f3724e92d305301dccf0dc110fe8e7c563b2bdc018535df785f8a26`，§53）。
+  - 本记录 `notes/xmnpu-p4-sdk-sync-20261224-e2e23.md` 随后加入；终版 208 tools / 195 篇 notes（notes/ 198 文件），全 SDK 1,284 文件 / 约 294.4 MB。
+- 验证（离线、无设备）：root `test_xmnpu_e2e_model.py` 29/29、`test_xmnpu_noncnn.py` 52/0、`test_xmnpu_noncnn_device.py` 13/13、QA 26/26；`--list-models` root/SDK 均 23 条（M1 5 / extended 18）；`--models all --dry-run` 23 条（22 条 dry_run=true，`tinyyolov3` 既有 E_COMPILE_ERROR 属 v1 非目标）。SDK 同测试 9/29（20 失败均为缺 models/ 与 ELF 资产，属环境边界，非代码回归）。
+- 仅根仓库：`models/reports/p4_noncnn_matrix.json` 重生成，5 模型 tolerance 按 registry 更新（`declared=true` 等 40 行）；`models/models.json` 的 `e2e_summary` 仍历史 18 快照；根 `README.md` 与 SDK 文档同步更新。
+- 边界：非 CNN 5 模型不入 15/18 device 验收矩阵（真机仍走 `tools/xmnpu_noncnn_device.py`）；`strict_ulp` 不声称通过；本轮无 runner/ELF/guard 改动、无设备操作。
+
 ## 2026-12-24 02:51:42 补同步（P4 非 CNN 5 模型真机 5/5）
 
 - 触发：`tools/xmnpu_noncnn_device.py` 单模型真机门禁与 5 个合成非 CNN 模型单帧真机 5/5 PASS（2026-12-24 02:44–02:45）写入 `notes/xmnpu-p4-noncnn.md` §11、`notes/xmnpu-toolchain-status.md` §52；对应 Timeline `tree-ba9e703554ccc433` 与 Team task `task-2`。
@@ -22,7 +35,7 @@
   - `seq_tagging_mlp`：`ac4a5366…`/3,183 B/5/3；logits 64 B sha `b8f7983f…`；2.4940e-4，ulp 16（strict ULP 未过）；
   - `embedding_lookup`：`3eb844ea…`/767 B/2/2；embeddings 128 B sha `231f16cc…`；5.4389e-5，ulp 0。
 - guard：正式（既有 ELF waiver）5/5 ok、errors=0；no-waiver 仅既有 ELF policy waiver，plan errors=0；`required_new_elf_pins=[]`、`required_new_plan_pins=[]`（新 plan 由 lead 核验接受）。两次 health-blocked 因 toybox `flock` 旧语法（`ran=false`、未启动 runner、无 FROZEN），改为 `{ flock -n 0; } 0< .devlock` 后修复。
-- 边界：plan/evidence/device outputs/二进制仅在根 `artifacts/` 与 `artifacts/xmnpu/p4_noncnn/`，不随 SDK；`models/` 不同步；e2e 注册表仍 18；异常模型/多帧/性能未验。
+- 边界：plan/evidence/device outputs/二进制仅在根 `artifacts/` 与 `artifacts/xmnpu/p4_noncnn/`，不随 SDK；`models/` 不同步；02:51 时点 e2e 注册表仍 18（03:15 已统一为 23，见上一节）；异常模型/多帧/性能未验。
 - 自检：root `test_xmnpu_noncnn_device.py` 13/13 PASS；SDK 副本因无 `models/`，fixture `--prepare` 得到 `E_MODEL_LIB_MISSING`（0 tests，环境边界，需回根工作区）；root `test_xmnpu_noncnn.py` 52/52；root `xmnpu_noncnn_device.py --dry-run` 5/5 ready（不触 adb）；root 本地 QA 26/26。
 - 文档：本 CHANGELOG、根 `README.md`（208 tools/194 notes + SDK 同步段）、`sdk/README.md`、`sdk/xmnpu/README.md` 与 `notes/xmnpu-p4-sdk-sync-20261224-noncnn.md` 已更新。
 

@@ -41,7 +41,9 @@
 interpret 与 ORT golden；2026-12-24 02:44–02:45 已由 lead 经真机单窗补齐 **5/5 device PASS**
 （§11，仍使用同一份 ORT golden 与 f16 M1 默认 `atol=rtol=0.02` 容差）。该门控不是严格
 ≤1–2 ULP：`wide_deep_rec`/`seq_tagging_mlp` 的 max_ulp 分别为 119/16（诊断值，见 G4）。
-5 个模型为仓库内合成模型，不冒充公开真实模型；统一 e2e 注册表仍为 18 模型（G5）。
+5 个模型为仓库内合成模型，不冒充公开真实模型；2026-12-24 起统一 e2e 注册表为 23 模型
+（原 18 + 这 5 个），非 CNN 仅以 `suite=extended` 纳入 host compile/interpret/dry-run
+元数据，仍未并入 v1 的 15/18 device 验收矩阵；独立 device 门禁边界见 §10/§11。
 
 ## 2. 新增模型
 
@@ -173,13 +175,13 @@ interpret 与 ORT golden；2026-12-24 02:44–02:45 已由 lead 经真机单窗�
 | G2 | **已由后续 shared lowering 覆盖**：P1 Gather（int64 indices + f32 data） | `embedding_lookup` | 初稿报错 `lowering: op 'Gather' is not supported by P1 lowering (node 'gather_embedding')`；当前 compile ok（plan 767 B，legacy_ops copy2d+gather），interpret PASS（max_abs 5.43892e-05，max_ulp 0.0） | 保留为 int64 Gather 回归用例 |
 | G3 | P0 旧前端 Gather 仅支持 i8/f16 data，f32 表直接 `E_LOWERING` | `embedding_lookup` | P0 error 原文见 §6；当前 P1 已通过，但 P0 仍拒绝 | 属旧前端已知 dtype 限制；若 P0 仍需保留，可把表转为 f16 另导出（但会改变模型语义/名称，不应为通过而伪造）或记录为 P0 限制 |
 | G4 | `wide_deep_rec` max_ulp=119（近零抵消）、`seq_tagging_mlp` max_ulp=16；默认 atol/rtol 通过但 strict ULP 不通过 | `wide_deep_rec`、`seq_tagging_mlp` | matrix `interpret.max_ulp` 119.0 / 16.0、`tolerance.basis=atol_rtol`、`strict_ulp=false` | 需要 P1 GEMM/Add/Softmax 的 f16 累加顺序/归约精度核查；当前不把这两个模型标为“≤2 ULP 通过”（`embedding_lookup` max_ulp=0.0） |
-| G5 | `tools/xmnpu_e2e_model.py` 的 `ALL_MODELS`/`MODEL_SPECS` 仍固定 18 个，未纳入新模型 | 全部 5 个 | 2026-12-23 17:54 复核 `ALL_MODELS` 仍 18 个；`test_xmnpu_e2e_model.py` 27/27 为既有 18 模型契约（初稿记录） | 后续若要把新模型纳入统一 e2e/设备队列，需要更新注册表、golden spec、tolerance/测试计数；本任务为不回归而未改 |
+| G5 | **已修复（2026-12-24）**：统一 e2e 注册表原固定 18 个，未纳入这 5 个新模型；现 `ALL_MODELS`/`MODEL_SPECS` 为 23（manifest 顺序：原 18 + 这 5 个），`EXTENDED_MODELS=18`、`TARGET_MODELS=5` | 全部 5 个 | `test_xmnpu_e2e_model.py` 29/29 PASS、`test_xmnpu_noncnn.py` 52/52 PASS、`--list-models` 23 行（M1 5 / extended 18）；口径与边界见 §10 第 4 条 | 非 CNN 以 suite=`extended` 进入 host 注册表；虽已有独立单窗真机 5/5 PASS（§11），**未并入 v1 的 15/18 device 验收矩阵**，真机仍走 `tools/xmnpu_noncnn_device.py` 独立门禁 |
 | G6 | **已修复**：CLI 人类可读模式的 P1 干跑曾 `KeyError: 'plan_bytes'`（`probe_lowering` 返回无该键） | 所有 P1 模型的 CLI dry-run 展示 | 初稿实测 exit 1；2026-12-23 17:50 复核 `xmnpu_compile.py models/prepared/mlp_tabular.onnx --precision f16 --analyze-only` rc=0（`lowering: ok (analyze-only: no plan compiled)`），`--json` 与 Python API 正常 | 不再阻塞；保留为 CLI 回归注意点 |
 
 说明：`P4` 任务目标要求的“至少 3 个真实可解释的非 CNN/异形状模型”已满足；当前达到
 5/5 P1 f16 编译 + interpret 一致（初稿为 3/5 + 2 个明确缺口，缺口由后续 shared lowering
 改动覆盖）。**本任务未**修改共享编译器、未改 guard；G1/G2 的修复由对应写范围代理完成，
-G3/G4/G5 仍是限制。
+G3/G4 仍是限制；G5 已于 2026-12-24 修复（见 §10 第 4 条）。
 
 ## 8. CI 工作流说明
 
@@ -303,10 +305,20 @@ PY
 3. **P1 精度口径**：`wide_deep_rec` 默认 atol/rtol 通过但 max_ulp=119；`seq_tagging_mlp`
    max_ulp=16；`embedding_lookup` max_ulp=0。若验收要求严格 ≤1–2 ULP，需要 P1 GEMM/Add/
    Softmax f16 累加实现改进。本任务没有放宽/隐藏这些数值。
-4. **e2e 注册表未扩展**：`xmnpu_e2e_model.py` 的 18 模型契约保持不变（2026-12-23 17:54
-   复核仍为 18 个）；新模型目前只在
-   `tools/test_xmnpu_noncnn.py` 和 `models.json`/矩阵中体现。统一注册表与设备队列扩展
-   留作后续。
+4. **e2e 注册表已统一（2026-12-24），device 边界未变**：`tools/xmnpu_e2e_model.py` 的
+   `ALL_MODELS`/`MODEL_SPECS` 为 23（manifest 顺序：原 18 + 这 5 个），
+   `EXTENDED_MODELS=18`（原 13 + 这 5 个），`TARGET_MODELS=5` 与默认 `--models` 仍为
+   M1 5 个。5 个非 CNN 以 suite=`extended` 注册，仅用于 host compile/interpret/dry-run
+   元数据；tolerance 在 registry 内声明为 f16 `atol=rtol=0.02`、`strict_ulp` 仅诊断
+   （不得标成 ≤1–2 ULP）。它们**未并入 v1 的 15/18 device 验收矩阵**，设备执行仍被
+   extended 门禁默认拒绝，真机仍走 `tools/xmnpu_noncnn_device.py` 独立门禁；§11 的
+   5/5 真机结果是该独立门禁证据，不是 15/18 矩阵扩容。验证：`test_xmnpu_e2e_model.py`
+   29/29、`test_xmnpu_noncnn.py` 52/52、`--list-models` 23 行；`--models all --dry-run`
+   返回 23 条报告（22 条 dry_run 通过，`tinyyolov3` 仍为既有 `E_COMPILE_ERROR`，属
+   v1 非目标，不是本次回归）。重跑 `test_xmnpu_noncnn.py` 会重生成
+   `models/reports/p4_noncnn_matrix.json`，将该 5 个模型的 tolerance 字段由
+   `declared=false` 更新为注册表声明（`declared=true` + ruling/f16 note/source，40 行，
+   无其它变化）；该报告仅根仓库、不随 SDK 同步。
 5. **CI 未在 GitHub 实际运行**：本环境无 actionlint，仅有 PyYAML 解析与 `bash -n` 验证；初稿
    在 `/tmp/p4_ci_sim` 干净 clone 模拟中逐条执行了 workflow 的 `host-local` 逻辑
    （自包含步骤通过；依赖 artifacts/18 模型资产的步骤按条件跳过）；当前脚本 52 条断言，
@@ -325,6 +337,11 @@ PY
    本地缺失的 runner/ELF，全部在本地 `stat` 阶段失败；host 侧 12/12 通过。没有推入任何文件、
    没有运行内核；`mkdir` 是否到达设备未验证（本任务禁止再触碰 adb）。该测试未纳入 CI；
    教训：即使标称 local 的测试也应先 grep `adb` 再运行。
+10. **manifest 顶层 `e2e_summary` 仍为历史 18 模型快照**：`models/models.json` 的
+    `e2e_summary.model_count=18`、`e2e_updated_at=2026-12-22T16:53:34+08:00`；5 个新条目
+    带 `input_spec`/`golden`/`source` 但无 `tolerance` 块。本次写范围禁止改 `models/`，
+    故未修改；统一 e2e registry 的 tolerance 声明在 `tools/xmnpu_e2e_model.py` 中。
+    该历史快照不代表本次 registry 未统一，后续如需刷新 manifest 需另行授权。
 
 ## 11. 2026-12-24 真机验证（5/5 PASS，lead）
 
@@ -382,6 +399,8 @@ PY
   不变、`uid=0`、uptime 递增、devlock free、data available 约 183 GB；cleanup 都成功；
   `device_FROZEN.json` 不存在；设备未重启、无系统分区写入。
 - 边界：仅覆盖这 5 个合成模型 f16 路径与单帧；未验证多帧 reuse、性能重复性、公开真实
-  模型或量化；`tools/xmnpu_e2e_model.py` 注册表保持 18（G5）。上述 5 个结果使 P4 的
+  模型或量化；`tools/xmnpu_e2e_model.py` 注册表已于 2026-12-24 统一为 23（原 18 + 这 5 个，
+  suite=extended，仅 host registry，见 §10 第 4 条/G5），未并入 v1 的 15/18 device
+  验收矩阵。上述 5 个结果使 P4 的
   “非 CNN/异形状模型补齐”从主机覆盖升级为**主机 5/5 + 真机 5/5 PASS**，但非
   v1.0 全量验收闭合（最终验收与差距仍以 `notes/xmnpu-v1-acceptance.md` 为准）。
