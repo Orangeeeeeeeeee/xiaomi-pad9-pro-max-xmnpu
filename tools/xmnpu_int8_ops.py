@@ -14,10 +14,12 @@ Two tiers exist:
   transpose_f32 / concat_f32 / split_f32.  Their numeric reference is
   ``interpret_ir``/``interpret_gc``.  For offline compile,
   ``lower_graph`` expands the covered subset (qconv_i8, qlinear_add_u8,
-  qlinear_matmul_u8, qgap_u8, reshape_f32 and per-tensor scalar QDQ) into
-  validated GC primitives; the remaining ops still raise typed E_INT8_*
-  diagnostics and never emit a fake plan.  ``compile_node`` is the per-node
-  hook and deliberately refuses semantic nodes directly.
+  qlinear_matmul_u8, qgap_u8, reshape_f32, transpose_f32, concat_f32,
+  split_f32, maxpool_u8 and reduce_mean_f32 for the validated shapes, plus
+  per-tensor scalar QDQ) into existing GC/LO/PL primitives; unsupported
+  shapes/dtypes still raise typed E_INT8_* diagnostics and never emit a fake
+  plan.  ``compile_node`` is the per-node hook and deliberately refuses
+  semantic nodes directly.
 
 ``interpret_node`` is the registerable interpreter hook; ``interpret_ir`` is
 the exact standalone numpy reference used by tests.
@@ -54,8 +56,10 @@ def compile_node(nd: Dict[str, Any], *args: Any, **kwargs: Any):
         "semantic int8 op %r is not compiled through the per-node hook; "
         "whole-graph compile_model() applies xmnpu_int8_ops.lower_graph first "
         "(per-tensor QDQ + qconv_i8/qlinear_add_u8/qlinear_matmul_u8/qgap_u8/"
-        "reshape_f32). No fake plan is emitted; use the compile API or "
-        "xmnpu_onnx_int8.interpret_ir for local golden checks." % (op,),
+        "reshape_f32/transpose_f32/concat_f32/split_f32/maxpool_u8/"
+        "reduce_mean_f32 for validated shapes). No fake plan is emitted; use "
+        "the compile API or xmnpu_onnx_int8.interpret_ir for local golden "
+        "checks." % (op,),
         node=str(nd.get("name") or ""),
         op=str(op),
         hint="call xmnpu_compile.compile_model()/lower_graph(); this per-node "
@@ -144,7 +148,8 @@ def _xerr(code: str, msg: str, nd: Dict[str, Any], hint: str = None):
 
 _SUPPORTED_OPS = (
     "qconv_i8", "qlinear_add_u8", "qgap_u8", "qlinear_matmul_u8",
-    "reshape_f32",
+    "reshape_f32", "transpose_f32", "concat_f32", "split_f32",
+    "maxpool_u8", "reduce_mean_f32",
 )
 
 
@@ -439,7 +444,6 @@ def _build_qgap(nd, buffers, consts, idx):
 
 
 def _build_reshape(nd, buffers, consts, idx):
-    from xmnpu_int8_ops_proto import _copy2d
     ins = nd.get("in") or []
     if len(ins) != 1:
         raise _xerr("E_INT8_OP_UNSUPPORTED",
@@ -450,25 +454,556 @@ def _build_reshape(nd, buffers, consts, idx):
     if not isinstance(xm, dict) or not isinstance(om, dict):
         raise _xerr("E_INT8_OP_UNSUPPORTED",
                     "%s: reshape missing buffer metadata" % nd.get("out"), nd)
-    if str(xm.get("dtype")) != str(om.get("dtype")):
+    dt = str(xm.get("dtype"))
+    if dt != str(om.get("dtype")):
         raise _xerr("E_INT8_OP_UNSUPPORTED",
                     "%s: reshape dtype change %s -> %s is not covered"
                     % (nd.get("out"), xm.get("dtype"), om.get("dtype")), nd)
-    dt = str(xm.get("dtype"))
-    if dt not in ("u8", "i8", "f32"):
+    if dt not in ("u8", "i8", "f16", "f32"):
         raise _xerr("E_INT8_OP_UNSUPPORTED",
                     "%s: reshape dtype %r is not covered" % (nd.get("out"), dt), nd)
-    xb = _meta_nbytes(xm)
-    ob = _meta_nbytes(om)
-    if xb != ob:
+    xshape = [int(v) for v in (xm.get("shape") or [])]
+    oshape = [int(v) for v in (om.get("shape") or [])]
+    if not xshape or not oshape:
         raise _xerr("E_INT8_OP_UNSUPPORTED",
-                    "%s: reshape byte size %d -> %d is not byte-preserving"
-                    % (nd.get("out"), xb, ob), nd)
-    n = xb // {"u8": 1, "i8": 1, "f32": 4}[dt]
-    sub = {"inputs": [], "nodes": [
-        _copy2d("x", "out", dt if dt in ("u8", "f32") else "u8",
-                1, n, n, n, 0, 0)], "outputs": ["out"]}
-    return sub, {"x": x}, {"out": nd["out"]}
+                    "%s: reshape needs logical shapes, got %r -> %r"
+                    % (nd.get("out"), xshape, oshape), nd)
+    nx = int(np.prod(xshape))
+    no = int(np.prod(oshape))
+    if nx != no:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reshape element count %d -> %d is not byte-preserving"
+                    % (nd.get("out"), nx, no), nd)
+    if _meta_nbytes(xm) != _meta_nbytes(om):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reshape physical bytes %d -> %d differ"
+                    % (nd.get("out"), _meta_nbytes(xm), _meta_nbytes(om)), nd)
+    xl = str(xm.get("layout") or "logical")
+    ol = str(om.get("layout") or "logical")
+    # Byte-preserving special cases: non-NHWC layouts have physical == logical;
+    # NHWC is logically NCHW.  A layout change is still byte-identical when
+    # the NCHW transpose only moves singleton axes (common H=W=1 or C=1).
+    fast = False
+    if xl != "NHWC" and ol != "NHWC":
+        fast = True
+    elif xl == "NHWC" and ol == "NHWC" and xshape == oshape:
+        fast = True
+    elif (xl == "NHWC" and ol != "NHWC" and len(xshape) == 4
+          and (xshape[1] == 1 or xshape[2] * xshape[3] == 1)):
+        fast = True
+    elif (xl != "NHWC" and ol == "NHWC" and len(oshape) == 4
+          and (oshape[1] == 1 or oshape[2] * oshape[3] == 1)):
+        fast = True
+    nodes = []
+    if fast:
+        if no <= 65535:
+            # Preserve the original single copy2d shape for the byte-identical
+            # cases (e.g. mobilenetv2_int8's [1,1280,1,1] NHWC -> [1,1280] NC
+            # reshape), keeping existing frozen plans byte-stable.
+            nodes.append({"op": "copy2d", "in": [x], "out": "out", "dtype": dt,
+                          "rows": 1, "copy": no, "src_row": no, "dst_row": no,
+                          "src_off": 0, "dst_off": 0})
+        else:
+            nodes.extend(_flat_copy_nodes(x, "out", dt, no))
+    else:
+        cur = x
+        if xl == "NHWC":
+            if len(xshape) != 4:
+                raise _xerr("E_INT8_OP_UNSUPPORTED",
+                            "%s: NHWC reshape input is not rank-4: %r"
+                            % (nd.get("out"), xshape), nd)
+            tn = "rs_nchw"
+            nodes.append({"op": "layout_transpose_nhwc_nchw", "in": [cur],
+                          "out": tn, "n": xshape[0], "h": xshape[2],
+                          "w": xshape[3], "c": xshape[1], "dtype": dt})
+            cur = tn
+        if ol == "NHWC":
+            if len(oshape) != 4:
+                raise _xerr("E_INT8_OP_UNSUPPORTED",
+                            "%s: NHWC reshape output is not rank-4: %r"
+                            % (nd.get("out"), oshape), nd)
+            nodes.append({"op": "layout_transpose_nchw_nhwc", "in": [cur],
+                          "out": "out", "n": oshape[0], "h": oshape[2],
+                          "w": oshape[3], "c": oshape[1], "dtype": dt})
+        else:
+            nodes.extend(_flat_copy_nodes(cur, "out", dt, no))
+    sub = {"inputs": [], "nodes": nodes, "outputs": ["out"]}
+    _dry_expand(sub, nd, "reshape_f32")
+    return sub, {x: x}, {"out": nd["out"]}
+
+
+def _flat_copy_nodes(src, dst, dtype, nelems, prefix="cp"):
+    """Contiguous copy as <=60000-row copy2d bands (TMA u16 row limit)."""
+    nodes = []
+    s0 = 0
+    while s0 < int(nelems):
+        rows = min(60000, int(nelems) - s0)
+        nodes.append({"op": "copy2d", "in": [src], "out": dst, "dtype": dtype,
+                      "rows": rows, "copy": 1, "src_row": 1, "dst_row": 1,
+                      "src_off": s0, "dst_off": s0})
+        s0 += rows
+    return nodes
+
+
+def _dry_expand(sub, nd, what):
+    """Validate that existing LO/PL expanders accept the generated sub-IR."""
+    import xmnpu_kernels_pool as PL
+    import xmnpu_layout_ops as LO
+    try:
+        tmp = LO.expand_ir({
+            "inputs": [dict(it) for it in sub.get("inputs", [])],
+            "nodes": [dict(n) for n in sub.get("nodes", [])],
+        })
+        PL.expand_ir(tmp)
+    except (Exception, SystemExit) as exc:
+        raise _xerr(
+            "E_INT8_OP_UNSUPPORTED",
+            "%s: %s is not covered by the existing GC/LO/PL primitives: %s"
+            % (nd.get("out"), what, exc), nd,
+            hint="only validated layout/pool shapes are lowered offline; "
+                 "no new kernel/ELF is generated and no plan is emitted; "
+                 "keep using interpret_ir for the exact semantic reference",
+        ) from exc
+
+
+def _build_transpose(nd, buffers, consts, idx):
+    ins = nd.get("in") or []
+    if len(ins) != 1:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: transpose_f32 expects 1 input, got %d"
+                    % (nd.get("out"), len(ins)), nd)
+    x = ins[0]
+    xm = buffers.get(x)
+    om = buffers.get(nd["out"])
+    if not isinstance(xm, dict) or not isinstance(om, dict):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: transpose missing buffer metadata" % nd.get("out"), nd)
+    dt = str(xm.get("dtype"))
+    if dt != str(om.get("dtype")):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: transpose dtype change %s -> %s is not covered"
+                    % (nd.get("out"), dt, om.get("dtype")), nd)
+    if dt not in ("u8", "i8", "f16", "f32"):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: transpose dtype %r is not covered" % (nd.get("out"), dt), nd)
+    xshape = [int(v) for v in (xm.get("shape") or [])]
+    oshape = [int(v) for v in (om.get("shape") or [])]
+    attrs = nd.get("attrs") or {}
+    perm = [int(v) for v in (attrs.get("perm") or [])]
+    r = len(xshape)
+    if not xshape or len(perm) != r or sorted(perm) != list(range(r)):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: transpose perm %r is not a permutation of rank %d"
+                    % (nd.get("out"), perm, r), nd)
+    if oshape != [xshape[p] for p in perm]:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: transpose output shape %r != input %r perm %r"
+                    % (nd.get("out"), oshape, xshape, perm), nd)
+    if r > 5:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: transpose rank %d > 5 is not covered by layout_transpose"
+                    % (nd.get("out"), r), nd)
+    if _meta_nbytes(xm) != _meta_nbytes(om):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: transpose byte size changed" % nd.get("out"), nd)
+    xl = str(xm.get("layout") or "logical")
+    ol = str(om.get("layout") or "logical")
+    nodes = []
+    cur = x
+    if xl == "NHWC":
+        if len(xshape) != 4:
+            raise _xerr("E_INT8_OP_UNSUPPORTED",
+                        "%s: NHWC transpose input is not rank-4: %r"
+                        % (nd.get("out"), xshape), nd)
+        nodes.append({"op": "layout_transpose_nhwc_nchw", "in": [cur],
+                      "out": "tr_nchw", "n": xshape[0], "h": xshape[2],
+                      "w": xshape[3], "c": xshape[1], "dtype": dt})
+        cur = "tr_nchw"
+    if ol == "NHWC":
+        if len(oshape) != 4:
+            raise _xerr("E_INT8_OP_UNSUPPORTED",
+                        "%s: NHWC transpose output is not rank-4: %r"
+                        % (nd.get("out"), oshape), nd)
+        nodes.append({"op": "layout_transpose", "in": [cur], "out": "tr_log",
+                      "dims": xshape, "perm": perm, "dtype": dt})
+        nodes.append({"op": "layout_transpose_nchw_nhwc", "in": ["tr_log"],
+                      "out": "out", "n": oshape[0], "h": oshape[2],
+                      "w": oshape[3], "c": oshape[1], "dtype": dt})
+    else:
+        nodes.append({"op": "layout_transpose", "in": [cur], "out": "out",
+                      "dims": xshape, "perm": perm, "dtype": dt})
+    sub = {"inputs": [], "nodes": nodes, "outputs": ["out"]}
+    _dry_expand(sub, nd, "transpose_f32")
+    return sub, {x: x}, {"out": nd["out"]}
+
+
+def _build_concat(nd, buffers, consts, idx):
+    ins = [str(v) for v in (nd.get("in") or [])]
+    if not ins:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: concat_f32 has no inputs" % nd.get("out"), nd)
+    xms = [buffers.get(s) for s in ins]
+    om = buffers.get(nd["out"])
+    if any(not isinstance(m, dict) for m in xms) or not isinstance(om, dict):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: concat missing buffer metadata" % nd.get("out"), nd)
+    dt = str(xms[0].get("dtype"))
+    if dt not in ("u8", "i8", "f16", "f32"):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: concat dtype %r is not covered" % (nd.get("out"), dt), nd)
+    if any(str(m.get("dtype")) != dt for m in xms) or str(om.get("dtype")) != dt:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: concat requires identical input/output dtype %s"
+                    % (nd.get("out"), dt), nd)
+    shapes = [[int(v) for v in (m.get("shape") or [])] for m in xms]
+    oshape = [int(v) for v in (om.get("shape") or [])]
+    attrs = nd.get("attrs") or {}
+    if (any(len(sh) != 4 for sh in shapes) or len(oshape) != 4
+            or any(str(m.get("layout")) != "NHWC" for m in xms)
+            or str(om.get("layout")) != "NHWC"):
+        raise _xerr(
+            "E_INT8_OP_UNSUPPORTED",
+            "%s: concat_f32 native lowering covers only rank-4 NHWC inputs/outputs, "
+            "got layouts=%r" % (nd.get("out"), [m.get("layout") for m in xms] + [om.get("layout")]),
+            nd, hint="semantic interpret_ir remains the exact reference for other layouts")
+    axis = int(attrs.get("axis", 0))
+    if axis < -4 or axis >= 4:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: concat axis %d out of range for rank 4" % (nd.get("out"), axis), nd)
+    axis %= 4
+    if axis != 1:
+        raise _xerr(
+            "E_INT8_OP_UNSUPPORTED",
+            "%s: concat_f32 native lowering covers channel axis=1 (NHWC), got axis=%d"
+            % (nd.get("out"), axis), nd,
+            hint="other axes need a generic row-major concat lowering; "
+                 "semantic interpret_ir remains the exact reference")
+    N, C0, H, W = shapes[0]
+    cs = []
+    for sh in shapes:
+        if sh[0] != N or sh[2] != H or sh[3] != W:
+            raise _xerr("E_INT8_OP_UNSUPPORTED",
+                        "%s: concat non-channel dims mismatch %r vs %r"
+                        % (nd.get("out"), sh, shapes[0]), nd)
+        cs.append(sh[1])
+    total_c = int(sum(cs))
+    if oshape != [N, total_c, H, W]:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: concat output shape %r != %r"
+                    % (nd.get("out"), oshape, [N, total_c, H, W]), nd)
+    offs = []
+    acc = 0
+    for c in cs:
+        offs.append(acc)
+        acc += c
+    node = {"op": "layout_channel_concat", "in": ins, "out": "out",
+            "n": N, "h": H, "w": W, "cs": cs, "src_cs": cs,
+            "dst_c": total_c, "dst_offsets": offs, "dtype": dt}
+    sub = {"inputs": [], "nodes": [node], "outputs": ["out"]}
+    _dry_expand(sub, nd, "concat_f32")
+    return sub, {s: s for s in ins}, {"out": nd["out"]}
+
+
+def _build_split(nd, buffers, consts, idx):
+    ins = [str(v) for v in (nd.get("in") or [])]
+    outs = [str(v) for v in (nd.get("outs") or [])]
+    if len(ins) != 1 or not outs:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: split_f32 expects 1 input and outs=[...]"
+                    % nd.get("out", nd.get("name")), nd)
+    x = ins[0]
+    xm = buffers.get(x)
+    oms = [buffers.get(o) for o in outs]
+    if not isinstance(xm, dict) or any(not isinstance(m, dict) for m in oms):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: split missing buffer metadata" % nd.get("name", x), nd)
+    dt = str(xm.get("dtype"))
+    if dt not in ("u8", "i8", "f16", "f32"):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: split dtype %r is not covered" % (nd.get("name"), dt), nd)
+    if any(str(m.get("dtype")) != dt for m in oms):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: split output dtype mismatch (input %s)"
+                    % (nd.get("name"), dt), nd)
+    xshape = [int(v) for v in (xm.get("shape") or [])]
+    attrs = nd.get("attrs") or {}
+    if len(xshape) != 4 or str(xm.get("layout")) != "NHWC":
+        raise _xerr(
+            "E_INT8_OP_UNSUPPORTED",
+            "%s: split_f32 native lowering covers only rank-4 NHWC input, got %r/%r"
+            % (nd.get("name"), xm.get("layout"), xshape), nd,
+            hint="semantic interpret_ir remains the exact reference for other layouts")
+    axis = int(attrs.get("axis"))
+    if axis < -4 or axis >= 4:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: split axis %d out of range for rank 4" % (nd.get("name"), axis), nd)
+    axis %= 4
+    if axis != 1:
+        raise _xerr(
+            "E_INT8_OP_UNSUPPORTED",
+            "%s: split_f32 native lowering covers channel axis=1 (NHWC), got axis=%d"
+            % (nd.get("name"), axis), nd,
+            hint="other axes need a generic row-major split lowering; "
+                 "semantic interpret_ir remains the exact reference")
+    N, C, H, W = xshape
+    parts = attrs.get("split")
+    if parts is None:
+        if len(outs) == 0 or C % len(outs) != 0:
+            raise _xerr("E_INT8_OP_UNSUPPORTED",
+                        "%s: equal split of C=%d into %d outputs is not integral"
+                        % (nd.get("name"), C, len(outs)), nd)
+        parts = [C // len(outs)] * len(outs)
+    else:
+        parts = [int(v) for v in parts]
+    if len(parts) != len(outs) or any(p < 1 for p in parts) or sum(parts) != C:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: split parts %r invalid for C=%d / %d outs"
+                    % (nd.get("name"), parts, C, len(outs)), nd)
+    for k, (o, p, m) in enumerate(zip(outs, parts, oms)):
+        if str(m.get("layout")) != "NHWC":
+            raise _xerr("E_INT8_OP_UNSUPPORTED",
+                        "%s: split output %r layout %r is not NHWC"
+                        % (nd.get("name"), o, m.get("layout")), nd)
+        if [int(v) for v in (m.get("shape") or [])] != [N, p, H, W]:
+            raise _xerr("E_INT8_OP_UNSUPPORTED",
+                        "%s: split output %r shape %r != %r"
+                        % (nd.get("name"), o, m.get("shape"), [N, p, H, W]), nd)
+    offs = []
+    acc = 0
+    for p in parts:
+        offs.append(acc)
+        acc += p
+    locals_ = ["sp_out_%d" % k for k in range(len(outs))]
+    node = {"op": "layout_channel_split", "in": [x], "outs": locals_,
+            "n": N, "h": H, "w": W, "c_in": C, "parts": parts,
+            "ch_offsets": offs, "dtype": dt}
+    sub = {"inputs": [], "nodes": [node], "outputs": list(locals_)}
+    _dry_expand(sub, nd, "split_f32")
+    return sub, {x: x}, {locals_[k]: outs[k] for k in range(len(outs))}
+
+
+def _build_reduce_mean(nd, buffers, consts, idx):
+    ins = [str(v) for v in (nd.get("in") or [])]
+    if len(ins) != 1:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reduce_mean_f32 expects 1 input, got %d"
+                    % (nd.get("out"), len(ins)), nd)
+    x = ins[0]
+    xm = buffers.get(x)
+    om = buffers.get(nd["out"])
+    if not isinstance(xm, dict) or not isinstance(om, dict):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reduce_mean missing buffer metadata" % nd.get("out"), nd)
+    if str(xm.get("dtype")) != "f32" or str(om.get("dtype")) != "f32":
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reduce_mean_f32 only supports f32, got %s -> %s"
+                    % (nd.get("out"), xm.get("dtype"), om.get("dtype")), nd)
+    xshape = [int(v) for v in (xm.get("shape") or [])]
+    oshape = [int(v) for v in (om.get("shape") or [])]
+    if len(xshape) != 4 or str(xm.get("layout")) != "NHWC":
+        raise _xerr(
+            "E_INT8_OP_UNSUPPORTED",
+            "%s: reduce_mean_f32 native lowering covers rank-4 NHWC f32 input only, "
+            "got %r/%r" % (nd.get("out"), xm.get("layout"), xshape), nd,
+            hint="semantic interpret_ir remains the exact reference for other layouts")
+    attrs = nd.get("attrs") or {}
+    axes = attrs.get("axes")
+    if axes is None:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reduce_mean without explicit axes is not covered" % nd.get("out"), nd)
+    axes = [int(a) for a in axes]
+    norm = []
+    for a in axes:
+        if a < -4 or a >= 4:
+            raise _xerr("E_INT8_OP_UNSUPPORTED",
+                        "%s: reduce_mean axis %d out of range for rank 4"
+                        % (nd.get("out"), a), nd)
+        norm.append(a % 4)
+    if sorted(set(norm)) != [2, 3]:
+        raise _xerr(
+            "E_INT8_OP_UNSUPPORTED",
+            "%s: reduce_mean_f32 native lowering covers axes [2,3] (H,W), got %r"
+            % (nd.get("out"), axes), nd,
+            hint="only the validated spatial-mean recipe is lowered; "
+                 "semantic interpret_ir remains the exact reference")
+    if int(attrs.get("keepdims", 1) or 0) != 0:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reduce_mean_f32 native lowering covers keepdims=0 only"
+                    % nd.get("out"), nd)
+    N, C, H, W = xshape
+    if N != 1:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reduce_mean_f32 native lowering covers batch N=1 only, got %d"
+                    % (nd.get("out"), N), nd)
+    if [int(v) for v in oshape] != [1, C] or str(om.get("layout")) not in ("NC", "logical"):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reduce_mean output shape/layout %r/%r != [1,%d]/NC"
+                    % (nd.get("out"), oshape, om.get("layout"), C), nd)
+    n_sp = H * W
+    if n_sp < 1 or C < 1:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: reduce_mean empty spatial/channel" % nd.get("out"), nd)
+    n_el = ((C + 511) // 512) * 512
+    inputs = []
+
+    def const_vec(name, value):
+        arr = np.full(n_el, np.float32(value), dtype=np.float32)
+        inputs.append({"name": name, "bytes": n_el * 4,
+                       "init": "hex:" + np.ascontiguousarray(arr).tobytes().hex()})
+        return name
+
+    nodes = []
+
+    def tile(op, a, b, out, length):
+        return {"op": "tile_%s_f32" % op, "in": [a, b], "out": out,
+                "len": int(length), "dtype": "f32"}
+
+    planes = []
+    for k in range(n_sp):
+        pn = "rm_plane_%d" % k
+        nodes.append({"op": "copy2d", "in": [x], "out": pn, "dtype": "f32",
+                      "rows": 1, "copy": C, "src_row": C, "dst_row": C,
+                      "src_off": k * C, "dst_off": 0})
+        planes.append(pn)
+    cur = planes[0]
+    for k in range(1, n_sp):
+        nxt = "rm_sum_%d" % k
+        nodes.append(tile("add", cur, planes[k], nxt, C))
+        cur = nxt
+    ih = np.float32(np.float32(1.0) / np.float32(n_sp))
+    c_ih = const_vec("rm_c_ih", ih)
+    c_n = const_vec("rm_c_n", np.float32(n_sp))
+    c_split = const_vec("rm_c_split", np.float32(4097.0))
+    q0, p, c, t, ah, al = ("rm_q0", "rm_p", "rm_c", "rm_t", "rm_ah", "rm_al")
+    e1, e2, e3, e = "rm_e1", "rm_e2", "rm_e3", "rm_e"
+    r1, r, c2, q = "rm_r1", "rm_r", "rm_c2", "rm_q"
+    nodes.append(tile("mul", cur, c_ih, q0, C))
+    nodes.append(tile("mul", q0, c_n, p, C))
+    nodes.append(tile("mul", q0, c_split, c, C))
+    nodes.append(tile("sub", c, q0, t, C))
+    nodes.append(tile("sub", c, t, ah, C))
+    nodes.append(tile("sub", q0, ah, al, C))
+    nodes.append(tile("mul", ah, c_n, e1, C))
+    nodes.append(tile("sub", e1, p, e2, C))
+    nodes.append(tile("mul", al, c_n, e3, C))
+    nodes.append(tile("add", e2, e3, e, C))
+    nodes.append(tile("sub", cur, p, r1, C))
+    nodes.append(tile("sub", r1, e, r, C))
+    nodes.append(tile("mul", r, c_ih, c2, C))
+    nodes.append(tile("add", q0, c2, q, C))
+    nodes.extend(_flat_copy_nodes(q, "out", "f32", C))
+    sub = {"inputs": inputs, "nodes": nodes, "outputs": ["out"]}
+    _dry_expand(sub, nd, "reduce_mean_f32")
+    return sub, {x: x}, {"out": nd["out"]}
+
+
+def _build_maxpool(nd, buffers, consts, idx):
+    import xmnpu_kernels_pool as PL
+    ins = [str(v) for v in (nd.get("in") or [])]
+    if len(ins) != 1:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool_u8 expects 1 input, got %d"
+                    % (nd.get("out"), len(ins)), nd)
+    x = ins[0]
+    xm = buffers.get(x)
+    om = buffers.get(nd["out"])
+    if not isinstance(xm, dict) or not isinstance(om, dict):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool missing buffer metadata" % nd.get("out"), nd)
+    if str(xm.get("dtype")) != "u8" or str(om.get("dtype")) != "u8":
+        raise _xerr(
+            "E_INT8_OP_UNSUPPORTED",
+            "%s: maxpool_u8 native lowering only supports u8 input/output, got %s/%s"
+            % (nd.get("out"), xm.get("dtype"), om.get("dtype")), nd,
+            hint="i8 signed max-pool would need signed-zero-padding semantics")
+    xshape = [int(v) for v in (xm.get("shape") or [])]
+    oshape = [int(v) for v in (om.get("shape") or [])]
+    if (len(xshape) != 4 or str(xm.get("layout")) != "NHWC"
+            or len(oshape) != 4 or str(om.get("layout")) != "NHWC"):
+        raise _xerr(
+            "E_INT8_OP_UNSUPPORTED",
+            "%s: maxpool_u8 native lowering covers rank-4 NHWC only, got %r/%r -> %r/%r"
+            % (nd.get("out"), xm.get("layout"), xshape, om.get("layout"), oshape), nd)
+    N, C, H, W = xshape
+    attrs = nd.get("attrs") or {}
+    ks = attrs.get("kernel_shape")
+    if not ks or len(ks) != 2:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool kernel_shape must be 2-D, got %r"
+                    % (nd.get("out"), ks), nd)
+    kh, kw = int(ks[0]), int(ks[1])
+    pads = [int(v) for v in (attrs.get("pads") or [0, 0, 0, 0])]
+    if len(pads) != 4 or any(v < 0 for v in pads):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool pads %r unsupported" % (nd.get("out"), pads), nd)
+    strides = [int(v) for v in (attrs.get("strides") or [1, 1])]
+    dil = [int(v) for v in (attrs.get("dilations") or [1, 1])]
+    if len(strides) != 2 or len(dil) != 2 or any(v <= 0 for v in strides + dil):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool strides/dilations invalid" % nd.get("out"), nd)
+    if str(attrs.get("auto_pad", "NOTSET") or "NOTSET") not in ("NOTSET", ""):
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool auto_pad=%r is not covered"
+                    % (nd.get("out"), attrs.get("auto_pad")), nd)
+    if int(attrs.get("ceil_mode", 0) or 0) != 0:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool ceil_mode=1 is not covered by the f16 pool primitive"
+                    % nd.get("out"), nd)
+    if dil != [1, 1]:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool dilations=%r are not covered by the f16 pool primitive"
+                    % (nd.get("out"), dil), nd)
+    sh, sw = strides
+    pt, pl, pb, pr = pads
+    if H + pt + pb < kh or W + pl + pr < kw:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool kernel larger than padded input" % nd.get("out"), nd)
+    oh = (H + pt + pb - kh) // sh + 1
+    ow = (W + pl + pr - kw) // sw + 1
+    if oh < 1 or ow < 1 or oshape != [N, C, oh, ow]:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool output shape %r != [%d,%d,%d,%d]"
+                    % (nd.get("out"), oshape, N, C, oh, ow), nd)
+    cp = ((C + 15) // 16) * 16
+    pool_nd = {"op": "maxpool_f16", "in": ["mp_f16"], "out": "mp_pool",
+               "dtype": "f16", "N": N, "H": H, "W": W, "C": C, "Cp": cp,
+               "KH": kh, "KW": kw, "sh": sh, "sw": sw,
+               "pt": pt, "pl": pl, "pb": pb, "pr": pr,
+               "count_include_pad": 0, "dilation": 1, "ceil_mode": 0}
+    try:
+        PL.parse_pool(pool_nd)
+    except (Exception, SystemExit) as exc:
+        raise _xerr("E_INT8_OP_UNSUPPORTED",
+                    "%s: maxpool geometry not supported by f16 pool primitive: %s"
+                    % (nd.get("out"), exc), nd,
+                    hint="u8 max pooling is lowered exactly through "
+                         "channel_pad(u8->Cp) -> dense_u8_f16 -> maxpool_f16 -> "
+                         "channel_slice -> dense_f16_f32 -> quant_u8; unsupported "
+                         "pads/kernels/window geometry are refused, not approximated") from exc
+    nelems = N * oh * ow * C
+    nodes = [
+        {"op": "layout_channel_pad", "in": [x], "out": "mp_pad",
+         "n": N, "h": H, "w": W, "c_in": C, "c_pad": cp, "dtype": "u8"},
+        {"op": "dense_u8_f16", "in": ["mp_pad"], "out": "mp_f16",
+         "len": N * H * W * cp},
+        pool_nd,
+        {"op": "layout_channel_slice", "in": ["mp_pool"], "out": "mp_slice",
+         "n": N, "h": oh, "w": ow, "c_in": cp, "c_out": C,
+         "ch_off": 0, "dtype": "f16"},
+        {"op": "dense_f16_f32", "in": ["mp_slice"], "out": "mp_f32",
+         "len": nelems},
+        {"op": "quant_u8", "in": ["mp_f32"], "out": "mp_sparse",
+         "len": nelems},
+    ]
+    for s0 in range(0, nelems, 60000):
+        rows = min(60000, nelems - s0)
+        nodes.append({"op": "copy2d", "in": ["mp_sparse"], "out": "out",
+                      "dtype": "u8", "rows": rows, "copy": 1,
+                      "src_row": 4, "dst_row": 1,
+                      "src_off": 4 * s0, "dst_off": s0})
+    sub = {"inputs": [], "nodes": nodes, "outputs": ["out"]}
+    _dry_expand(sub, nd, "maxpool_u8")
+    return sub, {x: x}, {"out": nd["out"]}
 
 
 def _merge_sub(state, idx, sub, data_in_map, out_map):
@@ -481,6 +1016,8 @@ def _merge_sub(state, idx, sub, data_in_map, out_map):
             local_names.add(s)
         if n.get("out"):
             local_names.add(n["out"])
+        for s in n.get("outs", []) or []:
+            local_names.add(s)
     rename = {}
     for name in sorted(local_names):
         if name in out_map:
@@ -506,6 +1043,8 @@ def _merge_sub(state, idx, sub, data_in_map, out_map):
         nn["in"] = [rename.get(s, s) for s in n.get("in", []) or []]
         if n.get("out"):
             nn["out"] = rename.get(n["out"], n["out"])
+        if n.get("outs"):
+            nn["outs"] = [rename.get(s, s) for s in n["outs"] or []]
         state["nodes"].append(nn)
 
 
@@ -515,9 +1054,14 @@ def lower_graph(ir: Dict[str, Any]) -> int:
     Runs ``xmnpu_onnx_int8.lower_native_qdq`` first (idempotent), then expands
     ``qconv_i8`` (proto exactconv decomposition), ``qlinear_add_u8`` and
     ``qlinear_matmul_u8`` (proto DD pipelines; matmul as a 1x1 qconv),
-    ``qgap_u8`` (proto DD global-average decomposition) and byte-preserving
-    ``reshape_f32`` (copy2d).  The local QDQ layout nodes produced by the first
-    pass are preserved.
+    ``qgap_u8`` (proto DD global-average decomposition), ``reshape_f32``
+    (layout-aware copy2d/NHWC transposes), ``transpose_f32`` / ``concat_f32``
+    / ``split_f32`` (existing layout-op helpers expanded by GC/LO; shuffle
+    NHWC channel semantics), ``maxpool_u8`` (channel pad + dense + existing
+    f16 maxpool + dense + quant) and ``reduce_mean_f32`` (validated 49-plane
+    sequential f32 sum + simple2 exact /N recipe for per-tensor u8 models;
+    all existing kernels, no new ELF).  The local QDQ layout nodes produced
+    by the first pass are preserved.
 
     Returns the number of expanded semantic nodes.  Unsupported nodes raise
     ``XmnpuError`` with ``E_INT8_*`` codes (no partial plan is produced by the
@@ -574,6 +1118,16 @@ def lower_graph(ir: Dict[str, Any]) -> int:
             sub, din, dout = _build_qgap(nd, buffers, consts, idx)
         elif op == "reshape_f32":
             sub, din, dout = _build_reshape(nd, buffers, consts, idx)
+        elif op == "transpose_f32":
+            sub, din, dout = _build_transpose(nd, buffers, consts, idx)
+        elif op == "concat_f32":
+            sub, din, dout = _build_concat(nd, buffers, consts, idx)
+        elif op == "split_f32":
+            sub, din, dout = _build_split(nd, buffers, consts, idx)
+        elif op == "maxpool_u8":
+            sub, din, dout = _build_maxpool(nd, buffers, consts, idx)
+        elif op == "reduce_mean_f32":
+            sub, din, dout = _build_reduce_mean(nd, buffers, consts, idx)
         else:
             raise _xerr(
                 "E_INT8_OP_UNSUPPORTED",

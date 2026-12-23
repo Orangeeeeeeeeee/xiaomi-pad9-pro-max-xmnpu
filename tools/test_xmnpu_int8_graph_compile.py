@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
 """test_xmnpu_int8_graph_compile.py — P1 int8 离线整图编译：真实量化模型 compile→plan→interpret。
 
-范围（task-107，host-only，不触设备/adb）：
+范围（task-107 + int8-shuffle，host-only，不触设备/adb）：
 * 整图 ``models/prepared/mobilenetv2_int8.onnx``（69 节点：QDQ + 52 QLinearConv
   + 11 QLinearAdd + QGAP + QLinearMatMul + Reshape）：``compile_model`` 走
   P1 量化路由，由 ``xmnpu_int8_ops.lower_graph`` 展开为 190,564 个原生 GC
   节点并生成真实 plan（约 102 MB，非假 plan）；注入固定 golden 输入后
   ``GC.interpret`` 与 ``models/golden/mobilenetv2_int8.ref.npz`` 的输出逐位
   0 mismatch（输出 sha256 08e522ed…）。
+* 整图 ``models/prepared/shufflenetv2_int8.onnx``（189 节点：56 QLinearConv +
+  QLinearAdd/QLinearMatMul/QGAP + 32 Reshape + 16 Concat + 16 Transpose +
+  13 Split + 1 MaxPool + 1 ReduceMean + QDQ）：``lower_graph`` 将 layout
+  节点展开为现有 LO copy2d/gather，MaxPool 走 u8→f16 现有 pool 原语，
+  ReduceMean 走已验证的逐平面 f32 求和 + simple2 精确 /49 配方，整图
+  ``compile_model`` 生成约 42 MB 真实 plan；``GC.interpret`` 与
+  ``models/golden/shufflenetv2_int8.ref.npz`` 逐位 0 mismatch（输出 sha256
+  3f13694c…，golden 文件实际路径 ``shufflenetv2_int8.ref.npz``）。
 * QDQ 最小切片（复用 mobile input QuantizeLinear 的真实 per-tensor 参数
   scale=0.018658448, zp=114）：per-tensor QDQ 语义节点降为 elem_affine_f32 /
   dense_u8_f32 / quant_u8 / copy2d，plan.xkg 生成成功；GC.interpret 与 ONNX
@@ -15,9 +23,10 @@
 * CLI ``xmnpu_compile.py`` 同模型生成 plan；``--analyze-only``（人类可读输出）
   不触发 ``KeyError 'plan_bytes'``。
 * --opt/--memplan 组合对支持的 QDQ 切片仍逐位一致。
-* 负例：shufflenetv2_int8 整图因 maxpool/reduce/transpose/concat/split 等
-  未覆盖语义 op 给结构化 ``E_INT8_OP_UNSUPPORTED``（不生成 plan.xkg、无裸
-  traceback）；per-axis QDQ 保持语义节点并给 ``E_INT8_QDQ_UNSUPPORTED``；
+* 负例：对 shuffle 语义 IR 注入未覆盖的 pool/reduce/concat/split 几何给结构化
+  ``E_INT8_OP_UNSUPPORTED``（不静默近似、无新 kernel/plan）；per-axis QDQ
+  保持语义节点并给 ``E_INT8_QDQ_UNSUPPORTED``（CLI exit 2、无 plan.xkg、无裸
+  traceback）；
   dtype/shape 错误给 ``E_DTYPE`` / ``E_SHAPE_INFER``（带 node/op 诊断）。
   ``xmnpu_int8_ops.compile_node`` 作为 per-node hook 仍按契约拒绝语义节点
   （``E_INT8_COMPILE_NOTIMPL``）。
@@ -51,6 +60,7 @@ import xmnpu_ir as IR  # noqa: E402
 import xmnpu_lowering as L  # noqa: E402
 import xmnpu_onnx_importer as IM  # noqa: E402
 import xmnpu_onnx_int8 as I8  # noqa: E402
+import xmnpu_int8_ops as I8OPS  # noqa: E402
 
 MOBILE_INT8 = os.path.join(ROOT, "models", "prepared", "mobilenetv2_int8.onnx")
 SHUFFLE_INT8 = os.path.join(ROOT, "models", "prepared", "shufflenetv2_int8.onnx")
@@ -65,6 +75,10 @@ FROZEN_PLAN_SHA = "044caf56494e1e0f947d0716d5b85c908488eb5635cc86953859e18682905
 MOBILE_OUTPUT_SHA = "08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981"
 MOBILE_PLAN_SHA = "54303e13822c87dd0b6e1fa557f1c5099a326f37a3cc90585076530b67c8cdca"
 MOBILE_PLAN_BYTES = 102254277
+SHUFFLE_FEED_SHA = "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
+SHUFFLE_GOLDEN_SHA = "3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb"
+SHUFFLE_PLAN_SHA = "40ed7d3d1346ea96a0f2c5817a335c2e0b774c512fda1c2e78a2a093d590dfdb"
+SHUFFLE_PLAN_BYTES = 42089151
 
 
 def _mobile_qdq_params():
@@ -298,27 +312,100 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(got.tobytes()).hexdigest(),
                          MOBILE_OUTPUT_SHA)
 
-    def test_unsupported_shuffle_and_per_axis_controlled_diagnostics(self):
-        """未覆盖整图/未覆盖 QDQ：E_INT8_* 结构化失败，不生成假 plan、无裸 traceback。"""
-        out = os.path.join(self.tmp.name, "shuffle_bad")
-        with self.assertRaises(IR.XmnpuError) as cm:
-            XC.compile_model(SHUFFLE_INT8, default_batch=1, precision="f32",
-                             out_dir=out)
-        exc = cm.exception
-        self.assertEqual(exc.code, "E_INT8_OP_UNSUPPORTED")
-        self.assertIn("semantic int8 op", str(exc))
-        self.assertIn("supported today", str(exc))
-        self.assertFalse(os.path.exists(os.path.join(out, "plan.xkg")))
-        # CLI: typed error, exit 2, JSON diagnostics, no traceback, no fake plan.
-        out2 = os.path.join(self.tmp.name, "shuffle_bad_cli")
+    def test_whole_shuffle_compile_interpret_matches_golden(self):
+        """真实 shufflenetv2_int8 整图离线 compile→plan→interpret 逐位 0 mismatch。"""
+        import xmnpu_int8_device as D
+
+        ir0, feed, golden = D.load_model_ir("shuffle")
+        self.assertEqual(
+            hashlib.sha256(np.ascontiguousarray(feed, dtype="<f4").tobytes()).hexdigest(),
+            SHUFFLE_FEED_SHA)
+        self.assertEqual(
+            hashlib.sha256(np.ascontiguousarray(golden, dtype="<f4").tobytes()).hexdigest(),
+            SHUFFLE_GOLDEN_SHA)
+        out = os.path.join(self.tmp.name, "shuffle_api")
+        res = XC.compile_model(SHUFFLE_INT8, default_batch=1, precision="f32",
+                               run_reference=False, out_dir=out)
+        self.assertEqual(res.status, "ok")
+        self.assertEqual(res.plan_bytes, SHUFFLE_PLAN_BYTES)
+        self.assertEqual(_sha_file(res.plan_path), SHUFFLE_PLAN_SHA)
+        self.assertEqual(res.lowering_stats.get("native_qdq_converted"), 52)
+        self.assertEqual(res.lowering_stats.get("int8_native_expanded"), 189)
+        ops = {n.get("op") for n in res.legacy_ir["nodes"]}
+        for op in ("maxpool_u8", "reduce_mean_f32", "reshape_f32",
+                   "transpose_f32", "concat_f32", "split_f32",
+                   "qconv_i8", "qlinear_add_u8", "qlinear_matmul_u8"):
+            self.assertNotIn(op, ops)
+        env0 = D.init_physical_env(ir0, feed)
+        ent_in = res.io_layout["inputs"]["input"]
+        ent_out = res.io_layout["outputs"]["output"]
+        ir = copy.deepcopy(res.legacy_ir)
+        hit = 0
+        raw = np.ascontiguousarray(env0[ent_in["buffer"]]).tobytes()
+        for it in ir.get("inputs", []):
+            if it["name"] == ent_in["buffer"]:
+                it["init"] = "hex:" + raw.hex()
+                hit += 1
+        self.assertEqual(hit, 1)
+        env = GC.interpret(ir, res.compiled)
+        nbytes = int(np.prod(ent_out["logical_shape"])) * 4
+        got = np.frombuffer(
+            np.ascontiguousarray(env[ent_out["buffer"]])[:nbytes].tobytes(),
+            dtype="<f4").reshape(ent_out["logical_shape"]).copy()
+        self.assertEqual(int(np.count_nonzero(got != golden)), 0)
+        self.assertEqual(hashlib.sha256(got.tobytes()).hexdigest(),
+                         SHUFFLE_GOLDEN_SHA)
+
+    def test_cli_whole_shuffle_emits_real_plan(self):
+        """CLI 同样可离线生成 shufflenetv2_int8 整图真实 plan。"""
+        out = os.path.join(self.tmp.name, "shuffle_cli")
         r = _run_cli([SHUFFLE_INT8, "--precision", "f32", "--default-batch", "1",
-                      "--json", "--out", out2])
+                      "--json", "--out", out], timeout=600)
+        self.assertEqual(r.returncode, 0, r.stderr[-600:])
+        self.assertNotIn("Traceback", r.stderr)
+        rep = json.loads(r.stdout)
+        self.assertEqual(rep.get("status"), "ok")
+        low = rep.get("lowering", {})
+        self.assertTrue(low.get("quant_route"))
+        self.assertEqual(low.get("stats", {}).get("native_qdq_converted"), 52)
+        self.assertEqual(low.get("stats", {}).get("int8_native_expanded"), 189)
+        plan = os.path.join(out, "plan.xkg")
+        self.assertTrue(os.path.exists(plan))
+        self.assertEqual(os.path.getsize(plan), SHUFFLE_PLAN_BYTES)
+        self.assertEqual(_sha_file(plan), SHUFFLE_PLAN_SHA)
+
+    def test_negative_unsupported_int8_geometry_and_qdq_cli(self):
+        """未覆盖几何的语义节点给 E_INT8_OP_UNSUPPORTED；per-axis QDQ CLI 受控失败无假 plan。"""
+        g = IM.import_onnx(SHUFFLE_INT8)
+        lr = L.lower_graph(g, precision="f32")
+        base = lr.legacy_ir
+        cases = [
+            ("maxpool_u8", {"ceil_mode": 1}, "ceil_mode"),
+            ("reduce_mean_f32", {"axes": [1, 2]}, "axes [2,3]"),
+            ("concat_f32", {"axis": 0}, "channel axis=1"),
+            ("split_f32", {"axis": 2}, "channel axis=1"),
+        ]
+        for op, attrs, needle in cases:
+            ir = copy.deepcopy(base)
+            nd = next(n for n in ir["nodes"] if n.get("op") == op)
+            nd.setdefault("attrs", {}).update(attrs)
+            with self.assertRaises(IR.XmnpuError, msg=op) as cm:
+                I8OPS.lower_graph(ir)
+            self.assertEqual(cm.exception.code, "E_INT8_OP_UNSUPPORTED", op)
+            self.assertIn(op, str(cm.exception), op)
+            self.assertIn(needle, str(cm.exception), op)
+        # CLI per-axis QDQ: structured E_INT8_QDQ_UNSUPPORTED, exit 2, no plan file.
+        pa = os.path.join(self.tmp.name, "per_axis_cli.onnx")
+        build_qdq_slice(pa, self.scale, self.zp, per_axis=True)
+        out = os.path.join(self.tmp.name, "per_axis_cli_out")
+        r = _run_cli([pa, "--precision", "f32", "--default-batch", "1",
+                      "--json", "--out", out])
         self.assertEqual(r.returncode, 2, r.stderr[-400:])
         self.assertNotIn("Traceback", r.stderr)
-        self.assertIn("E_INT8_OP_UNSUPPORTED", r.stdout + r.stderr)
+        self.assertIn("E_INT8_QDQ_UNSUPPORTED", r.stdout + r.stderr)
         rep = json.loads(r.stdout)
-        self.assertEqual(rep.get("error", {}).get("code"), "E_INT8_OP_UNSUPPORTED")
-        self.assertFalse(os.path.exists(os.path.join(out2, "plan.xkg")))
+        self.assertEqual(rep.get("error", {}).get("code"), "E_INT8_QDQ_UNSUPPORTED")
+        self.assertFalse(os.path.exists(os.path.join(out, "plan.xkg")))
 
     def test_cli_whole_mobile_emits_real_plan(self):
         """CLI 同样可离线生成 mobilenetv2_int8 整图真实 plan（非假 plan）。"""

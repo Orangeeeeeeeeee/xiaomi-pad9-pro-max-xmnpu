@@ -407,7 +407,12 @@ def test_artifacts_and_cli() -> None:
     print("[8] reproducible emit + CLI + hygiene")
     built = S.build_artifacts()
     exp_files = set(built["files"].keys())
-    got = set(os.listdir(SAFE_DIR))
+    # Device single-window runs legitimately write evidence/ under the artifact
+    # directory; it is runtime output, not part of the pinned artifact set.
+    got = set(os.listdir(SAFE_DIR)) - {"evidence"}
+    if "evidence" in os.listdir(SAFE_DIR):
+        check(os.path.isdir(os.path.join(SAFE_DIR, "evidence")),
+              "evidence entry is a directory")
     check(got == exp_files, "artifact file set matches expected (got %r)" % (sorted(got ^ exp_files),))
     for name in exp_files:
         a = built["files"][name]
@@ -439,7 +444,8 @@ def test_artifacts_and_cli() -> None:
         check(r.returncode == 0 and needle in r.stdout,
               "CLI %s rc=%d stdout has %r" % (args, r.returncode, needle))
     # no unexpected files after CLI
-    check(set(os.listdir(SAFE_DIR)) == exp_files, "CLI check leaves artifacts unchanged")
+    check(set(os.listdir(SAFE_DIR)) - {"evidence"} == exp_files,
+          "CLI check leaves artifacts unchanged")
     # index consistency
     idx = json.load(open(os.path.join(SAFE_DIR, "index.json")))
     check(idx["offline_only"] is True and idx["device_allowed"] is False
@@ -455,6 +461,22 @@ def test_artifacts_and_cli() -> None:
               "index chain%d buffers" % n)
         check("repeat %d times" % n in c["expected_formula"],
               "index chain%d formula mentions repeat" % n)
+        plan_txt = open(os.path.join(SAFE_DIR, S.plan_name(n)), encoding="utf-8").read()
+        plan_args = [
+            [tok for tok in ln.split() if tok.startswith("arg=")]
+            for ln in plan_txt.splitlines() if ln.startswith("node ")
+        ]
+        check(len(plan_args) == n and all(len(a) == 4 for a in plan_args),
+              "chain%d plan has 4 args per node" % n)
+        check(c.get("node_args") == plan_args,
+              "chain%d index node_args lists all 4 args per node (metadata fix)" % n)
+        check(c.get("node_args_first") == [a[0] for a in plan_args],
+              "chain%d index node_args_first is the A-TMA view" % n)
+        check(c.get("node_args_flat") == [x for a in plan_args for x in a],
+              "chain%d index node_args_flat is complete ordered args" % n)
+        check(all(x.startswith("arg=tma:") or x == "arg=u32:0"
+                  for a in c["node_args"] for x in a),
+              "chain%d node_args entries are tma/u32" % n)
     # AST hygiene: generator has no device/network/subprocess imports
     src = open(GEN, encoding="utf-8").read()
     tree = ast.parse(src)

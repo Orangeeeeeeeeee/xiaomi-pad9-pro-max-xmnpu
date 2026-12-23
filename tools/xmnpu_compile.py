@@ -641,10 +641,11 @@ def compile_model(
             # (xmnpu_onnx_int8.interpret_ir).  For real compilation,
             # xmnpu_int8_ops.lower_graph converts per-tensor scalar QDQ to
             # native QDQ layout nodes, then expands the covered semantic ops
-            # (qconv/qlinear_add/qlinear_matmul/qgap/reshape) into GC
+            # (qconv/qlinear_add/qlinear_matmul/qgap/reshape/transpose/concat/
+            # split/maxpool/reduce_mean for the validated shapes) into GC/LO/PL
             # primitives before xmnpu_graph_compiler.compile_graph.
-            # Unsupported ops raise typed E_INT8_* errors, so no fake plan is
-            # emitted and the CLI reports a structured diagnostic.
+            # Unsupported ops/geometries raise typed E_INT8_* errors, so no fake
+            # plan is emitted and the CLI reports a structured diagnostic.
             import xmnpu_int8_ops as _i8ops
             try:
                 n_expanded = _i8ops.lower_graph(ir)
@@ -868,11 +869,11 @@ def _p1_output_bytes(entry: Optional[Dict[str, Any]], env: Dict[str, Any]) -> by
     if len(shape) == 4:
         # physical [N,H,W,Cp] -> logical [N,C,H,W]; honour padded widths
         n, c, h, w = [int(x) for x in shape]
-        cp = int(entry.get("channel_pad", c))
+        cp = int(entry.get("channel_pad") or c)
         arr = arr.reshape(n, h, w, cp)[:, :, :, :c].transpose(0, 3, 1, 2).copy()
     elif len(shape) == 2:
         n, c = [int(x) for x in shape]
-        cp = int(entry.get("channel_pad", c))
+        cp = int(entry.get("channel_pad") or c)
         arr = arr.reshape(n, cp)[:, :c].copy()
     return arr.astype(npdt, copy=False).tobytes()
 

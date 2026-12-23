@@ -645,6 +645,26 @@ def static8_reference_check() -> list[str]:
     return issues
 
 
+def chain_node_args(n: int) -> list[list[str]]:
+    """Complete ordered args for each node of an N-node static chain.
+
+    Metadata fix (guard review v5safe): previously ``chains[N].node_args`` only
+    listed the first (A/input) TMA arg per node.  Keep the old convenience view
+    as ``node_args_first`` and expose all four args per node here:
+    ``[tma A, tma C, u32, u32]``.
+    """
+    n = _validate_count(n)
+    return [
+        [
+            "arg=tma:b%d:3:0:%s" % (i, GEOM),
+            "arg=tma:b%d:3:1:%s" % (i + 1, GEOM),
+            "arg=u32:0",
+            "arg=u32:0",
+        ]
+        for i in range(n)
+    ]
+
+
 # ---------------------------------------------------------------------------
 # emit / check
 # ---------------------------------------------------------------------------
@@ -684,9 +704,11 @@ def build_artifacts() -> dict[str, Any]:
             "input_buffer": "b0",
             "output_buffer": "b%d" % n,
             "deps_chain": ["n%d" % i for i in range(n)],
-            "node_args": [
+            "node_args": chain_node_args(n),
+            "node_args_first": [
                 "arg=tma:b%d:3:0:%s" % (i, GEOM) for i in range(n)
             ],
+            "node_args_flat": [a for node_args in chain_node_args(n) for a in node_args],
             "expected_formula": "y = x; repeat %d times: y = float32(y + 1.0f); "
                                 "sequential per node (not x+%d.0f)" % (n, n),
             "guard_contract": _guard_contract_for(n, meta, psha),
@@ -822,9 +844,15 @@ def check_artifacts(out_dir: Optional[str] = None) -> list[str]:
             got = fh.read()
         if got != data:
             issues.append("artifact mismatch/reproducibility: %s" % name)
-    # extra files?
+    # extra files?  The device single-window script writes its evidence under
+    # evidence/ (never part of the pinned artifacts); allow that directory only.
     if os.path.isdir(out_dir):
-        extra = set(os.listdir(out_dir)) - set(built["files"].keys())
+        extra = set(os.listdir(out_dir)) - set(built["files"].keys()) - {"evidence"}
+        if "evidence" in extra:
+            extra.discard("evidence")
+        ev = os.path.join(out_dir, "evidence")
+        if os.path.exists(ev) and not os.path.isdir(ev):
+            issues.append("artifact evidence entry is not a directory: %r" % ev)
         if extra:
             issues.append("unexpected files in artifact dir: %r" % sorted(extra))
     # explicit per-chain functional checks from disk
@@ -837,6 +865,26 @@ def check_artifacts(out_dir: Optional[str] = None) -> list[str]:
         text = open(p, "r", encoding="utf-8").read()
         for it in check_plan(n, text, elf_name):
             issues.append("chain%d plan: %s" % (n, it))
+        # Metadata self-check: index.json node_args must list ALL args per node
+        # (A TMA, C TMA, u32, u32), matching the plan text node by node.
+        idx_path = os.path.join(out_dir, "index.json")
+        try:
+            idx_on_disk = json.load(open(idx_path, "r", encoding="utf-8"))
+            entry = idx_on_disk["chains"][str(n)]
+            plan_node_args = [
+                [tok for tok in ln.split() if tok.startswith("arg=")]
+                for ln in text.splitlines() if ln.startswith("node ")
+            ]
+            if entry.get("node_args") != plan_node_args:
+                issues.append("chain%d index node_args mismatch plan args" % n)
+            if any(len(a) != 4 for a in plan_node_args):
+                issues.append("chain%d plan node arg count != 4" % n)
+            if entry.get("node_args_first") != [a[0] for a in plan_node_args]:
+                issues.append("chain%d index node_args_first mismatch" % n)
+            if entry.get("node_args_flat") != [x for a in plan_node_args for x in a]:
+                issues.append("chain%d index node_args_flat mismatch" % n)
+        except Exception as exc:  # noqa: BLE001
+            issues.append("chain%d index node_args self-check failed: %s" % (n, exc))
         ip = os.path.join(out_dir, input_name(n))
         ep = os.path.join(out_dir, expected_name(n))
         if not (os.path.isfile(ip) and os.path.isfile(ep)):

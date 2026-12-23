@@ -90,6 +90,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import xmnpu_asm as A  # noqa: E402
 import xmnpu_elf as E  # noqa: E402
+import xmnpu_p2_tmaloop_v5 as V5  # noqa: E402
 
 # Stock unaryABSFloat slices (independently frozen copies; local tests verify
 # them byte-exact against artifacts/mac-analysis/kernels/elf56_unaryABSFloat.elf).
@@ -1229,6 +1230,579 @@ def load_s1b_meta(out_dir: str | None = None) -> dict:
         return json.load(fh)
 
 
+# ---------------------------------------------------------------------------
+# P-G1-S1c: three single-variable controls against the device-PASS v5 static8.
+#
+#   a: static8 144 words byte-identical, only the k_arg layout changes
+#      (4 args -> 3 args: A@slot0, C@slot2, u64 count@slot4) and plan args
+#      change u32:0 u32:0 -> u64:1.  Isolates the 3-arg/u64 argument layout.
+#   b: 4 args/k_arg/plan unchanged; only word8 changes from the stock d44
+#      early-exit to the P-G1 count read d02/13 0x6004.  Isolates word8.
+#   c: stock static8 skeleton (4 args, word8 d44, stock cleanup d44 restored)
+#      with S1b's 20-word body and stock cleanup; geometry 512x8, A row0
+#      constant a, row1 B; elementwise row0*row1; compare row0 only.
+#      Isolates the data path from the count-read/3-arg skeleton.
+#
+# All three use the static8 ABI (vreg 11, dsmem 128 units, .dsmem symbol) and
+# 8-row TMA boxes.  New kernel/module/plan names give each control a new SHA.
+# No device execution, no guard registration here.
+# ---------------------------------------------------------------------------
+S1C_DIR_DEFAULT = os.path.join(ELFS_DIR_DEFAULT, "s1c")
+S1C_VARIANTS = ("a", "b", "c")
+S1C_ROWS = 8
+S1C_ABI = bytes.fromhex("1c0b00012026000018000000")  # sreg28/vreg11/dsmem128
+S1C_KERNELS = {
+    "a": "ProbeGemmStaticS1cAArgsU64F32",
+    "b": "ProbeGemmStaticS1cBCountReadF32",
+    "c": "ProbeGemmStaticS1cCBodyOnlyF32",
+}
+S1C_MODULES = {
+    "a": "probe_p2_gemm_static_s1c_a.mida",
+    "b": "probe_p2_gemm_static_s1c_b.mida",
+    "c": "probe_p2_gemm_static_s1c_c.mida",
+}
+S1C_TEMPLATES = {
+    "a": "gemm_probe_static_s1c_a_f32",
+    "b": "gemm_probe_static_s1c_b_f32",
+    "c": "gemm_probe_static_s1c_c_f32",
+}
+S1C_GEOMETRY = "512,8,1:512,8,1,1:512,8,1,1"
+S1C_S1B_BODY = slice(35, 55)
+
+
+def _s1c_require(variant: str) -> str:
+    if variant not in S1C_VARIANTS:
+        raise GemmStaticError("S1c variant must be one of %r" % (S1C_VARIANTS,))
+    return variant
+
+
+def s1c_arg_bytes(variant: str) -> bytes:
+    variant = _s1c_require(variant)
+    return PG1_KERNEL_ARG if variant == "a" else KERNEL_ARG
+
+
+def make_s1c_input(variant: str):
+    variant = _s1c_require(variant)
+    if variant in ("a", "b"):
+        # exact static8 device-PASS input (seed 20261223, 8x512 standard normal)
+        return V5.make_input("static8")
+    return make_s1b_input()
+
+
+def simulate_s1c(variant: str, x):
+    variant = _s1c_require(variant)
+    if variant in ("a", "b"):
+        return V5.reference_add1(x)
+    return simulate_s1b(x)
+
+
+def build_s1c_words(variant: str) -> list[int]:
+    variant = _s1c_require(variant)
+    if variant in ("a", "b"):
+        words = list(V5.build_static8_words())
+        if variant == "b":
+            words[8] = COUNT_READ_WORD
+        return words
+    stock = list(V5.STOCK_UNARY_WORDS)
+    body = list(build_s1b_words())[S1C_S1B_BODY]
+    words = (
+        stock[0:35] + body + stock[102:106] + stock[106:130] + [stock[130]]
+    )
+    if len(words) != 84:
+        raise GemmStaticError("S1c-c base length %d != 84" % len(words))
+    while len(words) < 144:
+        words.append(W_NOP)
+    return words
+
+
+def s1c_check_words(variant: str, words) -> list[str]:
+    issues: list[str] = []
+
+    def chk(cond: bool, msg: str):
+        if not cond:
+            issues.append(msg)
+
+    variant = _s1c_require(variant)
+    static8 = list(V5.build_static8_words())
+    stock = list(V5.STOCK_UNARY_WORDS)
+    n = len(words)
+    chk(n == 144, "text words %d != 144" % n)
+    if n != 144:
+        return issues
+    if variant == "a":
+        chk(words == static8,
+            "S1c-a words must be byte-identical to v5 static8 words")
+        chk(sum(1 for w in words if w == COUNT_READ_WORD) == 0,
+            "S1c-a must not contain the count read")
+        chk(words[8] == stock[8] and words[106] == stock[105],
+            "S1c-a d44 slots must stay static8/stock")
+    elif variant == "b":
+        exp = list(static8)
+        exp[8] = COUNT_READ_WORD
+        chk(words == exp,
+            "S1c-b must be static8 with only word8 replaced by the count read")
+        chk(sum(1 for w in words if w == COUNT_READ_WORD) == 1,
+            "S1c-b count read count != 1")
+        chk(words[106] == stock[105], "S1c-b cleanup d44 must stay stock")
+    else:
+        chk(tuple(words[0:35]) == tuple(stock[0:35]),
+            "S1c-c words[0:35] must equal stock unary words[0:35]")
+        s1b = list(build_s1b_words())
+        chk(words[35:55] == s1b[35:55],
+            "S1c-c body 35..54 must equal the S1b body")
+        chk(words[55:59] == stock[102:106],
+            "S1c-c cleanup 55..58 must be the stock cleanup words")
+        chk(words[59:83] == stock[106:130],
+            "S1c-c C_SETUP 59..82 must be the stock C setup")
+        chk(words[83] == stock[130], "S1c-c EXIT must be at word83")
+        chk(all(w == W_NOP for w in words[84:]),
+            "S1c-c words after EXIT must be NOP padding")
+        chk(words[8] == stock[8], "S1c-c word8 must be stock d44")
+        chk(words[58] == stock[105], "S1c-c cleanup d44 must be stock word105")
+        chk(sum(1 for w in words if w == COUNT_READ_WORD) == 0,
+            "S1c-c must not contain the count read")
+        chk(sum(1 for w in words if w == D4C06_WORD) == 2,
+            "S1c-c marker count != 2")
+        a00s = [i for i, w in enumerate(words) if ((w >> 52) & 0xFFF) == 0xA00]
+        a20s = [i for i, w in enumerate(words) if ((w >> 52) & 0xFFF) == 0xA20]
+        chk(a00s == [45, 46], "S1c-c a00 positions %r != [45, 46]" % a00s)
+        chk(a20s == [50], "S1c-c a20 positions %r != [50]" % a20s)
+        chk(sum(1 for w in words if w == W_SYNC_WAIT) == 2,
+            "S1c-c sync low=0x7000 count != 2")
+    chk(not any((w >> 32) == 0xD4CFAF02 for w in words),
+        "unexpected d4c/02 back-edge")
+    chk(not any(w == A.sync(0x01, 0, 0, 4) for w in words),
+        "unexpected v1-style sync b5l=4 low=0")
+    chk(not any(w == A.sync(0x01, 0, 0, 1) for w in words),
+        "unexpected sync b5l=1 low=0")
+    if variant in ("a", "b"):
+        chk(not any(w == PG1_COUNT_UPDATE_WORD for w in words),
+            "count update word present")
+        chk(not any((w >> 32) == 0xD54F7F02 for w in words),
+            "unexpected d54")
+    return issues
+
+
+def s1c_gen_plan(variant: str, elf_name: str) -> str:
+    variant = _s1c_require(variant)
+    if variant == "a":
+        desc = ("# S1c-a: static8 144 words unchanged; 3-arg/u64@slot4 layout only")
+        args = ("arg=tma:a:3:0:%s arg=tma:c:3:1:%s arg=u64:1"
+                % (S1C_GEOMETRY, S1C_GEOMETRY))
+    elif variant == "b":
+        desc = ("# S1c-b: static8 4-arg/plan unchanged; word8 d44 -> count read")
+        args = ("arg=tma:a:3:0:%s arg=tma:c:3:1:%s arg=u32:0 arg=u32:0"
+                % (S1C_GEOMETRY, S1C_GEOMETRY))
+    else:
+        desc = ("# S1c-c: stock static8 skeleton + cleanup with S1b one-product body")
+        args = ("arg=tma:a:3:0:%s arg=tma:c:3:1:%s arg=u32:0 arg=u32:0"
+                % (S1C_GEOMETRY, S1C_GEOMETRY))
+    return "\n".join([
+        "# xmnpu P-G1-S1c-%s single-variable static control (device_verified=false)"
+        % variant,
+        desc,
+        "# A/C boxes 512x8 (stock unary f00=0x1700c / f10=0x100c geometry)",
+        "buf a %d zero" % (S1C_ROWS * WIDTH * 4),
+        "buf c %d zero" % (S1C_ROWS * WIDTH * 4),
+        "node n0 %s %s %s block=512 dispatch=1 traversal=0 shared=0x20000"
+        % (elf_name, S1C_KERNELS[variant], args),
+    ]) + "\n"
+
+
+def s1c_check_plan(variant: str, plan: str, elf_name: str | None = None) -> list[str]:
+    issues: list[str] = []
+    variant = _s1c_require(variant)
+    lines = [l.strip() for l in plan.splitlines()
+             if l.strip() and not l.lstrip().startswith("#")]
+    if len(lines) != 3:
+        issues.append("plan must have 3 non-comment lines (2 buf + 1 node), got %d"
+                      % len(lines))
+        return issues
+    if "buf a %d zero" % (S1C_ROWS * WIDTH * 4) not in lines:
+        issues.append("plan input buffer is not a 16384 zero")
+    if "buf c %d zero" % (S1C_ROWS * WIDTH * 4) not in lines:
+        issues.append("plan output buffer is not c 16384 zero")
+    nodes = [l for l in lines if l.startswith("node ")]
+    if len(nodes) != 1:
+        issues.append("plan must have exactly one node, got %d" % len(nodes))
+        return issues
+    node = nodes[0]
+    if elf_name and (" " + elf_name + " ") not in node:
+        issues.append("plan node does not reference ELF %s" % elf_name)
+    if (" " + S1C_KERNELS[variant] + " ") not in node:
+        issues.append("plan node does not reference kernel %s" % S1C_KERNELS[variant])
+    tma_args = [a for a in node.split() if a.startswith("arg=tma:")]
+    if len(tma_args) != 2:
+        issues.append("plan must have 2 TMA args, got %d" % len(tma_args))
+    seen = set()
+    for arg in tma_args:
+        parts = arg.split(":")
+        if len(parts) != 7:
+            issues.append("malformed TMA arg %r" % arg)
+            continue
+        name, gid = parts[1], parts[3]
+        seen.add((name, gid))
+        for geom in parts[4:7]:
+            dims = geom.split(",")
+            if len(dims) < 2 or dims[0] != str(WIDTH) or dims[1] != str(S1C_ROWS):
+                issues.append("TMA %s geometry %r is not %dx%d"
+                              % (name, geom, WIDTH, S1C_ROWS))
+    if seen != {("a", "0"), ("c", "1")}:
+        issues.append("TMA buffers/gids %r, expected a:0+c:1" % sorted(seen))
+    if variant == "a":
+        if "arg=u64:1 " not in node:
+            issues.append("plan must bind arg=u64:1")
+        if "arg=u32:" in node:
+            issues.append("plan must not use arg=u32")
+    else:
+        if "arg=u32:0 arg=u32:0" not in node:
+            issues.append("plan must bind two arg=u32:0 slots")
+        if "arg=u64:" in node:
+            issues.append("plan must not use arg=u64")
+    if "block=512 dispatch=1 traversal=0 shared=0x20000" not in node:
+        issues.append("plan launch line is not block=512 dispatch=1 traversal=0 shared=0x20000")
+    return issues
+
+
+def build_s1c_elf(variant: str) -> tuple[bytes, list[int]]:
+    variant = _s1c_require(variant)
+    words = build_s1c_words(variant)
+    issues = s1c_check_words(variant, words)
+    if issues:
+        raise GemmStaticError("S1c-%s structure check failed: %s"
+                              % (variant, "; ".join(issues)))
+    if A.make_abi(28, 11, DSMEM_UNITS, control_raw=0x2620, mode_raw=0x18) != S1C_ABI:
+        raise GemmStaticError("S1C_ABI does not encode sreg28/vreg11/dsmem%d"
+                              % DSMEM_UNITS)
+    a = A.Asm()
+    a.words_raw(words)
+    kd = A.kernel_def(S1C_KERNELS[variant], a, sreg=28, vreg=11,
+                      arg=s1c_arg_bytes(variant), dsmem=DSMEM_BYTES,
+                      abi=S1C_ABI, info=KERNEL_INFO, control_raw=0x2620,
+                      mode_raw=0x18, align=128)
+    mbuild = E.MidaElf(module_name=S1C_MODULES[variant])
+    mbuild.syms = [
+        E.Sym("", 0, 0, "undef", 0, 0),
+        E.Sym(S1C_MODULES[variant], 4, 0, "abs", 0, 0),
+        E.Sym(S1C_KERNELS[variant], 0x12, 0,
+              "ktext:" + S1C_KERNELS[variant], 0, len(kd.text)),
+        E.Sym("llvm.xmnpu.kernel.%s.dsmem" % S1C_KERNELS[variant], 0x01, 0,
+              "bss", 0, DSMEM_BYTES),
+    ]
+    mbuild.kernels = [
+        E.Kernel(name=kd.name, text=kd.text, abi=kd.abi, info=kd.info,
+                 arg=kd.arg, dsmem=kd.dsmem)
+    ]
+    elfb = mbuild.build()
+    m = E.MidaElf.parse(elfb)
+    if len(m.kernels) != 1 or m.kernels[0].name != S1C_KERNELS[variant]:
+        raise GemmStaticError("S1c-%s ELF kernel name mismatch" % variant)
+    pk = m.kernels[0]
+    if (pk.arg != s1c_arg_bytes(variant) or pk.abi != S1C_ABI
+            or pk.info != KERNEL_INFO or pk.dsmem != DSMEM_BYTES):
+        raise GemmStaticError("S1c-%s ELF metadata mismatch" % variant)
+    return elfb, words
+
+
+def s1c_contract(meta: dict) -> dict:
+    v = meta["variant"]
+    required = [x for x in [
+        "single kernel %s, %d words (%dB text + 128B align)"
+        % (meta["kernel"], meta["words"], meta["text_bytes"]),
+        "k_arg = %s; k_abi = %s; info = %s; .bss = 0x20000 with "
+        "llvm.xmnpu.kernel.%s.dsmem symbol"
+        % (meta["abi"]["arg_bytes"], meta["abi"]["abi_bytes"],
+           meta["abi"]["info_bytes"], meta["kernel"]),
+        "plan: buf a/c 16384 zero; args %s; block=512 dispatch=1 traversal=0 "
+        "shared=0x20000; A/C boxes 512x8"
+        % (" + ".join(meta["plan"]["args"])),
+    ]]
+    if v == "a":
+        required += [
+            "words[0:144] byte-identical to v5 static8 (device PASS) words",
+            "no count read, no d02; only stock d44 at words 8 and 106",
+            "only difference vs static8: k_arg 4-arg -> 3-arg 000302030403 "
+            "(A@0, C@2, u64@4) and plan args u32:0 u32:0 -> u64:1",
+            "input/expected identical to static8: y = x + 1.0f on all 8 rows "
+            "(16384B each)",
+        ]
+    elif v == "b":
+        required += [
+            "words = v5 static8 words except word8 = 0xD02FAF1300006004 "
+            "(count read u64@slot4)",
+            "k_arg stays 4-arg 0003020304020502; plan args stay u32:0 u32:0; "
+            "count read value is 0 from slots 4+5 and s250 is unused",
+            "input/expected identical to static8: y = x + 1.0f on all 8 rows "
+            "(16384B each)",
+        ]
+    else:
+        required += [
+            "words[0:35] stock unary (prologue, word8 d44, A_SETUP, marker34)",
+            "words[35:55] == S1b body (init 35..44 + one outer product 45..49 + "
+            "post 50..54)",
+            "words[55:59] stock cleanup (incl. d44 word58 -> last C_SETUP word); "
+            "words[59:83] stock C_SETUP; word83 EXIT; words[84:144] NOP",
+            "4-arg layout k_arg 0003020304020502, marker count 2 (34, 54), "
+            "a00 at 45/46, a20 at 50, sync low=0x7000 at 47/51",
+            "input = S1b 8x512 (row0 constant a=-1.5, row1 B); expected = "
+            "elementwise row0*row1 row0 only (2048B); compare out[0:2048]",
+        ]
+    forbidden = [
+        "d4c/02 back-edge or any loop",
+        "d02/13 0xC004 count update",
+        "sync b5l=4 low=0 or b5l=1 low=0",
+        "plan A/C box rows != 8, buffers other than a/c 16384, or launch "
+        "block/dispatch/traversal/shared != 512/1/0/0x20000",
+        "any k_arg/k_abi/info/dsmem other than the values pinned in sha256/meta",
+        "device execution before kc-guard3 exact registration and a lead-approved "
+        "single window",
+    ]
+    if v == "a":
+        forbidden += ["any word difference from static8", "u32 arg slots or u64 absent"]
+    elif v == "b":
+        forbidden += ["count read anywhere except word8", "any other word difference from static8"]
+    else:
+        forbidden += [
+            "any count read, any static8 ABS/ADD row body, or missing stock cleanup",
+            "comparing output rows 1..7",
+        ]
+    return {
+        "template": meta["template"],
+        "probe": meta["probe"],
+        "variant": v,
+        "kernel": meta["kernel"],
+        "words": meta["words"],
+        "sha256": {
+            "elf": meta["sha256"],
+            "plan": meta["plan_sha256"],
+            "input": meta["input_sha256"],
+            "expected": meta["expected_sha256"],
+        },
+        "required": required,
+        "forbidden": forbidden,
+        "abi": meta["abi"],
+        "plan": meta["plan"],
+        "geometry": meta["geometry"],
+        "compare": meta["compare"],
+        "semantics": meta["semantics"],
+        "differences_vs_static8": meta["differences_vs_static8"],
+        "differences_vs_s1b": meta["differences_vs_s1b"],
+        "negative_tests": "tools/test_xmnpu_p2_gemm_static.py::test_s1c_negatives",
+        "artifact_dir": os.path.join(S1C_DIR_DEFAULT, v),
+    }
+
+
+def build_s1c_variant(variant: str) -> tuple[bytes, bytes, bytes, str, dict]:
+    variant = _s1c_require(variant)
+    elfb, words = build_s1c_elf(variant)
+    sha = hashlib.sha256(elfb).hexdigest()
+    x = make_s1c_input(variant)
+    xb = x.astype("<f4").tobytes()
+    yb = simulate_s1c(variant, x).astype("<f4").tobytes()
+    full_rows = variant in ("a", "b")
+    rows = list(range(S1C_ROWS))
+    compared = rows if full_rows else [0]
+    undefined = [] if full_rows else rows[1:]
+    meta = {
+        "variant": variant,
+        "probe": "P-G1-S1c-" + variant,
+        "template": S1C_TEMPLATES[variant],
+        "device_verified": False,
+        "kernel": S1C_KERNELS[variant],
+        "module": S1C_MODULES[variant],
+        "words": len(words),
+        "elf_name": "probe_%s_%s.elf" % (S1C_KERNELS[variant], sha[:10]),
+        "sha256": sha,
+        "elf_bytes": len(elfb),
+        "text_bytes": len(words) * 8,
+        "input_name": "gemm_static_s1c_%s.input.bin" % variant,
+        "input_bytes": len(xb),
+        "input_sha256": hashlib.sha256(xb).hexdigest(),
+        "expected_name": "gemm_static_s1c_%s.expected.bin" % variant,
+        "expected_bytes": len(yb),
+        "expected_sha256": hashlib.sha256(yb).hexdigest(),
+        "plan_name": "gemm_static_s1c_%s.xkg" % variant,
+        "abi": {
+            "sreg": 28, "vreg": 11, "dsmem_units": DSMEM_UNITS,
+            "bss_bytes": DSMEM_BYTES, "control_raw": 0x2620, "mode_raw": 0x18,
+            "info_word2": 7,
+            "arg_raw": (
+                [0x0300, 0x0302, 0x0304] if variant == "a"
+                else [0x0300, 0x0302, 0x0204, 0x0205]
+            ),
+            "abi_bytes": S1C_ABI.hex(), "info_bytes": KERNEL_INFO.hex(),
+            "arg_bytes": s1c_arg_bytes(variant).hex(),
+            "dsmem_symbol": "llvm.xmnpu.kernel.%s.dsmem" % S1C_KERNELS[variant],
+        },
+        "tma": {
+            "A": {"slot": 0, "gid": 0, "box": "512x8 f32",
+                  "p1": "512,8,1", "p2": "512,8,1,1", "p3": "512,8,1,1",
+                  "window": "0x0000"},
+            "C": {"slot": 2, "gid": 1, "box": "512x8 f32",
+                  "p1": "512,8,1", "p2": "512,8,1,1", "p3": "512,8,1,1",
+                  "window": "0x10000"},
+        },
+        "semantics": (
+            "y[r,i]=rn(x[r,i]+1.0f) on all rows 0..7 (602/01 ADD mode=1 srcB=v10)"
+            if full_rows else
+            "acc=+0.0f; prod=rn(x[0,i]*x[1,i]); out[0,i]=rn(acc+prod); "
+            "x[0,:] is constant a=-1.5 on all 512 lanes; 602/00 MUL mode=1 is "
+            "elementwise vreg/vreg (not scalar broadcast); C rows 1..7 undefined"
+        ),
+        "geometry": {
+            "A_box": "512x8 f32",
+            "C_box": "512x8 f32",
+            "input_rows": S1C_ROWS,
+            "output_rows": S1C_ROWS,
+            "input_bytes": len(xb),
+            "output_bytes": S1C_ROWS * WIDTH * 4,
+            "expected_bytes": len(yb),
+            "computed_output_rows": compared,
+            "compared_output_rows": compared,
+            "undefined_output_rows": undefined,
+            "kernel_a_rows_used": rows if full_rows else [0, 1],
+            "kernel_a_rows_loaded_unused": [] if full_rows else rows[2:],
+            "tma_store_rows": 8,
+            "note": ("all 8 rows are computed and stored" if full_rows else
+                     "the 8-row C TMA store copies rows 0..7 from SMEM; only "
+                     "row0 was computed; rows 1..7 are undefined and not compared"),
+        },
+        "compare": {
+            "rows": compared,
+            "bytes": len(yb),
+            "note": ("compare the full 16384B output with expected"
+                     if full_rows else
+                     "compare out[0:2048] with expected; rows 1..7 not compared"),
+        },
+        "input_row_layout": (
+            {
+                "rows0..7": "standard normal f32, seed 20261223 (static8 "
+                            "device-PASS input, byte-identical)",
+            } if full_rows else {
+                "row0": "constant a=-1.5 on all 512 lanes",
+                "row1": "B vector; edge values at lanes 0..2: -0.0, 1e20, 2.0",
+                "rows2..7": "deterministic padding, loaded but unused by the kernel",
+                "seed": S1B_INPUT_SEED,
+            }
+        ),
+        "differences_vs_static8": (
+            [
+                "kernel words 0..143 byte-identical to v5 static8 (same .bss, "
+                "ABI vreg11, .dsmem symbol, A/C setup, cleanup, NOP padding)",
+                "k_arg changed 4-arg 0003020304020502 -> 3-arg 000302030403 "
+                "(A@0, C@2, u64 count@4); count not read by the code",
+                "plan args changed arg=u32:0 arg=u32:0 -> arg=u64:1; buffers "
+                "a/c, 512x8 boxes and launch identical",
+                "kernel/module renamed; input/expected bytes identical to static8",
+            ] if variant == "a" else ([
+                "kernel words static8 except word8 d44F7F0200000017 -> "
+                "0xD02FAF1300006004 (count read u64@slot4)",
+                "k_arg 4-arg 0003020304020502 and plan args u32:0 u32:0 unchanged",
+                "kernel/module renamed; ABI/boxes/input/expected identical to static8",
+            ] if variant == "b" else [
+                "data body replaced by the S1b 20-word 2xa00/MUL/ADD body at "
+                "35..54; stock cleanup, C_SETUP and EXIT shifted to 55/59/83; "
+                "not static8's 8-row ABS-ADD body",
+                "word8 remains stock d44; k_arg 4-arg 0003020304020502 and "
+                "plan args u32:0 u32:0 unchanged; ABI vreg11/boxes 512x8 same",
+                "kernel/module renamed; input/expected bytes equal S1b's "
+                "(2048B row0), not static8's 16384B y=x+1",
+            ])
+        ),
+        "differences_vs_s1b": (
+            [
+                "S1c-a uses the static8 144-word 8-row body (8x ADD +1.0), "
+                "not S1b's 80-word single outer product",
+                "word8 is stock d44, not the count read; S1c-a has stock "
+                "cleanup and 144 words vs S1b's 80 words without cleanup",
+                "ABI vreg11 vs S1b vreg10; plan buffers a/c vs inp/out; both "
+                "use 3-arg u64 count@slot4",
+                "semantics y=x+1 on all 8 rows (expected 16384B) vs S1b row0 "
+                "elementwise row0*row1 (expected 2048B); input seed 20261223 "
+                "vs 20261225",
+            ] if variant == "a" else [
+                "S1c-b keeps static8 4-arg u32:0/u32:0 layout and 144-word "
+                "8-row body; S1b is 3-arg u64@slot4 and 80-word one-product body",
+                "both have the count read at word8; S1c-b has stock cleanup "
+                "and no loop, S1b omits the stock cleanup",
+                "ABI vreg11 vs S1b vreg10; buffers a/c vs inp/out",
+                "semantics y=x+1 on all 8 rows vs S1b row0 elementwise row0*row1",
+            ] if variant == "b" else [
+                "same 20-word S1b body at 35..54 and same input/expected "
+                "row0 elementwise row0*row1 (2048B); out[0:2048] compared",
+                "S1c-c restores stock cleanup 55..58, 4-arg layout, word8 d44, "
+                "C_SETUP/EXIT relocated to 59../83 and NOP padding to 144 words; "
+                "S1b is 3-arg with word8 count read and no cleanup, 80 words",
+                "ABI vreg11 vs S1b vreg10; plan buffers a/c vs inp/out; boxes "
+                "512x8 identical",
+                "input/expected bytes equal S1b's (same seed 20261225)",
+            ]
+        ),
+            "layout": (
+            {"body_start": 35, "body_end": 102,
+             "word8": ("count read 0xD02FAF1300006004" if variant == "b"
+                       else "stock d44 0xD44F7F0200000017"),
+             "cleanup": [103, 104, 105, 106],
+             "c_setup_start": 107, "exit": 131, "pad_nops": 12}
+            if variant in ("a", "b") else
+            {"body_start": 35, "body_end": 54, "body_equals_s1b": True,
+             "cleanup_start": 55, "cleanup": [55, 56, 57, 58],
+             "c_setup_start": 59, "exit": 83, "pad_nops": 60}
+        ),
+    }
+    plan = s1c_gen_plan(variant, meta["elf_name"])
+    issues = s1c_check_plan(variant, plan, meta["elf_name"])
+    if issues:
+        raise GemmStaticError("S1c-%s plan check failed: %s"
+                              % (variant, "; ".join(issues)))
+    meta["plan"] = {
+        "buffers": ["a %d zero" % (S1C_ROWS * WIDTH * 4),
+                    "c %d zero" % (S1C_ROWS * WIDTH * 4)],
+        "nodes": 1,
+        "args": (
+            ["tma:a:3:0:%s" % S1C_GEOMETRY,
+             "tma:c:3:1:%s" % S1C_GEOMETRY, "u64:1"]
+            if variant == "a" else
+            ["tma:a:3:0:%s" % S1C_GEOMETRY,
+             "tma:c:3:1:%s" % S1C_GEOMETRY, "u32:0", "u32:0"]
+        ),
+        "launch": "block=512 dispatch=1 traversal=0 shared=0x20000",
+    }
+    meta["plan_sha256"] = hashlib.sha256(plan.encode()).hexdigest()
+    meta["contract"] = s1c_contract(meta)
+    return elfb, xb, yb, plan, meta
+
+
+def emit_s1c(out_dir: str | None = None) -> dict:
+    out_dir = out_dir or S1C_DIR_DEFAULT
+    result = {}
+    for variant in S1C_VARIANTS:
+        vdir = os.path.join(out_dir, variant)
+        os.makedirs(vdir, exist_ok=True)
+        elfb, xb, yb, plan, meta = build_s1c_variant(variant)
+        _write_s_files(vdir, meta, elfb, xb, yb, plan)
+        with open(os.path.join(vdir, "meta.json"), "w") as fh:
+            json.dump(meta, fh, indent=2, sort_keys=True)
+        names = sorted([meta["elf_name"], meta["plan_name"], meta["input_name"],
+                        meta["expected_name"], "meta.json"])
+        lines = []
+        for name in names:
+            with open(os.path.join(vdir, name), "rb") as fh:
+                data = fh.read()
+            lines.append("%s  %s" % (hashlib.sha256(data).hexdigest(), name))
+        with open(os.path.join(vdir, "SHA256SUMS"), "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+        result[variant] = meta
+    return result
+
+
+def load_s1c_meta(variant: str, out_dir: str | None = None) -> dict:
+    variant = _s1c_require(variant)
+    out_dir = out_dir or S1C_DIR_DEFAULT
+    with open(os.path.join(out_dir, variant, "meta.json")) as fh:
+        return json.load(fh)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--emit", action="store_true")
@@ -1236,13 +1810,16 @@ def main(argv=None):
     ap.add_argument("--emit-s1", action="store_true")
     ap.add_argument("--emit-s2", action="store_true")
     ap.add_argument("--emit-s1b", action="store_true")
+    ap.add_argument("--emit-s1c", action="store_true")
     ap.add_argument("--s1-out-dir", default=None)
     ap.add_argument("--s2-out-dir", default=None)
     ap.add_argument("--s1b-out-dir", default=None)
+    ap.add_argument("--s1c-out-dir", default=None)
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--list-s1", action="store_true")
     ap.add_argument("--list-s2", action="store_true")
     ap.add_argument("--list-s1b", action="store_true")
+    ap.add_argument("--list-s1c", action="store_true")
     args = ap.parse_args(argv)
     if args.emit_s1:
         emit_s1(args.s1_out_dir)
@@ -1250,8 +1827,11 @@ def main(argv=None):
         emit_s2(args.s2_out_dir)
     if args.emit_s1b:
         emit_s1b(args.s1b_out_dir)
+    if args.emit_s1c:
+        emit_s1c(args.s1c_out_dir)
     if args.emit or args.list or (not (args.emit_s1 or args.emit_s2 or args.emit_s1b
-                                       or args.list_s1 or args.list_s2 or args.list_s1b)):
+                                       or args.emit_s1c or args.list_s1 or args.list_s2
+                                       or args.list_s1b or args.list_s1c)):
         meta = emit_all(args.out_dir) if args.emit else load_meta(args.out_dir)
         for key in sorted(meta["variants"], key=int):
             m = meta["variants"][key]
@@ -1275,6 +1855,14 @@ def main(argv=None):
               "input_sha256=%s expected_sha256=%s"
               % (m["words"], m["elf_name"], m["sha256"], m["plan_name"],
                  m["plan_sha256"], m["input_sha256"], m["expected_sha256"]))
+    if args.list_s1c or args.emit_s1c:
+        for variant in S1C_VARIANTS:
+            m = load_s1c_meta(variant, args.s1c_out_dir)
+            print("S1c-%s words=%d elf=%s sha256=%s plan=%s plan_sha256=%s "
+                  "input_sha256=%s expected_sha256=%s"
+                  % (variant, m["words"], m["elf_name"], m["sha256"],
+                     m["plan_name"], m["plan_sha256"], m["input_sha256"],
+                     m["expected_sha256"]))
     return 0
 
 

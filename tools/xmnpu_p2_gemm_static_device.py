@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
-"""P-G1-S1/S1b/S2 gemm static-expansion single-window device runner.
+"""P-G1-S1/S1b/S2/S1c gemm static-expansion single-window device runner.
 
 Default ``--check`` is host-only and never touches adb:
-  * verifies the pinned SHA-256 of the four pinned artifact sets
-    (s1: K=1; k2: K=2; k4: K=4; s1b: K=1b), their meta.json, plan binding and
-    expected; S1b is the geometry-matched control, pinned separately and
-    compared only on output row 0;
+  * verifies the pinned SHA-256 of the seven pinned artifact sets
+    (s1: K=1; k2: K=2; k4: K=4; s1b: K=1b; s1c_a/s1c_b/s1c_c: static8
+    minimal controls), their meta.json, plan binding and expected;
   * verifies the plan text is exactly xmnpu_p2_gemm_static.s_gen_plan() for
-    s1/k2/k4 and xmnpu_p2_gemm_static.s1b_gen_plan() for s1b;
+    s1/k2/k4, s1b_gen_plan() for s1b and s1c_gen_plan(<a|b|c>) for s1c;
   * requires ``xmnpu_guard plan --summary`` (default waiver) to report
     ``PASS (strict=True errors=0 ...)``; after the §9.49 freeze this check
     intentionally fails, together with the frozen-SHA gate below.
 
-STATUS 2026-12-23 13:26: the lead's single window ran S1 and the output was
-wrong (runner rc=0; got sha 53f99e62… want ecf96604…).  The lead then froze
-S1/K2/K4 ELF+plan in DEVICE_FAILED (guard §9.49).  Therefore S1/K2/K4 are
-EXPECTED to fail closed now, and their ``--run`` must refuse without touching
-adb.  The frozen SHAs are pinned below as a second, guard-independent gate.
-S1b is NOT frozen: it is offline-delivered and pending lead/kc-guard3 review.
-Before registration ``--check --variant s1b`` is EXPECTED to fail on guard
-strict; after registration it must PASS before any window may be requested.
+STATUS 2026-12-23: the single windows for S1 (13:26, guard §9.49) and S1b
+(14:30, guard §9.51) both produced wrong output with runner rc=0.  The lead
+then froze S1/K2/K4 and S1b ELF+plan in DEVICE_FAILED.  Therefore those four
+are EXPECTED to fail closed now, and their ``--run`` must refuse without
+touching adb.  The frozen SHAs are pinned below as a second, guard-independent
+gate (with the guard section recorded).  S1c-a/b/c are offline-delivered
+static8-minimal controls pending kc-guard3 review: before registration
+``--check`` is EXPECTED to fail on guard strict; they are never frozen by
+this table and a future device window requires separate lead approval.
 
-``--run --confirm-window --variant s1|s1b|k2|k4``:
+``--run --confirm-window --variant s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c``:
   * re-runs the local preflight with guard strict required;
   * checks device health (adb devices, boot_id == approved window, uptime,
     ``su -c id`` uid=0);
@@ -31,11 +31,10 @@ strict; after registration it must PASS before any window may be requested.
   * executes exactly one run under .devlock flock with timeout 30:
         ../xmnpu_kgraph_run --plan <plan>.xkg --elf-dir . \
             --in-file inp:<input> --out-file out:<out>
-    All plans use buffers named ``inp`` and ``out`` (verified in meta/plan);
-    the runner syntax is NAME:PATH, so the older v4 ``a``/``c`` buffer names
-    do not apply here.  S1b's plan declares an 8-row (16384 B) output buffer but
-    exactly like the artifact contract only out[0:2048] is compared; the full
-    pulled output must still be 16384 B.
+    Buffer names come from the pinned plan: ``inp``/``out`` for s1/k2/k4/s1b
+    and ``a``/``c`` for s1c_a/b/c.  S1b's and S1c-c's plans declare an 8-row
+    (16384 B) output buffer but only out[0:2048] is compared; the full pulled
+    output must still be 16384 B.  S1c-a/b compare all 16384 B.
   * pulls the output, compares it bytewise and by SHA-256 with expected;
   * writes evidence to
     artifacts/xmnpu/p2gemm_static/evidence_<variant>_<timestamp>/
@@ -73,7 +72,7 @@ LIB_PATH = DEV_ROOT + ":/vendor/lib64:/system/lib64"
 ART = os.path.join(ROOT, "artifacts", "xmnpu", "p2gemm_static")
 EXPECTED_BOOT_ID = "26dedf3e-08ea-45fa-84f7-a615a0c1101a"
 TIMEOUT_S = 30
-ORDER = ("s1", "k2", "k4", "s1b")
+ORDER = ("s1", "k2", "k4", "s1b", "s1c_a", "s1c_b", "s1c_c")
 TEMPLATE = "gemm_probe_static_f32"
 
 # Pinned artifacts registered by lead (guard §9.48).  Do not replace these
@@ -174,24 +173,144 @@ VARIANTS = {
         "box_rows": 8,
         "out_box_rows": 8,
     },
+    "s1c_a": {
+        "kind": "s1c",
+        "letter": "a",
+        "k": None,
+        "dir": "s1c/a",
+        "in_buf": "a",
+        "out_buf": "c",
+        "probe": "P-G1-S1c-a",
+        "template": "gemm_probe_static_s1c_a_f32",
+        "elf": "probe_ProbeGemmStaticS1cAArgsU64F32_bd45184a87.elf",
+        "plan": "gemm_static_s1c_a.xkg",
+        "input": "gemm_static_s1c_a.input.bin",
+        "expected": "gemm_static_s1c_a.expected.bin",
+        "meta": "meta.json",
+        "elf_sha": "bd45184a87ca7bec66501e337d0cd9444342bbc2894e5ac32bb5737adffd0d9a",
+        "plan_sha": "64455650786f2ef19c072f68962bfdfd12b2d2b3a83fbbe9b23830c5951db651",
+        "input_sha": "927d0b929015dad769ea360c3e09b6ec0e1d1be35d5aa2559b3538c8b0474c3c",
+        "expected_sha": "06d97fbc5c9698c9995feab6fb49f7679391a8285510e8a67efad92f5f44df2f",
+        "meta_sha": "ea4736182f455cc007a27fe8792e6dc6b54987ce804ecc7e16ef464fb3704c41",
+        "kernel": "ProbeGemmStaticS1cAArgsU64F32",
+        "words": 144,
+        "input_bytes": 16384,
+        "output_bytes": 16384,
+        "expected_bytes": 16384,
+        "compare_bytes": 16384,
+        "elf_bytes": 2712,
+        "box_rows": 8,
+        "out_box_rows": 8,
+        "arg_bytes": "000302030403",
+        "arg_raw": [0x0300, 0x0302, 0x0304],
+        "semantics": "y[r,i]=rn(x[r,i]+1.0f) on all rows 0..7 "
+                      "(602/01 ADD mode=1 srcB=v10)",
+        "rows": list(range(8)),
+        "undefined_rows": [],
+    },
+    "s1c_b": {
+        "kind": "s1c",
+        "letter": "b",
+        "k": None,
+        "dir": "s1c/b",
+        "in_buf": "a",
+        "out_buf": "c",
+        "probe": "P-G1-S1c-b",
+        "template": "gemm_probe_static_s1c_b_f32",
+        "elf": "probe_ProbeGemmStaticS1cBCountReadF32_9991c0f115.elf",
+        "plan": "gemm_static_s1c_b.xkg",
+        "input": "gemm_static_s1c_b.input.bin",
+        "expected": "gemm_static_s1c_b.expected.bin",
+        "meta": "meta.json",
+        "elf_sha": "9991c0f115af268633e47fa2fc22282c0a539fcbe90bf10d68cd1609a31a97e4",
+        "plan_sha": "ec5fbf76642f57546057dd32f34dd5c2697070af9c2108c97a96095dc6d86c1c",
+        "input_sha": "927d0b929015dad769ea360c3e09b6ec0e1d1be35d5aa2559b3538c8b0474c3c",
+        "expected_sha": "06d97fbc5c9698c9995feab6fb49f7679391a8285510e8a67efad92f5f44df2f",
+        "meta_sha": "05a4695338f06f368d2b44b6f897417cdeb5ebc38ee982870a6db77c4d045844",
+        "kernel": "ProbeGemmStaticS1cBCountReadF32",
+        "words": 144,
+        "input_bytes": 16384,
+        "output_bytes": 16384,
+        "expected_bytes": 16384,
+        "compare_bytes": 16384,
+        "elf_bytes": 2720,
+        "box_rows": 8,
+        "out_box_rows": 8,
+        "arg_bytes": "0003020304020502",
+        "arg_raw": [0x0300, 0x0302, 0x0204, 0x0205],
+        "semantics": "y[r,i]=rn(x[r,i]+1.0f) on all rows 0..7 "
+                      "(602/01 ADD mode=1 srcB=v10)",
+        "rows": list(range(8)),
+        "undefined_rows": [],
+    },
+    "s1c_c": {
+        "kind": "s1c",
+        "letter": "c",
+        "k": None,
+        "dir": "s1c/c",
+        "in_buf": "a",
+        "out_buf": "c",
+        "probe": "P-G1-S1c-c",
+        "template": "gemm_probe_static_s1c_c_f32",
+        "elf": "probe_ProbeGemmStaticS1cCBodyOnlyF32_9a471c35e9.elf",
+        "plan": "gemm_static_s1c_c.xkg",
+        "input": "gemm_static_s1c_c.input.bin",
+        "expected": "gemm_static_s1c_c.expected.bin",
+        "meta": "meta.json",
+        "elf_sha": "9a471c35e9b46dec3a2b4f69270741c5c016185806f2edd65aee053c1e8723c8",
+        "plan_sha": "be9fe55940517af659cc00bc760a95ea169e5d5233f4d2adf119078b8520e6fd",
+        "input_sha": "a25dab543f73171a4241f0f341390e3b30f9546e40bc317f55ae9ad5ce572130",
+        "expected_sha": "6d7cef740ecc2365f28781f299c443cfa8b6c6e5fd45207694c4a3b09b48c181",
+        "meta_sha": "30cd2995f8f2047817fb73248f7cf5c1c08b55967fdfd66285e1776796cb6c40",
+        "kernel": "ProbeGemmStaticS1cCBodyOnlyF32",
+        "words": 144,
+        "input_bytes": 16384,
+        "output_bytes": 16384,
+        "expected_bytes": 2048,
+        "compare_bytes": 2048,
+        "elf_bytes": 2712,
+        "box_rows": 8,
+        "out_box_rows": 8,
+        "arg_bytes": "0003020304020502",
+        "arg_raw": [0x0300, 0x0302, 0x0204, 0x0205],
+        "semantics": "acc=+0.0f; prod=rn(x[0,i]*x[1,i]); out[0,i]=rn(acc+prod); "
+                      "x[0,:] is constant a=-1.5 on all 512 lanes; "
+                      "602/00 MUL mode=1 is elementwise vreg/vreg "
+                      "(not scalar broadcast); C rows 1..7 undefined",
+        "rows": [0],
+        "undefined_rows": list(range(1, 8)),
+    },
 }
 
-# guard §9.49: S1/K2/K4 device-output FAIL 2026-12-23 13:26, frozen.  This
+# guard §9.49/§9.51: S1 2026-12-23 13:26 and S1b 2026-12-23 14:30 device-output
+# FAIL, frozen; K2/K4 frozen with S1 before execution.  This
 # duplicate pin makes --check/--run fail closed even if the guard registry
 # is edited; it is deliberately not derived from the guard module.
 FROZEN_DEVICE_FAILED_SHA256 = {
     "a1d1ffc016dba54758da73963bc216679724ff6a880684dbd7a8188ecb32f663":
-        "P-G1-S1 K1 ELF, device output FAIL 2026-12-23 13:26 (guard §9.49)",
+        "P-G1-S1 K1 ELF: frozen by guard §9.49 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 13:26)",
     "a0b307e57d695bfa009be89986b51082033fd38c3c54808e6c668bbb4852360e":
-        "P-G1-S2 K2 ELF, NOT executed; frozen with device-FAILED K1 (guard §9.49)",
+        "P-G1-S2 K2 ELF: frozen by guard §9.49 DEVICE_FAILED "
+        "(not executed; frozen with S1)",
     "111d70b2290cb0734deaee25ac879c45174e1d31a48aca901bf97753945fd4ec":
-        "P-G1-S2 K4 ELF, NOT executed; frozen with device-FAILED K1 (guard §9.49)",
+        "P-G1-S2 K4 ELF: frozen by guard §9.49 DEVICE_FAILED "
+        "(not executed; frozen with S1)",
     "7bb675104ba5f723c8167281d2d229f37896240a7876f8337d307a23601a475b":
-        "P-G1-S1 K1 plan, device output FAIL 2026-12-23 13:26 (guard §9.49)",
+        "P-G1-S1 K1 plan: frozen by guard §9.49 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 13:26)",
     "e990533872bd2d0dfa06d0955e538781e959486ba5285a9533b91e9a931c16ee":
-        "P-G1-S2 K2 plan, NOT executed; frozen with device-FAILED K1 (guard §9.49)",
+        "P-G1-S2 K2 plan: frozen by guard §9.49 DEVICE_FAILED "
+        "(not executed; frozen with S1)",
     "a409a7042f2c39c2988e64c5797a48c2211db329698243537228830db36e439a":
-        "P-G1-S2 K4 plan, NOT executed; frozen with device-FAILED K1 (guard §9.49)",
+        "P-G1-S4 K4 plan: frozen by guard §9.49 DEVICE_FAILED "
+        "(not executed; frozen with S1)",
+    "b9c8850e5060463022b9866e01b52f06fa2c373b452e4d164a6b6ba8b00cc233":
+        "P-G1-S1b ELF: frozen by guard §9.51 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 14:30)",
+    "1d0d0f7d5cf87d85408448dda6b69b6f93ca148db7342bdb60cea831ac476ce3":
+        "P-G1-S1b plan: frozen by guard §9.51 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 14:30)",
 }
 
 
@@ -267,6 +386,32 @@ def _plan_problems(k: int, plan_bytes: bytes, spec: dict):
         text = plan_bytes.decode("utf-8")
     except UnicodeDecodeError:
         return ["plan is not UTF-8"]
+    if spec.get("kind") == "s1c":
+        letter = spec["letter"]
+        want = G.s1c_gen_plan(letter, spec["elf"])
+        if text != want:
+            problems.append("plan text != xmnpu_p2_gemm_static.s1c_gen_plan(%s, %s)"
+                            % (letter, spec["elf"]))
+        try:
+            problems.extend(G.s1c_check_plan(letter, text, spec["elf"]))
+        except Exception as e:
+            problems.append("s1c plan check failed: %s" % e)
+        geom = "512,%d,1:512,%d,1,1:512,%d,1,1" % (
+            spec["box_rows"], spec["box_rows"], spec["box_rows"])
+        needles = (
+            "buf %s %d zero" % (spec["in_buf"], spec["input_bytes"]),
+            "buf %s %d zero" % (spec["out_buf"], spec["output_bytes"]),
+            "arg=tma:%s:3:0:%s arg=tma:%s:3:1:%s "
+            % (spec["in_buf"], geom, spec["out_buf"], geom),
+            "arg=u64:%d " % 1 if letter == "a" else "arg=u32:0 arg=u32:0 ",
+            "block=512 dispatch=1 traversal=0 shared=0x20000",
+            spec["elf"],
+            spec["kernel"],
+        )
+        for needle in needles:
+            if needle not in text:
+                problems.append("plan missing %r" % needle)
+        return problems
     if spec.get("kind") == "s1b":
         want = G.s1b_gen_plan(spec["elf"])
         if text != want:
@@ -325,7 +470,7 @@ def _meta_problems(meta: dict, spec: dict):
     chk("template", meta.get("template"), template)
     chk("probe", meta.get("probe"), spec["probe"])
     chk("kernel", meta.get("kernel"), spec["kernel"])
-    chk("k", meta.get("k"), spec["k"])
+    chk("k", meta.get("k"), spec.get("k"))
     chk("words", meta.get("words"), spec["words"])
     chk("device_verified", meta.get("device_verified"), False)
     chk("elf_name", meta.get("elf_name"), spec["elf"])
@@ -341,24 +486,52 @@ def _meta_problems(meta: dict, spec: dict):
     chk("expected_bytes", meta.get("expected_bytes"), spec["expected_bytes"])
     abi = meta.get("abi") or {}
     chk("abi.bss_bytes", abi.get("bss_bytes"), 0x20000)
-    chk("abi.arg_raw", abi.get("arg_raw"), [0x0300, 0x0302, 0x0304])
     chk("abi.info_word2", abi.get("info_word2"), 7)
-    chk("abi.abi_bytes", abi.get("abi_bytes"), "1c0a00012026000018000000")
-    chk("abi.arg_bytes", abi.get("arg_bytes"), "000302030403")
+    if kind == "s1c":
+        chk("abi.abi_bytes", abi.get("abi_bytes"), "1c0b00012026000018000000")
+        chk("abi.arg_bytes", abi.get("arg_bytes"), spec["arg_bytes"])
+        chk("abi.arg_raw", abi.get("arg_raw"), spec["arg_raw"])
+        chk("abi.vreg", abi.get("vreg"), 11)
+    else:
+        chk("abi.abi_bytes", abi.get("abi_bytes"), "1c0a00012026000018000000")
+        chk("abi.arg_bytes", abi.get("arg_bytes"), "000302030403")
+        chk("abi.arg_raw", abi.get("arg_raw"), [0x0300, 0x0302, 0x0304])
     chk("abi.info_bytes", abi.get("info_bytes"), "000000000000000007000000")
     plan = meta.get("plan") or {}
     rows = spec["box_rows"]
     out_rows = spec.get("out_box_rows", 1)
+    in_buf = spec.get("in_buf", "inp")
+    out_buf = spec.get("out_buf", "out")
+    if kind == "s1c":
+        if spec["letter"] == "a":
+            plan_args = [
+                "tma:%s:3:0:512,%d,1:512,%d,1,1:512,%d,1,1"
+                % (in_buf, rows, rows, rows),
+                "tma:%s:3:1:512,%d,1:512,%d,1,1:512,%d,1,1"
+                % (out_buf, out_rows, out_rows, out_rows),
+                "u64:1",
+            ]
+        else:
+            plan_args = [
+                "tma:%s:3:0:512,%d,1:512,%d,1,1:512,%d,1,1"
+                % (in_buf, rows, rows, rows),
+                "tma:%s:3:1:512,%d,1:512,%d,1,1:512,%d,1,1"
+                % (out_buf, out_rows, out_rows, out_rows),
+                "u32:0", "u32:0",
+            ]
+    else:
+        plan_args = [
+            "tma:inp:3:0:512,%d,1:512,%d,1,1:512,%d,1,1"
+            % (rows, rows, rows),
+            "tma:out:3:1:512,%d,1:512,%d,1,1:512,%d,1,1"
+            % (out_rows, out_rows, out_rows),
+            "u64:%d" % spec["k"],
+        ]
     chk("plan.buffers", plan.get("buffers"),
-        ["inp %d zero" % spec["input_bytes"],
-         "out %d zero" % output_bytes])
+        ["%s %d zero" % (in_buf, spec["input_bytes"]),
+         "%s %d zero" % (out_buf, output_bytes)])
     chk("plan.nodes", plan.get("nodes"), 1)
-    chk("plan.args", plan.get("args"), [
-        "tma:inp:3:0:512,%d,1:512,%d,1,1:512,%d,1,1" % (rows, rows, rows),
-        "tma:out:3:1:512,%d,1:512,%d,1,1:512,%d,1,1"
-        % (out_rows, out_rows, out_rows),
-        "u64:%d" % spec["k"],
-    ])
+    chk("plan.args", plan.get("args"), plan_args)
     chk("plan.launch", plan.get("launch"),
         "block=512 dispatch=1 traversal=0 shared=0x20000")
     contract = meta.get("contract") or {}
@@ -406,6 +579,40 @@ def _meta_problems(meta: dict, spec: dict):
             "512x8 f32")
         chk("tma.C.box", (meta.get("tma") or {}).get("C", {}).get("box"),
             "512x8 f32")
+    if kind == "s1c":
+        geom = meta.get("geometry") or {}
+        chk("geometry.input_rows", geom.get("input_rows"), 8)
+        chk("geometry.output_rows", geom.get("output_rows"), 8)
+        chk("geometry.input_bytes", geom.get("input_bytes"), 16384)
+        chk("geometry.output_bytes", geom.get("output_bytes"), 16384)
+        chk("geometry.expected_bytes", geom.get("expected_bytes"),
+            spec["expected_bytes"])
+        chk("geometry.computed_output_rows",
+            geom.get("computed_output_rows"), spec["rows"])
+        chk("geometry.compared_output_rows",
+            geom.get("compared_output_rows"), spec["rows"])
+        chk("geometry.undefined_output_rows",
+            geom.get("undefined_output_rows"), spec["undefined_rows"])
+        chk("geometry.A_box", geom.get("A_box"), "512x8 f32")
+        chk("geometry.C_box", geom.get("C_box"), "512x8 f32")
+        compare = meta.get("compare") or {}
+        chk("compare.bytes", compare.get("bytes"), spec["compare_bytes"])
+        chk("compare.rows", compare.get("rows"), spec["rows"])
+        semantics = meta.get("semantics")
+        chk("semantics", semantics, spec["semantics"])
+        chk("contract.geometry", contract.get("geometry"), geom)
+        chk("contract.compare", contract.get("compare"), compare)
+        chk("contract.semantics", contract.get("semantics"), semantics)
+        chk("contract.differences_vs_static8",
+            contract.get("differences_vs_static8"),
+            meta.get("differences_vs_static8"))
+        chk("contract.differences_vs_s1b",
+            contract.get("differences_vs_s1b"),
+            meta.get("differences_vs_s1b"))
+        chk("tma.A.box", (meta.get("tma") or {}).get("A", {}).get("box"),
+            "512x8 f32")
+        chk("tma.C.box", (meta.get("tma") or {}).get("C", {}).get("box"),
+            "512x8 f32")
     return problems
 
 
@@ -420,7 +627,7 @@ def local_preflight(variants, require_guard_strict=True):
             sha = spec[key]
             if sha in FROZEN_DEVICE_FAILED_SHA256:
                 problems.append(
-                    "%s %s frozen by guard §9.49 DEVICE_FAILED: %s"
+                    "%s %s: %s"
                     % (v, label, FROZEN_DEVICE_FAILED_SHA256[sha]))
         eb = _sha_check(problems, v + " ELF", paths["elf"], spec["elf_sha"])
         pb = _sha_check(problems, v + " plan", paths["plan"], spec["plan_sha"])
@@ -438,7 +645,7 @@ def local_preflight(variants, require_guard_strict=True):
             else:
                 if v == "s1":
                     meta = top
-                elif spec.get("kind") == "s1b":
+                elif spec.get("kind") in ("s1b", "s1c"):
                     if top.get("probe") != spec["probe"]:
                         problems.append("%s top meta probe != %s"
                                         % (v, spec["probe"]))
@@ -465,6 +672,9 @@ def local_preflight(variants, require_guard_strict=True):
             try:
                 if spec.get("kind") == "s1b":
                     elfb, xb_f, yb_f, plan_f, fresh_meta = G.build_s1b_variant()
+                elif spec.get("kind") == "s1c":
+                    elfb, xb_f, yb_f, plan_f, fresh_meta = G.build_s1c_variant(
+                        spec["letter"])
                 else:
                     elfb, xb_f, yb_f, plan_f, fresh_meta = G.build_s_variant(spec["k"])
             except Exception as e:
@@ -562,6 +772,8 @@ def _now_stamp():
 def _run_script(variant, remote_dir):
     spec = VARIANTS[variant]
     out_name = "out_%s.bin" % variant
+    in_buf = spec.get("in_buf", "inp")
+    out_buf = spec.get("out_buf", "out")
     return (
         "#!/system/bin/sh\n"
         "exec 0< %s || exit 91\n"
@@ -569,13 +781,13 @@ def _run_script(variant, remote_dir):
         "cd %s || exit 93\n"
         "export LD_LIBRARY_PATH=%s\n"
         "timeout %d ../xmnpu_kgraph_run --plan %s --elf-dir . "
-        "--in-file inp:%s --out-file out:%s\n"
+        "--in-file %s:%s --out-file %s:%s\n"
         "rc=$?\n"
         "echo RUNNER_RC=$rc\n"
         "exit $rc\n"
     ) % (shlex.quote(DEV_LOCK), shlex.quote(remote_dir), shlex.quote(LIB_PATH),
-         TIMEOUT_S, shlex.quote(spec["plan"]), shlex.quote(spec["input"]),
-         shlex.quote(out_name))
+         TIMEOUT_S, shlex.quote(spec["plan"]), in_buf,
+         shlex.quote(spec["input"]), out_buf, shlex.quote(out_name))
 
 
 def _write_json(path, obj):
@@ -837,8 +1049,8 @@ def _print_pins(variants):
 
 def main(argv=None, timestamp=None):
     ap = argparse.ArgumentParser(
-        description="P-G1-S1/S1b/S2 gemm static single-window device runner "
-                    "(default --check is host-only)")
+        description="P-G1-S1/S1b/S2/S1c gemm static single-window device "
+                    "runner (default --check is host-only)")
     ap.add_argument("--check", action="store_true",
                     help="host-only preflight (default)")
     ap.add_argument("--run", action="store_true",
@@ -846,8 +1058,8 @@ def main(argv=None, timestamp=None):
     ap.add_argument("--confirm-window", action="store_true",
                     help="confirm lead-approved window (required for --run)")
     ap.add_argument("--variant", default="all",
-                    help="s1|s1b|k2|k4|all (all is only for --check; "
-                         "--run needs one)")
+                    help="s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|all "
+                         "(all is only for --check; --run needs one)")
     ap.add_argument("--evidence-parent", default=ART,
                     help="evidence parent directory (default artifacts/xmnpu/p2gemm_static)")
     a = ap.parse_args(argv)
@@ -862,7 +1074,7 @@ def main(argv=None, timestamp=None):
             return 3
         if a.variant not in VARIANTS:
             print("REFUSED: --run requires exactly one --variant "
-                  "s1|s1b|k2|k4",
+                  "s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c",
                   file=sys.stderr)
             return 4
         variant = a.variant

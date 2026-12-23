@@ -562,6 +562,37 @@ DEVICE_FAILED_ELF_SHA256: Dict[str, str] = {
         "artifacts/xmnpu/p2gemm_static/s2/probe_ProbeGemmOuterStaticK4F32_111d70b229.elf: "
         "P-G1-S1 static K4 (NOT executed; frozen with the device-FAILED K1 "
         "a1d1ffc0… and shared skeleton). Retired; notes/xmnpu-guard.md §9.49",
+    # P-G1-S1b geometry-matched static K1 (lead single window 2026-12-23
+    # 14:30, evidence artifacts/xmnpu/p2gemm_static/evidence_s1b_20261223_143049/):
+    # runner rc=0, instantiate 0.234 ms, launch/sync 38.876 ms, no stream
+    # error, but row0 output WRONG (511/512 f32 differ; -inf/NaN/garbage;
+    # rows1..7 zero).  Device healthy, cleanup ok.  Frozen fail-closed;
+    # notes/xmnpu-guard.md §9.51.
+    "b9c8850e5060463022b9866e01b52f06fa2c373b452e4d164a6b6ba8b00cc233":
+        "artifacts/xmnpu/p2gemm_static/s1b/probe_ProbeGemmOuterStaticK1bF32_b9c8850e50.elf: "
+        "P-G1-S1b static K1 device output FAIL 2026-12-23 14:30 (rc=0, row0 "
+        "wrong sha 40014d20… vs 6d7cef74…; -inf/garbage). Frozen; "
+        "notes/xmnpu-guard.md §9.51",
+    # P-G1-S1c b (lead single window 2026-12-23 16:09, evidence
+    # artifacts/xmnpu/p2gemm_static/evidence_s1c_b_20261223_160917/): runner
+    # rc=0, instantiate 0 ms reported (1 node), launch/sync 39.750 ms, output
+    # WRONG: all 4096 f32 == 1.0 (sha 3035aac5…), expected x+1
+    # 06d97fbc…; ~TMA load never applied to A (A stayed zero in the zeroed
+    # buffer), word8 count read before setup implicated. Device healthy,
+    # cleanup ok. Frozen fail-closed; notes/xmnpu-guard.md §9.54.
+    "9991c0f115af268633e47fa2fc22282c0a539fcbe90bf10d68cd1609a31a97e4":
+        "artifacts/xmnpu/p2gemm_static/s1c/b/probe_ProbeGemmStaticS1cBCountReadF32_9991c0f115.elf: "
+        "P-G1-S1c b (word8 d02/13 count read) device output FAIL 2026-12-23 16:09 "
+        "(rc=0, all 1.0, sha 3035aac5… vs 06d97fbc…). Frozen; notes/xmnpu-guard.md §9.54",
+    # P-G1-S1c c (lead single window 2026-12-23 16:10, evidence
+    # artifacts/xmnpu/p2gemm_static/evidence_s1c_c_20261223_161032/): runner
+    # rc=0, launch/sync 1.069 ms, row0 511/512 wrong (6 NaN/55 inf; got
+    # sha 1bc8b4d8… vs 6d7cef74…), rows1..7 garbage. Device healthy,
+    # cleanup ok. Frozen fail-closed; notes/xmnpu-guard.md §9.55.
+    "9a471c35e9b46dec3a2b4f69270741c5c016185806f2edd65aee053c1e8723c8":
+        "artifacts/xmnpu/p2gemm_static/s1c/c/probe_ProbeGemmStaticS1cCBodyOnlyF32_9a471c35e9.elf: "
+        "P-G1-S1c c (S1b data body in stock skeleton) device output FAIL 2026-12-23 16:10 "
+        "(rc=0, row0 sha 1bc8b4d8… vs 6d7cef74…). Frozen; notes/xmnpu-guard.md §9.55",
 }
 
 # Exact-SHA device-failure records for graph plans (kc-guard2/task-85,
@@ -650,6 +681,22 @@ DEVICE_FAILED_PLAN_SHA256: Dict[str, str] = {
         "artifacts/xmnpu/p2gemm_static/s2/gemm_static_s4.xkg: P-G1-S1 static "
         "K4 plan (NOT executed; frozen with device-FAILED K1 plan). Retired; "
         "notes/xmnpu-guard.md §9.49",
+    "1d0d0f7d5cf87d85408448dda6b69b6f93ca148db7342bdb60cea831ac476ce3":
+        "artifacts/xmnpu/p2gemm_static/s1b/gemm_static_s1b.xkg: P-G1-S1b "
+        "static K1 plan, device output FAIL 2026-12-23 14:30 (rc=0, row0 "
+        "wrong; -inf/garbage). Retired; notes/xmnpu-guard.md §9.51",
+    # P-G1-S1c b plan device output FAIL 2026-12-23 16:09 (all 1.0; count-read
+    # word8). Frozen with ELF 9991c0f1…; notes/xmnpu-guard.md §9.54.
+    "ec5fbf76642f57546057dd32f34dd5c2697070af9c2108c97a96095dc6d86c1c":
+        "artifacts/xmnpu/p2gemm_static/s1c/b/gemm_static_s1c_b.xkg: P-G1-S1c b "
+        "plan, device output FAIL 2026-12-23 16:09 (all 1.0, sha 3035aac5…). "
+        "Retired; notes/xmnpu-guard.md §9.54",
+    # P-G1-S1c c plan device output FAIL 2026-12-23 16:10 (row0 wrong, rows1..7
+    # garbage). Frozen with ELF 9a471c35…; notes/xmnpu-guard.md §9.55.
+    "be9fe55940517af659cc00bc760a95ea169e5d5233f4d2adf119078b8520e6fd":
+        "artifacts/xmnpu/p2gemm_static/s1c/c/gemm_static_s1c_c.xkg: P-G1-S1c c "
+        "plan, device output FAIL 2026-12-23 16:10 (row0 sha 1bc8b4d8…). "
+        "Retired; notes/xmnpu-guard.md §9.55",
 }
 
 # Plans withdrawn before any device run (never approved, never executed).
@@ -698,6 +745,17 @@ REVIEWED_P1_ELF_SHA256: Dict[str, str] = {
     # K1/K2/K3 entries above are SUPERSEDED and must not be run on device.
     '61bfad37a38e5e5a8c14f56db9a8209d43247045590ced9482f29f7fffcf7cde':
         'artifacts/xmnpu/p2tmaloop_v5/probe_ProbeTmaLoopV5Static8F32_61bfad37a3.elf (P-L2a v5 static8; stock unary + movi_v v10=1.0f + 8x ABS->ADD; .bss=0x20000; device PASS 2026-12-23 13:22 evidence_20261223_132237; guard §9.48)',
+    # 2026-12-23 15:00 (kc-guard3 review notes/xmnpu-guard-review-v5safe.md;
+    # guard §9.52): P-L2a v5safe static chain ELF, 144 words == device-PASS
+    # static8 61bfad37…; device NOT RUN; chain1 window approved first.
+    '34c7a8f92a7722c3a7ea77ae100575cf5ffd2c319c4bc4f692aff0b57756c0f8':
+        'artifacts/xmnpu/p2tmaloop_v5safe/probe_ProbeTmaLoopV5ChainF32_34c7a8f92a.elf (P-L2a v5safe static chain N=1..8; 144 words == static8; .bss=0x20000; device NOT RUN; review notes/xmnpu-guard-review-v5safe.md; guard §9.52)',
+    # 2026-12-23 16:10 (kc-guard3 review notes/xmnpu-guard-review-gemm-s1c.md;
+    # guard §9.53): P-G1-S1c minimal contrast a/b/c; policy-only
+    # ISA_CTRL_UNVERIFIED(d4c/06 x2)+ISA_SYNC_UNVERIFIED (a/b x16, c x10);
+    # a PASS 16:09, b FAIL 16:09 (frozen §9.54), c FAIL 16:10 (frozen §9.55).
+    'bd45184a87ca7bec66501e337d0cd9444342bbc2894e5ac32bb5737adffd0d9a':
+        'artifacts/xmnpu/p2gemm_static/s1c/a/probe_ProbeGemmStaticS1cAArgsU64F32_bd45184a87.elf (P-G1-S1c a: static8 144 words, 3 args/u64@slot4; review notes/xmnpu-guard-review-gemm-s1c.md; guard §9.53; device PASS 2026-12-23 16:09 evidence_s1c_a_20261223_160906)',
     "5b6e4d8716639b80f82175ed87b7053b02f7722eed84237cf4ba732136d8fa7f":
         "artifacts/xmnpu/kernels/bcast_f16.elf (tools/xmnpu_kernels_bcast.py "
         "rebuilt: stock DemoAdd template + pre_prologue + s6/s7 restore "
@@ -1277,10 +1335,24 @@ BASELINE_PLAN_SHA256 = frozenset({
     # task-116/new (lead, 2026-12-23 13:15): reviewed S1/S2/v5-static8 plans.
     # The earlier task-115 K1/K2/K3 plans above are SUPERSEDED (device must not
     # run them).  loop8 plan ce79ab0e… is intentionally NOT enrolled.
-    '7bb675104ba5f723c8167281d2d229f37896240a7876f8337d307a23601a475b',  # gemm static S1
-    'e990533872bd2d0dfa06d0955e538781e959486ba5285a9533b91e9a931c16ee',  # gemm static S2 (K2)
-    'a409a7042f2c39c2988e64c5797a48c2211db329698243537228830db36e439a',  # gemm static S4 (K4)
     '854c393cacd5b93901aed496df096c21539c5eae9544545c04bad4bf990f39a5',  # tmaloop v5 static8
+    # 2026-12-23 15:00 (guard §9.52, review notes/xmnpu-guard-review-v5safe.md):
+    # v5safe static chain plans N=1..8; device NOT RUN; chain1 then chain2 only
+    # after PASS.  plan-SHA waiver can mask unregistered-ELF policy findings;
+    # window scripts must independently pin ELF/plan/input/expected full SHAs.
+    '258069f47d6acd71a333565a0704cdc456e028fed8bf2416e64d61470aa25e4d',  # v5safe chain1
+    'd93ea5d1070cd4e98b3d0c9625d0490d37e155f6f56e83d34ba6842b74553454',  # v5safe chain2
+    'fe9c24337f26e9dab325ba554a87f686b82e9bacb137c1571c5fe581b12600a8',  # v5safe chain3
+    '7ac92710ec6936612c3a7742c550f6fb48e2057cfae82a085893100a828d9610',  # v5safe chain4
+    '0ff789b53a82a3a3c3ef51ec1cce17d1309bdf4da5db3a46df8b60ecbb0afd46',  # v5safe chain5
+    '59f44c66fa0b7fae70a511316be643227d38bc1d9d8da395964c268a02790320',  # v5safe chain6
+    '40b4f9b4637316bfff68d3a28822cf7ab748809483600f04cca7e2c5d4eda5e0',  # v5safe chain7
+    '1155d3ab0c205ce84f30a3d958cc592aed7a55773dc230a6c0a10abba1b8c27a',  # v5safe chain8
+    # 2026-12-23 16:10 (guard §9.53, review notes/xmnpu-guard-review-gemm-s1c.md):
+    # P-G1-S1c a/b/c single-window contrast plans; a PASS, b/c FAIL (frozen
+    # §9.54/§9.55); one window each.  Plan-SHA waiver can mask unregistered
+    # ELF policy findings; window scripts independently pin all SHAs.
+    '64455650786f2ef19c072f68962bfdfd12b2d2b3a83fbbe9b23830c5951db651',  # s1c a
     '00344e81e3bf37c1026f73df6fc8f5625caf929c1f759101a139dc57de729a39',
     '018200bde1de5dae45bd83a8f5bf34e0231ba1dc0cfd476ae14f6b88131d952f',
     '0a66b3e1a1ddb44e2bab7e14cd9de00a6d0f1af84df37da87a2a7fa15a906b41',

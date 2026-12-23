@@ -50,8 +50,18 @@ FORBIDDEN_PLANS = {
     "ce79ab0e977a9a2abd9d4062be76eca20b200a2c76628eeaa1491cebe9e376c6":
         "artifacts/xmnpu/p2tmaloop_v5/pl2a_v5_loop8.xkg",
 }
-ALL_ELFS = dict(FROZEN_ELFS, **STATIC8_ELFS)
-ALL_PLANS = dict(FROZEN_PLANS, **STATIC8_PLANS)
+# P-G1-S1b geometry-matched static K=1 control (guard §9.50; device NOT RUN).
+S1B_ELFS = {
+    "b9c8850e5060463022b9866e01b52f06fa2c373b452e4d164a6b6ba8b00cc233":
+        "artifacts/xmnpu/p2gemm_static/s1b/probe_ProbeGemmOuterStaticK1bF32_b9c8850e50.elf",
+}
+S1B_PLANS = {
+    "1d0d0f7d5cf87d85408448dda6b69b6f93ca148db7342bdb60cea831ac476ce3":
+        "artifacts/xmnpu/p2gemm_static/s1b/gemm_static_s1b.xkg",
+}
+ALL_ELFS = dict(FROZEN_ELFS, **STATIC8_ELFS, **S1B_ELFS)
+ALL_PLANS = dict(FROZEN_PLANS, **STATIC8_PLANS, **S1B_PLANS)
+# S1B_ELFS / S1B_PLANS are now DEVICE_FAILED (2026-12-23 14:30, guard §9.51).
 
 
 def _sha(path):
@@ -71,6 +81,15 @@ class GemmV5RegistryTest(unittest.TestCase):
             path = os.path.join(ROOT, rel)
             self.assertTrue(os.path.exists(path), rel)
             self.assertEqual(_sha(path), sha, rel)
+
+    def test_s1b_frozen_after_device_fail(self):
+        for kind, table, marker in (("elf", S1B_ELFS, "ELF_DEVICE_FAIL_RECORDED"),
+                                    ("plan", S1B_PLANS, "PLAN_PL1_DEVICE_FAILED")):
+            for sha, rel in table.items():
+                path = os.path.join(ROOT, rel)
+                rc, out = _guard(kind, path)
+                self.assertNotEqual(rc, 0, "%s %s must fail closed" % (kind, rel))
+                self.assertIn(marker, out, "%s %s\n%s" % (kind, rel, out))
 
     def test_static8_still_strict_pass(self):
         for kind, table in (("elf", STATIC8_ELFS), ("plan", STATIC8_PLANS)):

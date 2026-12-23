@@ -825,3 +825,87 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 未覆盖：shuffle 的 transpose/concat/split/maxpool/reduce_mean；非 per-tensor QDQ、
   非 0 权重 zero_point、batch!=1/channels_last=1 QGAP、非 1×1 QMM。102 MB plan/190k
   节点真机前需 guard 审核与最小超时冒烟（本轮未触设备）。
+
+## 39. 2026-12-23 14:30 P2 gemm S1b 几何匹配对照真机 FAIL（冻结）
+
+- S1b：80 词内核与 S1 逐词相同（无回边/无计数循环），A/C box 改 8 行（与 stock unary
+  setup 一致）、input/output 16 KiB，仅比较 row0；expected 按真实 elementwise 语义
+  `acc=+0.0; prod=rn(row0*row1); out=rn(acc+prod)` 独立重算（row0 常量 -1.5）。
+- 单次窗口 14:30：runner rc=0、instantiate 0.234 ms、launch/sync 38.876 ms、无
+  StreamSync/DeviceSync 错误；但 row0 511/512 f32 不同（got `40014d20…` vs want
+  `6d7cef74…`，含 -inf/NaN/1e34 量级，rows1..7 为 0）；设备健康、清理完成、无重试。
+- 结论：TMA setup 与 box 行数不匹配的几何假设被证伪；根因转向内核数据通路
+  （a00 T=4/5、load-wait/同步、init 地址/几何、MUL/ADD 写回、.dsmem 符号缺失等），
+  kc-elem 离线复盘；S1/S1b/K2/K4 全部冻结，static8 仍为真机 PASS 基线。
+- 证据：`artifacts/xmnpu/p2gemm_static/evidence_s1b_20261223_143049/`；guard §9.51。
+
+## 40. 2026-12-23 15:01 v5safe 静态链审查登记（P2）
+
+- kc-guard3 独立审查 `notes/xmnpu-guard-review-v5safe.md`：v5safe ELF `34c7a8f9…` 144 词
+  与真机 PASS 的 static8 `61bfad37…` 逐词相同（仅 kernel/module 名不同）；8 个链式 plan
+  （chain1..chain8）结构/参数/buffer/expected 均通过独立复核；未登记 strict 仅 policy-only
+  （d4c/06×2 + d60 sync×16）；loop8 保持拒绝/offline-only；多节点共享 ELF/shared 复用是
+  最大剩余风险。
+- lead 登记 ELF 与 8 个 plan（guard §9.52）；strict PASS（waived=18），`--no-waiver` FAIL；
+  guard 184、preflight 65、registry 7、v5safe 1189、v5safe `--check/--audit` rc0。
+- 下一步：kc-asm 写 v5safe 单窗设备脚本（chain1 先行，独立 pin ELF/plan/input/expected、
+  持锁、timeout 30、健康检查、单次、清理），lead 批准单窗；PASS 后才批准 chain2。
+
+## 41. 2026-12-23 15:21 v5safe chain1 真机 PASS（P2 静态链）
+
+- v5safe 审查/登记完成（guard §9.52；ELF `34c7a8f9…` + chain1..8 plans；
+  `test_xmnpu_guard_v5safe_registry.py` 6/6）。
+- chain1 单窗（15:21:51，evidence
+  `artifacts/xmnpu/p2tmaloop_v5safe/evidence/evidence_20261223_152151/`）：runner rc=0、
+  launch/sync 1.171 ms、1 node/2 bufs `b0/b1`、out 16384 B sha `9a406d16…` == expected；
+  health OK（boot_id 不变、uid=0）、cleanup ok、无残留、无重试；远端 runner
+  `ae37d85a…`（171072 B）已验证。
+- 修正：kc-asm 设备脚本初稿 pin 旧仓库 runner `6cccfb7a…`，lead 以设备锁只读实测远端
+  `ae37d85a…` 后改 pin；repo `tools/npu/out/xmnpu_kgraph_run`（6cccfb7a）未推送/未使用。
+- 下一步：脚本扩展 chain2（2 node/3 buffer、plan `d93ea5d1…`、input `0f4a593b…`、
+  expected `a1faee8d…`），离线 check PASS 后 lead 批准单窗；PASS 后再评估 chain3..8。
+
+## 42. 2026-12-23 15:30 v5safe chain2 真机 PASS（P2 多节点静态链）
+
+- 脚本扩展 chain2（34/34 tests、--check chain2 PASS；chain3 仍 rc=4 拒绝）。
+- 单窗 15:30:07（evidence `artifacts/xmnpu/p2tmaloop_v5safe/evidence/evidence_20261223_153007/`）：
+  plan 2 node/3 buffer b0..b2、deps n0->n1、同一 ELF/fn 2 次、shared 0x20000；instantiate
+  nodes=2、launch/sync 1.014 ms、out 16384 B sha `a1faee8d…` == expected；health OK
+  （boot_id 不变、uid=0）、cleanup ok、无残留、无重试。
+- 结论：同一 ELF 多节点（N=2）复用/依赖调度在真机通过；下一步分阶段批准 chain3..8
+  （每窗单次），重点看 N=8 时 shared/DSMEM 资源与执行时间；loop8 保持拒绝。
+
+## 43. 2026-12-23 15:37 v5safe chain3..8 真机全部 PASS（P2 N=1..8 静态链）
+
+- 脚本支持 chain1..8（40 mock tests；check 全 PASS；loop8 rc=4 拒绝）；lead 逐窗单次执行
+  chain3..8，全部 runner rc=0、out 16384 B 与 expected 逐字节一致、instantiate 0.56–1.16 ms、
+  launch 1.07–1.68 ms、health OK（boot_id 不变、uid=0）、cleanup ok、无残留、无重试。
+  N=3..8 out sha 依次 `141ca349…`、`b1b547ee…`、`a25ddfdf…`、`0f1b2012…`、`c6dec91d…`、
+  `8054f25a…`；证据 `artifacts/xmnpu/p2tmaloop_v5safe/evidence/evidence_20261223_1537*/`。
+- 结论：同一 ELF 的 N=1..8 依赖链（8 节点×shared 0x20000、9 buffer 144 KiB）真机逐位通过，
+  多节点实例化/调度/shared 预算未发现问题；静态链不能宣传为 loop8 替代，loop8 继续拒绝。
+- 回归：test v5safe 1230、v5safe_device 40、v5 278、v4 174、guard 184 全 PASS。
+
+## 44. 2026-12-23 16:09 S1c a 真机 PASS、b 真机 FAIL（P2 gemm 数据通路根因）
+
+- a（3 参数/u64@slot4，static8 144 词核体不变）：单窗 PASS，instantiate 1 node、launch/sync
+  1.374 ms、out 16384 B sha `06d97fbc…` == expected；health OK、cleanup ok、无残留。
+  证据 `artifacts/xmnpu/p2gemm_static/evidence_s1c_a_20261223_160906/`。
+- b（仅 word8 `d44`→`d02/13` count read）：单窗 FAIL，launch/sync 39.750 ms、out 16384 B
+  sha `3035aac5…` ≠ `06d97fbc…`，4096 个 f32 全为 1.0（A 窗口未加载）；health OK、cleanup
+  ok、无残留。证据 `artifacts/xmnpu/p2gemm_static/evidence_s1c_b_20261223_160917/`。
+- b ELF `9991c0f1…`/plan `ec5fbf76…` 已移入 guard DEVICE_FAILED（§9.54）；a 保持 PASS 登记；
+  c 已审查登记但未执行（device NOT RUN）；S1b/S1/K2/K4/loop8 状态不变。
+- 结论：3 参数布局排除；word8 `d02/13` 位于 TMA setup 前并替换 `d44` forward branch 是已确认
+  的破坏因子；S1b 的失败至少含此因子；c 的数据体因子待定（暂停，待决策）。
+
+## 45. 2026-12-23 16:10 S1c c 真机 FAIL（P2 gemm 根因收窄）
+
+- c（stock 骨架 + S1b 20 词数据体，无 count read）：单窗 FAIL，instantiate 1 node、launch/sync
+  1.069 ms、row0 2048 B sha `1bc8b4d8…` ≠ expected `6d7cef74…`（511/512 不同，6 NaN/55 inf），
+  rows1..7 全部非零垃圾；health OK、cleanup ok、无残留。证据
+  `artifacts/xmnpu/p2gemm_static/evidence_s1c_c_20261223_161032/`。
+- c ELF `9a471c35…`/plan `be9fe559…` 移入 guard DEVICE_FAILED（§9.55）；S1c 三路结果：
+  a PASS（3 参数/u64@slot4 无害）、b FAIL（word8 count read 破坏 TMA/控制流）、c FAIL（S1b
+  数据体本身错）。S1b 失败由 b 因子 + c 因子共同解释；`a00 T=4/5`/body TMA-sync-MUL 为剩余
+  根因；S1/S1b/S1c_b/S1c_c/loop8 全部 fail-closed。

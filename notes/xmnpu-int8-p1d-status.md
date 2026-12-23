@@ -405,3 +405,51 @@ tools/mlvenv/bin/python tools/test_xmnpu_int8_slice.py --device
   102 MB plan + 190,564 节点，真机前需 guard/lead 审核 plan/ELF/时间预算并
   持锁最小冒烟。详细设计、映射表、证据与复现命令见
   `notes/xmnpu-int8-lowering.md` §16。
+
+## 14. task-int8-shuffle（2026-12-23 15:50）：shuffle 整图离线编译
+
+- 文件：`tools/xmnpu_int8_ops.py`（新增 `_build_transpose` / `_build_concat`
+  / `_build_split` / `_build_reduce_mean` / `_build_maxpool` 与 `_dry_expand`；
+  `_merge_sub` 支持 split 的 `outs`；`compile_node` 仍是 direct semantic
+  hook 的 `E_INT8_COMPILE_NOTIMPL`）、`tools/xmnpu_compile.py`（参考输出
+  解码修复 `channel_pad=None`；注释同步）、`tools/xmnpu_onnx_int8.py`
+  （docstring/notes 更新，语义 IR/interpret 不变）、
+  `tools/test_xmnpu_int8_graph_compile.py`（shuffle 整图 API+CLI 正例、
+  几何负例、per-axis CLI 守卫）、`tools/test_xmnpu_p3_compat.py`（shuffle
+  在 opt/memplan 下正例 + per-axis 受控失败）、两份 int8 notes §17/§14。
+- 映射（全部复用现有 GC/LO/PL 原语，无新 ELF）：reshape/transpose/concat/
+  split → LO 高层 layout 节点（`layout_transpose_nhwc_nchw` /
+  `layout_transpose_nchw_nhwc` / `layout_transpose` rank≤5 /
+  `layout_channel_concat` / `layout_channel_split`）+ copy2d；
+  maxpool_u8 → `layout_channel_pad`(C→ceil(C/16)*16) + `dense_u8_f16` +
+  `maxpool_f16` + `layout_channel_slice` + `dense_f16_f32` + `quant_u8` +
+  copy2d trim（仅 u8、rank4 NHWC、ceil0、dilation1、PL 接受几何）；
+  reduce_mean_f32 → 49 平面 copy2d + 48 `tile_add_f32` 顺序和 + simple2
+  精确 DD /49（仅 f32、NHWC、N=1、axes[2,3]、keepdims=0）。语义解释器的
+  `_to_logical` 是 strided NHWC view，NumPy 对其 `np.mean` 与顺序和/49
+  逐位一致（真实 v610/v611 exact，50 组随机 strided 7x7 0 neq）；contiguous
+  NCHW 副本会走不同归约顺序，不在承诺范围。
+- shuffle 整图证据（host-only）：`shufflenetv2_int8.onnx`（prepared sha
+  `dafdc10d…`）API compile status ok；`native_qdq_converted=52`、
+  `int8_native_expanded=189`；LO 节点 73,301、compile 后原生节点 81,907；
+  plan **42,089,151 B**，sha256
+  `40ed7d3d1346ea96a0f2c5817a335c2e0b774c512fda1c2e78a2a093d590dfdb`；
+  golden `models/golden/shufflenetv2_int8.ref.npz`（实际文件名，非
+  `shuffle.ref.npz`；meta seed=0、input rule uniform[-1,1]、
+  ReferenceEvaluator/int32、opset 13→19）；输入 sha
+  `ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408`、
+  输出 sha `3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb`；
+  注入 golden 物理 NHWC 输入后 `GC.interpret` 与 golden 逐位 0 mismatch，
+  中间 v_611 与语义 exact=True。CLI 同图 exit 0、plan 同 sha。
+- 负例：pool ceil_mode=1 / reduce axes=[1,2] / concat axis=0 / split
+  axis=2 均 `E_INT8_OP_UNSUPPORTED`（带 op 与几何线索）；per-axis QDQ
+  API/CLI 仍 `E_INT8_QDQ_UNSUPPORTED`、exit 2、无 Traceback、无 plan.xkg。
+- 回归：`test_xmnpu_int8_graph_compile.py` 11 tests OK（33.8 s）；
+  `test_xmnpu_onnx_int8.py` 3/3；其余 `test_xmnpu_int8_*.py` rc=0；
+  `test_xmnpu_p3_compat.py` 6 tests OK（73.1 s）；guard 184/184；
+  preflight 65/65；QA 26/26（35.0 s）。全部 host-only，未触设备/adb，
+  未改 guard/GC/IR/lowering/proto，未 commit。
+- 未决/前置：shuffle plan 42 MB / 81,907 节点，真机仍需 guard/lead 审核
+  plan+ELF 清单与时间/内存预算，并持设备锁最小 `timeout` 冒烟；其余
+  layout/dtype/axis、非 per-tensor QDQ、ceil/dilation/channels_last 变体
+  继续以 `E_INT8_*` 拒绝。详见 `notes/xmnpu-int8-lowering.md` §17。

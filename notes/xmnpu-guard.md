@@ -4478,3 +4478,142 @@ task-105 item3/kc-guard2，离线、未触设备）：
   S2 K=2/4 每轮 +4B 是行内未对齐平移，不是 a[k] 广播，expected 更不可复用。
 - 这不改变冻结结论：S1 真机 got 出现 -2.99e34 等异常量级，仍指向 TMA 几何/搬运或数据通路问题；
   S1b（新 ELF/plan）按真实 elementwise 语义重算 expected，并只比较 row0，作为几何假设对照。
+
+## 9.50 P-G1-S1b（几何匹配静态 K=1）审查与登记（2026-12-23 14:30，lead/kc-guard3）
+
+- 候选：`artifacts/xmnpu/p2gemm_static/s1b/`（新目录；内核 80 词与 S1 逐词相同，无回边、
+  `d02/13` 更新、`d4c/02`；A/C box=512×8、input/output 16 KiB，仅比较 row0 2048 B；
+  expected 按真实 elementwise 语义独立重算 sha `6d7cef74…`）。ELF `b9c8850e50604630…`、
+  plan `1d0d0f7d5cf87d85…`、input `a25dab54…`、meta `1701668a…`。
+- 独立审查：`notes/xmnpu-guard-review-gemm-s1b.md`（181 行，sha256
+  `aa8095444b70dd1d23bac1d161f8d2d98f9593ccc50d078eeb8a105db22d8dd2`；D0 family 11 条：
+  index 6,12,15,17,18,31,58,61,63,64,78；b4 0x20×3/0x21×4/0x23×4）。结论：可登记为
+  device NOT RUN 离线候选；无阻塞性 ELF/plan/expected 修订。未登记 strict ELF errors=12
+  （policy-only：d4c/06×2 + d60 sync ×10），plan errors=12；登记后两者 strict PASS
+  （ELF errors=0 warnings=12 waived=12）。
+- 登记：`REVIEWED_P1_ELF_SHA256` 加 `b9c8850e…`（注释 device NOT RUN、review 路径、
+  §9.50）；`BASELINE_PLAN_SHA256` 加 `1d0d0f7d…`。同时从 `BASELINE_PLAN_SHA256` 移除
+  已冻结的 S1/K2/K4 plan SHA（`7bb67510…`/`e9905338…`/`a409a704…`，DEVICE_FAILED 仍
+  硬拒绝，static8 `854c393c…` 保留 reviewed）。
+- 已知缺口（kc-guard3 复核）：guard 只登记 plan SHA 时会把内嵌未登记 ELF 的 policy
+  findings 一并降级；因此**必须登记 ELF**，窗口脚本必须独立 pin ELF/plan/input/expected
+  的 SHA 与比较长度（只比 row0）；guard 不校验 plan 几何/arg/node 数。
+- 窗口前 `tools/xmnpu_p2_gemm_static_device.py --check --variant s1b` 须 PASS；
+  `--run --confirm-window --variant s1b` 单次/持锁/timeout 30/健康前后/清理/不重试。
+
+## 9.51 P-G1-S1b 真机窗口输出 FAIL 与冻结（2026-12-23 14:30，lead）
+
+- 登记后单次窗口 `xmnpu_p2_gemm_static_device.py --run --confirm-window --variant s1b`
+  （14:30:49，evidence `artifacts/xmnpu/p2gemm_static/evidence_s1b_20261223_143049/`）：
+  runner rc=0、instantiate 0.234 ms、launch/sync 38.876 ms、StreamSync=0/DeviceSync=0、
+  buf inp fnv64=1a5d9984f75b0770、buf out fnv64=a2420b937779d4cd、out 16384 B；
+  **row0 输出错误**：got sha256 `40014d20280f638fefe1cb84fbea558137235a38e8bfd076ccd996371ecc6cb6`
+  vs expected `6d7cef740ecc2365f28781f299c443cfa8b6c6e5fd45207694c4a3b09b48c181`，
+  512 个 f32 中 511 不同；got 含 `-inf`/NaN/1e34 量级（呈 SMEM 未初始化/随机值），
+  rows1..7 为 0。设备健康（boot_id 不变、uptime 470422.68→470423.22、uid=0、无残留）、
+  remote 清理完成、无重试。
+- 结论：几何假设（stock 8 行 box vs setup 不匹配）被证伪——S1b 已是 8 行 box/8 行 setup/
+  16 KiB buffer + 逐元素语义 expected，仍错；根因转向内核数据通路（a00 T=4/T=5 的
+  reg/low 或 load-wait/同步、init 地址/几何、MUL/ADD 写回、.dsmem 符号缺失等），
+  kc-elem 离线复盘（notes/xmnpu-p2-gemm-static.md §14）。
+- 冻结：S1b ELF `b9c8850e5060463022b9866e01b52f06fa2c373b452e4d164a6b6ba8b00cc233` 与
+  plan `1d0d0f7d5cf87d85408448dda6b69b6f93ca148db7342bdb60cea831ac476ce3` 从
+  REVIEWED/baseline 移入 `DEVICE_FAILED_ELF_SHA256`/`DEVICE_FAILED_PLAN_SHA256`；
+  strict 验证 ELF FAIL errors=13、plan FAIL errors=15。S1/S2 仍冻结；static8 保持 reviewed
+  device PASS。`test_xmnpu_guard_gemm_v5_registry.py` 7/7（新增 S1b fail-closed 断言）。
+
+## 9.52 P-L2a v5safe 静态链 ELF+8 plan 审查登记（2026-12-23 15:01，lead）
+
+- 独立审查：`notes/xmnpu-guard-review-v5safe.md`（kc-guard3）；结论可登记为 device NOT
+  RUN，chain1→chain2 分阶段，loop8 继续拒绝/offline-only。审查发现：v5safe ELF
+  `34c7a8f9…` 144 词与已真机 PASS 的 static8 `61bfad37…` 逐词完全相同（仅 kernel/module
+  名改），ABI/arg/info/.bss 一致，无新增危险 opcode；8 个 plan 结构/deps/buffer/args
+  符合 N=1..8 合同，SHA 与 index/manifest/notes 一致；expected 独立 numpy 逐字节复核，
+  8 行全量 16KB 比较。未登记 strict：ELF errors=18（policy-only d4c/06×2 + d60 sync×16），
+  plan errors=18；无 hard error。
+- 登记：`REVIEWED_P1_ELF_SHA256` 加 `34c7a8f9…`（device NOT RUN；§9.52）；
+  `BASELINE_PLAN_SHA256` 加 8 个 plan：`258069f4…`(chain1)、`d93ea5d1…`(chain2)、
+  `fe9c2433…`、`7ac92710…`、`0ff789b5…`、`59f44c66…`、`40b4f9b4…`、`1155d3ab…`(chain8)。
+  loop8 `940297cf…`/`ce79ab0e…` 保持 NOT enrolled、offline-only；static8 与 S1/S1b 条目不变。
+- 登记后 strict：ELF/plan PASS（waived=18）；`--no-waiver` 对 ELF/plan 仍 FAIL（chain8 rc1）。
+  回归：`test_xmnpu_guard.py` 184 PASS；`test_xmnpu_preflight.py` 65 PASS；
+  `test_xmnpu_guard_gemm_v5_registry.py` 7 PASS；`test_xmnpu_p2_tmaloop_v5safe.py` 1189 PASS；
+  `xmnpu_p2_tmaloop_v5safe.py --check/--audit` rc0。
+- guard/plan waiver 缺口（审查 §7.2）：plan SHA 登记会把内嵌未登记 ELF 的 policy findings
+  一并降级；窗口脚本必须独立 pin ELF/plan/input/expected 完整 SHA 与 buffer 名
+  `b0`/`b1`..`bN`，不得仅凭 guard PASS 派发；N=8 多节点 shared/DSMEM 复用未真机验证，
+  必须逐窗 chain1 然后 chain2，异常即停。
+- 待办：kc-asm 写 `tools/xmnpu_p2_tmaloop_v5safe_device.py`（chain1 --check/--run
+  --confirm-window，pin、持锁、timeout 30、健康、清理、单次）；修正 index 的 node_args
+  元数据（仅元数据，不改已审 SHA）；lead 批准 chain1 窗口。
+- 新增 `tools/test_xmnpu_guard_v5safe_registry.py` 6/6（pin 文件 SHA、ELF/8 plan strict PASS waived=18、
+  `--no-waiver` FAIL、loop8 ELF/plan 仍拒、S1b 仍冻结）；kc-guard3 报告最终 243 行 sha256
+  `7b644082bb229c085f9898365c4cd9c3d55f5c2aae4db521d6761ad6bacf0ac0`（修正 index 元数据后
+  由 kc-asm 另报；已审 ELF/plan SHA 不变）。
+
+## 9.53 P-G1-S1c a/b/c 审查与登记（2026-12-23 16:08，lead，kc-guard3 独立审查）
+
+- 审查报告 `notes/xmnpu-guard-review-gemm-s1c.md`（kc-guard3，独立离线；未改 guard、未登记、
+  未触设备）。结论：三路均无 blocking 离线问题，建议全部登记为 device NOT RUN，窗口
+  a→b→c 逐路单次；c 的 `a00 T=4/5` 语义/rows1..7 未定义属 device-only risk。
+- 重算 SHA 与 notes §14.3 一致：a ELF `bd45184a…`/plan `64455650…`/input `927d0b92…`/
+  expected `06d97fbc…`/meta `ea473618…`；b ELF `9991c0f1…`/plan `ec5fbf76…`/meta
+  `05a46953…`；c ELF `9a471c35…`/plan `be9fe559…`/input `a25dab54…`/expected
+  `6d7cef74…`/meta `30cd2995…`。
+- 逐词：a 与 static8 144 词完全相同（仅 kernel/module、k_arg、plan 参数不同；3 参数
+  `u64:1@slot4`）；b 仅 word8 `d44f7f02…`→`d02faf13…`（count read，无回边/无
+  `d02/13 0xC004`）；c = stock[0:35]+S1b[35:55]+stock[102:106]+stock[106:130]+[stock[130]]
+  +NOP×60。三路无 hard error、无 `d4c/02`、`d54/02`、`d02/13 0xC004`、`d02/06`、`d00/06`、
+  `d4c/0d`、`d4c/0f`；未登记 strict errors=18/18/12 全 policy-only（d4c/06×2 + d60 未验证变体）。
+- lead 登记：`REVIEWED_P1_ELF_SHA256` 加 a/b/c 三个 ELF；`BASELINE_PLAN_SHA256` 加三个 plan；
+  不加入 DEVICE_FAILED（初始）；loop8/S1b 不变。登记后 a 检查 PASS（strict waived=18），
+  回归 guard 184、registry 7。
+- 审查指出的文档/元数据差异（不改变已审 SHA，lead 记录）：lead 消息曾误称 a/b 为 4 参数、
+  c 为 y=B*(x+1)；实际 a 3 参数、b/c 4 参数，c 为 row0*row1（row0 常量 -1.5）。a/b meta
+  的 semantics 文案 `602/01 ADD` 实际 word37 为 `602/33`（描述性，未改）；§14.4 的 d60 形态
+  描述不完整（a/b 共 16 个 d60、c 10 个）。c 每目录 6 文件（5 产物+SHA256SUMS）。
+
+## 9.54 P-G1-S1c a PASS（16:09:06）与 b FAIL 冻结（16:09:17）（2026-12-23，lead）
+
+- **a 单窗 PASS**（`--variant s1c_a`，16:09:06）：evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_s1c_a_20261223_160906/`；runner rc=0，plan 1 node/2
+  buf，instantiate 1 node，LaunchGraphAsync=0 StreamSync=0 DeviceSync=0（1.374 ms），out
+  16384 B sha `06d97fbc…` == expected（8 行 x+1）；health before/after OK（boot_id 26dedf3e…
+  不变、uptime 476320.24→476320.73、uid=0）、cleanup ok、attempts=1/retry=false、无残留。
+  结论：**3 参数/u64@slot4 布局 + plan 计数绑定在 static8 stock 骨架上无害**（排除 S1b 的
+  参数布局因子）；a 窗口只验证参数布局，未执行任何 count 循环。
+- **b 单窗 FAIL**（`--variant s1c_b`，16:09:17）：evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_s1c_b_20261223_160917/`；runner rc=0，1 node/2 buf，
+  LaunchGraphAsync=0 StreamSync=0 DeviceSync=0（39.750 ms），out 16384 B sha
+  `3035aac5fb87474c303702f9030301b4e6bb7aee93be3710b8ab8dcea201db70` ≠ expected
+  `06d97fbc…`；4096 个 f32 全部 == 1.0（expected 为 x+1）。health before/after OK（boot_id
+  不变、uptime 476331.61→476332.10、uid=0）、cleanup ok、attempts=1/retry=false、无残留。
+  推断：word8 的 `d02/13 count read`（替换 static8 word8 的 `d44` forward branch）导致控制流/
+  TMA setup 被破坏，A 窗口未加载（零缓冲 -> abs(0)+1=1.0）；launch/sync 从 1.374 ms 增到
+  39.750 ms 亦异常。word8 位置/指令语义是失败根因因子。
+- lead 冻结：把 b ELF `9991c0f1…`/plan `ec5fbf76…` 从 REVIEWED/BASELINE 移入
+  `DEVICE_FAILED_ELF_SHA256`/`DEVICE_FAILED_PLAN_SHA256`；a 保持已登记 PASS；c 未执行
+  （device NOT RUN，继续登记但暂停，等离线分析/lead 决策）。S1c c 窗口是否继续按审查的
+  "b FAIL 即停" 暂缓；S1b/S1/K2/K4/loop8 状态不变。
+
+## 9.55 P-G1-S1c c 真机 FAIL 并冻结（2026-12-23 16:10，lead）
+
+- 在 b FAIL 后离线分析确认 b 的输出全 1.0（A 窗口未加载；word8 `d02/13` count read 替换
+  `d44` forward branch 是已确认破坏因子），a PASS 已排除 3 参数/u64 布局因子；c 无 count read、
+  使用 stock 骨架与 word8 `d44`，仅换入 S1b 20 词数据体（2×a00 `T=4/5` + MUL/ADD），是对
+  "数据体/`a00 T` 语义"因子的单一对照。lead 在 b 冻结后批准 c 单窗（审查/登记已覆盖）。
+- **c 单窗 FAIL**（`--variant s1c_c`，16:10:32）：evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_s1c_c_20261223_161032/`；runner rc=0，1 node/2 buf，
+  LaunchGraphAsync=0 StreamSync=0 DeviceSync=0（1.069 ms），out 16384 B sha
+  `1bc8b4d8ebabe66fb29e309813a8db3f886474f62a6444a94647baebe5a9ca38`（row0 2048 B 比较），
+  expected `6d7cef74…`；row0 511/512 不同（511 个中 451 finite、6 NaN、55 inf），rows1..7
+  全为非零垃圾（3584 个）；health before/after OK（boot_id 不变、uptime 476406.56→476407.01、
+  uid=0）、cleanup ok、attempts=1/retry=false、无残留。
+- 结论：S1b 的 20 词数据体（2×a00 `T=4/5` + MUL + ADD，在 stock 4 参数/cleanup/word8=`d44`
+  骨架上）仍输出错误，与 a PASS / b FAIL 合并可知：S1b 失败由 **word8 count read（b 因子）+
+  数据体（c 因子）** 共同造成；3 参数布局已排除。`a00 T=4/5` 语义（或 body 的 TMA/sync/MUL
+  组合）是剩余根因；S1/S1b/S1c_b/S1c_c 全部真机 FAIL，a 仅证明参数布局无害。
+- lead 冻结：把 c ELF `9a471c35…`/plan `be9fe559…` 从 REVIEWED/BASELINE 移入
+  DEVICE_FAILED_ELF_SHA256/DEVICE_FAILED_PLAN_SHA256；S1c 序列结束（a PASS 唯一真机成功）；
+  S1/S1b/S1c_b/S1c_c/loop8 均 fail-closed；下一步离线分析数据体（T=4/5 语义、a00/a20 参数、
+  sync 顺序）并设计新单变量探针，未经审查不触设备。

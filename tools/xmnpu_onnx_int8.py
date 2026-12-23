@@ -10,17 +10,21 @@ P1-d skeleton (Scheme A, 2026-12-22):
     ``maxpool_u8``, ``quant_u8_f32``, ``dequant_u8_f32``,
     ``reduce_mean_f32``); float channel-shuffle subgraphs are preserved as
     semantic layout nodes (``reshape_f32``, ``transpose_f32``, ``concat_f32``,
-    ``split_f32``) awaiting a later copy2d expansion (P1-d phase 2).
+    ``split_f32``); the semantic IR stays the exact reference contract.
   * ``interpret_ir(ir, feeds)`` is an exact numpy reference interpreter of the
     emitted legacy IR (used for local-only golden comparison).
   * Offline compilation of the covered semantic subset is implemented in
     ``xmnpu_int8_ops.lower_graph``: per-tensor scalar QDQ plus qconv_i8 /
-    qlinear_add_u8 / qlinear_matmul_u8 / qgap_u8 / reshape_f32 expand to
-    existing GC primitives (validated by GC.interpret vs ONNX golden).
-    Unsupported semantic ops (maxpool_u8 / reduce_mean_f32 / transpose_f32 /
-    concat_f32 / split_f32 and per-axis QDQ) raise typed ``E_INT8_*``
-    diagnostics; no fake plan is ever emitted.  ``compile_node`` remains the
-    per-node typed refusal for direct semantic node calls.
+    qlinear_add_u8 / qlinear_matmul_u8 / qgap_u8 / reshape_f32 /
+    transpose_f32 / concat_f32 / split_f32 (layout ops via existing LO
+    helpers), maxpool_u8 (u8->Cp pad/dense/maxpool_f16/dense/quant, existing
+    kernels) and reduce_mean_f32 (validated 49-plane sequential f32 sum +
+    simple2 exact /N recipe) expand to existing GC primitives for the
+    covered shapes (validated by GC.interpret vs ONNX golden for both
+    mobilenetv2_int8 and shufflenetv2_int8).  Unsupported geometries and
+    per-axis QDQ raise typed ``E_INT8_*`` diagnostics; no fake plan is ever
+    emitted.  ``compile_node`` remains the per-node typed refusal for direct
+    semantic node calls.
 """
 from __future__ import annotations
 
@@ -1257,7 +1261,7 @@ def lower_int8_graph(graph: Any, *, strict: bool = True) -> LoweringResult:
     notes = [
         "int8 quantized graph lowered to semantic nodes (qconv_i8/qlinear_*/maxpool_u8/quant/dequant/reduce_mean + float layout ops)",
         "interpreter implements exact ONNX ReferenceEvaluator + com.microsoft QLinearAdd/QGAP semantics",
-        "P1-d phase 2: xmnpu_int8_ops.lower_graph expands per-tensor QDQ + qconv_i8/qlinear_add_u8/qlinear_matmul_u8/qgap_u8/reshape_f32 to existing GC primitives; other semantic ops refuse with typed E_INT8_* diagnostics (no fake plan)",
+        "P1-d phase 2 + int8-shuffle: xmnpu_int8_ops.lower_graph expands per-tensor QDQ + qconv_i8/qlinear_add_u8/qlinear_matmul_u8/qgap_u8/reshape_f32/transpose_f32/concat_f32/split_f32/maxpool_u8/reduce_mean_f32 (validated shapes) to existing GC/LO/PL primitives; unsupported geometries refuse with typed E_INT8_* diagnostics (no fake plan)",
         "device execution is not claimed by the offline compile path; validate on host with GC.interpret first",
     ]
     return LoweringResult(legacy_ir=legacy, io_layout=io_layout, stats=stats,

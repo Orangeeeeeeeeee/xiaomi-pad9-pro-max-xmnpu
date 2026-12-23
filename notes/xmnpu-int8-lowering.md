@@ -1064,3 +1064,113 @@ tools/mlvenv/bin/python tools/xmnpu_compile.py \
   `tools/test_xmnpu_p3_compat.py`、新增 `tools/test_xmnpu_int8_graph_compile.py`、
   `notes/xmnpu-int8-lowering.md`、`notes/xmnpu-int8-p1d-status.md`；未改
   GC/IR/guard/lowering/proto 文件。
+
+## 17. task-int8-shuffle：shufflenetv2_int8 整图离线编译（kc-ir，2026-12-23 15:50）
+
+> 本节补齐 §16.3 列出的 shuffle 未覆盖项；语义 IR 与 `xmnpu_onnx_int8.interpret_ir`
+> 精确参考保持不变，全部展开在 `tools/xmnpu_int8_ops.py:lower_graph` 内完成，
+> 复用现有 GC/LO/PL 原语，不新增/修改 ELF、guard、GC、lowering、IR、proto。
+
+### 17.1 语义节点 → 现有原语映射（shuffle 189 节点）
+
+* `reshape_f32`（32）：先用语义布局的 LO 高层节点
+  `layout_transpose_nhwc_nchw` / `layout_transpose_nchw_nhwc`（4D）或 5D 时
+  走 `layout_transpose`，中间字节保持的 reshape 用 copy2d；纯字节相同的
+  fast path 仍发出旧的单 `copy2d(rows=1, copy=n, src_row=n, dst_row=n)`，
+  保证 mobile 冻结 plan 不变。
+* `transpose_f32`（16，5D perm `[0,2,1,3,4]`）：NHWC 输入先转 NCHW
+  logical，调用 `xmnpu_layout_ops` 的 `layout_transpose`（rank≤5，展开为
+  邻接 swap 的 copy2d/gather），输出 NHWC 时再转回。
+* `concat_f32`（16，rank4 NHWC axis=1）→ `layout_channel_concat`；
+  `split_f32`（13，rank4 NHWC axis=1）→ `layout_channel_split`，并在
+  `_merge_sub` 中支持 `outs` 列表重命名。
+* `maxpool_u8`（1，3x3 pad1 stride2，NHWC 24ch 112→56）：u8 值在 f16 中
+  精确可表示，链路 `layout_channel_pad(u8, C→Cp=ceil(C/16)*16)` →
+  `dense_u8_f16`（原 `dense_cvt.elf`）→ `maxpool_f16`（原 pool 原语）→
+  `layout_channel_slice(Cp→C)` → `dense_f16_f32` → `quant_u8`（原
+  `quant.elf`）→ copy2d 按 stride-4 稀疏字节 trim。只覆盖 `u8`、
+  rank4 NHWC、ceil_mode=0、dilation=1 且被 PL.parse_pool 接受的窗口几何；
+  其余 padding/kernel/stride/ceil/dilation/auto_pad 给
+  `E_INT8_OP_UNSUPPORTED`，不近似。
+* `reduce_mean_f32`（1，axes=[2,3], keepdims=0，NHWC f32 [1,1024,7,7]→
+  NC [1,1024]）：复刻 §11/§13 已验证配方——49 个逻辑平面 copy2d、
+  48 次 `tile_add_f32` 顺序累加、再按 simple2 精确 DD 除法除以 N（14 个
+  tile 节点）。仅覆盖 f32、NHWC、N=1、axes=[2,3]、keepdims=0、输出
+  NC/logical；其余给 `E_INT8_OP_UNSUPPORTED`。
+  - 精确性口径：语义解释器 `_to_logical` 对 NHWC 返回 strided view，
+    NumPy 对该 strided view 的 `np.mean` 与顺序求和/49 逐位一致（真实
+    `v_610`/`v_611` 对比 `exact=True, maxdiff=0`；另 50 组随机 7x7 strided
+    视图 0 neq）。注意对 contiguous NCHW 副本 NumPy 会用不同归约顺序
+    （实测 96/1024 通道差，max 4.47e-8），因此本 lowering 只承诺复现语义
+    解释器路径，不声明任意 f32 NCHW `mean` 的通用逐位一致。
+* `qconv_i8`/`qlinear_add_u8`/`qlinear_matmul_u8`/`qgap_u8` 沿用 §16 路径；
+  per-axis QDQ 仍保留语义节点并给 `E_INT8_QDQ_UNSUPPORTED`。
+* `compile_node` 仍是对直接语义节点调用的 typed 拒绝
+  （`E_INT8_COMPILE_NOTIMPL`）；整图编译前必须经 `lower_graph` 展开。
+
+### 17.2 实现与诊断
+
+* `tools/xmnpu_int8_ops.py`：新增 `_build_transpose` / `_build_concat` /
+  `_build_split` / `_build_reduce_mean` / `_build_maxpool`、
+  `_flat_copy_nodes` 60,000 行 TMA 分带、`_dry_expand`（构建期先用
+  LO/PL expander 试展开，失败包成 `E_INT8_OP_UNSUPPORTED`）。所有不支持
+  几何的错误都带 node/op/hint，不产生 plan。
+* `tools/xmnpu_compile.py`：`compile_model` 参考输出解码修复
+  `channel_pad` 显式为 `None` 时 `entry.get("channel_pad") or c`；
+  量化路由注释/覆盖说明同步。未引入新的异常路径，CLI 仍把
+  `XmnpuError` 输出为结构化 `E_INT8_*`（exit 2、无裸 traceback）。
+* `tools/xmnpu_onnx_int8.py` 仅更新 docstring/notes（语义行为不变）。
+
+### 17.3 离线证据（host-only，无设备/adb）
+
+* shuffle 整图：`models/prepared/shufflenetv2_int8.onnx`（prepared sha256
+  `dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b`）
+  API `compile_model(precision="f32", default_batch=1)` → status ok；
+  `native_qdq_converted=52`、`int8_native_expanded=189`；展开后 LO 语义
+  节点 73,301、最终编译原生节点 81,907；plan **42,089,151 B**，sha256
+  `40ed7d3d1346ea96a0f2c5817a335c2e0b774c512fda1c2e78a2a093d590dfdb`。
+  编译约 2.1–2.2 s（host），无新 ELF。
+* golden 来源：`models/golden/shufflenetv2_int8.ref.npz`（注意实际文件名
+  是 `shufflenetv2_int8.ref.npz`，不是 `shuffle.ref.npz`）；`__meta__`
+  记录 seed=0、input rule `uniform[-1,1]`、provider
+  `ReferenceEvaluator`、golden_source `onnx.reference.ReferenceEvaluator/int32`、
+  opset 13→19。输入 `in::input` sha256
+  `ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408`；
+  输出 `out::output` sha256
+  `3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb`。
+  注入固定 golden 输入（NHWC 物理布局）后 `GC.interpret(ir, compiled)`
+  与 golden 逐位 **0 mismatch**；中间 `v_611`（reduce f32）与语义
+  `interpret_buffers` 亦 `exact=True`。
+* CLI：`xmnpu_compile.py models/prepared/shufflenetv2_int8.onnx --precision
+  f32 --default-batch 1 --json --out ...` exit 0、status ok、plan 同
+  sha/size、无 Traceback；`--opt`/`--memplan` 组合（含 `run_reference`）
+  仍 status ok 且 `outputs_fnv64` 与基线一致（p3 测试内验证）。
+* 负例：对 shuffle 语义 IR 注入 pool `ceil_mode=1`、reduce `axes=[1,2]`、
+  concat `axis=0`、split `axis=2`，`lower_graph` 均给
+  `E_INT8_OP_UNSUPPORTED`（消息含对应 op 与几何线索）；per-axis QDQ
+  API/CLI 仍给 `E_INT8_QDQ_UNSUPPORTED`、CLI exit 2、无 Traceback、
+  不生成 `plan.xkg`。
+* 测试：`tools/test_xmnpu_int8_graph_compile.py` **11 tests OK**（33.8 s，
+  覆盖 shuffle 整图 API+CLI、mobile、QDQ 切片、i8 切片、负例几何、
+  per-axis、bundle preflight）；`tools/test_xmnpu_onnx_int8.py` 3/3；
+  `tools/test_xmnpu_int8_*.py` 其余全部 rc=0（含 `ops_proto` shuffle
+  3416 节点 0 mismatch、`slice --local-only`）；`tools/test_xmnpu_p3_compat.py`
+  6 tests OK（73.1 s）；guard 184/184；preflight 65/65；QA 26/26（35.0 s）。
+
+### 17.4 覆盖边界、guard 与真机前置
+
+* 已覆盖整图：`mobilenetv2_int8.onnx`（190,564 节点、102,254,277 B）与
+  `shufflenetv2_int8.onnx`（81,907 节点、42,089,151 B）的离线
+  compile→plan→interpret，最终输出与 golden 逐位 0 mismatch。
+* 形状/属性边界：shuffle 覆盖 QDQ（per-tensor scalar）、QLinearConv、
+  QLinearAdd、QLinearMatMul、QGAP、Reshape、Transpose（rank≤5）、Concat/
+  Split（rank4 NHWC channel 轴）、MaxPool u8（NHWC、ceil0、dilation1、
+  PL 可接受窗口）、ReduceMean（f32 NHWC N=1 axes[2,3] keepdims0）；
+  未覆盖项（其他 layout/rank/axis/dtype、非 per-tensor QDQ、ceil_mode=1、
+  dilation≠1、ChannelsLast QGAP 等）均给 `E_INT8_*`，不会静默近似或生成
+  假 plan。
+* 真机/guard：**未触设备、adb、guard、GC/IR/lowering/proto**；没有新增或
+  修改 ELF。shuffle plan 42 MB / 81,907 节点含既有 elem、dense_cvt、
+  exactconv、quant、pool 等 ELF 引用；真机前仍需由 guard/lead 审核完整
+  plan/ELF 清单与执行时间/内存预算，持设备锁并带 `timeout` 做最小单次
+  冒烟；当前结论仅为 host 离线编译与仿真逐位通过。

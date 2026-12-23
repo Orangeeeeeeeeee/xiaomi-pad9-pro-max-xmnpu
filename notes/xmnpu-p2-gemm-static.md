@@ -1,8 +1,9 @@
 # xmnpu P-G1-S1/S2 无回边静态展开 GEMM 探针（离线）
 
-> 日期：2026-12-23；状态：**S1/S2 离线完成；S1 单次真机窗口已执行并 FAIL（13:26，runner rc=0、输出错）；lead 已把 S1/K2/K4 冻结进 guard §9.49 `DEVICE_FAILED`；`--check` 现按冻结预期 fail-closed（rc=1），`--run` 拒绝；S1b（几何匹配静态对照）离线完成（§13），未登记、未上真机；kc-elem 未触设备/adb/push，未改 `tools/xmnpu_guard.py`，未 commit**。
+> 日期：2026-12-23；状态：**S1/S2/S1b 均已真机单次 FAIL 并冻结（S1/K2/K4：§9.49；S1b：§9.51）；S1c 三路离线对照已完成（§14），guard 尚未登记，未上真机；`--check` 对冻结族预期 fail-closed，对 S1c 因 guard strict 未登记而 FAIL；kc-elem 未触设备/adb/push，未改 `tools/xmnpu_guard.py`，未 commit**。
 > 主交付按 lead m00600 与 `notes/xmnpu-p2-gemm-probe.md` §9：**S1（K=1，无回边/无计数循环）** 与 **S2（K=2/4，固定偏移静态展开）**。
 > S1b 追加交付（lead m01283/m01331）：`artifacts/xmnpu/p2gemm_static/s1b/`、`tools/xmnpu_p2_gemm_static.py`、`tools/test_xmnpu_p2_gemm_static.py`、本文件 §13。
+> S1c 追加交付（lead m01959/m02099）：`artifacts/xmnpu/p2gemm_static/s1c/{a,b,c}/`、同一生成器/测试、设备脚本/设备测试，本文件 §14。
 > 写范围：`artifacts/xmnpu/p2gemm_static/{s1,s2,s1b}/`、`tools/xmnpu_p2_gemm_static.py`、`tools/test_xmnpu_p2_gemm_static.py`、`tools/xmnpu_p2_gemm_static_device.py`、`tools/test_xmnpu_p2_gemm_static_device.py`、本文件。
 > 本文件不替代 P-G1/v3a/v4/旧 S1 的冻结记录；那些 SHA 均未覆盖、未改登记。
 
@@ -10,14 +11,16 @@
 
 - **S1 已完成**：保留 stock unary `prologue[0:8]`、**word8 = P-G1 u64 count read**、stock `A_SETUP`、`d4c/06` marker、stock `C_SETUP`/EXIT/NOP 对齐，删除 P-G1 words 50..55（2 个 step add、`s12/s13` reset、`d02/13 0xC004` 计数更新、`d4c/02` 回边），线性执行 1 次外积（`a00×2 + sync + MUL + ADD + a20 + TMA store`）。**无回边、无计数循环**。
 - **S2 已完成**：K=2 与 K=4 固定偏移静态展开（同一套 5 词外积体重复 K 次，中间仅 2 词 `int add` 步进；无回边/无动态计数），仍写 1 行输出、在累加器上做 K 项求和。
-- **S1b 已完成（离线，未登记/未上真机，§13）**：与 S1 **逐词相同**的 80 词内核（无回边/无计数循环、保留 word8 count read），只把 plan 的 A/C TMA box 改为 **512×8**、input/output buffer 改为 8 行（16384 B），并把 input row0 设为全 512 lane 常量 a、row1 为 B；独立 numpy 按真实 elementwise 路径算 `acc=+0.0; prod=rn(x[0]*x[1]); out=rn(acc+prod)`。仅比较输出 row0（2048 B）；row1..7 由 8 行 C TMA store 写入未计算 SMEM，明确未定义/不比较。产物：ELF `b9c8850e…`、plan `1d0d0f7d…`、input `a25dab54…`、expected `6d7cef74…`、meta `1701668a…`。
+- **S1b 已完成（离线设计 §13；14:30 单次真机 FAIL、§9.51 冻结，结果见 §14.1）**：与 S1 **逐词相同**的 80 词内核（无回边/无计数循环、保留 word8 count read），只把 plan 的 A/C TMA box 改为 **512×8**、input/output buffer 改为 8 行（16384 B），并把 input row0 设为全 512 lane 常量 a、row1 为 B；独立 numpy 按真实 elementwise 路径算 `acc=+0.0; prod=rn(x[0]*x[1]); out=rn(acc+prod)`。仅比较输出 row0（2048 B）；row1..7 由 8 行 C TMA store 写入未计算 SMEM，明确未定义/不比较。产物：ELF `b9c8850e…`、plan `1d0d0f7d…`、input `a25dab54…`、expected `6d7cef74…`、meta `1701668a…`。
 - **逐词关系（可审计）**：`P-G1 words == S1[:50] + P-G1[50:56] + S1[50:] + [NOP]*10`；S1/S2 的 stock prefix/A_SETUP/C_SETUP/EXIT/ABI/arg/info 与 P-G1 逐项相等。唯一差异是回边/计数措辞与长度。S2 每段也与 S1/P-G1 逐词对齐。
-- **本地验证**：`tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static.py` → **558/558 PASS**（旧 185 + S1/S2 266 + S1b 107）；99 个 S1/S2 结构负变异 + S1b 25 词负例 + 13 plan 负例；`tools/test_xmnpu_guard.py` → **184/184 PASS**；`tools/test_xmnpu_preflight.py` → **65/65 PASS**；设备脚本测试 `tools/test_xmnpu_p2_gemm_static_device.py` → **33/33 PASS**（mock 全部 adb，不触设备）；`tools/xmnpu_p2_gemm_static_device.py --check` → **LOCAL CHECK FAIL，rc=1**（S1/K2/K4 均因 §9.49 冻结 + guard strict FAIL；这是当前预期结果，无 adb）。
+- **本地验证（当前，含 S1c）**：`tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static.py` → **728/728 PASS**；`tools/test_xmnpu_guard.py` → **184/184 PASS**；`tools/test_xmnpu_preflight.py` → **65/65 PASS**；`tools/test_xmnpu_p2_gemm_static_device.py` → **57/57 PASS**（mock 全部 adb，不触设备）；`--check` 当前为 `LOCAL CHECK FAIL`（rc=1）：S1/K2/K4/S1b 冻结，S1c 未登记（guard strict errors=18/18/12）。无 adb。
 - **CPU 预期**：K=1/K=2 expected 与 P-G1 冻结 `count1/count2` expected 逐字节相等；K=1 input 与 P-G1 input 逐字节相等；K=4 新增 5 行输入/新 expected，逐字节冻结。
 - **已冻结**：S1 真机窗口 2026-12-23 13:26 FAIL（runner rc=0、`StreamSync`/`DeviceSync` 无错误，但输出与 expected 不符：got `53f99e62…`、want `ecf96604…`，512 个 f32 中 511 个不同，仅 idx0 同为 0）；lead 随后把 S1/K2/K4 的 ELF+plan 全部移入 `DEVICE_FAILED_ELF_SHA256`/`DEVICE_FAILED_PLAN_SHA256`（guard §9.49）。`guard strict` 现对三者均 FAIL（ELF errors=13；plan errors=3），**禁止再跑**；v5 static8（box=8）仍 PASS。
 - **根因首选（离线，见 §12）**：S1 并非干净的“只去回边”对照——它沿用了 P-G1 的 **A box=4/C box=1**，而 stock unary 的 `A_SETUP`/`C_SETUP` 的 `f00`/`f10` 是按 **8 行 box** 编码的（`0x1700c`/`0x100c`；DemoAdd 的 1 行 box 是 `0x1b010`/`0x1006`）。v4 `static2`（box=2）同样错输出、v5 `static8`（box=8）PASS，支持“TMA setup 与 box 几何不匹配”而非回边本身。S1 的 `.dsmem` 符号缺失已由 loader/guard review 解释为非根因（loader 读 `.k_abi w0`）。
 - **参考语义修正（见 §12.5）**：S1/S2 的 `simulate_s` 把 `a00 T=4/5` + `602/00 MUL` 误当标量广播；内核实际是 512-lane elementwise，因此 S1/S2 的 expected 是错误参考，**不可作为正确性判据、S2 expected 不可复用**。S1 真机 got 出现 `-2.99e34`/57 个 NaN 仍指向几何/搬运问题，不能仅用 expected 错解释。S1b 已改用真实 elementwise 参考。
-- **未决**：① 新探针需改用已验证几何（stock 8 行 box，或 DemoAdd 1 行 setup）后重新登记，见 §12；② K2/K4 未跑且已冻结，不再作为窗口候选；③ S2 语义与 §9 字面“输出 2/4 行”不同（本实现 1 行输出/K 项累加），见 §8。
+- **S1b 真机结果（14:30，FAIL，已冻结 §9.51）**：A/C box=512×8、stock 3 TMA 描述符/2 个 u32 槽改为 u64 count 的骨架仍输出错；runner rc=0、instantiate 0.234 ms、launch/sync 38.876 ms、无 StreamSync/DeviceSync；行 0 的 512 个 f32 中 511 个不符（仅 lane0 同为 0），got row0 SHA `40014d20…` vs expected `6d7cef74…`，行 1..7 全零；输出含 60 个非有限值（6 NaN、35 +inf、19 -inf）。**几何不匹配假设（box=8 即可）被证伪**；见 §14。
+- **S1c 离线完成（§14，未登记/未上真机）**：三路最小对照（输入/expected 见 §14）——`s1c_a` = v5 static8 的 144 词（8 行 y=x+1）**核体逐词不变**，仅 `k_arg`/plan 改为 3 参数（A@0、C@2、u64 count@4）；`s1c_b` = static8 144 词**仅 word8** 改 count read（4 参数/plan `u32:0 u32:0` 不变）；`s1c_c` = static8/stock unary 144 词骨架（4 参数、word8 `d44`、cleanup 保留）换入 S1b 的 20 词数据体（2×a00+MUL+ADD），input/expected 同 S1b（只比 row0）。产物：a ELF `bd45184a…`/plan `64455650…`，b ELF `9991c0f1…`/plan `ec5fbf76…`，c ELF `9a471c35…`/plan `be9fe559…`。guard strict 当前 a/b errors=18、c errors=12（均未登记）；device 脚本已支持并在未登记时拒绝 `--run`。
+- **未决**：① S1c 三路新 ELF/plan 待 lead/guard 审查与登记，登记前禁止 `--run`，见 §14；② S1/K2/K4/S1b 已全部冻结，不再作为窗口候选；③ S2 语义与 §9 字面“输出 2/4 行”不同（本实现 1 行输出/K 项累加），见 §8；④ S1/S1b FAIL 根因仍未定论，需等 S1c 单窗口消融结果。
 
 ## 1. 任务、设计与 §9 对应
 
@@ -98,12 +101,12 @@ P-G1 计数循环探针真机 FAIL（count=1：rc=8、`StreamSync=10/DeviceSync=
 ## 5. 本地验证证据
 
 ```bash
-tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static.py   # 558/558 PASS（旧 185 + S1/S2 266 + S1b 107）
+tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static.py   # 当前 728/728 PASS（旧 185 + S1/S2 266 + S1b 107 + S1c 170）
 tools/mlvenv/bin/python tools/test_xmnpu_guard.py            # 184 tests OK / GUARD TEST PASS
 tools/mlvenv/bin/python tools/test_xmnpu_preflight.py        # 65 tests OK
 tools/mlvenv/bin/python tools/test_xmnpu_guard_gemm_v5_registry.py  # 6/6 PASS（S1/K2/K4 fail-closed，static8 PASS）
-tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static_device.py  # 33/33 PASS（mock adb，不触设备）
-tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check  # 预期 rc=1：LOCAL CHECK FAIL（§9.49 冻结）
+tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static_device.py  # 57/57 PASS（mock adb，不触设备）
+tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check  # 当前预期 rc=1：冻结族 + S1c 未登记
 ```
 
 新增测试覆盖（`tools/test_xmnpu_p2_gemm_static.py` 的 S1/S2 段）：
@@ -145,7 +148,7 @@ S1b 段（`tools/test_xmnpu_p2_gemm_static.py` 的 S1b 函数，共 107 个检�
 | 旧 S1（`probe_ProbeGemmStaticK{1,2,3}F32_*`） | stock unary 骨架，word8=NOP（无 count read），无 count arg，stock unary ABI（2 TMA + 2 u32 dummy），K=1..3，`.bss=0x20000` | **未跑**（guard 已登记 REVIEWED；`device_verified=false`） | 与 lead m00600 的“保留 count read/count arg”不同；旧族已冻结，本交付用新族 `s1/s2` 新 SHA，不覆盖旧族 |
 | **S1（本交付）** | P-G1 去 words 50..55；word8 count read 保留；u64 count arg 固定为 K；无回边/无循环；`.bss=0x20000` | **FAIL 2026-12-23 13:26**：rc=0、无 Sync 错误，输出错（got `53f99e62…`、want `ecf96604…`，511/512 不同）；冻结 §9.49 | 主交付；FAIL 不能单独归因于回边，见 §12 几何不匹配 |
 | **S2（本交付）** | 同上，K=2/4，固定偏移 + 2 词 step | **未跑**（与 S1 同骨架；S1 FAIL 后已冻结，禁止再跑） | 次级交付（§9 S2）；需按 §12 重新设计几何后另立新 SHA |
-| **S1b（离线对照，§13）** | 内核字与 S1 **逐词相同**（80 词，无回边/无循环，保留 word8 count read）；A/C box=512×8、input/output 8 行（16384 B）；input row0 全 512 lane 常量 a；仅比较 row0 | **未跑**（未登记；guard strict 当前 FAIL errors=12） | 几何匹配对照；与 S1 的差异只在 plan/buffer/input/kernel 名，用于隔离 box 几何/搬运 |
+| **S1b（几何对照，§13）** | 内核字与 S1 **逐词相同**（80 词，无回边/无循环，保留 word8 count read）；A/C box=512×8、input/output 8 行（16384 B）；input row0 全 512 lane 常量 a；仅比较 row0 | **FAIL 2026-12-23 14:30**：rc=0、无 Sync 错误，输出错（row0 got `40014d20…`、want `6d7cef74…`，511/512 不同，60 个非有限，rows1..7 全 0）；冻结 §9.51 | 几何 hypothesis 被证伪；下一步由 §14 S1c 三路隔离 |
 | 次级 TileIR R=8/dispatch=8 | 已验证 v1 配方（`a00 T=8/T=9`、`d60/01 b5l=4 low=0`、`a20 + b5l=7 + b5l=3`、DemoAdd prefix/suffix） | 该配方在 TileIR v1 中真机 PASS | **不能隔离 stock 骨架问题**（换掉 A_SETUP/C_SETUP/同步风格/ABI），仅作次级对照；未落盘（重生成 SHA `b96d1bba…`，见 §8） |
 
 **与 stock 的逐词对照结论**：
@@ -158,6 +161,8 @@ S1b 段（`tools/test_xmnpu_p2_gemm_static.py` 的 S1b 函数，共 107 个检�
 
 ## 7. guard 登记/冻结信息（§9.48 登记 → §9.49 冻结；本任务未改 guard）
 
+- **S1b（lead 登记 → 2026-12-23 14:30 FAIL → guard §9.51 冻结）**：ELF `b9c8850e5060463022b9866e01b52f06fa2c373b452e4d164a6b6ba8b00cc233`、plan `1d0d0f7d5cf87d85408448dda6b69b6f93ca148db7342bdb60cea831ac476ce3` 已移入 `DEVICE_FAILED_*`（guard §9.51；strict ELF errors=13 / plan errors=15）。**禁止再跑 S1b**；device 脚本已加入 frozen 门并拒绝 `--run`。
+- **S1c（§14，离线候选，未登记）**：3 个 ELF/plan 未在 REVIEWED/BASELINE；guard strict 当前对 `s1c_a`/`s1c_b` FAIL errors=18（`s1c_c` errors=12），device 脚本 `--check` 因此 FAIL、`--run` 拒绝。待 lead 审查/登记（新 SHA 见 §14.3）；登记后再按窗口流程申请。S1c 不入 §9.49/§9.51 冻结表。
 - **状态：已冻结（lead 2026-12-23，guard §9.49）**：S1 13:26 单次窗口输出 FAIL 后，3 个 ELF SHA 已从 `REVIEWED_P1_ELF_SHA256` 移入 `DEVICE_FAILED_ELF_SHA256`，3 个 plan SHA 已进 `DEVICE_FAILED_PLAN_SHA256`（plan SHA 仍可在 `BASELINE_PLAN_SHA256` 查到，但 DEVICE_FAILED 硬拒绝优先）；`guard strict` 现对 S1/K2/K4 均 FAIL（ELF errors=13、plan errors=3）。**禁止再跑**。以下为历史登记契约摘要，保留供审计。
 
 - 新 ELF SHA（3 个）：
@@ -175,15 +180,16 @@ S1b 段（`tools/test_xmnpu_p2_gemm_static.py` 的 S1b 函数，共 107 个检�
 
 ## 8. 风险与未决问题
 
-1. **已发生（13:26）**：S1 沿用的 A box=4/C box=1 + stock unary 8 行 `A_SETUP`/`C_SETUP` 几何不匹配；这与 v4 `static2`（box=2）错输出一致，而 v5 `static8`（box=8）PASS。S1 FAIL 不能区分“循环”与“box 几何”，但离线证据强指向后者（§12）。
-2. **K=2/K4 已冻结**：与 S1 同骨架，禁止再跑；K=4 的 A box 512×5 新几何未验证，仅在重新设计/登记后才可考虑。
+1. **已发生（13:26 S1 FAIL）**：S1 沿用 A box=4/C box=1 + stock unary 8 行 `A_SETUP`/`C_SETUP`；与 v4 `static2`（box=2）错输出一致，而 v5 `static8`（box=8）PASS；当时强指向几何不匹配（§12）。
+1a. **已发生（14:30 S1b FAIL）**：A/C box 改为 512×8 后仍错（row0 511/512 不符、60 非有限；rows1..7 为零），**几何假设被证伪**；S1b 已冻结 §9.51（§14）。当前未定位到根因；S1c（§14）是尚未上真机的三路最小对照。
+2. **K=2/K4 已冻结（§9.49）**：禁止再跑；K=4 的 A box 512×5 新几何未验证，仅在重新设计/登记后才可考虑。
 3. **同步配方是 stock-unary 风格**（`sync(0x01,0x7000,0,4)`、`a20 + sync7 + sync3`），不是 TileIR 已验证的 `low=0` 配方；这是有意的单变量设计（对齐 P-G1/stock 骨架），若 S1 FAIL 不能据此否定 TileIR 配方。
 4. **count read/arg 保留但不用**：`word8` 仍读 `u64` count（plan 固定为 K），无回边；guard 契约需明确“count 绑定固定 K”。这与旧 S1（word8=NOP、无 count arg）不同。
 5. **`.bss=0x20000` 与 P-G1 的 `.bss=0x80` 不同**：沿用 stock unary/旧 S1；v4 已证明 `.bss` 不是充分根因；若真机 FAIL 需记录此差异。
 6. **S2 语义与 §9 字面“输出 2/4 行”不同**：本实现 K 是累加项数（1 行输出、K 项求和），不是 2/4 个输出行；§9 的“输出 2/4 行”若指多行输出，需要另立变体（当前 K=4 输入 5 行、输出 1 行）。请在窗口前确认此口径。
 7. **次级 TileIR R=8/dispatch=8 对照未落盘**：按 lead m00600 保留为说明性对照；其 SHA 为 `b96d1bba…`（此前临时生成），但当前 `s1/s2` 不包含它，避免混淆。
-8. **guard 已冻结（§9.49）**：S1/K2/K4 ELF+plan 均在 `DEVICE_FAILED`；`--check` 现预期 rc=1 `LOCAL CHECK FAIL`，`--run` 必须拒绝；不得绕过。`tools/test_xmnpu_guard_gemm_v5_registry.py` 已断言 fail-closed，v5 static8 仍 PASS。
-9. **真机窗口**：S1 已单次执行并 FAIL（rc=0、输出错、无 Sync 错误、设备健康）；K2/K4 禁止。下次窗口必须使用新探针、新 SHA、重新登记并获 lead 批准；仍单次、最小规模、持锁、`timeout 30`、健康前后检查；任何 FAIL 立即归档/冻结、不重试。
+8. **guard 已冻结（§9.49/§9.51）**：S1/K2/K4/S1b 的 ELF+plan 均在 `DEVICE_FAILED`；`--check` 预期 rc=1 `LOCAL CHECK FAIL`，`--run` 必须拒绝；不得绕过。`tools/test_xmnpu_guard_gemm_v5_registry.py` 已断言 fail-closed，v5 static8 仍 PASS。
+9. **真机窗口**：S1（13:26）与 S1b（14:30）均已单次执行并 FAIL，均无 Sync 错误；K2/K4 禁止。S1c 尚未登记、未获窗口批准，禁止 `--run`；任何新窗口必须新 SHA、重新登记、lead 批准；单次、最小规模、持锁、`timeout 30`、健康前后检查；FAIL 立即归档/冻结、不重试。
 10. **未 commit**；`artifacts/` 被 gitignore，产物未进 git；notes/tools 为未提交改动。
 
 ## 9. 单次真机窗口建议命令（历史；S1 已执行 FAIL，K2/K4 禁止）
@@ -245,37 +251,29 @@ tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check
 
 旧族（不覆盖）：`--emit`、`--list` 仍指向 `artifacts/xmnpu/p2gemm_static/` 下旧 S1 K1-K3 冻结文件；新族在 `s1/`、`s2/`。
 
-## 11. 设备窗口脚本（S1 已执行 FAIL；当前按 §9.49 预期 fail-closed）
+## 11. 设备窗口脚本（S1 13:26、S1b 14:30 已执行 FAIL/冻结；S1c 未登记）
 
 脚本：`tools/xmnpu_p2_gemm_static_device.py`；测试：`tools/test_xmnpu_p2_gemm_static_device.py`。
 
-- 默认 `--check`（纯本地、不触 adb）：硬编码并核对 S1/K2/K4/S1b 的 ELF/plan/input/expected/meta SHA、meta/template、plan 绑定（s1/k2/k4 与 `xmnpu_p2_gemm_static.s_gen_plan()` 逐字节一致；s1b 与 `s1b_gen_plan()` 逐字节一致）、`xmnpu_guard.py plan --summary` 默认 waiver 的 `PASS (strict=True errors=0 ...)`、以及 §9.49 冻结门（`FROZEN_DEVICE_FAILED_SHA256`，独立于 guard）。**S1 13:26 FAIL 后，当前输出为 `LOCAL CHECK FAIL`（rc=1）**：S1/K2/K4 均报 `frozen by guard §9.49 DEVICE_FAILED` + `guard strict not PASS`（errors=3）；S1b 未冻结，但登记前单独检查为 `GUARD STRICT s1b FAIL/PENDING`（errors=12）。这是预期 fail-closed，不是回归。
-- S1b 额外绑定：template `gemm_probe_static_s1b_f32`、probe `P-G1-S1b`、A/C box=512×8、input/output=16384 B、expected=2048 B、`contract.geometry/compare/semantics` 与 meta 一致（elementwise、非 scalar broadcast、仅 C row0 计算/比较、rows 1..7 未定义）。`--check --variant s1b` 校验 plan 的 `arg=tma:inp:... arg=tma:out:... arg=u64:1` 顺序。
-- `--run --confirm-window --variant s1|s1b|k2|k4`：必须先给 `--confirm-window`，且一次只能一个 variant；否则拒绝（rc=3/4）且不触 adb。执行顺序：guard strict → 设备健康（`adb devices`、boot_id 必须等于 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uptime 可解析、`su -c id` 含 `uid=0`）→ push 到独立目录 `/data/local/tmp/fsr4_npu/xmnpu/p2gemm_static_<variant>_<YYYYMMDD_HHMMSS>` → `su -c "sh <dir>/run_<variant>.sh"`（脚本内 `flock -x` 持 `/data/local/tmp/fsr4_npu/.devlock`、`timeout 30`、`../xmnpu_kgraph_run --plan <plan> --elf-dir . --in-file inp:<input> --out-file out:out_<variant>.bin`）→ 拉回 `out.bin` → 复检 boot_id 不变/uptime 单调/uid=0 → 清理远程目录（无论成败）→ 写证据。S1b 拉回 16384 B 全输出但只比较 `out[0:2048]`（仍要求全输出长度=16384 B）。
-- **buffer 名**：本族 plan 的 buffer 是 `inp`/`out`，runner 语法是 `NAME:PATH`，所以命令必须是 `--in-file inp:<input> --out-file out:<out>`；lead m00875 示例中的 `a`/`c` 是 v4 旧 plan 的 buffer 名，不适用于本族。脚本的 `_run_script` 已按实际 plan 固定。
-- 证据目录：`artifacts/xmnpu/p2gemm_static/evidence_<variant>_<timestamp>/`，含 `result.json`、`runner.txt`、`health_before.json`、`health_after.json`、`sha256sums.txt`、`out.bin`、`run_<variant>.sh`。任何 runner 非零/超时、输出不符、健康变化、push/pull/cleanup 失败均只尝试一次并停止，不重试、不换 variant。
-- 测试：`tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static_device.py` → **46/46 PASS**（mock 全部 adb，不触设备）；覆盖 §9.49 冻结时 `--check` fail-closed、冻结时 `--run` 拒绝（即使 guard 被 mock 为 PASS）、冻结门关闭后的正常 preflight、SHA pin 不符、未登记/guard strict 失败拒绝 `--run`、缺 `--confirm-window`、非法/多 variant、runner 非零/超时、输出不符、health_before 失败、boot_id/uptime/root 变化、push/cleanup 失败、K=4 变体、guard 解析、meta/plan 校验、时间戳清洗；新增 S1b 的 `--check` guard 未登记 FAIL/登记后 PASS、pins 不符、plan/meta/语义契约篡改、无 confirm、guard 拒绝、旧 S1/K2/K4 仍 frozen 拒绝、成功单次窗口（row0 比较/全 16384 B）、row0 不符、短输出、健康变化不重试。
-- **历史窗口命令（S1 已执行 FAIL；K2/K4 禁止）**：
+- 默认 `--check`（纯本地、不触 adb）：硬编码并核对 7 个变体 `s1/k2/k4/s1b/s1c_a/s1c_b/s1c_c` 的 ELF/plan/input/expected/meta SHA、meta/template、plan 绑定（逐字节对生成器 `*_gen_plan()`）、`xmnpu_guard.py plan --summary` 默认 waiver 的 `PASS (strict=True errors=0 ...)`、以及冻结门（`FROZEN_DEVICE_FAILED_SHA256`，独立于 guard）。当前预期 `LOCAL CHECK FAIL`（rc=1）：S1/K2/K4 `frozen by guard §9.49 DEVICE_FAILED`（guard strict errors=15/16/18）；S1b `§9.51`（errors=15）；S1c_a/b 报 `guard strict not PASS`（errors=18）、S1c_c（errors=12，均未登记，无 frozen）。这是 fail-closed，不是回归。
+- S1b 额外绑定：template `gemm_probe_static_s1b_f32`、probe `P-G1-S1b`、A/C box=512×8、input/output=16384 B、expected=2048 B、`contract.geometry/compare/semantics`；S1c 绑定 template `gemm_probe_static_s1c_{a,b,c}_f32`、probe `P-G1-S1c-{A,B,C}`、A/C box=512×8/input 16384/expected 16384（c 为 2048，compare 2048），plan buffer `a`/`c`（不是 inp/out），arg a=`u64:1`、b/c=`u32:0 u32:0`。
+- `--run --confirm-window --variant <7 变体之一>`：必须先给 `--confirm-window`，一次只能一个 variant；否则拒绝（rc=3/4）且不触 adb。执行顺序：guard strict → 设备健康（`adb devices`、boot_id 必须等于 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uptime 可解析、`su -c id` 含 `uid=0`）→ push 到独立目录 `/data/local/tmp/fsr4_npu/xmnpu/p2gemm_static_<variant>_<YYYYMMDD_HHMMSS>` → `su -c "sh <dir>/run_<variant>.sh"`（脚本内 `flock -x` 持 `/data/local/tmp/fsr4_npu/.devlock`、`timeout 30`、`../xmnpu_kgraph_run --plan <plan> --elf-dir . --in-file <buf>:<input> --out-file <obuf>:out_<variant>.bin`）→ 拉回 `out.bin` → 复检 boot_id 不变/uptime 单调/uid=0 → 清理远程目录（无论成败）→ 写证据。S1c_a/b 拉回 16384 B 与 expected 全量比较；S1c_c 只比较 `out[0:2048]` row0、要求全输出 16384 B。
+- **buffer 名**：runner 语法 `NAME:PATH`；S1/S1b/S2 用 `inp`/`out`，S1c 用 `a`/`c`（已按各 plan 自动生成）。`_run_script` 参数化 `in_buf`/`out_buf`。
+- 证据目录：`artifacts/xmnpu/p2gemm_static/evidence_<variant>_<timestamp>/`，含 `result.json`、`runner.txt`、`health_before.json`、`health_after.json`、`sha256sums.txt`、`out.bin`、`run_<variant>.sh`。任何异常只尝试一次并停止，不重试、不换 variant。
+- 测试：`tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static_device.py` → **57/57 PASS**（mock 全部 adb，不触设备；当前会话新增 11 个 S1c/冻结变体测试；覆盖见文件）。
+- **历史（禁止再跑）**：S1 2026-12-23 13:26、S1b 2026-12-23 14:30 已分别单次窗口 FAIL 并冻结（§9.49/§9.51）；K2/K4 从未执行且已冻结。`--run --variant s1|s1b|k2|k4` 均拒绝。
+- **S1c 窗口命令（未登记/未批准前 `--run` 禁止；登记并获 lead 批准后才可单次执行）**：
 
 ```bash
-tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check
-# 历史：S1 已于 2026-12-23 13:26 执行并 FAIL；K2/K4 未执行且已冻结，以下命令禁止：
-tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-window --variant s1
-tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-window --variant k2
-tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-window --variant k4
+tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check --variant s1c_a
+tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check --variant s1c_b
+tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check --variant s1c_c
+# 当前：a/b 预期 FAIL（guard strict errors=18），c 预期 FAIL（errors=12）；登记后须 PASS
+# 获 lead 批准后（仅单次、单 variant）：
+tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-window --variant s1c_a
 ```
 
-- **S1b 窗口命令（当前未登记，`--run` 禁止；登记后由 lead 批准窗口执行）**：
-
-```bash
-tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check --variant s1b
-# 登记前：预期 FAIL（guard strict errors=12）；登记后：必须 PASS 才可申请窗口
-tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-window --variant s1b
-```
-
-- S1b 的 plan buffer 仍是 `inp`/`out`；`--out-file out:out_s1b.bin` 会 dump 16384 B 全 buffer，脚本只与 expected（2048 B row0）比较前 2048 B，但要求拉回长度=16384 B。
-
-- **历史**：S1 于 2026-12-23 13:26 由 lead 单次窗口执行并 FAIL；K2/K4 未执行。当前 `device_verified` 状态为 S1=FAIL、K2/K4=未跑且冻结。冻结后 `--check` 输出：`PIN s1/k2/k4` 仍全匹配；`GUARD STRICT s1/k2/k4` 均 `FAIL/PENDING`（errors=3）；`LOCAL CHECK FAIL`（rc=1），列出 3 个 variant 的 frozen 与 guard 原因；无 adb。
+- 历史 `device_verified`：S1=FAIL、S1b=FAIL、K2/K4=未跑且冻结；S1c 未跑且未登记（待 §14.5 guard 登记/审查）。冻结后 `--check` 输出 `PIN s1/k2/k4/s1b/s1c_*` 匹配、`GUARD STRICT` 按上；无 adb。
 
 ## 12. S1 设备 FAIL 根因分析（离线，2026-12-23）
 
@@ -302,7 +300,7 @@ tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-win
 
 ### 12.4 下一步建议（需 lead 决策/登记）
 
-- **不要重试 S1/K2/K4**（已冻结）。
+- **不要重试 S1/K2/K4/S1b**（已冻结）。
 - 新探针 **S1b（建议）**：保留 stock unary prologue/count read/A_SETUP/C_SETUP + 静态 `MUL/ADD` body（无回边），但把 plan/输入/输出改成 **stock unary 8 行几何**（A box=8、C box=8、输出 8×512；输入按 8 行布局，检查 row0 或全部 8 行）。这是“只改回边、不改几何”的干净对照，可同时验证 12.3-1/2/5。
 - 或 **S1c**：DemoAdd 1 行 setup + v1 风格（A box=1、B box=1、C box=1、dispatch=R），但外积需要 a 与 B 两行，需先设计 2 行 box 的 setup 或把 a/B 合并到 1 行（不推荐，未验证）。
 - 任何新 ELF/plan 都需新 SHA、重新登记（lead/kc-guard2）后才可申请窗口；单次、持锁、`timeout 30`、健康检查、FAIL 即冻结不重试。
@@ -313,9 +311,9 @@ tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-win
 - **影响**：S1 输入 row0 并非常量（seed 20261222 随机 + 边界值），旧 `simulate_s` 与真实 elementwise 参考在 512 lane 中 **511 lane 不同**。因此 S1 的 `expected`（`ecf96604…`）是错误参考生成的，**不能作为真机正确性判据**；S1 真机 got `53f99e62…` 与 expected 不同，不能仅凭这一点证明内核错。
 - **但不能仅用“参考错”解释 FAIL**：S1 真机 got 中出现 `-2.99e34` 量级、57 个 NaN 等，远非“expected 用标量参考”能解释；仍指向 TMA 搬运/几何问题（§12.2/§12.3）。
 - **S2 的 expected 不可复用**：K=2/4 的 expected 同样基于标量参考；后续若要验证 K 项外积累加，必须用真实 elementwise 参考重做：`acc=+0.0; for k: prod=rn(x[0]*x[1+k]); acc=rn(acc+prod)`，并重新登记 SHA。
-- **S1b 已修正**：按真实 elementwise 路径重算 expected，并用 input row0 全 512 lane 常量 a 使 elementwise 与 `a*B` 外积等价；`test_s1b_semantics` 断言旧参考在 S1 输入上 511/512 lane 不同，作为该 bug 的回归证据。
+- **S1b 已修正**：按真实 elementwise 路径重算 expected，并用 input row0 全 512 lane 常量 a 使 elementwise 与 `a*B` 外积等价；`test_s1b_semantics` 断言旧参考在 S1 输入上 511/512 lane 不同，作为该 bug 的回归证据。**S1b 已于 14:30 真机 FAIL（§14.1），本节保留作历史设计记录。**
 
-## 13. S1b 几何匹配静态对照（离线完成，未登记/未上真机，2026-12-23）
+## 13. S1b 几何匹配静态对照（离线设计；14:30 真机 FAIL、§9.51 冻结；历史）
 
 ### 13.1 目的与设计
 
@@ -368,7 +366,7 @@ S1 的 plan 用 A box=4/C box=1，而内核逐字沿用 stock unary 的 8 行 `A
 
 ```bash
 tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static.py --emit-s1b
-tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static.py   # 558/558 PASS（S1b 107 检查）
+tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static.py   # 当前 728/728 PASS（后增 S1c；S1b 107 检查）
 tools/mlvenv/bin/python tools/test_xmnpu_guard.py            # 184/184 PASS
 tools/mlvenv/bin/python tools/test_xmnpu_preflight.py        # 65/65 PASS
 ```
@@ -380,7 +378,7 @@ tools/mlvenv/bin/python tools/test_xmnpu_preflight.py        # 65/65 PASS
 
 ### 13.5 guard 登记信息与风险
 
-- **guard strict 当前状态（未登记）**：`tools/mlvenv/bin/python tools/xmnpu_guard.py plan --summary --elf-root artifacts/xmnpu/p2gemm_static/s1b artifacts/xmnpu/p2gemm_static/s1b/gemm_static_s1b.xkg` → `FAIL (strict=True errors=12 ... waived=0)`，因为新 ELF/plan SHA 未登记；这是预期。**在 lead/kc-guard3 登记前不得申请窗口、不得 `--run`。**
+- **guard 状态（历史）**：登记前 `guard strict` 为 `FAIL errors=12`；随后 lead 登记（§9.50），14:30 单次窗口 FAIL 后移入 `DEVICE_FAILED_*`（§9.51，ELF errors=13/plan errors=15）。**S1b 已冻结，禁止 `--run`**；以下保留为审查/窗口历史记录。当前状态见 §7、§14。
 - 登记所需：ELF `b9c8850e5060463022b9866e01b52f06fa2c373b452e4d164a6b6ba8b00cc233`；plan `1d0d0f7d5cf87d85408448dda6b69b6f93ca148db7342bdb60cea831ac476ce3`；template `gemm_probe_static_s1b_f32`；contract 见 `meta.json["contract"]`（无回边/无 `d02/13` 计数更新/无 `d4c/02`/无 `d44`/`d54`；A/C box 8 行；input/output 8 行；仅比较 row0；负例测试 `test_s1b_negatives`）。
 - 风险：
   1. `.dsmem` 符号缺失与 S1 相同（`k.dsmem=0`），static8/stock 有该符号；loader/guard review 认为非根因（读 `.k_abi w0`），但这是 S1b 与 static8 的残余差异。若 S1b 仍 FAIL，优先做“补 `.dsmem` 符号”的 S1c 对照。
@@ -411,3 +409,79 @@ tools/mlvenv/bin/python tools/test_xmnpu_preflight.py
 
 - 发射到其他目录：`--emit-s1b --s1b-out-dir <dir>`；列出：`--list-s1b`。
 - 所有 S1b 文件均由 `--emit-s1b` 确定性生成；SHA 见 §13.2/§13.5。
+
+### 13.7 独立审查索引（kc-guard3，2026-12-23）
+
+- 审查报告：`notes/xmnpu-guard-review-gemm-s1b.md`（独立离线复核；未触设备/未改 guard/未 commit）。
+- **结论：可登记为 `device NOT RUN` 离线候选。** 未登记 ELF strict FAIL errors=12（仅 policy：sync×10 + ctrl×2）；登记 ELF SHA 后 strict PASS（errors=0，waived=12），`--no-waiver` 仍 FAIL errors=12。plan 未登记 FAIL errors=12；登记 ELF 后 plan 默认 PASS。
+- ~~待 lead 登记~~：lead 已登记（§9.50）；14:30 单次窗口 FAIL 后 ELF `b9c8850e…`/plan `1d0d0f7d…` 移入 `DEVICE_FAILED_*`（§9.51）。原登记索引保留供审计。
+- 窗口前必须保持：device 脚本 pin ELF/plan/input/expected SHA；只比较 `out[0:2048]`（row0）；rows1..7 未定义；A/C box 512×8、buffer 16384、`shared=0x20000`；S1/K2/K4 继续 frozen，不因 S1b 登记而复跑。
+- 审查限制：`a00 T` 的广播/整行语义仍有文献冲突，S1b row0 常量使两种解释 expected 相同，故 S1b 只能作几何对照、不能单独裁决 §12.5；`.dsmem` 符号缺失同 S1；word8 count read 保留；guard 不校验 plan 几何/arg 且 plan waiver 可掩蔽未登记 ELF 的 policy findings（窗口脚本 pin 为必需防线）。
+- **结果回填**：S1b 已于 2026-12-23 14:30 单次真机 FAIL 并冻结（§14.1）；上述窗口命令仅作历史。S1b 失败后 lead 启动 S1c 三路最小对照（§14）。
+
+## 14. S1b 真机 FAIL 与 S1c 三路最小对照（离线完成，未登记/未上真机，2026-12-23）
+
+### 14.1 S1b 单次窗口结果（14:30，FAIL，guard §9.51 冻结）
+
+- 窗口：2026-12-23 14:30:49，`--variant s1b`，单次；runner 命令 `--plan gemm_static_s1b.xkg --elf-dir . --in-file inp:gemm_static_s1b.input.bin --out-file out:out_s1b.bin`；证据 `artifacts/xmnpu/p2gemm_static/evidence_s1b_20261223_143049/`。
+- runner rc=0、instantiate 0.234 ms、`LaunchGraphAsync=0 StreamSync=0 DeviceSync=0`（38.876 ms）；`guard strict PASS waived=12`；health 前后 boot_id 均为 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uptime `470422.68→470423.22 s`、uid=0；cleanup 成功；attempts=1、retry=false。
+- **输出错**：拉回 16384 B；row0（比较的 2048 B）SHA `40014d20280f638fefe1cb84fbea558137235a38e8bfd076ccd996371ecc6cb6` ≠ expected `6d7cef740ecc2365f28781f299c443cfa8b6c6e5fd45207694c4a3b09b48c181`；512 个 f32 中 511 个与 expected 不同（仅 idx0 同为 0.0）；out 含 6 NaN、35 +inf、19 -inf（60 个非有限），rows1..7 全 0（row0 仅 471 个非零）。
+- **结论**：A/C box=512×8、3 个 TMA 描述符、`a00 T=4/T=5`、`MUL/ADD`、`a20 T=8`、8 行 C TMA store 的“几何已匹配”版本仍错，**§12/§13 的“box 8 行即 PASS”假设被证伪**。S1b 的 ELF `b9c8850e…`/plan `1d0d0f7d…` 已由 lead 在 guard §9.51 移入 `DEVICE_FAILED_*`；禁止再跑。
+- 与 PASS 的 v5 static8 的差异：① S1b 3 参数（`u64:1@slot4`）/vreg10/80 词/无 stock cleanup；② 数据体为 2×a00（`T=4/5`）+`MUL`/`ADD`，而 static8 是 stock unary 的 8×a00（`T=0..8`）+8 次 `ABS`→`ADD`、144 词/4 参数 `u32:0@slot4,5`/vreg11；③ S1b 仍保留 word8 count read。三个剩余候选因子依次由 S1c 对照隔离。
+
+### 14.2 S1c 设计与三路对照（lead m01959/m02099）
+
+- 全部无回边/无计数循环/无 `d02/13 0xC004`/无 `d4c/02`，A/C box 均为 512×8、`block=512 dispatch=1 traversal=0 shared=0x20000`、无 cleanup 变化以外写入；每路独立新 kernel/module/plan SHA，不改旧产物。
+- **`s1c_a`**（参数布局对照）：v5 static8 的 144 词核体**逐词不变**（8 行 `y=x+1`、word8=`d44`、stock cleanup）；仅 `k_arg` 由 `0003020304020502`（A@0,C@2,u32@4,u32@5）改为 `000302030403`（A@0,C@2,count u64@4），plan arg 改为 `arg=u64:1`；ABI vreg11/box/buffer a,c 不变。input/expected 与 static8 逐字节相同（16384 B）。→ 隔离“3 参数/u64@slot4/plan 计数绑定”单独是否破坏 stock 骨架。
+- **`s1c_b`**（word8 count read 对照）：v5 static8 144 词仅 **word8** `d44F7F0200000017`→`D02FAF1300006004`；`k_arg`/plan 仍为 static8 的 4 参数 `u32:0 u32:0`、vreg11、box、input/expected 全部不变。→ 隔离“word8 读 u64 count@s250”单独是否破坏（即使 4 参数槽 4/5 都有效）。
+- **`s1c_c`**（数据体对照）：stock unary 144 词骨架（stock prologue、word8=`d44`、stock A_SETUP、4 参数 `u32:0 u32:0`、stock cleanup 102..105、stock C_SETUP/EXIT）换入 S1b 的 20 词数据体（init 35..44 + 2×a00 `T=4/5` + sync + MUL + ADD + a20 + sync + sync7 + sync3 + marker）并 NOP padded 到 144 词；ABI vreg11/box 8 行。input/expected 同 S1b（`row0 elementwise row0*row1`，expected 2048 B），脚本只比较 `out[0:2048]`、要求全输出 16384 B。→ 隔离“S1b 数据体（2×a00 + MUL/ADD）放在已验证的 stock 4 参数/cleanup/word8=`d44` 骨架中”是否出错。
+- 语义：a/b 为 8 行 elementwise `y=rn(x+0.0+1.0)`（逐字节与 static8 同）；c 为 8 行 `row0` 的 `acc=+0.0f; out=rn(acc+rn(x[0]*x[1]))`（与 S1b expected 同，仅比较 row0）。
+
+### 14.3 产物与 SHA-256（`artifacts/xmnpu/p2gemm_static/s1c/{a,b,c}/`）
+
+| 变体 | 文件 | 字节 | SHA-256 |
+|---|---|---|---|
+| a | `probe_ProbeGemmStaticS1cAArgsU64F32_bd45184a87.elf` | 2712 | `bd45184a87ca7bec66501e337d0cd9444342bbc2894e5ac32bb5737adffd0d9a` |
+| a | `gemm_static_s1c_a.xkg` | 471 | `64455650786f2ef19c072f68962bfdfd12b2d2b3a83fbbe9b23830c5951db651` |
+| a | `gemm_static_s1c_a.input.bin` | 16384 | `927d0b929015dad769ea360c3e09b6ec0e1d1be35d5aa2559b3538c8b0474c3c` |
+| a | `gemm_static_s1c_a.expected.bin` | 16384 | `06d97fbc5c9698c9995feab6fb49f7679391a8285510e8a67efad92f5f44df2f` |
+| a | `meta.json` | 9018 | `ea4736182f455cc007a27fe8792e6dc6b54987ce804ecc7e16ef464fb3704c41` |
+| b | `probe_ProbeGemmStaticS1cBCountReadF32_9991c0f115.elf` | 2720 | `9991c0f115af268633e47fa2fc22282c0a539fcbe90bf10d68cd1609a31a97e4` |
+| b | `gemm_static_s1c_b.xkg` | 482 | `ec5fbf76642f57546057dd32f34dd5c2697070af9c2108c97a96095dc6d86c1c` |
+| b | `gemm_static_s1c_b.input.bin` | 16384 | `927d0b929015dad769ea360c3e09b6ec0e1d1be35d5aa2559b3538c8b0474c3c` |
+| b | `gemm_static_s1c_b.expected.bin` | 16384 | `06d97fbc5c9698c9995feab6fb49f7679391a8285510e8a67efad92f5f44df2f` |
+| b | `meta.json` | 8549 | `05a4695338f06f368d2b44b6f897417cdeb5ebc38ee982870a6db77c4d045844` |
+| c | `probe_ProbeGemmStaticS1cCBodyOnlyF32_9a471c35e9.elf` | 2712 | `9a471c35e9b46dec3a2b4f69270741c5c016185806f2edd65aee053c1e8723c8` |
+| c | `gemm_static_s1c_c.xkg` | 485 | `be9fe55940517af659cc00bc760a95ea169e5d5233f4d2adf119078b8520e6fd` |
+| c | `gemm_static_s1c_c.input.bin` | 16384 | `a25dab543f73171a4241f0f341390e3b30f9546e40bc317f55ae9ad5ce572130` |
+| c | `gemm_static_s1c_c.expected.bin` | 2048 | `6d7cef740ecc2365f28781f299c443cfa8b6c6e5fd45207694c4a3b09b48c181` |
+| c | `meta.json` | 9562 | `30cd2995f8f2047817fb73248f7cf5c1c08b55967fdfd66285e1776796cb6c40` |
+
+- 各目录 `SHA256SUMS` 为最终清单（含 5 个文件）；ELF/plan/kernel 名均新、互不重名；a/b/c 的 ABI、`info`、`.bss=0x20000`/`.dsmem` 符号见 meta（vreg11、control 0x2620、`.dsmem` 符号存在）。a/b 的 `k_arg` 分别为 `000302030403` / `0003020304020502`；c 为 `0003020304020502`。
+- **元数据修正**：初版 c 的 `differences_vs_static8` 误抄 b 文案；已改为准确的三路描述并重新发射（c meta `30cd2995…`，9562 B；c `SHA256SUMS` `ab5d5742…`；a/b 未变），并新增 3 条差异文案断言（`s1c.art.{a,b,c}.diffs_vs_static8`）。device 脚本的 s1c_c meta pin 已同步 `30cd2995…`。
+- plan：a `tma:a`/`tma:c` box `512,8,1` + `u64:1`；b/c 同 box + `u32:0 u32:0`；全部 `buf a 16384 zero`/`buf c 16384 zero`、launch 相同。
+- 逐词：a = static8 全部 144 词（仅 kernel/module 名、k_arg/plan 变动）；b = static8 全部 144 词除 word8；c = `stock[0:35] + S1b[35:55] + stock[102:106] + stock[106:130] + [stock[130]] + NOP×60`（144 词）。三者均无 `d02/13 0xC004`、`d4c/02`、`s12/s13` reset。
+
+### 14.4 guard 登记信息与风险
+
+- **未登记（kc-elem 未改 `tools/xmnpu_guard.py`）**：3 个新 ELF/plan 不在 `REVIEWED_P1_ELF_SHA256`/`BASELINE_PLAN_SHA256`；`guard strict` 当前：a/b FAIL errors=18（`ISA_CTRL_UNVERIFIED d4c/06`×2 + `ISA_SYNC_UNVERIFIED d60/01 b5l=1 low=0`×16），c FAIL errors=12（同前者×2 + ×10）。按 §13.7 同类审查预期登记 ELF 后仅余 waiver（需 lead/guard 复核）；**登记前禁止 `--run`**。若登记，新登记对象为 `bd45184a…`/`64455650…`、`9991c0f1…`/`ec5fbf76…`、`9a471c35…`/`be9fe559…`（a/b/c 顺序）。
+- 三路都沿用 stock unary sync 形态（`d60/01 b5l=4 low=0x7000`、`sync7`、`sync3`、`d4c/06` marker、`d44`），不是 TileIR 的 low=0 配方；当前都是离线候选。
+- **关键风险/解读**：① 若 a FAIL → 3 参数/u64@slot4（连同 plan `arg=u64:1`）本身会破坏 stock 骨架（与 S1b 的 arg 布局同因子）；若 a PASS → 排除该因子。② 若 b FAIL → word8 count read 单独即有害（`d02/13` 在 TMA 设置前）；若 b PASS → 排除（S1b 的 count read 本身无害）。③ 若 c FAIL → S1b 数据体（2×a00/MUL/ADD 或 a00 `T=4/5`）在已验证骨架上仍错；若 c PASS → S1b 失败来自它与 static8 的其余骨架差异（3 参数/无 cleanup/word8 count read），须结合 a/b 判读。④ a/b 与 static8 的 `k_arg` 字节、plan arg 数不同（a）或 word8 不同（b），三者互不替代；每路只作一次单窗口。
+- 语义/比较：a/b 与 static8 expected 逐字节一致，c 与 S1b row0 expected 逐字节一致；c 只比 row0，rows1..7 未定义（SMEM 未计算）。所有输入/expected 已持久化，无动态生成。
+- 新探针仍受 §12.5 `a00 T` 语义歧义影响；S1c 用 static8/S1b 真实参考逐字节判读，不能把旧 S1/S2 `simulate_s` 期望当作正确性依据。
+- 窗口建议：待 lead/kc-guard3 对上述新 SHA 出独立审查并登记；一次仅选一个 variant（建议先 a 后 b 再 c，逐次由 lead 批准）、单次、持锁、`timeout 30`、健康前后检查、清理、任何异常/失败立即归档并冻结、不重试；若某路 PASS 也只能作为消融证据，不改变 S1/S1b 已冻结结论。
+
+### 14.5 本地验证（2026-12-23，纯本地，无 adb/push）
+
+- `tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static.py` → **728/728 PASS**（含 S1c 的 ELF/plan/meta/input/expected 字节、逐词结构、99 个旧负变异 + S1c 负例、语义、合同、旧族未覆盖、3 条 meta 差异文案）。
+- `tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static_device.py` → **57/57 PASS**（mock 全部 adb；覆盖 S1c SHA pin/meta/plan/contract、未登记拒绝 `--run`、a/c 成功解析、c row0 不符失败、S1b/S1/K2/K4 frozen 拒绝；无设备调用）。
+- `tools/mlvenv/bin/python tools/test_xmnpu_guard.py` → **184/184 PASS**；`tools/mlvenv/bin/python tools/test_xmnpu_preflight.py` → **65/65 PASS**。
+- `tools/xmnpu_p2_gemm_static_device.py --check --variant s1c_a|s1c_b|s1c_c` 当前均 rc=1（预期未登记）：`GUARD STRICT ... FAIL/PENDING`，errors=18/18/12；无 adb；S1b `--check` 仍因 §9.51 frozen rc=1。
+- 复现生成：`tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static.py --emit-s1c`（或分别 `--emit-s1c-a/--emit-s1c-b/--emit-s1c-c`；`--list-s1c`）；设备脚本未来窗口命令仅待登记批准后执行（见 §11）。
+
+### 14.6 独立审查索引（kc-guard3，2026-12-23）
+
+- 独立审查报告：`notes/xmnpu-guard-review-gemm-s1c.md`（sha256 `839da50f7c52d26feb3679889dc67acbbcf48aa252d897b1d75613b268d5c26f`，216 行）。
+- 结论：a/b/c 三路离线可登记（device NOT RUN）；a/b guard strict errors=18、c errors=12，均 policy-only，无 hard；建议窗口 a→b→c；c 的 `a00 T=4/5` 语义与 rows1..7 未定义为 device-only risk；未登记/未触设备。
+- 登记建议：ELF `bd45184a…`/`9991c0f1…`/`9a471c35…` 入 `REVIEWED_P1_ELF_SHA256`；plan `64455650…`/`ec5fbf76…`/`be9fe559…` 入 `BASELINE_PLAN_SHA256`；不加入 `DEVICE_FAILED_*`；loop8/S1b 不变。
+- 需修正文字：lead 消息“a/b 4 u32 args”“c y=B*(x+1)”与产物不符（a 3 参数 u64:1；c row0*row1）；notes §14.4 sync 形态描述不完整；a/b meta semantics 文案 `602/01` 与实际 `602/33` 不一致（描述性）。
