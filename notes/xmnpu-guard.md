@@ -4893,3 +4893,56 @@ task-105 item3/kc-guard2，离线、未触设备）：
   AB1a 组合（T=9 A 窗口 4B uniform、2 描述符/4 参数、8×a20/bin/xp8 行等）已实测成立，
   未新增 waiver/冻结条目；详见 `notes/xmnpu-guard-review-gemm-ab1a.md` §9、
   `notes/xmnpu-p2-gemm-ab1.md` §10。
+
+## 9.64 P-G1-AB1b（M=8,K=7,N=512，576 词）独立审查与登记（2026-12-24，kc-guard3）
+
+- 任务：Team task-7（tree `tree-324faf09e84f7871`）；离线审查，未触 adb/设备/runner/远端，未 commit。
+  产物 `artifacts/xmnpu/p2gemm_static/ab1b/`：ELF `6ee0522e…`（6256 B，576 词）、
+  plan `32f90eb3…`（520 B）、input `3a373d15…`、expected `2d33285c…`（16384 B）、
+  meta `7cfb50f1…`、SHA256SUMS `042d7618…`；`sha256sum -c` 5/5 OK。
+- 逐词：`0..34` stock 前缀（word8 `d44` 前向）+ `35..44` init + `45..532` 8×61 行组
+  + `533..535` sync7/sync3/marker + `536..539` stock cleanup（word539 `d44` 前向）
+  + `540..563` C_SETUP + `564` EXIT + `565..575` NOP。每行 7 次
+  `a00 T=4/B + a00 T=9/A(0x3800+4*(8k+m)) + sync4 low=0 + MUL + ADD`，再
+  `a20 T=8 + sync4 low=0x7000`；8 行 C 全写。独立重建 576 词与 ELF 逐词相等；
+  无 count read、无 `d02/13`、无回边、无 `d4c/02`、无 `d54`、无 `d00/06`、无 B descriptor；
+  C/A buffer 各 16384，box 512×8，4 参数（2 TMA + 2×u32:0），plan 3 行非注释。
+- 独立 NumPy（`acc=+0.0`，每乘/每加各一次 f32 舍入，无 FMA）重算 8×512，
+  `expected.bin` 逐字节相等，max_abs=0，全部 8 行 16384 B 比较；无未定义输出行。
+  input 为 seed 20261229 的 8×512 预打包 A（rows0..6=B[k,:]，row7 A k-major）。
+- 登记前 strict/no-waiver ELF/plan 均 errors=74（2×`ISA_CTRL_UNVERIFIED` d4c/06 在
+  34/535 + 72×`ISA_SYNC_UNVERIFIED`），policy-only；无新形式。72 个 d60 为
+  `(0,0,0,3)×2`、`(1,0,0,4)×56`、`(1,0,0,7)×2`、`(1,0,0x7000,4)×8`、
+  `(2,0,0,1)×2`、`(2,0,0,3)×2`；与 `SYNC_VARIANT_TABLE` 已知未验证集合一致，
+  `VERIFIED_SYNC` 未改、未新增 waiver。登记后 ELF strict PASS（waived=74），
+  plan PASS（waived=74）；`--no-waiver` 两者仍 FAIL 74。
+- 登记：`REVIEWED_P1_ELF_SHA256`（`tools/xmnpu_guard.py:836`，注释 `:829-835`）、
+  `BASELINE_PLAN_SHA256`（`:1466`）；模板 `gemm_probe_ab1b_f32`（`:4407-4429`）
+  与精确 SHA 映射（`:4507-4508`）；词表/checker（`:7444-7693`，`_ab1b_expected_words`
+  `:7470`、`_tp_check_gemm_ab1b` `:7526`、分发 `:8674`）；plan 硬门
+  `_ab1b_plan_node_check` `:10563`、hook `:11516`；
+  `PLAN_GEMM_AB1B_ARGS/TMA/U32/BUFFER/LAUNCH/SHA` 加入 `NONWAIVABLE_CODES`
+  `:1686-1692`。未改冻结表/旧 SHA/旧 policy/旧 plan，未加 DEVICE_FAILED。
+- 新测试 `TestGemmStaticAb1bPolicy`（`tools/test_xmnpu_guard.py:7190-7396`，4 用例）：
+  登记状态、词表负例（word8/37/52/a20/marker/cleanup/EXIT/count read/截断/ABI）、
+  旧变体不可复用、plan 负例（SHA/args/TMA/u32/u64/buffer/launch/shared）；均 FAIL
+  对应 hard/policy 检查。
+- 回归（2026-12-24）：guard 200/200（新增 4）、preflight 65/65、AB1b 342/342、
+  AB1a 454/454、AB0 250/250、S1 静态 1145/1145、AB0 device 66/66、
+  `test_xmnpu_p2_gemm_static_device.py` 74/74、`test_xmnpu_p2_gemm_ab1_run.py` 8 tests、
+  `test_xmnpu_p2_gemm_ab1b_run.py` 9 tests、registry 7/7；`xmnpu_p2_gemm_ab1b.py --check` OK；`xmnpu_p2_gemm_ab1b_run.py --check`
+  为 `AB1b RUN PRECHECK: PASS`（未触 adb，无 `--skip-guard`）。注：
+  `tools/test_xmnpu_p2_gemm_ab1_device.py` 不存在，实际为 `*_ab1_run.py`。
+- 风险/窗口：AB1b 未真机运行；8 行 × 7×(T=9 A 4B uniform + 低 0 sync4) 与
+  row7 A `0x3800+4*(8k+m)`/K=7 顺序累加是新组合，属 device-only 风险。
+  只建议 lead 另批**单一** AB1b 窗口：`xmnpu_p2_gemm_ab1b_run.py --check` 必须
+  guard strict PASS（不能 skip-guard），pin 六文件 SHA；单次、持锁、timeout 30、
+  health/清理/boot_id、失败即冻结、不重试/不切变体；比较 `out[0:16384]` 全 8 行。
+  `validate_template_policy_elf` 仍仅既有 TileIR 分支；AB1b 由精确 SHA/模板/plan
+  硬门守门。详见 `notes/xmnpu-guard-review-gemm-ab1b.md`。
+- **真机单窗补记（2026-12-24 07:13:24，lead）**：专用 runner
+  `tools/xmnpu_p2_gemm_ab1b_run.py` 单次窗口 PASS（evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_ab1b_20261224_071324/`；out 16384 B sha
+  `2d33285c…` == expected、全 8 行；attempts=1/retry=false；health/boot_id `26dedf3e…`/
+  cleanup 正常）。本次未改 guard 条目/waiver 表/`VERIFIED_SYNC`；strict 仍
+  waived=74、`--no-waiver` 仍 FAIL 74；旧冻结表（含 S1f）与 loop8 fail-closed 不变。

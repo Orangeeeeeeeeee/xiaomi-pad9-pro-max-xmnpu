@@ -1,6 +1,33 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1a 真机探针增量）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b 真机探针增量）
 
-## 2026-12-24 06:34 P2 AB1a 真机探针补同步（最新）
+## 2026-12-24 07:22 P2 AB1b 真机探针补同步（最新）
+
+> 最新状态：P2 GEMM 在 AB1a 后推进到 **AB1b**（M=8,K=7,N=512 f32 静态顺序累加，576 词；
+> A 窗口 rows0..6=B、row7 A 标量 k-major；全部 8 行有效共 16384 B）。`kc-guard3` 独立复核并
+> 登记 `gemm_probe_ab1b_f32`（waived=74；`--no-waiver` 仍 FAIL 74）；lead 用专用 runner
+> `tools/xmnpu_p2_gemm_ab1b_run.py` 于 2026-12-24 07:13:24 单窗真机 **PASS**
+> （`evidence_ab1b_20261224_071324`，8 行逐字节等于 expected，out sha `2d33285c…`；
+> attempts=1、无重试、health/boot/cleanup 正常）。`test_xmnpu_p2_gemm_ab1b.py` 342/342、
+> `test_xmnpu_p2_gemm_ab1b_run.py` 9/9。AB1b 仍是最小静态探针（K≤7、f32、预打包 A）；AB2
+> （3 描述符/更大 K/动态 gather）与 f16/int8/性能、Gate M2 未达；`loop8` 仍 fail-closed、
+> device NOT RUN。
+
+- copied 13（root/SDK 逐文件 SHA-256 一致）：新增 tools 4（`xmnpu_p2_gemm_ab1b.py`、
+  `test_xmnpu_p2_gemm_ab1b.py`、`xmnpu_p2_gemm_ab1b_run.py`、`test_xmnpu_p2_gemm_ab1b_run.py`），
+  变更 tools 2（`xmnpu_guard.py`、`test_xmnpu_guard.py`）；新增 notes 2
+  （`xmnpu-guard-review-gemm-ab1b.md`、`xmnpu-p2-gemm-ab1b.md`），变更 notes 4
+  （`xmnpu-guard.md` §9.64 真机回填、`xmnpu-p2-gemm-next.md` 进展补记、
+  `xmnpu-toolchain-status.md` §60、`xmnpu-v1-acceptance.md` 07:20 校准）。同步记录
+  `notes/xmnpu-p2-sdk-sync-20261224-ab1b.md`；终版 **227 tools / 209 篇 notes**（notes/ 212 文件），
+  全 SDK 1,313 文件 / 约 295.1 MB。
+- 验证（root 离线、无设备）：guard 200/200、preflight 65/65、AB1b 342/342、AB1b run 9/9、
+  AB0 250/250、AB0 run 6/6、AB1a 454/454、AB1a run 8/8、gemm static 1145/1145、gemm static
+  device 74/74、registry 7/7、e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock
+  13/13、QA 26/26；`xmnpu_p2_gemm_ab1b_run.py --check` → GUARD PASS (waived=74) / PRECHECK PASS。
+  `artifacts/`、ELF/plan/evidence、二进制与 `models/` 不随 SDK 同步。完整 SHA-256 与限制见
+  `notes/xmnpu-p2-sdk-sync-20261224-ab1b.md`。
+
+## 2026-12-24 06:34 P2 AB1a 真机探针补同步
 
 > 最新状态：P2 GEMM 从 AB0（M=3,K=2,N=512，比较 6144 B）推进到 **AB1a**（M=8,K=1,N=512 f32；
 > A 窗口 T=9 4B uniform offset / 2 描述符 / 4 参数；全部 8 行有效共 16384 B）。`kc-guard3`

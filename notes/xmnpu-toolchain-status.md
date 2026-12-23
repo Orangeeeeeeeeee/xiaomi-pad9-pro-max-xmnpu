@@ -1279,3 +1279,40 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   仍未实现/未验证；Gate M2 仍未达。证据：`notes/xmnpu-p2-gemm-ab1.md` §10、
   `notes/xmnpu-guard-review-gemm-ab1a.md` §9、`notes/xmnpu-guard.md` §9.63、
   `artifacts/xmnpu/p2gemm_static/ab1/`；设备未重启。
+
+## 60. 2026-12-24 07:13 P2 AB1b 注册与真机单窗 PASS
+
+- **候选**：AB1b（M=8,K=7,N=512 f32 静态顺序累加探针），576 词 ELF；A 窗口
+  rows0..6 为 B[k,:]，row7 为 k-major A 标量（`0x3800+4*(8k+m)`）；每行
+  7×(`a00 T=4` B + `a00 T=9` A + `sync4 low=0` + MUL + ADD)，末尾
+  `a20 T=8` + `sync4 low=0x7000`，8 行 C 全写；无 FMA，两次 f32 舍入。
+  kc-elem 交付 `tools/xmnpu_p2_gemm_ab1b.py`、`tools/test_xmnpu_p2_gemm_ab1b.py`、
+  `notes/xmnpu-p2-gemm-ab1b.md` 与产物 `artifacts/xmnpu/p2gemm_static/ab1b/` 6 文件
+  （ELF 6,256 B sha `6ee0522e…`；plan 520 B `32f90eb3…`；input `3a373d15…`；
+  expected `2d33285c…`；meta `7cfb50f1…`；SHA256SUMS `042d7618…`）；测试 342/342。
+- **guard 独立复核与登记**（kc-guard3）：`notes/xmnpu-guard-review-gemm-ab1b.md`、
+  guard §9.64；新增 `gemm_probe_ab1b_f32` 模板/词表/精确 SHA/plan 硬门与
+  nonwaivable codes；登记前 74 errors（2×`d4c/06` + 72×既有 `d60` 形式）均为
+  policy-only，无新形式/无新 waiver；登记后 strict `PASS (waived=74)`，
+  `--no-waiver` 仍 FAIL 74；guard 200/200、preflight 65/65。
+- **专用 runner**（lead）：`tools/xmnpu_p2_gemm_ab1b_run.py` 与
+  `tools/test_xmnpu_p2_gemm_ab1b_run.py`（9/9）；pin 六文件、`--check` 需
+  guard strict PASS（无 skip-guard）、`.devlock`、timeout 30、health/boot_id、
+  全 16384 B 比较、失败冻结且不重试/不切换；`--check` 为
+  `AB1b RUN PRECHECK: PASS`。
+- **唯一真机窗口 PASS（2026-12-24 07:13:24，lead）**：evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_ab1b_20261224_071324/`；attempts=1、
+  retry=false、variant_switch=false；runner adb_rc=0/rc=0（0.118 s）；out 16,384 B、
+  `out[0:16384]` sha `2d33285c…` == expected，全 8 行逐字节相等
+  （undefined_rows=[]）；health 前后 ok、boot_id `26dedf3e…` 未变、uid=0、
+  remote cleanup rc=0；无 FROZEN。
+- **回归（2026-12-24 07:13–07:17 复跑）**：QA 26/26（34.6 s）、guard 200/200、
+  preflight 65/65、registry 7/7、AB1b 342/342、AB1b runner 9/9、AB1a 454/454、
+  AB1a runner 8/8、AB0 250/250、AB0 device 66/66、gemm static 1145/1145、
+  gemm static device 74/74。
+- **结论/边界**：AB1b 证明单 A 窗口下 K=7 静态顺序累加、row7 标量打包与
+  T=9/sync/store wait 组合成立；仍是预打包静态探针，K>7、AB2（3 描述符）、
+  动态 A gather、f16/int8、通用 GEMM/性能与 Gate M2 均未达。S1f 等冻结表、
+  loop8 fail-closed、S1e/S1g device NOT RUN 不变；设备未重启。
+- **文档/SDK**：回填 AB1b/guard/review 笔记、本文件、acceptance 与 README；
+  SDK 补同步记录 `notes/xmnpu-p2-sdk-sync-20261224-ab1b.md`。

@@ -4,6 +4,11 @@
 >
 > 进展补记（2026-12-24 06:29，lead）：§4.1 的 AB1a 已由 kc-elem 实现、kc-guard3 登记并完成单窗真机
 > PASS（`notes/xmnpu-p2-gemm-ab1.md` §10，evidence `evidence_ab1a_20261224_062910`）；AB1b/AB2 仍未实现。
+>
+> 进展补记（2026-12-24 07:13，lead）：**AB1b 已实现、kc-guard3 登记（guard §9.64，strict waived=74）
+> 并由 lead 唯一单窗真机 PASS**（M=8,K=7,N=512 f32；576 词；out 16384 B 全 8 行逐字节 == expected；
+> `notes/xmnpu-p2-gemm-ab1b.md` §10，evidence `evidence_ab1b_20261224_071324`）。AB2（3 描述符）、
+> K>7、动态 A gather、f16/int8 与通用 GEMM/性能仍未实现；Gate M2 未达。
 > 本任务只写 `notes/xmnpu-p2-gemm-next.md`；不改 S1i 的生成器/测试/设备脚本/产物，也不改
 > `notes/xmnpu-p2-gemm-static.md`。下面出现的 AB 编号、文件名都是**待批准的新候选**，不是已登记产物。
 >

@@ -827,6 +827,14 @@ REVIEWED_P1_ELF_SHA256: Dict[str, str] = {
     # device NOT RUN.
     '85a8761e4e7eea9598693b8e630475fe93e6f231a3cf02bbb67a841172258355':
         'artifacts/xmnpu/p2gemm_static/ab1/probe_ProbeGemmAb1aM8K1N512F32_85a8761e4e.elf (P-G1-AB1a: A-window 4-byte uniform offset T=9, M=8 K=1 N=512 f32, 192 words, 8 rows compared 16384 B; device NOT RUN; review notes/xmnpu-guard-review-gemm-ab1a.md; guard §9.63)',
+    # 2026-12-24 07:10 (kc-guard3 review notes/xmnpu-guard-review-gemm-ab1b.md;
+    # guard §9.64): P-G1-AB1b K=7 static sequential accumulation probe; M=8 K=7
+    # N=512 f32, 576 words, 4 args (2 TMA + 2 u32:0), 8 output rows compared
+    # 16384 B; policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED
+    # x72 (six d60 forms already in the S1i/AB0/AB1a corpus; no new variant).
+    # device NOT RUN.
+    '6ee0522ecf93c92ab61fedfb5a4414cadc5d93f2c4ccf9dbeb51d5958f038115':
+        'artifacts/xmnpu/p2gemm_static/ab1b/probe_ProbeGemmAb1bM8K7N512F32_6ee0522ecf.elf (P-G1-AB1b: K=7 static sequential accumulate, M=8 K=7 N=512 f32, 576 words, 8 rows compared 16384 B; device NOT RUN; review notes/xmnpu-guard-review-gemm-ab1b.md; guard §9.64)',
     "5b6e4d8716639b80f82175ed87b7053b02f7722eed84237cf4ba732136d8fa7f":
         "artifacts/xmnpu/kernels/bcast_f16.elf (tools/xmnpu_kernels_bcast.py "
         "rebuilt: stock DemoAdd template + pre_prologue + s6/s7 restore "
@@ -1451,6 +1459,11 @@ BASELINE_PLAN_SHA256 = frozenset({
     # pin ELF/plan/input/expected/meta SHAs independently and compare all
     # 8 rows (out[0:16384]); C rows 0..7 are all written.
     'af07251ac636c0af3e2f62cc7d0356cdae748a9b35fc3e14b1462ce4b6cf3e45',  # ab1a
+    # 2026-12-24 07:10 (guard §9.64, review notes/xmnpu-guard-review-gemm-ab1b.md):
+    # P-G1-AB1b K=7 static accumulation plan; device NOT RUN.  Window script
+    # must pin ELF/plan/input/expected/meta SHAs independently and compare all
+    # 8 rows (out[0:16384]); all 8 C rows are written.
+    '32f90eb3312097e0157f8f7edf4c694cfbb4a89effd08e9c2d2d766d6a7a9135',  # ab1b
     # 2026-12-23 16:10 (guard §9.53, review notes/xmnpu-guard-review-gemm-s1c.md):
     # P-G1-S1c a/b/c single-window contrast plans; a PASS, b/c FAIL (frozen
     # §9.54/§9.55); one window each.  Plan-SHA waiver can mask unregistered
@@ -1667,6 +1680,16 @@ NONWAIVABLE_CODES = frozenset({
     "PLAN_GEMM_AB1A_BUFFER",
     "PLAN_GEMM_AB1A_LAUNCH",
     "PLAN_GEMM_AB1A_SHA",
+    # kc-guard3 (2026-12-24): P-G1-AB1b K=7 static accumulation plan
+    # invariants (review notes/xmnpu-guard-review-gemm-ab1b.md; device NOT
+    # RUN).  A plan SHA waiver must never hide the 4-arg/TMA/buffer/launch/
+    # SHA contract or the 8-row (16384 B) compare scope.
+    "PLAN_GEMM_AB1B_ARGS",
+    "PLAN_GEMM_AB1B_TMA",
+    "PLAN_GEMM_AB1B_U32",
+    "PLAN_GEMM_AB1B_BUFFER",
+    "PLAN_GEMM_AB1B_LAUNCH",
+    "PLAN_GEMM_AB1B_SHA",
     # task-101: unbanded large-R tile_reduce plans are fail-closed.  Device
     # run showed R=600 single tile_reduce FAILs; R<=7 is the verified limit.
     # A plan SHA waiver must never hide it.
@@ -4381,6 +4404,29 @@ TEMPLATE_CONTRACTS = {
                     "tools/xmnpu_p2_gemm_ab1.py; "
                     "tools/xmnpu_guard.py:9.63",
     },
+    "gemm_probe_ab1b_f32": {
+        "description": "P-G1-AB1b K=7 static sequential accumulation probe "
+                       "(kc-elem; exact SHA binding only): 576 words = stock "
+                       "4-arg prefix 0..34 (word8 d44) + init 35..44 "
+                       "(word37=0) + 8 row groups 45..532 (each 61 words: "
+                       "7x a00 T=4 reg2 + a00 T=9 reg3 + sync4 low=0 + "
+                       "MUL + ADD, then a20 T=8 reg1 + sync4 low=0x7000); "
+                       "112 a00 (56 T=4, 56 T=9) / 8 a20 / 72 d60 / 2 d44 "
+                       "forward branches / 2 d4c/06 markers; tail sync7/"
+                       "sync3/marker 533..535 + stock cleanup 536..539 + "
+                       "stock C_SETUP 540..563 + EXIT 564 + 11 NOP 565..575; "
+                       "exact ABI/info/arg; no count read/update, no loop, "
+                       "no d02/13, no d4c/02; all 8 C rows written (compare "
+                       "16384 B); row0..6=B[k,:], row7 A[m,k] k-major at "
+                       "0x3800+4*(8*k+m)",
+        "status": "offline-structural policy, exact SHA binding only; "
+                  "device NOT RUN; review notes/"
+                  "xmnpu-guard-review-gemm-ab1b.md and guard §9.64",
+        "evidence": "notes/xmnpu-p2-gemm-ab1b.md; "
+                    "artifacts/xmnpu/p2gemm_static/ab1b/; "
+                    "tools/xmnpu_p2_gemm_ab1b.py; "
+                    "tools/xmnpu_guard.py:9.64",
+    },
     # REVOKED 2026-12-23 08:24: the P-G1 gemm_probe_f32 ELF 9b1b771b… and
     # K=1/2/3 plans are recorded device-failure artifacts (K=1 run FAILED
     # 2026-12-23 08:14, rc=8/no output; K=2/3 never run but frozen with the
@@ -4456,6 +4502,10 @@ TEMPLATE_ELF_CONTRACTS: Dict[str, str] = {
     # review 2026-12-24; device NOT RUN): exact-SHA-only template contract.
     "85a8761e4e7eea9598693b8e630475fe93e6f231a3cf02bbb67a841172258355":
         "gemm_probe_ab1a_f32",
+    # P-G1-AB1b K=7 static sequential accumulation probe (kc-elem; kc-guard3
+    # review 2026-12-24; device NOT RUN): exact-SHA-only template contract.
+    "6ee0522ecf93c92ab61fedfb5a4414cadc5d93f2c4ccf9dbeb51d5958f038115":
+        "gemm_probe_ab1b_f32",
 }
 
 
@@ -7379,6 +7429,172 @@ def _tp_check_gemm_ab1a(kernel: str, words: Sequence[int],
             "%d word(s) differ; first idx %d: got %s expected %s"
             % (len(diffs), i, _fmt_word(ws[i]), _fmt_word(exp_words[i])),
             i)
+
+
+# kc-guard3 (2026-12-24): P-G1-AB1b K=7 static sequential accumulation probe.
+# Exact-SHA-bound contract; review notes/xmnpu-guard-review-gemm-ab1b.md,
+# guard §9.64.  Device NOT RUN.  The 576-word layout is:
+#   0..34 stock 4-arg prefix + A_SETUP (word8 d44 forward early-exit; marker
+#   34), 35..44 init (word37=0), 45..532 eight 61-word row groups,
+#   533..535 sync7/sync3/marker, 536..539 stock cleanup, 540..563 stock
+#   C_SETUP, 564 EXIT, 565..575 NOP.  Each row group has seven K blocks
+#   (a00 T=4 at B row 0x800*k, a00 T=9 at A scalar 0x3800+4*(8*k+m),
+#   sync4 low=0, MUL, ADD), then a20 T=8 C row store + sync4 low=0x7000.
+# All 8 C rows are stored and compared (16384 B).  No count/loop/back-edge.
+AB1B_CONTRACT = "gemm_probe_ab1b_f32"
+AB1B_KERNEL = "ProbeGemmAb1bM8K7N512F32"
+AB1B_ELF_SHA256 = (
+    "6ee0522ecf93c92ab61fedfb5a4414cadc5d93f2c4ccf9dbeb51d5958f038115")
+AB1B_PLAN_SHA256 = (
+    "32f90eb3312097e0157f8f7edf4c694cfbb4a89effd08e9c2d2d766d6a7a9135")
+AB1B_ABI = bytes.fromhex("1c0b00012026000018000000")
+AB1B_INFO = bytes.fromhex("000000000000000007000000")
+AB1B_ARG = bytes.fromhex("0003020304020502")
+AB1B_WORDS = 576
+AB1B_PLAN_BOX = 512
+AB1B_PLAN_ROWS = 8
+AB1B_PLAN_BUFFER_BYTES = 16384
+AB1B_COMPARE_BYTES = 16384
+AB1B_ROW_STARTS = tuple(45 + 61 * m for m in range(8))
+AB1B_T4_POSITIONS = tuple(s + 6 + 8 * k
+                          for s in AB1B_ROW_STARTS for k in range(7))
+AB1B_T9_POSITIONS = tuple(s + 7 + 8 * k
+                          for s in AB1B_ROW_STARTS for k in range(7))
+AB1B_A00_POSITIONS = tuple(sorted(AB1B_T4_POSITIONS + AB1B_T9_POSITIONS))
+AB1B_A20_POSITIONS = tuple(s + 59 for s in AB1B_ROW_STARTS)
+AB1B_D44_POSITIONS = (8, 539)
+AB1B_MARKER_POSITIONS = (34, 535)
+AB1B_D60_COUNT = 72
+
+
+def _ab1b_expected_words() -> Tuple[int, ...]:
+    """Build the exact 576-word P-G1-AB1b probe (review 2026-12-24)."""
+    words: List[int] = []
+    words.extend(TMA_LOOP_V3A_STOCK_PREFIX)
+    words.append(0xD44F7F0200000017)
+    words.extend(TMA_LOOP_V3A_A_SETUP)
+    words.append(TMA_LOOP_V3A_MARKER_WORD)
+    words.extend((
+        0x70201F0200000002,
+        0x60200F3300001100,
+        0x70204F0200000000,
+        0x60204F1400004100,
+        0x70205F0200000000,
+        0x70208F0200010000,
+        0x60208F1400008100,
+        0x70206F0200000800,
+        0x70207F0200000004,
+        0x70201F0200000000,
+    ))
+    for row in range(8):
+        words.extend((
+            0x70208F0200000000 | (0x10000 + 0x800 * row),
+            0x60208F1400008100,
+            0x70201F0200000000,
+        ))
+        for k in range(7):
+            words.extend((
+                0x70204F0200000000 | (0x800 * k),
+                0x60204F1400004100,
+                0x70209F0200000000 | (0x3800 + 4 * (8 * k + row)),
+                0xA000200004104000,
+                0xA000300004109000,
+                0xD600040100000000,
+                0x60202F0000003102,
+                0x60201F0100002101,
+            ))
+        words.extend((
+            0xA200100004108000,
+            0xD600040100007000,
+        ))
+    words.extend((
+        0xD600070100000000,
+        0xD600030200000000,
+        TMA_LOOP_V3A_MARKER_WORD,
+        0xD2000F00000000F7,
+        0xD0001F2000004000,
+        0xD20F7F0000000001,
+        0xD44F7F0200000018,
+    ))
+    words.extend(TMA_LOOP_V3A_C_SETUP)
+    words.append(0xD400000100000000)
+    words.extend([TEMPLATE_NOP_WORD] * 11)
+    assert len(words) == AB1B_WORDS, len(words)
+    return tuple(words)
+
+
+def _tp_check_gemm_ab1b(kernel: str, words: Sequence[int],
+                        raws: Optional[Dict[str, Any]],
+                        report: Report,
+                        require_meta: bool = True) -> None:
+    """Exact 576-word / metadata contract for the P-G1-AB1b probe."""
+    def bad(code: str, msg: str, idx: Optional[int] = None) -> None:
+        report.hard(code, "kernel %s: %s" % (kernel, msg), kernel=kernel,
+                    key=(AB1B_CONTRACT, code, idx))
+
+    if kernel != AB1B_KERNEL:
+        bad("TEMPLATE_NAME", "kernel name %r != %r"
+            % (kernel, AB1B_KERNEL))
+    if require_meta:
+        if raws is None:
+            bad("TEMPLATE_META", "missing kernel metadata")
+        else:
+            got = (raws.get("abi"), raws.get("info"), raws.get("arg"))
+            exp = (AB1B_ABI, AB1B_INFO, AB1B_ARG)
+            if got != exp:
+                bad("TEMPLATE_META", "ABI/info/arg mismatch: got %r"
+                    % (got,))
+    ws = [int(w) & 0xFFFFFFFFFFFFFFFF for w in words]
+    if len(ws) != AB1B_WORDS:
+        bad("TEMPLATE_LAYOUT", "word count %d != %d"
+            % (len(ws), AB1B_WORDS))
+        return
+    # Explicit structural assertions document the reviewed K=7 combination:
+    # 56 T=4 B-row loads and 56 T=9 A-scalar 4-byte uniform loads, 8 a20 C
+    # row stores, 2 forward d44s, no d02/13 count or d4c/02 back-edge.
+    a00 = tuple(i for i, w in enumerate(ws)
+                if _decode_word(w)["op"] == 0xA00)
+    a20 = tuple(i for i, w in enumerate(ws)
+                if _decode_word(w)["op"] == 0xA20)
+    if a00 != AB1B_A00_POSITIONS:
+        bad("TEMPLATE_BODY", "a00 positions %r != %r"
+            % (a00, AB1B_A00_POSITIONS))
+    if a20 != AB1B_A20_POSITIONS:
+        bad("TEMPLATE_BODY", "a20 positions %r != %r (all 8 rows must be "
+            "stored; compare 16384 B)" % (a20, AB1B_A20_POSITIONS))
+    t4 = tuple(i for i in a00 if ((ws[i] >> 12) & 0xF) == 4)
+    t9 = tuple(i for i in a00 if ((ws[i] >> 12) & 0xF) == 9)
+    if t4 != AB1B_T4_POSITIONS:
+        bad("TEMPLATE_BODY", "T=4 a00 positions %r != %r"
+            % (t4, AB1B_T4_POSITIONS))
+    if t9 != AB1B_T9_POSITIONS:
+        bad("TEMPLATE_BODY", "T=9 a00 positions %r != %r (A-window 4-byte "
+            "uniform offset 0x3800+4*(8*k+m))" % (t9, AB1B_T9_POSITIONS))
+    d44 = tuple(i for i, w in enumerate(ws)
+                if _decode_word(w)["op"] == 0xD44)
+    if d44 != AB1B_D44_POSITIONS:
+        bad("TEMPLATE_BODY", "d44 positions %r != %r"
+            % (d44, AB1B_D44_POSITIONS))
+    markers = tuple(i for i, w in enumerate(ws)
+                    if _decode_word(w)["op"] == 0xD4C)
+    if markers != AB1B_MARKER_POSITIONS:
+        bad("TEMPLATE_BODY", "d4c markers %r != %r"
+            % (markers, AB1B_MARKER_POSITIONS))
+    if any(_decode_word(w)["op"] == 0xD02 for w in ws):
+        bad("TEMPLATE_BODY", "d02/13 count read/update must not appear")
+    if sum(1 for w in ws if _decode_word(w)["op"] == 0xD60) != AB1B_D60_COUNT:
+        bad("TEMPLATE_BODY", "d60 count must be %d" % AB1B_D60_COUNT)
+    exp_words = _ab1b_expected_words()
+    if tuple(ws) != exp_words:
+        diffs = [i for i, (a, b) in enumerate(zip(ws, exp_words))
+                 if a != b]
+        i = diffs[0]
+        bad("TEMPLATE_BODY",
+            "%d word(s) differ; first idx %d: got %s expected %s"
+            % (len(diffs), i, _fmt_word(ws[i]), _fmt_word(exp_words[i])),
+            i)
+
+
 TMA_LOOP_V3A_WAIVER_REASON = (
     "tma_loop_v3a exact-SHA structural contract passed (task-105; kc-asm "
     "P-L2a v3a probe 7d922e37…; stock unaryABSFloat prefix 0..7 + count "
@@ -8453,6 +8669,10 @@ def _tp_run_contract(contract: str, kernel: str, words: Sequence[int],
                            report, require_meta=require_meta)
     elif contract == AB1A_CONTRACT:
         _tp_check_gemm_ab1a(kernel, words,
+                            raws if require_meta else None,
+                            report, require_meta=require_meta)
+    elif contract == AB1B_CONTRACT:
+        _tp_check_gemm_ab1b(kernel, words,
                             raws if require_meta else None,
                             report, require_meta=require_meta)
     else:
@@ -10340,6 +10560,124 @@ def _ab1a_plan_node_check(nd: PlanNode,
         fail("PLAN_GEMM_AB1A_LAUNCH", "; ".join(launch_problems), "launch")
 
 
+def _ab1b_plan_node_check(nd: PlanNode,
+                          parsed: Sequence[Optional[PlanArg]],
+                          bufs: Dict[str, int],
+                          report: Report) -> None:
+    """Fixed-ELF plan contract for the P-G1-AB1b K=7 static probe.
+
+    Exact ELF/plan SHA binding is enforced by the caller.  This structural
+    gate survives a plan-SHA waiver: exactly 4 args (2 TMA descriptors and
+    2 u32:0 scalars), both TMA descriptors f32/gid 0,1 with fixed 512x8x1
+    boxes (P2/P3 512x8x1x1), declared distinct A/C buffers >= 16384 B, and
+    launch block=[512,1,1], dispatch/grid=[1,1,1], traversal=0,
+    shared=0x20000.  All 8 C rows are stored and compared (16384 B).
+    Violations are hard (PLAN_GEMM_AB1B_*); device NOT RUN (2026-12-24).
+    """
+    def fail(code: str, msg: str, key: str) -> None:
+        report.hard(
+            code,
+            "node %s: gemm_probe_ab1b_f32 plan contract: %s"
+            % (nd.id, msg),
+            line=nd.line, kernel=nd.kernel, key=(key, nd.id))
+
+    if len(nd.args) != 4:
+        fail("PLAN_GEMM_AB1B_ARGS",
+             "kernel %s expects exactly 4 args (2 TMA descriptors + 2 u32 "
+             "scalars), got %d" % (nd.kernel, len(nd.args)), "args")
+
+    tma_problems: List[str] = []
+    names: List[str] = []
+    if len(parsed) < 4:
+        tma_problems.append("fewer than 4 parsed args")
+    for i in (0, 1):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            tma_problems.append("arg[%d] failed to parse" % i)
+            names.append("")
+            continue
+        if pa.kind != 6 or not pa.tma:
+            tma_problems.append("arg[%d] %r is not a TMA descriptor (kind=6)"
+                                % (i, pa.spec))
+            names.append(pa.name if pa.kind == 6 else "")
+            continue
+        tm = pa.tma
+        names.append(pa.name)
+        if tm.get("fmt") != 3:
+            tma_problems.append("arg[%d] TMA fmt=%r != 3 (f32)"
+                                % (i, tm.get("fmt")))
+        if tm.get("gid") != i:
+            tma_problems.append("arg[%d] TMA gid=%r != %d"
+                                % (i, tm.get("gid"), i))
+        p1, p2, p3 = tm.get("p1"), tm.get("p2"), tm.get("p3")
+        exp1 = [AB1B_PLAN_BOX, AB1B_PLAN_ROWS, 1]
+        exp2 = [AB1B_PLAN_BOX, AB1B_PLAN_ROWS, 1, 1]
+        exp3 = [AB1B_PLAN_BOX, AB1B_PLAN_ROWS, 1, 1]
+        if p1 != exp1:
+            tma_problems.append("arg[%d] P1=%r != %r (fixed 8 rows)"
+                                % (i, p1, exp1))
+        if p2 != exp2:
+            tma_problems.append("arg[%d] P2=%r != %r (fixed 8 rows)"
+                                % (i, p2, exp2))
+        if p3 != exp3:
+            tma_problems.append("arg[%d] P3=%r != %r (fixed 8 rows)"
+                                % (i, p3, exp3))
+    if tma_problems:
+        fail("PLAN_GEMM_AB1B_TMA", "; ".join(tma_problems), "tma")
+
+    u32_problems: List[str] = []
+    for i in (2, 3):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            u32_problems.append("arg[%d] missing" % i)
+        elif pa.kind != 1 or pa.ptype != 0 or pa.size != 4:
+            u32_problems.append("arg[%d] %r is not a u32 scalar "
+                                "(kind=u32,size=4,ptype=0)"
+                                % (i, pa.spec))
+        elif pa.spec != "u32:0":
+            u32_problems.append("arg[%d] %r must be the literal u32:0"
+                                % (i, pa.spec))
+    if u32_problems:
+        fail("PLAN_GEMM_AB1B_U32", "; ".join(u32_problems), "u32")
+
+    buf_problems: List[str] = []
+    if (len(names) == 2 and names[0] and names[1]
+            and names[0] == names[1]):
+        buf_problems.append("arg[0] buffer %r == arg[1] buffer %r "
+                            "(A and C must be distinct buffers)"
+                            % (names[0], names[1]))
+    for i, name in enumerate(names):
+        if not name:
+            continue
+        if name not in bufs:
+            buf_problems.append("arg[%d] buffer %r is not declared"
+                                % (i, name))
+        elif bufs[name] < AB1B_PLAN_BUFFER_BYTES:
+            buf_problems.append("buffer %r size=%d < required %d"
+                                % (name, bufs[name],
+                                   AB1B_PLAN_BUFFER_BYTES))
+    if buf_problems:
+        fail("PLAN_GEMM_AB1B_BUFFER", "; ".join(buf_problems), "buffer")
+
+    launch_problems: List[str] = []
+    if nd.block != (AB1B_PLAN_BOX, 1, 1):
+        launch_problems.append("block=%s != [512,1,1]"
+                               % (list(nd.block),))
+    if nd.dispatch != (1, 1, 1):
+        launch_problems.append("dispatch=%s != [1,1,1]"
+                               % (list(nd.dispatch),))
+    if nd.grid != (1, 1, 1):
+        launch_problems.append("grid=%s != [1,1,1] (single launch)"
+                               % (list(nd.grid),))
+    if nd.traversal != 0:
+        launch_problems.append("traversal=%d != 0" % nd.traversal)
+    if nd.shared != 0x20000:
+        launch_problems.append("shared=%#x != 0x20000"
+                               % (nd.shared,))
+    if launch_problems:
+        fail("PLAN_GEMM_AB1B_LAUNCH", "; ".join(launch_problems), "launch")
+
+
 def _is_gather_tma_kernel(kernel: str) -> bool:
     """True for the stock TMA gather kernel family (gather*TmaSt)."""
     return kernel.startswith("gather") and kernel.endswith("TmaSt")
@@ -11164,6 +11502,27 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                     line=nd.line, kernel=nd.kernel,
                     key=("plan_gemm_ab1a_sha", nd.id))
             _ab1a_plan_node_check(nd, parsed, bufs, report)
+
+        # ---- kc-guard3: P-G1-AB1b K=7 static accumulation probe ----------
+        # Device NOT RUN (review 2026-12-24; guard §9.64).  Exact-SHA plan
+        # binding plus a non-waivable structural check; a plan-SHA waiver
+        # must never hide the 4-arg/TMA/buffer/launch contract.  All 8 C rows
+        # are stored (compare out[0:16384]); the 56 K-block T=4/T=9 layout
+        # and no-count/no-back-edge restrictions are checked on the ELF side.
+        if (nd.kernel == AB1B_KERNEL
+                and _cached_sha(resolved) == AB1B_ELF_SHA256):
+            if plan_sha != AB1B_PLAN_SHA256:
+                report.hard(
+                    "PLAN_GEMM_AB1B_SHA",
+                    "node %s: gemm_probe_ab1b_f32 plan sha256=%s != "
+                    "pinned %r (only the exact reviewed plan for ELF %s… "
+                    "is allowed; device NOT RUN, compare all 8 rows "
+                    "out[0:16384])"
+                    % (nd.id, plan_sha, AB1B_PLAN_SHA256,
+                       AB1B_ELF_SHA256[:8]),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_gemm_ab1b_sha", nd.id))
+            _ab1b_plan_node_check(nd, parsed, bufs, report)
 
         # ---- task-92: P-L2a tma_loop_v1 probe is RETIRED ----------
         # 3bc935fe… was device-FAILED 2026-12-22 12:15 (c buffer all zero,
