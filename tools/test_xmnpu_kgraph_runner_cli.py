@@ -45,7 +45,7 @@ static int g_mod_loads = 0, g_mod_unloads = 0;
 static int g_g_create = 0, g_g_add = 0, g_g_inst = 0, g_g_launch = 0;
 static int g_g_destroy = 0, g_exec_destroy = 0, g_mem_alloc = 0, g_mem_free = 0;
 static int g_s_create = 0, g_s_add = 0, g_s_inst = 0, g_s_launch = 0;
-static int g_s_destroy = 0, g_s_exec_destroy = 0, g_s_barrier = 0;
+static int g_s_destroy = 0, g_s_exec_destroy = 0, g_s_barrier = 0, g_s_cache_flush = 0;
 
 typedef struct {
     int kind;  /* 0=none, 1=k0(copy p0->p1), 2=k1(xor p0 with u32), 3=k2(xor p0 with 1) */
@@ -276,6 +276,20 @@ int midaSubgraphAddBarrierNode(void **n, void *s, uint32_t q, void *params) {
     *n = (void *)0x6000;
     return 0;
 }
+int midaSubgraphAddCacheFlushNode(void **n, void *s, uint32_t q, void *params) {
+    (void)q;
+    g_s_cache_flush++;
+    if (env_on("MOCK_FAIL_SUB_CACHE_FLUSH")) return -1;
+    if (!params) return -1;
+    uint32_t v[12];
+    memcpy(v, params, sizeof(v));
+    if (v[0] != 0 || v[1] != 0 || v[2] != 0 || v[3] != 4 || v[4] != 2 ||
+        v[5] != 0 || v[6] != 0 || v[7] != 0 || v[8] != 0 || v[9] != 0 ||
+        v[10] != 20 || v[11] != 0)
+        return -1;
+    *n = (void *)0x7000;
+    return 0;
+}
 int midaSubgraphInstantiate(void **e, void *s, void *params) {
     g_s_inst++;
     if (env_on("MOCK_FAIL_SUB_INSTANTIATE")) return -1;
@@ -302,11 +316,13 @@ __attribute__((destructor)) static void mock_stats_dump(void) {
     fprintf(f, "{\"mod_loads\":%d,\"mod_unloads\":%d,\"g_create\":%d,\"g_add\":%d,"
                "\"g_inst\":%d,\"g_launch\":%d,\"g_destroy\":%d,\"exec_destroy\":%d,"
                "\"mem_alloc\":%d,\"mem_free\":%d,\"s_create\":%d,\"s_add\":%d,"
-               "\"s_barrier\":%d,\"s_inst\":%d,\"s_launch\":%d,\"s_destroy\":%d,"
+               "\"s_barrier\":%d,\"s_cache_flush\":%d,\"s_inst\":%d,\"s_launch\":%d,"
+               "\"s_destroy\":%d,"
                "\"s_exec_destroy\":%d}\n",
             g_mod_loads, g_mod_unloads, g_g_create, g_g_add, g_g_inst, g_g_launch,
             g_g_destroy, g_exec_destroy, g_mem_alloc, g_mem_free, g_s_create, g_s_add,
-            g_s_barrier, g_s_inst, g_s_launch, g_s_destroy, g_s_exec_destroy);
+            g_s_barrier, g_s_cache_flush, g_s_inst, g_s_launch, g_s_destroy,
+            g_s_exec_destroy);
     fclose(f);
 }
 }
@@ -721,6 +737,8 @@ def main():
         assert "midaGraphInstantiate" not in p14.stdout
         assert p14.stdout.count("midaSubgraphCreate ->") == 1
         assert p14.stdout.count("midaSubgraphAddKernelNode") == 2
+        assert p14.stdout.count("midaSubgraphAddBarrierNode") == 2
+        assert p14.stdout.count("midaSubgraphAddCacheFlushNode") == 2
         assert p14.stdout.count("midaSubgraphInstantiate ->") == 1
         assert p14.stdout.count("LaunchSubgraphAsync=") == 2
         assert "LaunchGraphAsync=" not in p14.stdout
@@ -728,6 +746,7 @@ def main():
         for marker in ["R1P create start nodes=2 split=2 subgraph=1",
                        "R1P seg=0 start=0 len=2 subgraph_created",
                        "R1P seg=0 nodes_added=2",
+                       "R1P seg=0 nodes_added=2 barriers_added=2 cache_flushes_added=2",
                        "R1P seg=0 budget ok",
                        "R1P seg=0 instantiate start",
                        "R1P seg=0 instantiated rc=0",
@@ -744,6 +763,7 @@ def main():
         assert st_sg["g_create"] == 0 and st_sg["g_add"] == 0 and st_sg["g_inst"] == 0
         assert st_sg["g_launch"] == 0 and st_sg["g_destroy"] == 0 and st_sg["exec_destroy"] == 0
         assert st_sg["s_create"] == 1 and st_sg["s_add"] == 2 and st_sg["s_inst"] == 1
+        assert st_sg["s_barrier"] == 2 and st_sg["s_cache_flush"] == 2
         assert st_sg["s_launch"] == 2 and st_sg["s_destroy"] == 1 and st_sg["s_exec_destroy"] == 1
         assert st_sg["mod_loads"] == 1 and st_sg["mod_unloads"] == 1
         assert st_sg["mem_alloc"] == 2 and st_sg["mem_free"] == 2
@@ -765,6 +785,7 @@ def main():
         assert p14s.stdout.count("LaunchSubgraphAsync=") == 4
         st_sg2 = read_mock_stats(stats_sg2)
         assert st_sg2["s_create"] == 2 and st_sg2["s_add"] == 2 and st_sg2["s_inst"] == 2
+        assert st_sg2["s_barrier"] == 2 and st_sg2["s_cache_flush"] == 2
         assert st_sg2["s_launch"] == 4 and st_sg2["s_destroy"] == 2
         assert st_sg2["s_exec_destroy"] == 2
         # subgraph instantiate failure: clean teardown (sub destroyed, no exec leak).
@@ -1119,13 +1140,16 @@ def main():
             assert (tmp / ("r1c_barrier_%d.bin" % k)).read_bytes() == chain_in.read_bytes()
         assert p19.stdout.count("midaSubgraphAddKernelNode") == 4
         assert p19.stdout.count("midaSubgraphAddBarrierNode") == 4
+        assert p19.stdout.count("midaSubgraphAddCacheFlushNode") == 4
         assert p19.stdout.count("midaSubgraphCreate ->") == 2
         for marker in ["R1P seg=0 nodes_added=2 barriers_added=2",
                        "R1P seg=1 nodes_added=2 barriers_added=2",
+                       "R1P seg=0 nodes_added=2 barriers_added=2 cache_flushes_added=2",
                        "R1P create done segments=2"]:
             assert marker in p19.stderr, (marker, p19.stderr)
         st19 = read_mock_stats(stats19)
         assert st19["s_create"] == 2 and st19["s_add"] == 4 and st19["s_barrier"] == 4
+        assert st19["s_cache_flush"] == 4
         assert st19["s_inst"] == 2 and st19["s_launch"] == 4
         assert st19["s_destroy"] == 2 and st19["s_exec_destroy"] == 2
         assert st19["g_create"] == 0 and st19["g_add"] == 0 and st19["g_inst"] == 0
@@ -1145,9 +1169,11 @@ def main():
         for k in range(2):
             assert (tmp / ("r1c_nobarrier_%d.bin" % k)).read_bytes() == b"\x00" * 16
         assert "midaSubgraphAddBarrierNode" not in p19b.stdout
+        assert "midaSubgraphAddCacheFlushNode" not in p19b.stdout
         assert "R1P seg=0 nodes_added=2 barriers_added=0" in p19b.stderr
         st19b = read_mock_stats(stats19b)
         assert st19b["s_create"] == 2 and st19b["s_add"] == 4 and st19b["s_barrier"] == 0
+        assert st19b["s_cache_flush"] == 0
         assert st19b["s_inst"] == 2 and st19b["s_launch"] == 4
         # Barrier add failure: subgraph destroyed, no exec/launch, buffers/modules freed.
         stats19f = tmp / "stats_r1c_barrier_fail.json"
@@ -1161,6 +1187,7 @@ def main():
         assert p19f.returncode == 7, (p19f.returncode, p19f.stdout, p19f.stderr)
         st19f = read_mock_stats(stats19f)
         assert st19f["s_create"] == 1 and st19f["s_add"] == 1 and st19f["s_barrier"] == 1
+        assert st19f["s_cache_flush"] == 0
         assert st19f["s_inst"] == 0 and st19f["s_launch"] == 0
         assert st19f["s_destroy"] == 1 and st19f["s_exec_destroy"] == 0
         assert st19f["mem_alloc"] == 5 and st19f["mem_free"] == 5
@@ -1168,9 +1195,47 @@ def main():
         assert not list(tmp.glob("r1c_bfail_*_0.bin"))
         ph19 = run([str(runner), "--help"])
         assert "--reuse-subgraph-no-barrier" in ph19.stdout
+        assert "--reuse-subgraph-no-cache-flush" in ph19.stdout
         p19g = run(chain_base + ["--reuse", "1", "--reuse-subgraph-no-barrier"],
                    check=False, env=env19)
         assert p19g.returncode == 2 and "requires --reuse-subgraph" in p19g.stderr
+        # Cache flush A/B: barriers still order the 4-node chain, but the flush
+        # nodes are absent at the driver boundary and the call count is zero.
+        stats19c = tmp / "stats_r1c_nocacheflush.json"
+        env19c = dict(env)
+        env19c["MOCK_STATS_PATH"] = str(stats19c)
+        env19c["MOCK_SUB_HAZARD_MODEL"] = "1"
+        p19c = run(chain_base + ["--out-file", "a4:" + str(tmp / "r1c_nocf_{frame}.bin"),
+                                 "--reuse", "2", "--split-nodes", "2", "--reuse-subgraph",
+                                 "--reuse-progress", "--reuse-subgraph-no-cache-flush"],
+                   env=env19c)
+        for k in range(2):
+            assert (tmp / ("r1c_nocf_%d.bin" % k)).read_bytes() == chain_in.read_bytes()
+        assert "midaSubgraphAddBarrierNode" in p19c.stdout
+        assert "midaSubgraphAddCacheFlushNode" not in p19c.stdout
+        assert ("R1P seg=0 nodes_added=2 barriers_added=2 "
+                "cache_flushes_added=0") in p19c.stderr
+        st19c = read_mock_stats(stats19c)
+        assert st19c["s_add"] == 4 and st19c["s_barrier"] == 4 and st19c["s_cache_flush"] == 0
+        assert st19c["s_inst"] == 2 and st19c["s_launch"] == 4
+        # Cache flush add failure: clean teardown, no instantiate/launch.
+        stats19x = tmp / "stats_r1c_cffail.json"
+        env19x = dict(env)
+        env19x["MOCK_STATS_PATH"] = str(stats19x)
+        env19x["MOCK_SUB_HAZARD_MODEL"] = "1"
+        env19x["MOCK_FAIL_SUB_CACHE_FLUSH"] = "1"
+        p19x = run(chain_base + ["--out-file", "a4:" + str(tmp / "r1c_cffail_{frame}.bin"),
+                                 "--reuse", "1", "--split-nodes", "2", "--reuse-subgraph",
+                                 "--reuse-progress"], check=False, env=env19x)
+        assert p19x.returncode == 7, (p19x.returncode, p19x.stdout, p19x.stderr)
+        st19x = read_mock_stats(stats19x)
+        assert st19x["s_create"] == 1 and st19x["s_add"] == 1
+        assert st19x["s_barrier"] == 1 and st19x["s_cache_flush"] == 1
+        assert st19x["s_inst"] == 0 and st19x["s_launch"] == 0
+        assert st19x["s_destroy"] == 1 and st19x["s_exec_destroy"] == 0
+        assert st19x["mem_alloc"] == 5 and st19x["mem_free"] == 5
+        assert st19x["mod_loads"] == 1 and st19x["mod_unloads"] == 1
+        assert not list(tmp.glob("r1c_cffail_*_0.bin"))
 
         print("test_xmnpu_kgraph_runner_cli: 19/19 PASS")
     finally:

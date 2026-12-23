@@ -7,6 +7,40 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 02:11:48 补同步（R1c cache flush 修复与 1080p 全图 PASS）
+
+- 触发：R1c 共享 alias 1080p 全图 stale TMA 根因（barrier-only 13/14）与生产 runner 每节点
+  `sub_add → barrier(mode 0) → cache_flush` 修复写入 `notes/xmnpu-p3-runner-r1.md` §4.16/§5、
+  `notes/xmnpu-toolchain-status.md` §51。
+- copied 5（与工作区逐文件 SHA-256 一致）：
+  - tools 1：`tools/test_xmnpu_kgraph_runner_cli.py`（63,370 B，sha256
+    `4efc9c4f6143de7fbbc7554b2f04d65b907f729225e98d9b3c211228014c606a`，host mock 19/19）；
+  - notes 2：`notes/xmnpu-p3-runner-r1.md`（76,347 B，sha256
+    `c6e98f3e213216e7fa04d3f1d07f4e8dd457a57b383d33f854341620260a8909`）、
+    `notes/xmnpu-toolchain-status.md`（104,372 B，sha256
+    `3d3519df08cc6da3df387d1ab016db47f1c70f0a4c69403a0b451df4258a8528`）；
+  - runner 2 路径：`src/xmnpu_kgraph_run.cpp`、`tools/npu/src/xmnpu_kgraph_run.cpp`
+    （150,990 B，sha256 `775683e35a63211e52ea7d168f2bfa13f3ee07cb88f51a27720615209428ce12`；
+    每节点 barrier + cache flush，新 flag `--reuse-subgraph-no-cache-flush` 仅 ablation，
+    `R1P` 增 `cache_flushes_added=N`）。
+- 同步前后（`tree_stat` 排除 `__pycache__`）：1279 files / 294,203,635 B →
+  1279 files / 294,223,701 B；tools 206（same 205 + changed 1）、notes 192 篇（same 190 +
+  changed 2）、runner 2 路径 changed；自动同步范围 400 个目标路径 same 395 + copied 5，
+  `unstable=[]`。报告副本 `xmnpu-p4-sdk-sync-20261224.md` 随后加入（终版 notes 193 篇），
+  不计入 copied。
+- 新二进制 `artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r1c_flush`（246,888 B，sha256
+  `e3fd69a295fd3315194f69e8f1bddc662297b0ce6265a2fedf0fdf21d904cefe`）与 evidence
+  `artifacts/xmnpu/p3fusion/evidence/r1c_flush_1080p_20261224_020313/` 不随 SDK 同步。
+- 真机结果（lead，2026-12-24 02:03 单窗）：1080p 62 段 / 185,541 节点，14/14 输出 sha
+  逐位等于 R0 baseline（p13 `ebba8f15…`、fnv64 `d9e5a5d1…`、tail zero），host_wall 44.425 s；
+  smoke 64x40 19 节点/19 barrier/19 flush PASS。口径：R1c 仍 opt-in，常驻默认推荐 R2；
+  旧仅 barrier（`d8d6f1ed…`）/无 barrier 二进制勿用于共享 alias 全图；R1c 多帧未验证，
+  cache flush 语义依赖当前 xnrt/driver/libxnumd。
+- 自检：root 与 SDK 的 `test_xmnpu_kgraph_runner_cli.py` 各 19/19 PASS（主机 mock，无设备）；
+  SHA-256 副本一致；`unstable=[]`。
+- 文档：本 CHANGELOG、根 `README.md`、`sdk/README.md`、`sdk/xmnpu/README.md` 与
+  `notes/xmnpu-p4-sdk-sync-20261224.md` 已更新；artifacts/新二进制/证据不入 SDK。
+
 ## 2026-12-23 23:07:32 补同步（R1c barrier 修复与单窗 PASS）
 
 - 触发：R1c 1500 节点链 split=256 早期错配离线根因（subgraph 连续 kernel 节点间缺

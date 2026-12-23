@@ -59,6 +59,12 @@
 //                      StreamLaunchSubgraphAsync) instead of a graph of kernel nodes.
 //                      Nodes run in add order (plan order); each resident segment costs
 //                      O(1) driver buffers instead of ~3 per kernel node.
+//                      R1c appends a barrier (mode=0) followed by a global cache flush
+//                      node (l1c_mode=4, l2c_mode=2, cache_type=20) after every kernel
+//                      node to make TMA stores visible to later reads of reused buffers
+//                      (1080p FSR4 R1c p13 stale-read fix, verified 2026-12-24).
+//   --reuse-subgraph-no-cache-flush  diagnostic/ablation: keep the per-node barrier but
+//                      skip the cache flush node (reproduces the R1c stale-read bug).
 //   --reuse-fd-budget N  opt-in R1c: override the automatic handle-budget preflight run
 //                      before every segment instantiate (default min(RLIMIT_NOFILE,
 //                      32768)-64).  Exceeding it refuses cleanly with exit code 12
@@ -131,6 +137,22 @@ struct midaLaunchConfig {
     const char *name;
     char stripe_names[32][5];
 };
+// midaSubgraphAddCacheFlushNode params (48 bytes).  Layout verified against
+// libxnumd CacheFlushNodeImpl::PrintInfo/ParamsCheck and the xnnl template
+// (l1c_mode=4, l2c_mode=2, cache_type=20, va/len 0 => global flush).
+struct midaCacheFlushParams {
+    uint32_t reserved00;
+    uint32_t l1b_invalid;
+    uint32_t l2b_invalid;
+    uint32_t l1c_mode;
+    uint32_t l2c_mode;
+    uint32_t reserved14;
+    uint64_t l1c_va_base;
+    uint64_t l1c_va_len;
+    uint32_t cache_type;
+    uint32_t reserved2c;
+};
+static_assert(sizeof(midaCacheFlushParams) == 48, "cache flush params ABI");
 
 struct api_t {
     int (*device_get)(void **, int, midaDeviceConfig *);
@@ -162,6 +184,7 @@ struct api_t {
     int (*sub_create)(void **, void *, void *);
     int (*sub_add)(void **, void *, uint32_t, void *);
     int (*sub_barrier)(void **, void *, uint32_t, void *);
+    int (*sub_cache_flush)(void **, void *, uint32_t, void *);
     int (*sub_inst)(void **, void *, midaSubgraphExecParams *);
     int (*sub_destroy)(void *);
     int (*sub_exec_destroy)(void *);
@@ -257,6 +280,8 @@ static void bind_api() {
         dlsym(g_hnumd, "midaSubgraphAddKernelNode"));
     A->sub_barrier = reinterpret_cast<int (*)(void **, void *, uint32_t, void *)>(
         dlsym(g_hnumd, "midaSubgraphAddBarrierNode"));
+    A->sub_cache_flush = reinterpret_cast<int (*)(void **, void *, uint32_t, void *)>(
+        dlsym(g_hnumd, "midaSubgraphAddCacheFlushNode"));
     A->sub_inst = reinterpret_cast<int (*)(void **, void *, midaSubgraphExecParams *)>(
         dlsym(g_hnumd, "midaSubgraphInstantiate"));
     A->sub_destroy =
@@ -807,6 +832,7 @@ struct GraphOpts {
     bool reuse_preload = false;
     bool reuse_subgraph = false;
     bool reuse_subgraph_no_barrier = false;
+    bool reuse_subgraph_no_cache_flush = false;
     bool reuse_stream = false;
     uint64_t reuse_fd_budget = 0;
     bool frames_explicit = false;
@@ -2296,6 +2322,7 @@ static int create_reuse_subgraphs(Rt &rt, std::vector<NodeDef> &nodes, const Gra
         for (size_t i = 0; i < seg_len; i++) local_idx[nodes[seg_start + i].id] = i;
         std::vector<void *> handles(seg_len, nullptr);
         size_t barriers_added = 0;
+        size_t cache_flushes_added = 0;
         for (size_t i = 0; i < seg_len; i++) {
             NodeDef &nd = nodes[seg_start + i];
             for (auto &d : nd.deps) {
@@ -2335,11 +2362,41 @@ static int create_reuse_subgraphs(Rt &rt, std::vector<NodeDef> &nodes, const Gra
                     return 7;
                 }
                 barriers_added++;
+                // Subgraph barrier ordering alone is not sufficient for TMA
+                // stores into buffers that memplan reuses across tiles: the
+                // following node's TMA load can observe a stale cache line.
+                // xnnl's FlushCache template uses l1c=4/l2c=2/cache_type=20
+                // with va=0,len=0 (global flush); insert it after the barrier.
+                // Verified on the 1080p FSR4 R1c plan: without the flush the
+                // p13 (CT2D) output was 1107/3240 bad tiles (stale tiles
+                // repeated from earlier anchors); with it all 14 outputs match
+                // byte-for-byte (2026-12-24).
+                if (!o.reuse_subgraph_no_cache_flush) {
+                    if (!A->sub_cache_flush) {
+                        if (A->sub_destroy) A->sub_destroy(sub);
+                        return 7;
+                    }
+                    midaCacheFlushParams cf{};
+                    cf.l1c_mode = 4;
+                    cf.l2c_mode = 2;
+                    cf.cache_type = 20;
+                    void *fh = nullptr;
+                    int frc = A->sub_cache_flush(&fh, sub, nd.xn.subGridId, &cf);
+                    if (!g_quiet || frc || !fh)
+                        printf("midaSubgraphAddCacheFlushNode[%s] -> %d node=%p\n",
+                               nd.id.c_str(), frc, fh);
+                    if (frc || !fh) {
+                        if (A->sub_destroy) A->sub_destroy(sub);
+                        return 7;
+                    }
+                    cache_flushes_added++;
+                }
             }
         }
         if (g_reuse_progress) {
-            fprintf(stderr, "R1P seg=%zu nodes_added=%zu barriers_added=%zu\n", seg_idx, seg_len,
-                    barriers_added);
+            fprintf(stderr,
+                    "R1P seg=%zu nodes_added=%zu barriers_added=%zu cache_flushes_added=%zu\n",
+                    seg_idx, seg_len, barriers_added, cache_flushes_added);
             fflush(stderr);
         }
         if (o.clobber) {
@@ -3276,6 +3333,9 @@ static void usage() {
            "                 driver buffers per segment; requires --reuse/--serve)\n"
            "  --reuse-subgraph-no-barrier  (debug: omit per-node subgraph barriers; reproduces\n"
            "                 the pre-fix R1c TMA RAW mismatch; requires --reuse-subgraph)\n"
+           "  --reuse-subgraph-no-cache-flush  (debug/ablation: keep per-node barriers but\n"
+           "                 omit the global cache flush node; reproduces the R1c p13 stale\n"
+           "                 TMA read; requires --reuse-subgraph)\n"
            "  --reuse-stream   (R2: buffers/modules/parsed plan resident; inside every frame\n"
            "                 rebuild each segment graph, instantiate, launch+sync, destroy;\n"
            "                 peak driver buffers ~4*split_nodes; requires --reuse/--serve)\n"
@@ -3384,6 +3444,8 @@ int main(int argc, char **argv) {
             gopts.reuse_subgraph = true;
         else if (a == "--reuse-subgraph-no-barrier")
             gopts.reuse_subgraph_no_barrier = true;
+        else if (a == "--reuse-subgraph-no-cache-flush")
+            gopts.reuse_subgraph_no_cache_flush = true;
         else if (a == "--reuse-stream")
             gopts.reuse_stream = true;
         else if (a == "--reuse-fd-budget")
@@ -3432,6 +3494,10 @@ int main(int argc, char **argv) {
         fprintf(stderr, "error: --reuse-subgraph-no-barrier requires --reuse-subgraph\n");
         return 2;
     }
+    if (gopts.reuse_subgraph_no_cache_flush && !gopts.reuse_subgraph) {
+        fprintf(stderr, "error: --reuse-subgraph-no-cache-flush requires --reuse-subgraph\n");
+        return 2;
+    }
     if (gopts.reuse_stream && gopts.clobber) {
         fprintf(stderr, "error: --reuse-stream and --clobber-after-add are mutually exclusive\n");
         return 2;
@@ -3467,12 +3533,16 @@ int main(int argc, char **argv) {
         if (gopts.reuse_subgraph &&
             (!A->sub_create || !A->sub_add || !A->sub_inst || !A->sub_destroy ||
              !A->sub_exec_destroy || !A->sub_launch ||
-             (!gopts.reuse_subgraph_no_barrier && !A->sub_barrier))) {
+             (!gopts.reuse_subgraph_no_barrier &&
+              (!A->sub_barrier ||
+               (!gopts.reuse_subgraph_no_cache_flush && !A->sub_cache_flush))))) {
             fprintf(stderr,
                     "error: --reuse-subgraph requires midaSubgraphCreate/"
                     "AddKernelNode/Instantiate/Destroy, midaSubgraphExecDestroy and "
                     "midaStreamLaunchSubgraphAsync (and midaSubgraphAddBarrierNode "
-                    "unless --reuse-subgraph-no-barrier)\n");
+                    "unless --reuse-subgraph-no-barrier, and "
+                    "midaSubgraphAddCacheFlushNode unless "
+                    "--reuse-subgraph-no-cache-flush)\n");
             return 2;
         }
         return run_reuse(plan, gopts, out_files, dumps, reuse_frames);

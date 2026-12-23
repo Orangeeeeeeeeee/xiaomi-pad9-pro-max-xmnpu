@@ -1021,3 +1021,38 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 结论：R1c subgraph 1500 节点链 256..3000 全 split 逐字节 PASS，验证 barrier 修复；
   R1c 1080p 62 段全图正确性/性能与每节点 +8 B IB 的开销尚未真机复验，默认仍用 R2
   `--reuse-stream`；旧 r1c 二进制仍禁用。详见 `notes/xmnpu-p3-runner-r1.md` §4.15。
+
+## 51. 2026-12-24 02:03 R1c cache flush 修复：1080p 全图 62 段 14/14 真机 PASS
+
+- §50 的 barrier-only 二进制 `xmnpu_kgraph_run_r1c_barrier`（sha `d8d6f1ed…`）在完整 1080p
+  62 段/185,541 节点上仍只有 13/14 输出正确（p0–p12 对，p13 错；split=3000 p13 got
+  `8e0da519…` vs baseline `ebba8f15…`；split=2000 p13 got `de1ed670…`，1107/3240 tile 错、
+  NaN 7,978、±Inf 286,744）。错误 tile 大量整块复制历史 baseline tile（0/190/523 等）或
+  5×2-row band 拼接，非数值舍入。
+- 离线定位：memplan 跨 tile 复用 p13 中间 exactconv 输出（n3/n11 offset 22519808 起
+  842 tiles）等 buffer；12 节点 2-tile 最小计划（q/idx 非周期）显示仅共享 exactconv 输出
+  的 `shareA` 让 t1 读到 t0 旧值（p13_n13/n16 = `ced18394…`/`7e79db96…`，期望
+  `2bf2a332…`/`6642a980…`），`shareB`（仅共享 gatherFloat 输出）与 R2 graph 模式正确。
+  barrier mode=0/1、重复 1/2 次均无效；每节点 barrier 后追加
+  `midaSubgraphAddCacheFlushNode`（参数 `l1c_mode=4,l2c_mode=2,cache_type=20,va/len=0,
+  l1b/l2b_invalid=0`，模板来自 xnnl/libxnumd）后修复。最小证据保留于
+  `artifacts/xmnpu/p3fusion/r1c_flush_diag_20261224/`。诊断 runner 加 flush 后 1080p
+  全图 01:57 PASS（evidence `.../evidence/r1c_flush_diag_full_20261224_0158/`）。
+- 生产实现：`tools/npu/src/xmnpu_kgraph_run.cpp` 的 R1c `--reuse-subgraph` 默认每节点
+  `sub_add → barrier(mode 0) → cache_flush`，新增 `--reuse-subgraph-no-cache-flush` 仅作
+  ablation；缺 flush 符号时 fail-closed；`R1P` 增 `cache_flushes_added=N`。
+  `tools/test_xmnpu_kgraph_runner_cli.py` 19/19 PASS（校验 12 字段参数、计数与失败清理）。
+  新二进制 `artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r1c_flush`（246,888 B，sha256
+  `e3fd69a295fd3315194f69e8f1bddc662297b0ce6265a2fedf0fdf21d904cefe`），旧二进制未覆盖。
+- 真机生产单窗 02:03:10–02:04:09（evidence
+  `artifacts/xmnpu/p3fusion/evidence/r1c_flush_1080p_20261224_020313/`，gate
+  `artifacts/xmnpu/p3fusion/r1c_flush_1080p_device.py`）：smoke 64x40 19 节点/19 barrier/
+  19 flush PASS（0.146 s）；全图 62 段 185,541 节点、r1p 393 条无错误，**14/14 输出 sha
+  逐位等于 R0 baseline**（p13 33,181,696 B sha `ebba8f15…`、fnv64 `d9e5a5d1…`、tail zero）；
+  frame total 43,763.128 ms、launch_sync 32,853.109 ms、setup 5,089.959 ms、host_wall
+  44.425 s（barrier-only 失败窗 42.753 s，新增约 1.7 s 量级，单次测量）。health
+  before/after boot `26dedf3e…` 未变、root/devlock OK、无残留 runner、cleanup OK。
+- 结论：R1c 共享 alias stale TMA 需 barrier + cache flush，生产 runner 已通过 1080p 全图
+  14/14 真机验证；R1c 仍为 `--reuse-subgraph` opt-in，常驻默认推荐仍为 R2
+  `--reuse-stream`。旧无 barrier/仅 barrier 的 r1c 二进制勿用于共享 alias 全图。详见
+  `notes/xmnpu-p3-runner-r1.md` §4.16。

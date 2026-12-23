@@ -1,9 +1,11 @@
 # P3 常驻/复用 runner R1（task-112，2026-12-22）
 
 > 状态：**R2 `--reuse-stream` 已通过真机单窗口（1 帧 1080p 14/14 逐位等于 R0、无崩溃、handle 安全），
-> 现为常驻复用默认推荐路径**；R1b 真机定位 handle 耗尽 SIGABRT（§4.4），R1c `--reuse-subgraph`
-> 无崩溃但输出 1/14（§4.6），R1/R1c 保留为非默认。默认 one-shot / `--batch` 行为不变；
-> 详细证据与后续建议见 §4.7 与 §5。
+> 现为常驻复用默认推荐路径**；**R1c `--reuse-subgraph` cache-flush 修复（`xmnpu_kgraph_run_r1c_flush`，
+> sha256 `e3fd69a2…`）于 2026-12-24 02:03 通过 1080p 全图 62 段 14/14 逐位验证（§4.16），
+> 仍为 opt-in**；R1b 真机定位 handle 耗尽 SIGABRT（§4.4），旧无 barrier r1c 与仅 barrier 的
+> `d8d6f1ed…` 版本对共享 alias 全图不安全（§4.15 只验证了唯一 buffer 的 1500 节点链）。
+> 默认 one-shot / `--batch` 行为不变；详细证据与后续建议见 §4.7、§4.16 与 §5。
 
 ## 1. 实现（`tools/npu/src/xmnpu_kgraph_run.cpp`）
 
@@ -748,6 +750,64 @@ test_xmnpu_kgraph_runner_cli: 12/12 PASS
   验证了 kernel→kernel barrier 最小修复。R1c 1080p 62 段全图的正确性/性能与每节点
   额外 8 B IB 的开销尚未真机复验；默认继续 R2 `--reuse-stream`，旧 r1c 二进制继续禁用。
 
+### 4.16 R1c 1080p 共享 alias stale TMA：定位 cache flush 需求与生产修复（2026-12-23 23:22–2026-12-24 02:04）
+
+- **barrier-only 1080p 失败（split=3000 与 2000）**：barrier 二进制
+  `xmnpu_kgraph_run_r1c_barrier`（sha `d8d6f1ed…`）在完整 1080p 62 段/185,541 节点上仍只有
+  13/14 输出正确（p0–p12 对，p13 错；evidence
+  `artifacts/xmnpu/p3fusion/evidence/r1c_barrier_1080p_20261223_2318/`：p13 got sha
+  `8e0da519…` vs baseline `ebba8f15…`）。split=2000 复现（
+  `.../r1c_barrier_1080p_split2000_20261224_0006/`，got p13 `de1ed670…`）：raw p13 显示
+  1107/3240 个 10×64 tile 错、NaN 7,978 / +Inf 286,735 / -Inf 9，大量错误 tile 整块复制
+  历史 baseline tile（0/190/523 等）或 5 个 2-row band 拼接。不是数值舍入，而是 tile 中间
+  buffer 的旧数据被读入。
+- **共享 alias 与最小诊断**：plan 的 p13 链每 tile 6 节点（gatherInt8TmaSt→exactconv→
+  gatherFloatTmaSt→elem_affine_f32→dense_f32_f16→tile_add_f16），后接 copy2d 写唯一
+  subbuf；memplan 把 exactconv 输出 `n3/n11`（offset 22519808 起 842 tiles）等中间 buffer
+  跨 tile 复用。构造 12 节点 2-tile 计划（计划与 payload/输出证据保留在
+  `artifacts/xmnpu/p3fusion/r1c_flush_diag_20261224/`，`evidence4/result_20261224_013913.json`），
+  q/idx 用非周期随机数：
+  - `unique`/`shareB`（只共享 gatherFloat 输出）t1 输出正确（p13_n13 `2bf2a332…`、p13_n14
+    `eee7212f…`、p13_n16 `6642a980…`）；`shareA`（exactconv 输出 n3=n11）t1 的 p13_n13/n16
+    完全等于 t0 旧值（`ced18394…`/`7e79db96…`），即 gatherFloat 读到了共享 buffer 中 t0 的
+    残留数据；R2 graph 模式（`plan_shared_graph.xkg`，显式加依赖边）输出正确。
+  - **仅 barrier 不够**：诊断 runner 的 barrier mode=0/1 × 重复 1/2 次在 shareA 上均同样错
+    （evidence6）；只有每节点 barrier 后再 `midaSubgraphAddCacheFlushNode` 才修复
+    （evidence7/8，shareA/flush 多次复现 pass）。从 xnnl/libxnumd 反汇编得到的调用模板为
+    `l1c_mode=4, l2c_mode=2, cache_type=20, l1c_va=0, l1c_va_len=0, l1b/l2b_invalid=0`，
+    `midaSubgraphAddCacheFlushNode(&fh, sub, queue, &params)` 紧跟 barrier 调用。
+- **生产实现**（`tools/npu/src/xmnpu_kgraph_run.cpp`）：R1c `--reuse-subgraph` 默认每节点
+  `sub_add → barrier(mode 0) → cache_flush`，新增 `--reuse-subgraph-no-cache-flush` 仅作
+  ablation/诊断（缺 `midaSubgraphAddCacheFlushNode` 时该路径 exit 2；缺 flush 符号且未禁用
+  时也 fail-closed）。`R1P` 标记增加 `cache_flushes_added=N`（与 `nodes_added`/`barriers_added`
+  同段）；测试 mock 校验 12 字段参数（v[3]=4,v[4]=2,v[10]=20，其余 0）及失败清理；
+  `tools/test_xmnpu_kgraph_runner_cli.py` **19/19 PASS**。新二进制
+  `artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r1c_flush`（246,888 B, sha
+  `e3fd69a295fd3315194f69e8f1bddc662297b0ce6265a2fedf0fdf21d904cefe`，NDK r27c 同 §4.15 配方）；
+  未覆盖 R0/R1/R1b/R2 等旧二进制。旧 `d8d6f1ed…` 对没有共享中间 buffer 的 1500 节点链有效，
+  对共享 alias 的 1080p 全图**不安全**。
+- **诊断全图单窗（XN_FLUSH 临时补丁）**：01:56:51–01:57:44，
+  `artifacts/xmnpu/p3fusion/evidence/r1c_flush_diag_full_20261224_0158/`（97 MB raw tar 未纳入
+  artifacts），62 段、185,541 节点、14/14 输出 sha==baseline（p13 `ebba8f15…`），host_wall
+  43.041 s；随后编译进生产 runner。
+- **生产门禁全图单窗**：2026-12-24 02:03:10–02:04:09（UTC 前一日 18:03:10–18:04:09；窗口目录
+  `.../1920x1080/r1c_1920x1080_20261224_020313` 已清理），evidence
+  `artifacts/xmnpu/p3fusion/evidence/r1c_flush_1080p_20261224_020313/`（含
+  `r1c_device_result.json`、preflight、markers、log、cleanup；不含大 raw 输出）。
+  `r1c_flush_1080p_device.py` 以单窗、`.devlock`+timeout900 运行，smoke 64x40 19 节点/19
+  barrier/19 flush 通过（host_wall 0.146 s）；全图 verdict **pass**，runner_exit=[0]，
+  r1p 393 条无错误，smoke_ok；**14/14 输出 sha==R0 baseline**，p13 33,181,696 B sha
+  `ebba8f15434efafcbed512048a1d27fa5668fdf3da16b421ee8c3b0ed16c4a83`、fnv64
+  `d9e5a5d1054db4f9`、tail_zero；frame total 43,763.128 ms、launch_sync 32,853.109 ms、
+  setup 5,089.959 ms、host_wall 44.425 s（对照 barrier-only 失败窗 42.753 s / setup 3.356 s；
+  新增约 1.7 s 量级开销，单次测量）。health before/after boot `26dedf3e…` 未变、root OK、
+  devlock free、无残留 runner、postcheck/cleanup OK。生产 runner 已按新路径
+  `.../xmnpu_kgraph_run_r1c_flush` 保留；旧 `xmnpu_kgraph_run_r1c_barrier` 未覆盖。
+- **复用约束**：R1c 仍为显式 `--reuse-subgraph` opt-in；常驻默认推荐仍为 R2
+  `--reuse-stream`（多帧 `--frames N` 已验证，见 §4.10）。cache flush 语义依赖 xnrt/driver
+  的该模板与当前 libxnumd；换驱动/平台需重验。该修复仅说明“共享 TMA 输出在 barrier 后仍需
+  cache flush”这一可复现机制，尚未做所有 shape/多帧 R1c 性能基准（单帧 1080p 开销见上）。
+
 ## 5. 局限
 
 - R2 多帧（R2M `--frames 3`）已 2026-12-23 18:15–18:21 真机 PASS（§4.10，3 帧 ×14/14 输出
@@ -760,13 +820,14 @@ test_xmnpu_kgraph_runner_cli: 12/12 PASS
   mock 尚未运行真实 plan 的全量解析）。
 - `--reuse` 不支持 `--batch` 同用；`--iters` 必须为 1（由帧数控制）；每帧输入文件缓存仅帧内去重
   （跨帧重新读文件，输入 1.84GB/帧的设备读开销仍保留，后续可缓存到常驻 buffer 池）。
-- 未 git 提交；未改其他模块（p3_compare/guard/preflight/QA 仅回归运行）。
-- R1c `--reuse-subgraph` 旧 1080p 62 段输出仅 1/14 与 baseline 一致错误，根因为
-  subgraph 缺 kernel→kernel barrier（§4.14）；最小修复经 19/19 host mock A/B 与 §4.15
-  真机单窗（1500 节点链 baseline + split 256..3000 全部 4096 B 逐字节一致、barriers_added
-  等于节点数）验证；新二进制 `xmnpu_kgraph_run_r1c_barrier` sha `d8d6f1ed…`。R1c
-  1080p 62 段全图正确性/性能与每节点 +8 B barrier IB 的切链影响尚未真机复验，默认仍 R2；
-  旧 r1c 二进制仍勿用于大段。
+- 本轮改动仅 runner/test/notes/README/SDK（2026-12-24 本地提交），未改其他模块
+  （p3_compare/guard/preflight/QA 仅回归运行）。
+- R1c `--reuse-subgraph` 旧 1080p 62 段输出仅 1/14，根因为 subgraph 缺 kernel→kernel barrier
+  （§4.14）；仅补 barrier 的 `xmnpu_kgraph_run_r1c_barrier`（sha `d8d6f1ed…`）通过唯一 buffer
+  的 1500 节点链（§4.15），但在共享 alias 的 1080p 上仍 13/14（§4.16）。最终修复在每个节点
+  barrier 后追加 `midaSubgraphAddCacheFlushNode`：`xmnpu_kgraph_run_r1c_flush`（sha
+  `e3fd69a2…`）通过 1080p 62 段 14/14、smoke 与 19/19 host mock；R1c 仍为 opt-in，常驻
+  默认推荐仍为 R2 `--reuse-stream`。旧的仅 barrier/无 barrier r1c 二进制勿用于共享 alias 全图。
 - §4.11 的分链隔离门禁 `r1c_split_scan_device.py` 已离线就绪（`--check` PASS、17/17 单测），
   但固定 pin 的 64x40 p0e2e smoke plan 仅 19 nodes，split 序列 `64..3000` 全 >19 → 每 split
   只 1 段，IB 下界 2,584 B << 114,688 B，**无法检验 IB 链阈值假设**；要隔离需另 pin
@@ -781,8 +842,9 @@ test_xmnpu_kgraph_runner_cli: 12/12 PASS
 - §4.12 的 1500 节点 Add 链（plan sha `6d554978…`，1500/1499/1502）：22:35:57–22:36:00
   首次单窗（§4.13）发现 split=256 前 512 B 错配、阈值假设未复现；§4.14 定位缺 barrier，
   修复后 §4.15 新二进制 23:03 单窗 baseline R2 + R1c 7 splits（256..3000）全部 4096 B
-  逐字节 PASS，旧 r1c 二进制仍禁用。960 形状仍待输入重建。
+  逐字节 PASS；该链中间 buffer 全部唯一，不能覆盖 memplan 共享场景，后者见 §4.16。960 形状
+  仍待输入重建。
 
-*最后更新：2026-12-23 23:05（新增 §4.15：交叉编译 barrier 二进制并完成 1500 链真机单窗，
-baseline + 7 splits 全逐字节 PASS；§4.14 的 19/19 host mock A/B 与 §4.15 真机结果一致；
-R1c 1080p 全图仍未复验）*
+*最后更新：2026-12-24 02:04（新增 §4.16：R1c 共享 alias 的 stale TMA 需在 barrier 后
+cache flush；最小 shareA 诊断→诊断 1080p PASS→生产 `xmnpu_kgraph_run_r1c_flush` 1080p
+62 段 14/14 PASS，host mock 19/19；默认仍 R2）*
