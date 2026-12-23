@@ -7,6 +7,17 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 03:52 验收口径校准与夹具隔离补同步
+
+- 触发：P4 非 CNN 证据新增 `artifacts/xmnpu/p4_noncnn/<model>/elfs/convSplitHW.elf` 副本，被全局 artifact 索引看见，使两个既有基线夹具测试失败；为恢复回归且不删除 evidence，测试改用空临时 `elf_root` 隔离（生产 guard/preflight 逻辑未改）。
+- copied 4（root/SDK 逐文件 SHA-256 一致）：
+  - `notes/xmnpu-v1-acceptance.md`（60,409 B，sha256 `55e3425e66a96a066c8552b66d596fcca68ada911fbdb9793acceabe31b4a6ff`）：更新头部与当前更新注、§0 一页结论（15/15 f16、int8 两整模型、P4 非 CNN 5/5 独立门禁、23 模型 e2e/CI、R1c cache-flush、默认 memplan 4.11×、测试基线），§1–§5 明确标为 2026-12-22 历史快照；
+  - `notes/xmnpu-toolchain-status.md`（114,646 B，sha256 `fb4b37ed4479905fc207f8f74ae5ef6debc348584d9213285c2d3ce17299102c`）：新增 §56；
+  - `tools/test_xmnpu_guard.py`（341,815 B，sha256 `1f0afb6b6aee50fc128b69a7ee40a638bd6e580c7bcd44f6ab19867dc302541f`）：缺失 ELF 夹具改用空 `elf_root`；
+  - `tools/test_xmnpu_preflight.py`（80,397 B，sha256 `273a7e634ad0aacd4cf788e85b8374495d51d96eee9a9f57b157b688dba3e85b`）：convSplitHW alias 禁用夹具改用空 `elf_root`。
+  - 本轮记录追加至 `notes/xmnpu-sdk-sync-20261224-diag.md`；终版 209 tools / 197 篇 notes（notes/ 200 文件），全 SDK 1,287 文件 / 294,399,553 B（无新增文件）。
+- 验证（离线、无设备）：guard 184/184、preflight 65/65、QA 26/26、e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock 13/13；artifacts/二进制/models 不同步。
+
 ## 2026-12-24 控制流诊断修复补同步
 
 - 触发：`tinyyolov3` 的 `Loop` 带 `body` GraphProto 时 importer 先解码属性报 `E_ATTR_VALUE`；改为先判不支持算子，报清晰 `E_UNSUPPORTED_OP`；新增真实 body Loop 回归并更新 18 模型准备集预期错误码。

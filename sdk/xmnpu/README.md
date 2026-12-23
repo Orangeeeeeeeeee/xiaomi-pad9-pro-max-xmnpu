@@ -1,6 +1,13 @@
 # xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型与 CI 注册表门禁增量）
 
-## 2026-12-24 控制流诊断修复补同步（最新）
+## 2026-12-24 验收口径校准与夹具隔离补同步（最新，03:52）
+
+> 最新状态：`xmnpu-v1-acceptance.md` 更新为 2026-12-24 口径（§0 一页结论；§1–§5 明确标为 2026-12-22 历史快照）；生产 guard/preflight 语义未改，两处基线夹具改用空临时 `elf_root` 隔离，不受 P4 evidence 的 `convSplitHW.elf` 副本影响。
+
+- copied 4（root/SDK 逐文件 SHA-256 一致）：`notes/xmnpu-v1-acceptance.md`（60,409 B，sha256 `55e3425e66a96a066c8552b66d596fcca68ada911fbdb9793acceabe31b4a6ff`）；`notes/xmnpu-toolchain-status.md`（114,646 B，sha256 `fb4b37ed4479905fc207f8f74ae5ef6debc348584d9213285c2d3ce17299102c`，§56）；`tools/test_xmnpu_guard.py`（341,815 B，sha256 `1f0afb6b6aee50fc128b69a7ee40a638bd6e580c7bcd44f6ab19867dc302541f`）；`tools/test_xmnpu_preflight.py`（80,397 B，sha256 `273a7e634ad0aacd4cf788e85b8374495d51d96eee9a9f57b157b688dba3e85b`）。本轮记录追加至 `notes/xmnpu-sdk-sync-20261224-diag.md`（无新增文件）；终版 209 tools / 197 篇 notes（notes/ 200 文件），全 SDK 1,287 文件 / 294,399,553 B。
+- 验证（根仓库、离线、无设备）：guard 184/184、preflight 65/65、QA 26/26、e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock 13/13；artifacts/二进制/models 不随 SDK 同步。
+
+## 2026-12-24 控制流诊断修复补同步
 
 > 最新状态：`tinyyolov3` 的 `Loop` 带 `body` GraphProto 属性时，importer 现在先检查不支持的算子 handler、再解码属性，报清晰 `E_UNSUPPORTED_OP`（保留 node/op 与 hint：control-flow ops (If/Loop/Scan) outside v1 scope；unroll the loop at export time），不再误报 `E_ATTR_VALUE`；`tinyyolov3` 仍为 v1 非目标，控制流不实现。
 

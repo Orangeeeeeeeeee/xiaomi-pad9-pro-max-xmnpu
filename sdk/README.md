@@ -19,6 +19,8 @@ FSR4 模型/权重/参考实现、host 端运行栈（Arm ML 仿真层 + Lavapip
 
 **2026-12-24 控制流诊断修复更新**：`xmnpu/` 完成控制流诊断修复补同步（copied 4：`tools/xmnpu_onnx_importer.py`（225,872 B，sha `a7312ea2…`）、`tools/test_xmnpu_ir.py`（144,393 B，sha `431358b5…`）、`notes/xmnpu-op-gap-audit.md`（26,277 B，sha `b5f16d9a…`，头部/§7.6 记录更新）与 `notes/xmnpu-toolchain-status.md` §55（112,636 B，sha `52f450c2…`）；新增 `notes/xmnpu-sdk-sync-20261224-diag.md`）。`tinyyolov3` 的 `Loop` 带 `body` GraphProto 时改为清晰 `E_UNSUPPORTED_OP`（保留 node/op 与控制流 hint），不再误报 `E_ATTR_VALUE`；仅调整 importer 诊断顺序，控制流仍为 v1 非目标。终版 **209 tools / 197 篇 notes**（notes/ 200 文件，全 SDK 1,287 文件，约 294.4 MB）。验证：root IR 34/34、QA 26/26、noncnn 52/0、e2e 29/29；SDK IR 34/34（真实模型用例因 SDK 无 `models/` 跳过）。无设备操作、无 runner/ELF/guard 改动。
 
+**2026-12-24 03:52 验收口径校准与夹具隔离更新**：`xmnpu-v1-acceptance.md` 更新为 2026-12-24 口径（§0 一页结论；§1–§5 标为 2026-12-22 历史快照），`xmnpu-toolchain-status.md` 增 §56；两处 guard/preflight 基线夹具改用空临时 `elf_root` 隔离，避开 P4 evidence 的 `convSplitHW.elf` 副本（生产 guard/preflight 语义未改）。copied 4：acceptance（60,409 B，sha `55e3425e…`）、toolchain-status（114,646 B，sha `fb4b37ed…`）、`test_xmnpu_guard.py`（341,815 B，sha `1f0afb6b…`）、`test_xmnpu_preflight.py`（80,397 B，sha `273a7e63…`）；记录追加至 `xmnpu/notes/xmnpu-sdk-sync-20261224-diag.md`，无新增文件。终版仍 **209 tools / 197 篇 notes**（notes/ 200 文件，全 SDK 1,287 文件 / 294,399,553 B）。离线验证：guard 184/184、preflight 65/65、QA 26/26、e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock 13/13；无设备操作。
+
 ## 1. 目录结构
 
 | 路径 | 内容 |
@@ -31,7 +33,7 @@ FSR4 模型/权重/参考实现、host 端运行栈（Arm ML 仿真层 + Lavapip
 | `out/fsr4_yingtian/` | 1080p / 320×240 的 `fsr4_*.tosa.mlir`、`fsr4_*.vgf`、`manifest_*.json`、`validation_*.json`，以及 `device_run/`（真机输出 `device_out_{320x240,1080p}.npy`、`device_validation_1080p.json`） |
 | `npu/` | 玄戒 NPU 离线 NBG 编译工具链（49 MB）：`README.md`、`bin/`（aarch64 `fsr4_timvx_gen`/探针）、`src/`、`scripts/`（`gen_fsr4_timvx.py`、`make_rootfs.py`）、`lib/`（`libtim-vx.so`+厂商编译期库）、`include/`、`out/`（`fsr4_64x40.nbg`、`fsr4_1080p.nbg`、`manifest_npu.json`）、`notes/npu-fsr4-nbg.md` |
 | `npu/fsr412_lite/` | FSR 4.1.2 Lite 的 O3 NPU + Mali Vulkan 端到端实现（可迁移）：`fsr412_lite_pipeline` 源/二进制（2400 帧 29.0 ms≈34.45 fps）、`fsr412_lite_frameloop`、`fsr412_lite_npu`、`data/*.spv`、`lite_weights.bin`、`lite_in_960x540.rgba16f`、参考实现与对比脚本、`README.md`、`fsr412-lite-frameloop.md`；一键安装脚本见 `device/install_fsr412_lite.sh` |
-| `xmnpu/` | 玄戒 O3 NPU 自研通用内核编译器 / 图工具链（**2026-12-24 R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型注册表与 CI 注册表门禁 + 控制流诊断修复增量快照，约 294.4MB（209 tools / 197 notes）**）：`README.md`（当前状态与全部命令）、`tools/`（ELF/汇编/内核库/图编译器/ONNX 前端/FSR4 链/fp8/e2e/非 CNN 模型库/非 CNN 真机门禁/CI 配套测试）、`src/` 运行器源码、`notes/` 专题笔记（含 `xmnpu-toolchain-status.md` §1–§55、`xmnpu-p4-noncnn.md`、`xmnpu-p4-sdk-sync-*.md`、`xmnpu-sdk-sync-*.md`）、`artifacts/`（ELF/JSON/日志/PNG，不含 tmp；仍为 12-18 旧快照）、`CHANGELOG.md`（各轮同步差异；`models/` 不随 SDK 同步） |
+| `xmnpu/` | 玄戒 O3 NPU 自研通用内核编译器 / 图工具链（**2026-12-24 R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型注册表与 CI 注册表门禁 + 控制流诊断修复 + 验收口径校准增量快照，约 294.4MB（209 tools / 197 notes）**）：`README.md`（当前状态与全部命令）、`tools/`（ELF/汇编/内核库/图编译器/ONNX 前端/FSR4 链/fp8/e2e/非 CNN 模型库/非 CNN 真机门禁/CI 配套测试）、`src/` 运行器源码、`notes/` 专题笔记（含 `xmnpu-toolchain-status.md` §1–§56、`xmnpu-p4-noncnn.md`、`xmnpu-p4-sdk-sync-*.md`、`xmnpu-sdk-sync-*.md`）、`artifacts/`（ELF/JSON/日志/PNG，不含 tmp；仍为 12-18 旧快照）、`CHANGELOG.md`（各轮同步差异；`models/` 不随 SDK 同步） |
 | `out/fsr4_yingtian_npu/` | 与 `npu/out/` 相同（NPU NBG 与 manifest 的工作区侧副本） |
 | `device/` | `make_scenario.py`、`make_input.py`、`run_on_device.sh`、设备端步骤说明 |
 | `docs/` | `final-report.md` 与 `notes/*`（模型结构、前端语义、TOSA 验证、GPU/NX 栈、NPU 逆向、ROM 盘点、网络调研等） |

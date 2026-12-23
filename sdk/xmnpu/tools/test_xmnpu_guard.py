@@ -753,14 +753,23 @@ class TestBaselinePlans(unittest.TestCase):
         self.assertTrue(r3.has_code("PLAN_CYCLE", "WARN"))
 
     def test_missing_elf_in_baseline_plan_is_waived(self) -> None:
-        r = G.validate_plan(P_E2E_MISSING, strict=True, waiver=True)
-        self.assertTrue(r.ok)
-        self.assertTrue(r.has_code("PLAN_ELF_UNRESOLVED", "WARN", waived=True),
-                        r.text())
-        self.assertGreater(r.waived_count, 0)
-        r2 = G.validate_plan(P_E2E_MISSING, strict=True, waiver=False)
-        self.assertFalse(r2.ok)
-        self.assertTrue(r2.has_code("PLAN_ELF_UNRESOLVED", "ERROR"))
+        # Keep this fixture's ELF resolution isolated from the mutable
+        # artifacts/ corpus: incidental copies of convSplitHW.elf (e.g. under
+        # p4_noncnn evidence) must not hide the missing-reference policy.
+        empty = tempfile.mkdtemp(prefix="xmnpu_guard_missing_elf_")
+        try:
+            r = G.validate_plan(P_E2E_MISSING, strict=True, waiver=True,
+                                elf_root=empty)
+            self.assertTrue(r.ok)
+            self.assertTrue(r.has_code("PLAN_ELF_UNRESOLVED", "WARN",
+                                       waived=True), r.text())
+            self.assertGreater(r.waived_count, 0)
+            r2 = G.validate_plan(P_E2E_MISSING, strict=True, waiver=False,
+                                 elf_root=empty)
+            self.assertFalse(r2.ok)
+            self.assertTrue(r2.has_code("PLAN_ELF_UNRESOLVED", "ERROR"))
+        finally:
+            shutil.rmtree(empty, ignore_errors=True)
 
     def test_known_elf_alias_resolves_convSplitHW(self) -> None:
         # The stock e2e plan references convSplitHW.elf, the device push name

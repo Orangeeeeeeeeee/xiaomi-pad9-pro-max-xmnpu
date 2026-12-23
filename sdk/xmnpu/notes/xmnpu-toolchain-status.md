@@ -1156,3 +1156,26 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   离线 QA 回归结果见同步记录。
 - 边界：仅修正错误分类/诊断顺序；不实现控制流（`If/Loop/Scan` 仍 v1 非目标）；
   未改 runner/ELF/guard/模型/端侧设备，无新真机窗口。
+
+## 56. 2026-12-24 03:47–03:52 v1.0 验收口径校准与 guard/preflight 夹具隔离（离线，无设备）
+
+- 触发：P4 非 CNN 真机证据新增 `artifacts/xmnpu/p4_noncnn/<model>/elfs/convSplitHW.elf`
+  副本后，根回归中两个夹具测试受全局 artifact 索引影响：
+  `tools/test_xmnpu_guard.py::TestBaselinePlans::test_missing_elf_in_baseline_plan_is_waived`
+  不再触发缺失引用的 waiver 分支；`tools/test_xmnpu_preflight.py::TestBaselineTargets::test_convSplitHW_alias_can_be_disabled`
+  在禁用别名后仍由 artifact 副本解析到 `convSplitHW.elf`。
+- 修复（仅测试夹具，不改 guard/preflight/门禁语义，不删除 P4 evidence）：guard 测试以
+  `tempfile.mkdtemp` 空目录作 `elf_root`，用后清理；preflight 测试用 `self.tmp` 下空目录作
+  `elf_root`，并确认 `convSplitHW.elf` 在 missing 列表（`any`，其余缺失由同一空根产生）。
+- 回归（根仓库、离线）：`test_xmnpu_guard.py` **184/184**、`test_xmnpu_preflight.py` **65/65**、
+  QA **26/26**（34.7s）、`test_xmnpu_e2e_model.py` **29/29**、
+  `test_xmnpu_e2e_registry.py` **3/3**、`test_xmnpu_noncnn.py` **52/0**、
+  `test_xmnpu_noncnn_device.py` **13/13** 通过；无 adb/设备操作。
+- 文档校准：`notes/xmnpu-v1-acceptance.md` 更新头部时间/适用范围、当前更新注与 §0 一页结论
+  （15/15 f16、int8 两整模型、P4 非 CNN 5/5 独立门禁、23 模型注册表/CI、R1c cache-flush 14/14、
+  默认 memplan 4.11×、P2/诊断与 03:47 回归基线），并把 §1–§5 明确标为 2026-12-22 历史快照；
+  未改 `models/models.json` 顶层 `e2e_summary` 的 18 历史快照。
+- SDK：本轮 4 个改动文件（acceptance、toolchain-status、两个测试）及同步记录追加至
+  `notes/xmnpu-sdk-sync-20261224-diag.md`（03:52 节），无新增文件；SDK 仍为
+  **209 tools / 197 篇 notes（notes/ 200 文件）**、1,287 文件 / 294,399,553 B；
+  artifacts/二进制不随 SDK 同步。

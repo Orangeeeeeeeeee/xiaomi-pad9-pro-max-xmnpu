@@ -1,39 +1,60 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-22 16:22（Asia/Shanghai）· 作者：kc-ir（task-99）
-> 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）。
-> 性质：交付支撑件／验收盘点；不改任何 tools/notes（本文件为唯一新增文件）。
-> 数字来源：仓库内冻结的报告、plan、guard/preflight 记录与各任务 notes（见每条证据）。**未在本文件重新触设备**；
-> 标「真机」的数字均为已有真机报告/证据记录，复现时需 lead 放行窗口、持锁、超时、先本地与 guard。
-> 状态标记：`PASS` 真机通过（有报告/证据）· `LOCAL` 本地/离线通过（未真机 A/B 或未上机）·
-> `PARTIAL` 部分覆盖/部分达成 · `MISSING` 未落地 · `NONGOAL` v1.0 非目标。
+> 更新时间：2026-12-24 03:50（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§56。
+> 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
+> §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
+> SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
+> 数字来源：仓库内冻结的报告、plan、guard/preflight 记录与各任务 notes（见每条证据）；本文件未触设备。
+> 状态标记：`PASS` 真机/主机证据通过 · `LOCAL` 本地/离线通过 · `PARTIAL` 部分覆盖/部分达成 ·
+> `MISSING` 未落地 · `NONGOAL` v1.0 非目标。
 
-> **2026-12-23 更新注**：本文件正文为 12-22 16:22 的快照；其后变化：guard **184/184**、
-> preflight **65/65**、QA 26/26；int8 严格 DD 量化内核已 3 探针真机 PASS 并登记（仅覆盖该 3 个
-> plan/输入，详见 `notes/xmnpu-toolchain-status.md §28/§31`）；默认 memplan 经写覆盖证明修复达
-> **4.11×**（6093→1482 MB，真机抽验 6/6 PASS）；TMA/计数循环探针 v2a/v3a/P-G1 count=1 均真机 FAIL 并
-> fail-closed 冻结；常驻 runner R1 1080p 真机 SIGSEGV（待离线根因）。§3.1/§3.5/§3.9 中的计数与 int8 DD
-> “离线待真机”等表述为历史状态。最新总览与差距见 `notes/xmnpu-generality-audit.md` 与
-> `notes/xmnpu-toolchain-status.md` §24–§32。
+> **2026-12-24 更新注（当前口径）**
+> - 主矩阵 **15/15** 真实 f16 模型真机 PASS；**int8 两整模型终版真机 PASS**
+>   （mobilenetv2_int8 113,337,583 B、shufflenetv2_int8 47,400,113 B；diff=0/max_abs=0；
+>   证据 `artifacts/xmnpu/int8_full/evidence_*_20261223_222102/222342/`）。
+> - **P4 非 CNN 5 模型**（mlp_tabular/attn_pool/wide_deep_rec/seq_tagging_mlp/embedding_lookup）
+>   主机 compile+interpret 5/5、独立真机门禁 **5/5**（M1 f16 atol=rtol=0.02；max_abs
+>   3.48e-5–7.50e-4；wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断，非 strict ≤2 ULP；
+>   证据 `artifacts/xmnpu/p4_noncnn/`）；未并入 15/18 device 主矩阵。
+> - **注册表/e2e/CI**：`models/models.json` 与 e2e registry 统一 **23 模型**（e2e 29/29、
+>   registry 3/3）；`.github/workflows/xmnpu-local-ci.yml` 已含自包含 host-local 步骤与条件完整
+>   e2e 步骤（未远端触发）；`models/models.json` 顶层 `e2e_summary.model_count=18` 仍为历史快照。
+> - **R1c**：1080p 62 段需 per-node barrier + cache flush；生产 runner `xmnpu_kgraph_run_r1c_flush`
+>   sha `e3fd69a2…` 于 02:03 单窗 14/14 逐位 PASS；`--reuse-subgraph` 仍 opt-in，默认推荐 R2
+>   `--reuse-stream`；旧二进制勿用于共享 alias 全图。R2/R2M（`--frames 3`）已真机逐位 PASS。
+> - **内存**：默认 memplan（含写覆盖证明）**4.11×**（6,093.2→1,482.3 MB），本地 15/15 逐位，
+>   新默认真机抽验 6/6 PASS；`--memplan-regions` 5.03× 设计真机 FAIL，默认关闭、不计验收。
+> - **P2**：v5 static8/v5safe chain1..8 真机 PASS；GEMM 仅 S1d/S1h 等探针 PASS（S1h 仅 row0 数据，
+>   不证明完整 GEMM）；tma_loop v2a 仍 fail-closed；Gate M2 仍未达。
+> - **诊断**：tinyyolov3 的 `Loop` 现清晰报 `E_UNSUPPORTED_OP`（非 `E_ATTR_VALUE`），IR 34/34。
+> - **回归基线（2026-12-24 03:47–03:49 复跑）**：QA 26/26、guard 184/184、preflight 65/65、
+>   e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock 13/13；guard/preflight 两处测试改为
+>   隔离 `elf_root`，不受 `artifacts/xmnpu/p4_noncnn` 新 ELF 副本影响（见 §56）。
 
 ---
 
-## 0. 一页结论（TL;DR）
+## 0. 一页结论（TL;DR，2026-12-24 校准）
 
 | 验收口径（roadmap §0） | 结论 | 一句话数字 |
 |---|---|---|
-| 1. ≥15 真实模型编译+真机运行 | **PASS** | 15/15 M1 扩展模型真机 PASS（f16，`mode=device`）；模型库注册 18 个（15 PASS + 2 int8 语义本地 PASS/compile blocked + 1 非目标 fail） |
-| 2. 正确性（浮点容差、量化按约定逐位） | **PARTIAL（主路径 PASS）** | 15 模型真机 `fail_count=0`；1080p FSR4 i8 严格链真机 14/14 逐位 0 mismatch；int8 仅 v480 垂直切片真机逐位 PASS、两整模型未编译 |
-| 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 全链真机可跑（62 段自动分段、167.9s）；内存默认 1.67×、regions opt-in 5.03×；但无 ORT CPU/GPU 对比、无 P2 真机 A/B、常驻 runner 未做 |
-| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 15 模型均为 ONNX→IR v2→plan→真机，无手写 plan；错误矩阵 23/23；但 P1 仍有未落地算子（通用 GEMM/ConvTranspose/Scatter 等），int8 其余 op 未落地 |
+| 1. ≥15 真实模型编译+真机运行 | **PASS** | 15/15 f16 模型真机 PASS（`mode=device`、`fail_count=0`）；另有 int8 **2 个整模型**真机 PASS（mobile/shuffle，diff=0）；P4 非 CNN 5 模型独立真机门禁 5/5（合成测试，不计入 15/18）；注册表统一 **23 模型** |
+| 2. 正确性（浮点容差、量化按约定逐位） | **PARTIAL（主路径 PASS）** | 15 f16 模型 `fail_count=0`（逐模型 atol/rtol）；FSR4 1080p R2 与 R1c cache-flush 均 **14/14 逐位**；int8 两整模型 **diff=0/max_abs=0**；P4 非 CNN 主机 5/5、真机 5/5（M1 atol=rtol=0.02，wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断）；严格 ≤2 ULP 全量矩阵、通用量化/融合边界未覆盖 |
+| 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段、R2/R2M/R1c 均真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；`--memplan-regions` 5.03× 设计真机 FAIL（默认关闭）；仍缺 ORT CPU/GPU/手写基线对照、异步流水与常驻 runner，Gate M2 未达 |
+| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P1 仍有通用 GEMM/ConvTranspose/Scatter 等缺口，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
 
-**v1.0 总体判断（诚实口径）**：主验收 1 已达成；验收 2 的浮点主路径与 FSR4 量化链已达成，
-但 int8 通用量化、部分算子正确性矩阵与逐位/ULP 全量验证未完成；验收 3 的 1080p 真机可跑已达成，
-但内存 ≥2× 仅 regions opt-in 达成、默认 1.67×，且缺 ORT/手写基线对照与常驻 runner；
-验收 4 在 15 模型子集与诊断上达成，通用算子覆盖仍有明确缺口。**建议 README/final report 按
-「f16 通用 CNN 子集 v1.0 可用 + int8 v480 垂直切片可用；通用 GEMM/完整量化/常驻 runner 为 v1.x 后续」措辞。**
+**v1.0 总体判断（诚实口径）**：验收 1 达成；验收 2 的主路径（15 f16、FSR4 全链逐位、int8 两整模型）
+达成，但全量算子/严格 ULP/量化配置边界未完成；验收 3 的 1080p 自动分段与默认 memplan 4.11× 已达成，
+但缺 ORT/手写基线对照、常驻/异步流水与 P2 生成后端覆盖（Gate M2 未达）；验收 4 在 23 模型注册表、
+CI 与诊断上取得进展，通用算子/生成器覆盖仍有明确缺口。**发布口径**：f16 通用 CNN/MLP 子集 +
+int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门禁的合成模型补充；
+通用 GEMM/完整量化/融合/常驻 runner/性能基线列为 v1.x 后续。
 
 ---
+
+> **以下 §1–§5 为 2026-12-22 技术/证据快照，保留作历史附录；当前验收口径只以 §0 与
+> `notes/xmnpu-toolchain-status.md` §20–§56 为准。**
 
 ## 1. §0 验收口径 1–4 逐条对照
 

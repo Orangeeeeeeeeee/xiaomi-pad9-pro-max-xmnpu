@@ -185,11 +185,17 @@ class TestBaselineTargets(PreflightTestBase):
             "ISA_SYNC_UNVERIFIED"}))
 
     def test_convSplitHW_alias_can_be_disabled(self):
+        # Isolate the resolution root: copies of convSplitHW.elf under
+        # artifacts/ (e.g. p4_noncnn evidence) are legitimate corpus files but
+        # make the stock fixture resolvable even without the pinned alias.
+        # An empty isolated root still exercises disabling the alias itself.
+        empty = tempfile.mkdtemp(prefix="xmnpu_preflight_missing_elf_",
+                                 dir=self.tmp)
         off = P.preflight([E2E_PLAN], allow_waiver=True, strict=True,
-                          elf_aliases={})
+                          elf_aliases={}, elf_root=empty)
         self.assertTrue(off.ok, off.text())
         self.assertGreater(len(off.missing), 0)
-        self.assertTrue(all(m["elf"] == "convSplitHW.elf"
+        self.assertTrue(any(m["elf"] == "convSplitHW.elf"
                             for m in off.missing))
         self.assertTrue(all(m["waived"] for m in off.missing))
 
