@@ -1056,3 +1056,44 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   14/14 真机验证；R1c 仍为 `--reuse-subgraph` opt-in，常驻默认推荐仍为 R2
   `--reuse-stream`。旧无 barrier/仅 barrier 的 r1c 二进制勿用于共享 alias 全图。详见
   `notes/xmnpu-p3-runner-r1.md` §4.16。
+
+## 52. 2026-12-24 02:45 P4 非 CNN 5 模型真机单窗 5/5 PASS（M1 f16 默认门控）
+
+- 目标：补齐 2026-12-23 P4 非 CNN/异形状模型（`mlp_tabular`、`attn_pool`、
+  `wide_deep_rec`、`seq_tagging_mlp`、`embedding_lookup`）的**真机**证据；此前仅主机
+  compile+interpret 5/5（`tools/test_xmnpu_noncnn.py` 52/52）。
+- 工具/门禁：新增 `tools/xmnpu_noncnn_device.py`（prepare/dry-run/run-device，需
+  `--window-approved`，一次单模型）与 `tools/test_xmnpu_noncnn_device.py`（13/13 PASS，
+  host mock）；kc-p4 完成脚本、5 模型 plan/ELF 清单、guard 审查与 artifacts
+  （`artifacts/xmnpu/p4_noncnn/` 103 files/1.3 MB）；`--prepare` ready=5 blocked=0，
+  `--dry-run` all_ready=true、adb_used=false。guard 正式（既有 ELF policy waiver）
+  5/5 ok、errors=0、missing=0、warnings=0、`required_new_elf_pins=[]`；no-waiver 仅
+  既有 ELF policy waiver 码，plan errors=0。lead 核对并接受 5 个新 plan sha（未改 pin 表）。
+- 门禁安全：每模型运行前 guard recheck、plan/ELF/输入/golden 校验、设备健康探测
+  （adb/root/boot_id/uptime/boot_completed/devlock/data 空间/runner sha），持
+  `.devlock` 单次 `flock -x`+`timeout 60s`，运行后 health/cleanup；失败冻结、不重试。
+  本地 runner `tools/npu/out/xmnpu_kgraph_run` sha256 `6cccfb7a…`。
+  探测 bug：toybox `flock` 不支持旧语法，02:42:58/02:43:45 两次 health blocked
+  （`ran=False`，未触 runner、无 FROZEN）；改为
+  `su -c "{ flock -n 0; } 0< /data/local/tmp/fsr4_npu/.devlock && echo free || echo busy"`
+  后测试 13/13、窗口正常。
+- 真机结果（2026-12-24 02:44:48–02:45:53，逐模型单窗、无重试；15 次健康检查均 boot
+  `26dedf3e…` 不变、uptime 递增、devlock free、data≈183 GB，cleanup 全 OK，无 FROZEN）：
+
+| 模型 | plan sha256 | bytes/nodes/ELFs | 输出 (payloadB, sha256 前 16) | max_abs | max_ulp 诊断 | 门控 |
+|---|---:|---:|---|---:|---:|---|
+| `wide_deep_rec` | `18fd46ccb47243b1` | 3,941 / 5 / 3 | `logits` 32 B `b90ca5f7567d8701` | 7.4965e-04 | 119 | 16/16 PASS |
+| `attn_pool` | `7424e04f839ee0fe` | 29,868 / 82 / 11 | `embedding` 32 B `3facaf1a99bd9d80` | 3.4100e-04 | 1 | 16/16 PASS |
+| `mlp_tabular` | `635826fdb67b785f` | 31,315 / 84 / 12 | `probs` 20 B `b1b6b8d5415bd835` | 3.4802e-05 | 1 | 10/10 PASS |
+| `seq_tagging_mlp` | `ac4a53669a56979e` | 3,183 / 5 / 3 | `logits` 64 B `b8f7983f015699c0` | 2.4940e-04 | 16 | 32/32 PASS |
+| `embedding_lookup` | `3eb844ea77c3c45d` | 767 / 2 / 2 | `embeddings` 128 B `231f16cc8f2a4b6e` | 5.4389e-05 | 0 | 64/64 PASS |
+
+  以上均 runner exit 0、`LaunchGraphAsync=0 StreamSync=0 DeviceSync=0`，launch 分别为
+  1.012/2.500/2.136/1.305/1.063 ms，单次 run step 0.094–0.143 s。详细 JSON：
+  `artifacts/xmnpu/p4_noncnn/<model>/device_result_20261223T1844xx.json`、`device/`、
+  `evidence.json`；笔记 `notes/xmnpu-p4-noncnn.md` §11。
+- 口径：通过条件是 M1 默认 f16 `atol=rtol=0.02` 对比 ORT golden（compare 的
+  `dtype_ok=false` 仅表示 device f16 vs golden f32 的 schema 差异）；`wide_deep_rec`/
+  `seq_tagging_mlp` 的 max_ulp 119/16 表明 **strict ≤2 ULP 未通过**（G4 未关闭）。
+  5 模型均为仓库内合成模型、非公开基准；`xmnpu_e2e_model.py` 注册表仍 18（G5 未扩），
+  P4 的其余真实模型/最终验收结论不变；本次未触 P1/P2/P3 内核、未新增 guard pin。

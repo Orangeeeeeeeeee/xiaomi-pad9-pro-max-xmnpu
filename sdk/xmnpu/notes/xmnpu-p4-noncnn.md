@@ -9,6 +9,11 @@
 > `embedding_lookup` 的 int64 Gather。当前 `tools/test_xmnpu_noncnn.py` 17:50 复核为
 > **52/52 PASS**，`models/reports/p4_noncnn_matrix.json`（mtime 17:52:53）为
 > **5/5 compile+interpret**；本笔记 §1/§6/§7/§9/§10 已同步该口径。仍仅主机侧，无真机验证。
+> **2026-12-24 02:46 真机补证（lead）**：上述 5 个模型已在设备上以
+> `tools/xmnpu_noncnn_device.py --run-device --model <id> --window-approved` 逐模型
+> 单窗验证，**5/5 真机 PASS**（默认 f16 `atol=rtol=0.02` 门控；无重试、无 FROZEN）；
+> 工具/guard/pin 细节、逐模型证据与边界见 §11。§1/§6/§9/§10 中“仅主机/未真机”的表述
+> 为 2026-12-23 历史口径，当前状态以本条与 §11 为准。
 
 ## 1. 结论
 
@@ -32,8 +37,11 @@
   `tools/test_xmnpu_guard.py` 184 tests OK、`tools/test_xmnpu_preflight.py` 65 tests OK、
   `tools/test_xmnpu_compile.py` 28 passed、`artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS。
 
-**边界**：本批只做了**主机侧** analyze-only probe / P1 f16 compile / 本地 interpret 与 ORT golden；
-没有 `.mida` 真机运行、没有 NPU 结果、不声称 device PASS 或 ≤1–2 ULP 真机误差。真机留待后续持锁窗口。
+**边界**：初稿（2026-12-23）只做了**主机侧** analyze-only probe / P1 f16 compile / 本地
+interpret 与 ORT golden；2026-12-24 02:44–02:45 已由 lead 经真机单窗补齐 **5/5 device PASS**
+（§11，仍使用同一份 ORT golden 与 f16 M1 默认 `atol=rtol=0.02` 容差）。该门控不是严格
+≤1–2 ULP：`wide_deep_rec`/`seq_tagging_mlp` 的 max_ulp 分别为 119/16（诊断值，见 G4）。
+5 个模型为仓库内合成模型，不冒充公开真实模型；统一 e2e 注册表仍为 18 模型（G5）。
 
 ## 2. 新增模型
 
@@ -283,8 +291,11 @@ PY
 
 ## 10. 未决限制与后续
 
-1. **仅主机侧**：没有真机/设备验证，无 `.mida` 上机、无 NPU 误差/耗时；不将本结果当作
-   真机 PASS 或验收口径 2 的完整补证。设备窗口需 lead 安排（本任务明确禁止 adb）。
+1. **真机验证已补（2026-12-24，见 §11）**：5/5 通过单窗真机验证（`.mida` plan 上机、
+   ORT golden 对照、health before/after、cleanup、无 FROZEN），但仍是 M1 默认
+   `atol=rtol=0.02` 门控而非 ≤1–2 ULP；没有做性能基准/多帧/稳定性长跑。kc-p4 的初稿
+   任务仍禁止 adb，真机窗口由 lead 依门禁执行。每次真机运行需持 `.devlock`、独立
+   超时和健康检查，不用旧结果冒充本次验证。
 2. **G1/G2 已由后续共享 lowering 覆盖**：本任务初稿（12:24）按当时代码记录 rank-3 输入与
    P1 Gather 为阻塞/缺口；后续对应代理完成修复，当前 `test_xmnpu_noncnn.py` 5/5 通过。
    P0 旧前端仍保留 f32 Gather dtype 限制（G3），不属于本轮 P1 覆盖范围；本任务自身未改
@@ -314,3 +325,63 @@ PY
    本地缺失的 runner/ELF，全部在本地 `stat` 阶段失败；host 侧 12/12 通过。没有推入任何文件、
    没有运行内核；`mkdir` 是否到达设备未验证（本任务禁止再触碰 adb）。该测试未纳入 CI；
    教训：即使标称 local 的测试也应先 grep `adb` 再运行。
+
+## 11. 2026-12-24 真机验证（5/5 PASS，lead）
+
+新增工具与门禁：
+
+- `tools/xmnpu_noncnn_device.py`：`--prepare` 生成/刷新 5 模型的 plan、ELF 清单、guard
+  审查与 `evidence.json`；`--dry-run` 为无 adb 的 host 预检；`--run-device` 需显式
+  `--window-approved`，一次仅一个模型，超时 1–600 s（本次均 60 s）。每个模型执行前先做
+  guard recheck、文件/数据校验、设备健康检查（adb/root/boot_id/uptime/boot_completed/
+  devlock 空闲/data 可用空间/runner hash），持 `.devlock` 单次执行，运行后重新检查健康并
+  清理远端 staged 文件；任一门禁失败即 blocked/fail-closed，不自动重试。
+- `tools/test_xmnpu_noncnn_device.py`：13/13 PASS（host mock 覆盖 prepare/dry-run/健康探测、
+  单窗批准、FROZEN 冻结与清理；2026-12-24 02:44 复跑）。
+- 5 模型 `--prepare`：`PREPARE ready=5 blocked=0`；`--dry-run`：`all_ready=true, adb_used=false`；
+  guard 正式审查带既有 ELF policy waiver 5/5 ok（errors=0、missing=0、warnings=0；
+  `required_new_elf_pins=[]`、`required_new_plan_pins=[]`）；no-waiver 仅保留既有
+  ELF policy waiver 码，plan errors=0。新增 5 个 plan 未被 guard plan pin 表登记，lead 已
+  按下表 SHA-256 核对并接受为 P4 诊断/回归计划，未修改 guard pin 表。
+- 本地 runner 使用 `tools/npu/out/xmnpu_kgraph_run`（179,896 B，sha256
+  `6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986`），在设备远端
+  `/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/` 下临时 staging，结束后删除该模型目录与
+  runner（远端根目录保留，无其他文件）。
+
+首次门禁尝试的假阴性（记录以免误判）：
+
+- 02:42:58 与 02:43:45（UTC 文件名 `T184258`/`T184345`）的 `--run-device` 均在 health
+  阶段被 blocked（`ran=False`，未 push、未启动 runner，未写 FROZEN）。原因：设备的
+  toybox `flock` 语法与 Linux 不同，旧探测 `flock -n 9`/`exec 9<file` 在 `su -c` 下报
+  `Max 1 argument` 或 `Bad file descriptor`。实测可用的只读探测为
+  `su -c "{ flock -n 0; } 0< /data/local/tmp/fsr4_npu/.devlock && echo free || echo busy"`；
+  已更新探测与 mock 测试并 13/13 复测。上述两次不计入真机窗口、不改变冻结状态。
+
+成功窗口（逐模型串行、单帧、单次执行；无重试）：
+
+| 模型 | plan (sha256 前 16 / bytes / nodes / ELFs) | 输出（payload bytes，sha256 前 16） | device max_abs | max_ulp（诊断） | compare |
+|---|---|---|---:|---:|---|
+| `wide_deep_rec` | `18fd46ccb47243b1` / 3,941 / 5 / 3 | `logits` 32 B `b90ca5f7567d8701` | 7.4965e-04 | 119 | 16/16 PASS |
+| `attn_pool` | `7424e04f839ee0fe` / 29,868 / 82 / 11 | `embedding` 32 B `3facaf1a99bd9d80` | 3.4100e-04 | 1 | 16/16 PASS |
+| `mlp_tabular` | `635826fdb67b785f` / 31,315 / 84 / 12 | `probs` 20 B `b1b6b8d5415bd835` | 3.4802e-05 | 1 | 10/10 PASS |
+| `seq_tagging_mlp` | `ac4a53669a56979e` / 3,183 / 5 / 3 | `logits` 64 B `b8f7983f015699c0` | 2.4940e-04 | 16 | 32/32 PASS |
+| `embedding_lookup` | `3eb844ea77c3c45d` / 767 / 2 / 2 | `embeddings` 128 B `231f16cc8f2a4b6e` | 5.4389e-05 | 0 | 64/64 PASS |
+
+- 结果 JSON：`artifacts/xmnpu/p4_noncnn/<model>/device_result_<UTC时间>.json`（依次为
+  `...184449`、`...184526`、`...184537`、`...184545`、`...184553`）；`device/` 下为
+  runner log 与拉回的 `out_0.bin`；证据与 local/plan/guard 在 `evidence.json`。5 个
+  `device_result` 均 `ok=true, ran=true, verify_ok=true, blocked=false`，
+  `compare.fail_count=0`，`extra/missing_outputs=[]`。
+- 设备结果：runner exit 0；分别 5/82/84/5/2 节点；`LaunchGraphAsync=0
+  StreamSync=0 DeviceSync=0`；launch 1.012 / 2.500 / 2.136 / 1.305 / 1.063 ms，
+  单次 run step 0.108 / 0.143 / 0.142 / 0.094 / 0.117 s。compare 的 `dtype_ok=false` 是
+  device 输出按 f16 读取而 golden 为 f32 的 schema 说明，数值已按 f16 M1
+  `atol=rtol=0.02` 门控比对；不主张 ≤1–2 ULP。`wide_deep_rec` / `seq_tagging_mlp`
+  max_ulp 119/16 仍在此表披露（G4 未关闭）。
+- 安全证据：5 次 health before/after 均 `boot_id=26dedf3e-08ea-45fa-84f7-a615a0c1101a`
+  不变、`uid=0`、uptime 递增、devlock free、data available 约 183 GB；cleanup 都成功；
+  `device_FROZEN.json` 不存在；设备未重启、无系统分区写入。
+- 边界：仅覆盖这 5 个合成模型 f16 路径与单帧；未验证多帧 reuse、性能重复性、公开真实
+  模型或量化；`tools/xmnpu_e2e_model.py` 注册表保持 18（G5）。上述 5 个结果使 P4 的
+  “非 CNN/异形状模型补齐”从主机覆盖升级为**主机 5/5 + 真机 5/5 PASS**，但非
+  v1.0 全量验收闭合（最终验收与差距仍以 `notes/xmnpu-v1-acceptance.md` 为准）。

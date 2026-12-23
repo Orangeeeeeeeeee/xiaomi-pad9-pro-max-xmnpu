@@ -1,8 +1,19 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush 增量）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 增量）
+
+## 2026-12-24 02:51:42 P4 非 CNN 增量同步（5 模型真机 5/5，最新）
+
+> 最新状态：5 个仓库内合成非 CNN 模型单帧真机 **5/5 PASS**（M1 f16 默认 `atol=rtol=0.02`；`wide_deep_rec`/`seq_tagging_mlp` max_ulp 119/16，未满足 strict ≤2 ULP；非公开真实模型）；R1c 仍 opt-in、默认推荐 R2，cache-flush 依赖当前驱动。
+
+- 触发：`tools/xmnpu_noncnn_device.py` 门禁（health before/after + 持锁 + 单窗 timeout + 失败冻结）与 5 模型真机补证（2026-12-24 02:44–02:45）写入 `notes/xmnpu-p4-noncnn.md` §11、`notes/xmnpu-toolchain-status.md` §52。
+- copied 4（root/SDK 逐文件 SHA-256 一致）：new `tools/xmnpu_noncnn_device.py`（60,075 B，sha256 `bf22054e45335faf7131e019f29a593870b1afea3d2b94a0aee5d115c13992bb`，`--prepare/--dry-run/--run-device`）；new `tools/test_xmnpu_noncnn_device.py`（16,521 B，sha256 `54138d5923a9edf4a28e3e5e0467c62dbda2dbed0f9991924f0bda69049630cf`，root host mock 13/13；SDK 无 `models/`，fixture 需回根工作区）；changed `notes/xmnpu-p4-noncnn.md`（32,865 B，sha256 `35abf967b0aa9bb8431b2730178bcc4bf5abe8980ef5eccc72679a5f1e94b6ef`）；changed `notes/xmnpu-toolchain-status.md`（107,837 B，sha256 `4ca07e4de82b8d25852d672953d9767f7a2f26e5a3c6b4cfb8f8a9f067ad83e8`，§52）。runner 源码无改动（`775683e3…`）。
+- 同步前后（`tree_stat` 排除 `__pycache__`）：1,280 files / 294,237,278 B → 1,282 files / 294,323,154 B；tools 206→208（new 2）、notes 193（changed 2）；加本报告后终版 **208 tools / 194 notes**。本报告为 `notes/xmnpu-p4-sdk-sync-20261224-noncnn.md`（8,481 B，sha256 `69fbab5c13ef1aeeac0a78849ae245f1058f7eb2753e0ed2d94975fc3c8195c7`），不计入 copied 4。
+- 5 模型结果：`wide_deep_rec`（plan `18fd46cc…`/3,941 B/5 nodes/3 ELF，logits 32 B sha `b90ca5f7…`，max_abs 7.4965e-4，max_ulp 119）、`attn_pool`（`7424e04f…`/29,868 B/82/11，embedding 32 B sha `3facaf1a…`，3.4100e-4，ulp 1）、`mlp_tabular`（`635826fd…`/31,315 B/84/12，probs 20 B sha `b1b6b8d5…`，3.4802e-5，ulp 1）、`seq_tagging_mlp`（`ac4a5366…`/3,183 B/5/3，logits 64 B sha `b8f7983f…`，2.4940e-4，ulp 16）、`embedding_lookup`（`3eb844ea…`/767 B/2/2，embeddings 128 B sha `231f16cc…`，5.4389e-5，ulp 0）。全部 runner exit 0、`compare.fail_count=0`、health before/after OK、cleanup OK。
+- guard：正式（既有 ELF waiver）5/5 ok、errors=0；no-waiver 仅既有 ELF policy waiver，plan errors=0；`required_new_elf_pins=[]`、`required_new_plan_pins=[]`（新 plan 由 lead 核验接受）。两次初测因 toybox flock 语法造成 health-blocked（`ran=false`，未启动 runner、无 FROZEN），改为 `{ flock -n 0; } 0< .devlock` 后修复。
+- 边界：plan/device outputs/evidence/apk 等仅根 `artifacts/`（`artifacts/xmnpu/p4_noncnn/`），不随 SDK 同步；`models/` 不同步；SDK 中无 `models/` 时 `--dry-run`/模型回归需回根工作区。`xmnpu_e2e_model.py` 注册表仍 18 未纳入这 5 个模型；CI 骨架仍 host-only。详见两篇 notes 与 `notes/xmnpu-p4-sdk-sync-20261224-noncnn.md`。
 
 ## 2026-12-24 R1c cache-flush 增量同步（02:11:48）
 
-> 最新状态：R1c 仍为显式 `--reuse-subgraph` opt-in，常驻默认推荐仍是 R2 `--reuse-stream`；旧仅 barrier（`d8d6f1ed…`）/无 barrier 版本勿用于共享 alias 全图。
+> R1c 状态（2026-12-24 02:11 同步时口径）：R1c 仍为显式 `--reuse-subgraph` opt-in，常驻默认推荐仍是 R2 `--reuse-stream`；旧仅 barrier（`d8d6f1ed…`）/无 barrier 版本勿用于共享 alias 全图。
 
 - 本轮 copied 5（与根工作区逐文件 SHA-256 一致）：`tools/test_xmnpu_kgraph_runner_cli.py`（63,370 B，sha256 `4efc9c4f…`，host mock 19/19）；`notes/xmnpu-p3-runner-r1.md`（76,347 B，sha256 `c6e98f3e…`，§4.16/§5）；`notes/xmnpu-toolchain-status.md`（104,372 B，sha256 `3d3519df…`，§51）；runner 源码 `src/xmnpu_kgraph_run.cpp` 与 `tools/npu/src/xmnpu_kgraph_run.cpp`（150,990 B，sha256 `775683e3…`）。完整 sha256 与计数见 `CHANGELOG.md` 与 `notes/xmnpu-p4-sdk-sync-20261224.md`。
 - 同步前后（`tree_stat` 排除 `__pycache__`）：1279 files / 294,203,635 B → 1279 files / 294,223,701 B；自动同步范围 400 个目标路径（tools 206 / notes 192 / runner 2）中 same 395 + copied 5，`unstable=[]`；随后加入本报告副本与文档更新，终版 206 tools / 193 notes。
