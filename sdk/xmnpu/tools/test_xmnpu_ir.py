@@ -1804,6 +1804,14 @@ def test_import_diagnostics_control_flow_and_opsets() -> None:
         e = expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_UNSUPPORTED_OP", contains=op)
         assert e.node == f"{op}_node" and e.op == op
         assert e.hint and "If" in e.hint  # hint lists unsupported control-flow ops
+    # A real Loop carries a body GraphProto; the unsupported-op diagnostic
+    # must win over generic subgraph-attribute decoding (E_ATTR_VALUE).
+    body = helper.make_graph([], "loop_body", [], [])
+    m = mk_model([helper.make_node("Loop", ["x"], ["y"], name="loop_with_body", body=body)],
+                 [vi("x", "f32", [2])], [vi("y", "f32", [2])])
+    e = expect_error(lambda: IM.import_onnx(model_bytes(m)), "E_UNSUPPORTED_OP", contains="Loop")
+    assert e.node == "loop_with_body" and e.op == "Loop"
+    assert e.hint and "control-flow" in e.hint and "Loop" in e.hint
     # unknown standard op
     e = expect_error(lambda: IM.import_onnx(model_bytes(mk_model(
         [helper.make_node("FooBar", ["x"], ["y"], name="fb")], [vi("x", "f32", [2])],
@@ -2533,7 +2541,7 @@ def test_real_models_prepared() -> None:
     assert not missing, (f"expected to import: {missing}; failures: "
                          f"{ {k: (v.code, str(v).splitlines()[0]) for k, v in fails.items()} }")
     # known-v1 limitations: must fail with a clear diagnostic, not crash
-    for name, code in (("tinyyolov3", "E_ATTR_VALUE"),):
+    for name, code in (("tinyyolov3", "E_UNSUPPORTED_OP"),):
         if name in fails:
             assert fails[name].code == code, f"{name}: expected {code}, got {fails[name].code}: {fails[name]}"
         else:

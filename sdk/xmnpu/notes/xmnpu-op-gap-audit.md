@@ -4,6 +4,10 @@
 基线（task-38 完成时）：`tools/xmnpu_lowering.py` 支持 23 op；5 模型 local 通过；14/18 模型可导入 IR v2。
 本审计为 task-52（kc-p1-ops2）第一批实现顺序与内核需求的依据；不触设备。
 
+> 2026-12-24 更新：`tinyyolov3` 的 `Loop` 带 `body` GraphProto 时，importer 现在
+> 先判不支持算子再解码属性，报清晰 `E_UNSUPPORTED_OP`（附 node/op 与非目标 hint），
+> 不再误报 `E_ATTR_VALUE`；见本文 §7.6 与 `notes/xmnpu-toolchain-status.md` §55。
+
 ## 1. 总表（18 个 prepared 模型）
 
 | # | 模型 | adbx | opset | import IR | lowering | 缺口 / 备注 |
@@ -182,3 +186,16 @@
   - `candy` / `mosaic`：InstanceNorm（15）+ Pad reflect（16）+ Resize nearest（2）已在 lowering 落盘；kc-conv2 `_row_split_conv` 行带 halo（`rows_out+KH-1`）修复后 local **PASS**（报告 00:28，容差按 lead 批准的 f16 累加超控；不再 E_LOCAL_MISMATCH）。
 - **gather K 上限修复**：`tools/xmnpu_lowering.py` `_POOL_GATHER_K_MAX` 112→64（stock `gatherHalfTmaSt` 功能硬上限 K≤64，K=65 FAIL；见 `notes/xmnpu-lowering.md` §12）；tinyyolov2 新 plan `ba3db60e8170eb07` local PASS（12,250 nodes / 10,753 bufs / 5 段，gather K>64=0，max_abs 0.0166903，guard 0 error/476 waived）；旧真机失败 plan `25dc00342b1e…` 为 K=112 挂起根因（StreamSync=10/rc=8）；残余风险为 layer1 conv `W=416/smem=520,704` 未验证。
 - **仍 blocked/非 v1**：`efficientnet_lite4`（depthwise 3×3/5×5 stride2 大 group Conv，convgen group 原型 kc-conv2 本地验证过 30 个 depthwise 中 17 个 p7>0x80000 需 16 通道分块；尚未落盘合并）；`mobilenetv2_int8`（QLinearAdd 不支持）、`shufflenetv2_int8`（u8 MaxPool）为 P1 量化遗留；`tinyyolov3`（Loop/NonMaxSuppression，v1 非目标诊断）；`googlenet`/`inceptionv1` 已 local PASS 待真机。
+
+## 7.6 2026-12-24 03:38 控制流诊断更新（tinyyolov3）
+
+- `models/prepared/tinyyolov3.onnx` 的 `TFNodes/yolo_evaluation_layer_1/arange__173_loop`（op=`Loop`）
+  带 `body` 子图属性；旧顺序先 `_decode_attrs` 报 `E_ATTR_VALUE`（"subgraph attribute 'body' ... not
+  supported in v1"），掩盖了“控制流算子是 v1 非目标”的真实原因。
+- `tools/xmnpu_onnx_importer.py` 现把不支持算子的 handler 检查前置到属性解码之前：控制流节点
+  报 `[E_UNSUPPORTED_OP] node=... op=Loop`，hint 为
+  `control-flow ops (If/Loop/Scan) are outside v1 scope; unroll the loop at export time`；
+  受支持算子的属性校验（含 `E_ATTR_VALUE`）不变。
+- 回归：`tools/test_xmnpu_ir.py` 新增带真实 `body` GraphProto 的 `Loop` 用例，`test_real_models_prepared`
+  的 `tinyyolov3` 预期码更新为 `E_UNSUPPORTED_OP`；DIAG harness 34/34 通过；`xmnpu_compile` 文本与
+  `--json` 诊断均为上述清晰错误（无崩溃/无 E_ATTR_VALUE）。`tinyyolov3` 仍为 v1 非目标，不实现控制流。

@@ -1,6 +1,14 @@
 # xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型与 CI 注册表门禁增量）
 
-## 2026-12-24 03:25 P4 CI 注册表门禁与文档校准补同步（最新）
+## 2026-12-24 控制流诊断修复补同步（最新）
+
+> 最新状态：`tinyyolov3` 的 `Loop` 带 `body` GraphProto 属性时，importer 现在先检查不支持的算子 handler、再解码属性，报清晰 `E_UNSUPPORTED_OP`（保留 node/op 与 hint：control-flow ops (If/Loop/Scan) outside v1 scope；unroll the loop at export time），不再误报 `E_ATTR_VALUE`；`tinyyolov3` 仍为 v1 非目标，控制流不实现。
+
+- copied 4（root/SDK 逐文件 SHA-256 一致）：`tools/xmnpu_onnx_importer.py`（225,872 B，sha256 `a7312ea20ec9d7da6163194e98b084c9c263f3b63694c84c61bcb5803a00de9d`）；`tools/test_xmnpu_ir.py`（144,393 B，sha256 `431358b5a8b1bfe0576b0548509e30607ebda0f094e385a6aba0ad2dd9624d9b`）；`notes/xmnpu-op-gap-audit.md`（26,277 B，sha256 `b5f16d9ab59f1360409dd28c1af098cc2b230599bd8755ac38e6413c09153d76`，头部与 §7.6）；`notes/xmnpu-toolchain-status.md`（112,636 B，sha256 `52f450c25ddcd971c8370301479062fa658dff444dae58ca1b3cddd55f337379`，§55）。本记录 `notes/xmnpu-sdk-sync-20261224-diag.md` 随后加入；终版 **209 tools / 197 篇 notes（notes/ 200 文件）**，全 SDK 1,287 文件 / 约 294.4 MB。
+- 验证（离线、无设备）：root `tools/test_xmnpu_ir.py` 34/34（新增带 `body` GraphProto 的 Loop 回归，`tinyyolov3` 预期码更新为 `E_UNSUPPORTED_OP`）；`tools/xmnpu_compile.py models/prepared/tinyyolov3.onnx` 文本与 `--json` 均为上述诊断；QA 26/26；noncnn 52/0；e2e 29/29；SDK `tools/test_xmnpu_ir.py` 34/34（真实模型用例因 SDK 无 `models/prepared` SKIP）。
+- 边界：仅调整诊断顺序与错误分类，不改变控制流支持范围；无设备操作、无 runner/ELF/guard 改动。
+
+## 2026-12-24 03:25 P4 CI 注册表门禁与文档校准补同步
 
 > 最新状态：新增自包含 `tools/test_xmnpu_e2e_registry.py`（3/3，无 models/ONNX/golden/ELF 资产依赖），校验 manifest/registry 23 模型顺序、M1 5 / extended 18 划分、P4 5 个非 CNN 的 `suite=extended`/tolerance/`strict_ulp_passed=false` 声明与 `--list-models` 23 条；CI workflow 的 host-local 自包含回归接入该测试，完整 e2e 29 项仅在基线模型资产存在时条件运行（SDK 无 `models/`，模型回归需回根工作区）。
 

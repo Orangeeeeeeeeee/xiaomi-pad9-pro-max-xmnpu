@@ -4137,8 +4137,6 @@ class OnnxImporter(_HandlersMixin):
             if len(set(outs)) != len(outs):
                 raise XmnpuError("E_SSA", f"node {name!r} defines the same output name more than once: {outs}",
                                  node=name, op=op)
-            ctx = _Ctx(self, node, name, op, outputs=outs)
-            ctx.attrs = _decode_attrs(node, ctx)
             handler = getattr(self, f"_op_{op}", None)
             if handler is None:
                 raise XmnpuError(
@@ -4147,6 +4145,8 @@ class OnnxImporter(_HandlersMixin):
                     node=name, op=op,
                     hint=_UNSUPPORTED_HINTS.get(op) or ("supported ops: " + ", ".join(implemented_ops())),
                 )
+            ctx = _Ctx(self, node, name, op, outputs=outs)
+            ctx.attrs = _decode_attrs(node, ctx)
             if op == "Constant":
                 self._materialize_constant(ctx)
                 continue

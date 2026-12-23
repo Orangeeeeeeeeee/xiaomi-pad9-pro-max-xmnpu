@@ -7,6 +7,18 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 控制流诊断修复补同步
+
+- 触发：`tinyyolov3` 的 `Loop` 带 `body` GraphProto 时 importer 先解码属性报 `E_ATTR_VALUE`；改为先判不支持算子，报清晰 `E_UNSUPPORTED_OP`；新增真实 body Loop 回归并更新 18 模型准备集预期错误码。
+- copied 4（root/SDK 逐文件 SHA-256 一致）：
+  - `tools/xmnpu_onnx_importer.py`（225,872 B，sha256 `a7312ea20ec9d7da6163194e98b084c9c263f3b63694c84c61bcb5803a00de9d`）：handler 缺失检查前置于 `_decode_attrs`；支持算子的属性校验保持不变；
+  - `tools/test_xmnpu_ir.py`（144,393 B，sha256 `431358b5a8b1bfe0576b0548509e30607ebda0f094e385a6aba0ad2dd9624d9b`）：新增带 `body` GraphProto 的 Loop 回归；`test_real_models_prepared` 的 tinyyolov3 预期从 `E_ATTR_VALUE` 改为 `E_UNSUPPORTED_OP`；
+  - `notes/xmnpu-op-gap-audit.md`（26,277 B，sha256 `b5f16d9ab59f1360409dd28c1af098cc2b230599bd8755ac38e6413c09153d76`）：头部更新说明与 §7.6；
+  - `notes/xmnpu-toolchain-status.md`（112,636 B，sha256 `52f450c25ddcd971c8370301479062fa658dff444dae58ca1b3cddd55f337379`）：新增 §55。
+  - 本记录 `notes/xmnpu-sdk-sync-20261224-diag.md` 随后加入；终版 209 tools / 197 篇 notes（notes/ 200 文件），全 SDK 1,287 文件 / 约 294.4 MB。
+- 验证（离线、无设备）：root `test_xmnpu_ir.py` 34/34；`xmnpu_compile.py models/prepared/tinyyolov3.onnx` 文本与 `--json` 均报 `E_UNSUPPORTED_OP`（node=`TFNodes/yolo_evaluation_layer_1/arange__173_loop`，op=`Loop`）；QA 26/26；`test_xmnpu_noncnn.py` 52/0；`test_xmnpu_e2e_model.py` 29/29；SDK `test_xmnpu_ir.py` 34/34（真实模型用例因 SDK 无 `models/prepared` SKIP）。SDK 文档（`README.md`、`CHANGELOG.md`、`sdk/README.md`）同步增补。
+- 边界：仅诊断顺序/错误分类；控制流仍属 v1 非目标；无 runner/ELF/guard/模型/设备改动。
+
 ## 2026-12-24 03:25 P4 CI 注册表门禁与文档校准补同步
 
 - 触发：补齐 P4 CI 的 23 模型 e2e 注册表自包含覆盖并校准文档（`notes/xmnpu-toolchain-status.md` §54、`notes/xmnpu-p4-noncnn.md` §8；根 `models/README.md` §9 与 `.github/workflows/xmnpu-local-ci.yml` 仅根仓库）。

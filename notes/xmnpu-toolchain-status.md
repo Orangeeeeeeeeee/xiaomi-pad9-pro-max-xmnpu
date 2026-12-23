@@ -1139,3 +1139,20 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   ULP 119/16 仅诊断、e2e 注册表已 23）；`notes/xmnpu-p4-noncnn.md` §8 更新三个自包含回归与
   条件步骤。已知限制不变：5 个非 CNN 未并入 15/18 device 矩阵；`models/models.json` 顶层
   `e2e_summary` 仍历史 18 快照；无设备操作。
+
+## 55. 2026-12-24 03:38 tinyyolov3 控制流诊断修复（离线，无设备）
+
+- 问题：`tinyyolov3` 的 `Loop` 带 `body`（GraphProto）属性；importer 旧顺序先解码属性，
+  `_decode_attrs` 在 `AttributeProto.GRAPH` 抛 `E_ATTR_VALUE`，导致 v1 非目标控制流被报成
+  “子图属性不支持”，且与无 body 的 `Loop/If/Scan` 已有 `E_UNSUPPORTED_OP` 诊断口径不一致。
+- 修复：`tools/xmnpu_onnx_importer.py` 将不支持算子的 handler 检查前置于 `_decode_attrs`，
+  支持算子仍走属性解码与既有 `E_ATTR_VALUE` 校验；`Loop` 现报
+  `E_UNSUPPORTED_OP`（node/op 保留，hint 提示 control-flow ops (If/Loop/Scan) outside v1 scope；
+  unroll the loop at export time）。`If`/`Scan` 的既有 hint 不变。
+- 回归与验证：`tools/test_xmnpu_ir.py` 增加带 `body` GraphProto 的 `Loop` 用例，
+  `test_real_models_prepared` 的 `tinyyolov3` 预期错误码 `E_ATTR_VALUE→E_UNSUPPORTED_OP`；
+  `tools/test_xmnpu_ir.py` **34/34** 通过；`xmnpu_compile` 文本模式与 `--json` 对 tinyyolov3
+  均输出上述 E_UNSUPPORTED_OP 诊断（无崩溃、无旧码）；`git diff --check` 通过；
+  离线 QA 回归结果见同步记录。
+- 边界：仅修正错误分类/诊断顺序；不实现控制流（`If/Loop/Scan` 仍 v1 非目标）；
+  未改 runner/ELF/guard/模型/端侧设备，无新真机窗口。

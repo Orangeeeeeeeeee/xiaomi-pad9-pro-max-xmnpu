@@ -28,7 +28,7 @@
 
 ## 目录结构
 
-- `notes/`：196 篇逆向、设计与测试笔记（建议从 `notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-generality-audit.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-fsr402-full-chain.md`、`notes/xmnpu-general-compiler-roadmap.md` 开始）。
+- `notes/`：197 篇逆向、设计与测试笔记（建议从 `notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-generality-audit.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-fsr402-full-chain.md`、`notes/xmnpu-general-compiler-roadmap.md` 开始）。
 - `docs/final-report.md`：阶段总报告；`sdk/final-report.md` 为带 SDK 路径的副本。
 - `models/`：模型库与基准（18 个基线 + 5 个 P4 非 CNN/异形状；`models/README.md`、`models/models.json`、`models/sources.json`、`models/reports/`；`onnx/`、`prepared/`、`golden/` 等大文件按仓库策略不随库保存，导出/下载命令见 README 与 `models/download_models.py`）。
 - `.github/workflows/`：`xmnpu-local-ci.yml` Linux runner 本地回归骨架（覆盖无设备/无私有工具链的 guard/preflight/QA 与 `test_xmnpu_e2e_registry.py` 3/3 子集；完整 e2e 仅在基线模型资产存在时条件运行；真机步骤标注需设备/NDK，默认不跑）。
@@ -37,7 +37,7 @@
   - `tools/fsr4/`：FSR4 HLSL 解析、NumPy 参考实现（int8 balanced / FP8）、pre/post GLSL 参考与 GPU e2e demo。
   - `tools/npu/`：早期 xnnl 图编译器/运行时与 xnnl/GPU 方案（C++ 运行时源码在 `src/`，`out/`、编译产物不随仓）。
   - `tools/fsr412/`：Lite 方案小脚本。
-- `sdk/`：交付快照（`sdk/README.md`、`sdk/xmnpu/`、`sdk/npu/` 与 `sdk/device/`）；2026-12-23 已完成 xmnpu 源文件/笔记两轮主同步（17:51:42、22:34:59）及 R1c 收尾/barrier 补同步，2026-12-24 完成 R1c cache-flush 补同步（runner 源码 2 路径、`test_xmnpu_kgraph_runner_cli.py`、两篇 notes）、P4 非 CNN 真机 5/5 补同步（新增 noncnn 门禁工具/测试、更新两篇 notes；runner 无改动）、P4 23 模型 e2e 注册表补同步（更新 e2e 工具/测试与 3 篇 notes；runner 无改动）及 P4 CI 注册表门禁补同步（新增 `test_xmnpu_e2e_registry.py`、更新 2 篇 notes；CI workflow 与 models/README 仅根仓库；runner 无改动），终版 209 tools/196 notes、全 SDK 1,286 文件约 294.4 MB（见 `sdk/xmnpu/CHANGELOG.md`、`notes/xmnpu-p4-sdk-sync-20261223.md`、`notes/xmnpu-p4-sdk-sync-20261224.md`、`notes/xmnpu-p4-sdk-sync-20261224-noncnn.md`、`notes/xmnpu-p4-sdk-sync-20261224-e2e23.md`、`notes/xmnpu-p4-sdk-sync-20261224-ci.md`）；已剔除厂商 `.so`、NBG、虚拟环境和大于 5 MB 的 npz/pkl 等中间数据。
+- `sdk/`：交付快照（`sdk/README.md`、`sdk/xmnpu/`、`sdk/npu/` 与 `sdk/device/`）；2026-12-23 已完成 xmnpu 源文件/笔记两轮主同步（17:51:42、22:34:59）及 R1c 收尾/barrier 补同步，2026-12-24 完成 R1c cache-flush 补同步（runner 源码 2 路径、`test_xmnpu_kgraph_runner_cli.py`、两篇 notes）、P4 非 CNN 真机 5/5 补同步（新增 noncnn 门禁工具/测试、更新两篇 notes；runner 无改动）、P4 23 模型 e2e 注册表补同步（更新 e2e 工具/测试与 3 篇 notes；runner 无改动）、P4 CI 注册表门禁补同步（新增 `test_xmnpu_e2e_registry.py`、更新 2 篇 notes；CI workflow 与 models/README 仅根仓库；runner 无改动）及控制流诊断修复补同步（更新 importer/IR 测试/2 篇 notes），终版 209 tools/197 notes、全 SDK 1,287 文件约 294.4 MB（见 `sdk/xmnpu/CHANGELOG.md`、`notes/xmnpu-p4-sdk-sync-20261223.md`、`notes/xmnpu-p4-sdk-sync-20261224.md`、`notes/xmnpu-p4-sdk-sync-20261224-noncnn.md`、`notes/xmnpu-p4-sdk-sync-20261224-e2e23.md`、`notes/xmnpu-p4-sdk-sync-20261224-ci.md`、`notes/xmnpu-sdk-sync-20261224-diag.md`）；已剔除厂商 `.so`、NBG、虚拟环境和大于 5 MB 的 npz/pkl 等中间数据。
 - `notes/xmnpu-fsr402-manifest.md` 等记录了各模型/权重的来源与重排规则；较大的权重/测试数据需按笔记中的脚本从本地工作区或公开 AMD FidelityFX SDK 重新生成。
 
 ## 快速自检（主机，无需设备）
