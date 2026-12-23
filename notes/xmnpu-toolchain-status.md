@@ -1123,3 +1123,19 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 文档/同步：`notes/xmnpu-p4-noncnn.md`（G5 标记已修复、§10.4、10 item10、§11 边界）、
   根 `README.md` 与 SDK `README.md`/`CHANGELOG.md` 已更新；离线同步记录见
   `notes/xmnpu-p4-sdk-sync-20261224-e2e23.md`。
+
+## 54. 2026-12-24 P4 CI 注册表门禁与文档校准（离线，无设备）
+
+- 新增自包含测试 `tools/test_xmnpu_e2e_registry.py`（无 prepared/ONNX/golden/artifacts
+  资产依赖，无 adb）：校验 `models/models.json` 与 `tools/xmnpu_e2e_model.py` 的 23 模型
+  ID/顺序/IO 契约、M1 5（`TARGET_MODELS`）与 extended 18（`EXTENDED_MODELS`）划分、
+  P4 新增 5 个非 CNN 的 `suite=extended`/f16 atol=rtol=0.02/`strict_ulp_passed=false`/
+  device 独立门禁声明，以及 `--list-models` 23 条离线 JSON。实测 **3/3 PASS**。
+- CI `.github/workflows/xmnpu-local-ci.yml`：`host-local` 自包含回归新增该测试；另加
+  “完整 e2e harness”条件步骤，仅在未入库基线模型资产存在时运行
+  `tools/test_xmnpu_e2e_model.py`（干净 clone 为 `::notice` 跳过，注册表子集已覆盖）。
+  已通过 PyYAML safe_load 与 shell `bash -n` 校验；未在 GitHub 远端触发。
+- 文档校准：`models/README.md` §9 改为 2026-12-24 主机+真机 5/5 口径（补真机列、独立门禁、
+  ULP 119/16 仅诊断、e2e 注册表已 23）；`notes/xmnpu-p4-noncnn.md` §8 更新三个自包含回归与
+  条件步骤。已知限制不变：5 个非 CNN 未并入 15/18 device 矩阵；`models/models.json` 顶层
+  `e2e_summary` 仍历史 18 快照；无设备操作。

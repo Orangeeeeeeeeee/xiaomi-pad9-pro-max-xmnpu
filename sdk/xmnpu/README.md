@@ -1,6 +1,14 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型注册表增量）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型与 CI 注册表门禁增量）
 
-## 2026-12-24 03:15 P4 23 模型 e2e 注册表补同步（最新）
+## 2026-12-24 03:25 P4 CI 注册表门禁与文档校准补同步（最新）
+
+> 最新状态：新增自包含 `tools/test_xmnpu_e2e_registry.py`（3/3，无 models/ONNX/golden/ELF 资产依赖），校验 manifest/registry 23 模型顺序、M1 5 / extended 18 划分、P4 5 个非 CNN 的 `suite=extended`/tolerance/`strict_ulp_passed=false` 声明与 `--list-models` 23 条；CI workflow 的 host-local 自包含回归接入该测试，完整 e2e 29 项仅在基线模型资产存在时条件运行（SDK 无 `models/`，模型回归需回根工作区）。
+
+- copied 3（root/SDK 逐文件 SHA-256 一致）：new `tools/test_xmnpu_e2e_registry.py`（6,119 B，sha256 `f0642a5a73138e03b4831ba138750627fe8ff5aedbd69a103476f346a61ffc99`）；changed `notes/xmnpu-p4-noncnn.md`（35,701 B，sha256 `f9da2ef5809568325e0baa198c9b63f3b889650574730208d3ab0fea1e2dbd4f`，§8 CI 三个自包含回归与条件 e2e）；changed `notes/xmnpu-toolchain-status.md`（111,243 B，sha256 `4b0b62ff0f70d531bac1d3265c7cba0dd84c4b41859a5bf22e4de524e6d9e854`，§54）。本记录 `notes/xmnpu-p4-sdk-sync-20261224-ci.md`（2,848 B，sha256 `80d3c4d25127330474d51b7408907d6dfeac42914ad9cb85424a87d9a26f0236`）随后加入；终版 **209 tools / 196 篇 notes（notes/ 199 文件）**，全 SDK 1,286 文件 / 约 294.4 MB（已清理 `__pycache__`）。
+- 验证（离线、无设备）：`test_xmnpu_e2e_registry.py` 3/3；`.github/workflows/xmnpu-local-ci.yml` PyYAML `safe_load` 通过、2 jobs/11 run 块全部 `bash -n` 通过（workflow 与 `models/README.md` 仅根仓库，不入 SDK）；此前 29/29 e2e、52/0 noncnn、13/13 noncnn_device、26/26 QA 代码/资产未变。
+- 边界：5 个非 CNN 仍未并入 v1 的 15/18 device 矩阵（真机走 `tools/xmnpu_noncnn_device.py`）；`models/models.json` 顶层 `e2e_summary` 仍历史 18 快照（`models/` 不随 SDK 同步）；本轮无 runner/ELF/guard 改动、无设备操作。
+
+## 2026-12-24 03:15 P4 23 模型 e2e 注册表补同步
 
 > 最新状态：`tools/xmnpu_e2e_model.py` registry 为 **23 模型**（原 18 + 5 个非 CNN，`EXTENDED_MODELS=18`、`TARGET_MODELS=5` 与默认 `--models` 仍 M1 5 个）；5 个非 CNN 以 `suite=extended` 仅入 host compile/interpret/dry-run 元数据，**未并入 v1 的 15/18 device 验收矩阵**，真机仍走独立 `tools/xmnpu_noncnn_device.py` 单窗门禁。
 

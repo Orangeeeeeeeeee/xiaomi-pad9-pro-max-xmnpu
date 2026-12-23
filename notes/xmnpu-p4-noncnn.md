@@ -201,8 +201,12 @@ G3/G4 仍是限制；G5 已于 2026-12-24 修复（见 §10 第 4 条）。
      `tools/test_xmnpu_guard.py`、`tools/test_xmnpu_preflight.py`；这些脚本依赖被
      `.gitignore` 的 `artifacts/` 本地语料，GitHub 干净 clone 默认缺失，故以
      `::notice` 明确跳过而非伪装通过；
-  4. 总是运行真正自包含的两个回归：`tools/test_xmnpu_robustness.py`（23/23，明确
-     `No device access`）、`tools/test_xmnpu_conv_guard.py`（11/11，纯本地）；
+  4. 总是运行真正自包含的三个回归：`tools/test_xmnpu_robustness.py`（23/23，明确
+     `No device access`）、`tools/test_xmnpu_conv_guard.py`（11/11，纯本地）、
+     `tools/test_xmnpu_e2e_registry.py`（3/3，只读 `models/models.json` 与注册表，
+     不依赖 prepared/ONNX/golden 大文件）；该注册表测试校验 manifest/registry 23 模型
+     顺序、M1 5 与 extended 18 划分、P4 5 个模型 `suite=extended`/tolerance/
+     `strict_ulp_passed=false` 声明及 `--list-models` 23 条；
      `tools/test_xmnpu_compile.py` 与 `tools/test_xmnpu_model_lib.py` 只在未入库资产存在时
      运行（分别检查 `artifacts/mac-analysis/kernels/elf22_DemoAddKernel.elf` 和
      `models/onnx/mnist.onnx` + `models/golden/mobilenetv2_int8.npz`），否则 `::notice`：
@@ -213,7 +217,10 @@ G3/G4 仍是限制；G5 已于 2026-12-24 修复（见 §10 第 4 条）。
      `python tools/xmnpu_model_lib.py --only <5 ids> --oracle`；
      `python tools/test_xmnpu_noncnn.py`（当前 52 条断言；初稿 53）；上传
      `models/reports/p4_noncnn_matrix.json` 和 5 份报告（保留 7 天）；
-  6. QA：仅当 `artifacts/xmnpu/qa/run_local_tests.py` 存在时运行完整 26 项；干净 clone
+  6. 完整 `tools/test_xmnpu_e2e_model.py`（29/29）仅在未入库的基线模型资产存在时运行
+     （`models/prepared/mnist.onnx` 与 `models/golden/mnist.npz`）；干净 clone 以
+     `::notice` 跳过，23 模型注册表子集已由第 4 步自包含测试覆盖；
+  7. QA：仅当 `artifacts/xmnpu/qa/run_local_tests.py` 存在时运行完整 26 项；干净 clone
      默认跳过并 `::notice`。
 - `device-smoke`（`self-hosted`、`linux`、`xmnpu-device`，超时 45 分钟）：
   `if: github.event_name == 'workflow_dispatch' && inputs.run_device == true`，**默认不跑**；
@@ -223,9 +230,10 @@ G3/G4 仍是限制；G5 已于 2026-12-24 修复（见 §10 第 4 条）。
   不调用 su、不保存任何 secret。没有相应 self-hosted runner 时该 job 不会被调度/会失败，
   不影响默认 host 工作流。
 - 运行范围诚实说明：GitHub 托管 runner 上能跑的是**无私有工具链、无设备、无 gitignore
-  语料**的子集（robustness 23/23、conv_guard 11/11、模型库导出/golden、非 CNN 矩阵
-  当前 52 条断言，初稿 53）；守护/预检/完整 QA、compile CLI 与 model_lib 全量只有在带本地 artifacts/
-  18 模型资产的环境（开发机或自建 runner）才有意义，CI 会跳过并注明。已在
+  语料**的子集（robustness 23/23、conv_guard 11/11、e2e registry 3/3、模型库导出/golden、
+  非 CNN 矩阵当前 52 条断言，初稿 53）；守护/预检/完整 QA、compile CLI、model_lib 全量与
+  完整 e2e 模型套件只有在带本地 artifacts/18 模型资产的环境（开发机或自建 runner）才有意义，
+  CI 会跳过并注明。已在
   初稿（12:24，当时 53 条断言、矩阵 3/5）在 `/tmp/p4_ci_sim` 用 `git archive HEAD` +
   当时改动文件模拟干净 clone，self-contained 步骤全部通过（compile CLI 21/28、
   model_lib 6/8 按预期因缺资产失败并被 workflow 条件跳过）；该干净 clone 模拟未在本轮

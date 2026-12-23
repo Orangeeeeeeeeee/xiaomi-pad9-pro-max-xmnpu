@@ -183,22 +183,27 @@ ULP 采用 IEEE 有序整数映射（`±0` 差 0，NaN 双向记 mismatch）。`
   instantiate 25,253.022 ms、sync 3,467.153 ms、graph core 28,720.175 ms、run step 106.187 s、
   all steps 367.387 s（push 261.200 s）。15 模型逐行表见 `notes/xmnpu-p4-final.md`。
 
-## 9. P4 非 CNN / 异形状模型（2026-12-23；17:55 按当前代码更新）
+## 9. P4 非 CNN / 异形状模型（2026-12-24 更新；主机 5/5 + 真机 5/5）
 
-| id | 家族 | 输入 | 主要算子 | P1 f16 compile | interpret |
-|---|---|---|---|---|---|
-| `mlp_tabular` | tabular MLP | `features` f32 [1,32] → `probs` [1,10] | Gemm×3, Relu×2, Softmax | ok | PASS（max_abs 3.48e-5, ULP 1） |
-| `attn_pool` | attention pooling + residual | `query` f32 [1,16] → `embedding` [1,16] | Gemm×2, Softmax, Add, Relu | ok | PASS（max_abs 3.41e-4, ULP 1） |
-| `wide_deep_rec` | wide & deep ranker | `user_features` f32 [1,48] → `logits` [1,16] | Gemm×3, Relu, Add | ok | PASS（max_abs 7.50e-4；近零抵消处 ULP=119，默认 atol/rtol 门控通过） |
-| `seq_tagging_mlp` | 序列标注 MLP | `token_emb` f32 [1,16,8] → `logits` [1,16,2] | Flatten, Gemm×2, Relu, Reshape | ok（plan 3,183 B） | PASS（max_abs 2.49e-4, ULP 16；默认 atol/rtol 门控通过，strict ULP 未通过） |
-| `embedding_lookup` | 嵌入查表（int64） | `token_ids` int64 [1,8] → `embeddings` [1,8,8] | Gather | ok（plan 767 B；copy2d+gather） | PASS（max_abs 5.44e-5, ULP 0） |
+| id | 家族 | 输入 | 主要算子 | P1 f16 compile | interpret | 真机单窗（独立门禁） |
+|---|---|---|---|---|---|---|
+| `mlp_tabular` | tabular MLP | `features` f32 [1,32] → `probs` [1,10] | Gemm×3, Relu×2, Softmax | ok | PASS（max_abs 3.48e-5, ULP 1） | PASS |
+| `attn_pool` | attention pooling + residual | `query` f32 [1,16] → `embedding` [1,16] | Gemm×2, Softmax, Add, Relu | ok | PASS（max_abs 3.41e-4, ULP 1） | PASS |
+| `wide_deep_rec` | wide & deep ranker | `user_features` f32 [1,48] → `logits` [1,16] | Gemm×3, Relu, Add | ok | PASS（max_abs 7.50e-4；近零抵消处 ULP=119，默认 atol/rtol 门控通过） | PASS（ULP 119 仅诊断） |
+| `seq_tagging_mlp` | 序列标注 MLP | `token_emb` f32 [1,16,8] → `logits` [1,16,2] | Flatten, Gemm×2, Relu, Reshape | ok（plan 3,183 B） | PASS（max_abs 2.49e-4, ULP 16；默认 atol/rtol 门控通过，strict ULP 未通过） | PASS（ULP 16 仅诊断） |
+| `embedding_lookup` | 嵌入查表（int64） | `token_ids` int64 [1,8] → `embeddings` [1,8,8] | Gather | ok（plan 767 B；copy2d+gather） | PASS（max_abs 5.44e-5, ULP 0） | PASS |
 
 初稿（12:24）曾记录 `seq_tagging_mlp` 的 rank-3 输入与 `embedding_lookup` 的 Gather 两个
-P1 lowering 缺口；后续共享 lowering 改动已覆盖这两项（本任务未改共享编译器），2026-12-23
-17:50 复核 `tools/test_xmnpu_noncnn.py` **52/52 PASS**、`models/reports/p4_noncnn_matrix.json`
-**5/5 compile+interpret**。注意这仍是**仅主机 compile/interpret，未做真机验证**，不应当计为
-设备 PASS 或 ≤1–2 ULP；P0 旧前端仍拒绝 f32 Gather，`wide_deep_rec`/`seq_tagging_mlp` 的
-strict ULP 未通过，e2e 注册表仍为 18 个模型。
+P1 lowering 缺口；后续共享 lowering 改动已覆盖这两项（本任务未改共享编译器）。当前
+`tools/test_xmnpu_noncnn.py` **52/52 PASS**、`models/reports/p4_noncnn_matrix.json`
+**5/5 compile+interpret**；2026-12-24 02:44–02:45 由 lead 经独立单窗门禁（`tools/xmnpu_noncnn_device.py`）
+补齐**真机 5/5 PASS**（M1 f16 默认 `atol=rtol=0.02` 门控，证据见
+`artifacts/xmnpu/p4_noncnn/`，不随仓库/ SDK 同步）。`wide_deep_rec`/`seq_tagging_mlp`
+max_ulp 119/16 仅诊断，**strict ≤2 ULP 未通过**；P0 旧前端仍拒绝 f32 Gather。
+2026-12-24 03:15 起 `tools/xmnpu_e2e_model.py` 统一为 **23 模型**注册表（suite=extended
+仅 host compile/interpret/dry-run 元数据），5 个非 CNN 未并入 v1 的 15/18 device 验收矩阵，
+真机仍走独立门禁；完整口径见 `notes/xmnpu-p4-noncnn.md` §10/§11 与
+`notes/xmnpu-toolchain-status.md` §53/§54。
 
 来源/许可见 `sources.json` 与 `notes/xmnpu-p4-noncnn.md`；golden 为 ORT CPU 固定 seed=0 输出，
 `models/golden/`/`onnx/`/`prepared/` 不入库（同原 18 模型策略）。覆盖矩阵完整字段见

@@ -1,8 +1,8 @@
 name: xmnpu local regression
 
 # 无设备 / 无私有工具链的 Linux runner 回归：
-#   * 自包含部分（默认必跑）：robustness / conv_guard 回归、本地导出非 CNN 模型、
-#     prepared/ORT golden、非 CNN compile/dry-run/interpret 矩阵。
+#   * 自包含部分（默认必跑）：robustness / conv_guard / e2e 23 模型注册表一致性
+#     回归、本地导出非 CNN 模型、prepared/ORT golden、非 CNN compile/dry-run/interpret 矩阵。
 #   * guard/preflight 与 artifacts/xmnpu/qa 依赖仓库 .gitignore 的 artifacts/
 #     语料；test_xmnpu_compile.py 的 TileIR ELF 用例和 test_xmnpu_model_lib.py
 #     依赖既有 18 模型的未入库资产；文件存在时才跑，否则显式 SKIP。
@@ -67,6 +67,7 @@ jobs:
         run: |
           python tools/test_xmnpu_robustness.py
           python tools/test_xmnpu_conv_guard.py
+          python tools/test_xmnpu_e2e_registry.py
 
       - name: P0 compile CLI + model library tests (only with untracked assets)
         run: |
@@ -92,6 +93,14 @@ jobs:
 
       - name: Non-CNN compile / dry-run / interpret matrix
         run: python tools/test_xmnpu_noncnn.py
+
+      - name: Full e2e model harness (only with untracked 18 baseline model assets)
+        run: |
+          if [ -f models/prepared/mnist.onnx ] && [ -f models/golden/mnist.npz ]; then
+            python tools/test_xmnpu_e2e_model.py
+          else
+            echo "::notice title=SKIP full e2e harness::needs untracked 18 baseline models/goldens; 23-model registry subset already ran in self-contained regressions"
+          fi
 
       - name: Local QA (only if untracked QA driver is present)
         run: |
