@@ -1,6 +1,13 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型与 CI 注册表门禁增量）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 S1i/AB0 真机探针增量）
 
-## 2026-12-24 验收口径校准与夹具隔离补同步（最新，03:52）
+## 2026-12-24 05:31 P2 GEMM 探针（S1i/AB0）补同步（最新）
+
+> 最新状态：P2 GEMM 从 S1i（8 行独立逐行乘积探针，真机单窗 04:50:10 PASS，out 16384 B sha `ff0d6581…`）推进到 AB0（真实 A·B M=3,K=2,N=512 f32 预打包 A；guard 登记 `gemm_probe_ab0_f32`，唯一真机单窗 05:23:43 PASS，out[0:6144] sha `c49be999…`；runner rc=0、0.108 s；rows3..7 未定义未比较）。`notes/xmnpu-p2-loop8-analysis.md` 记录 loop8 REJECT，仍 fail-closed、device NOT RUN。AB0 仍为静态最小探针，Gate M2 未达；AB1a/AB1b、更大 M/K、f16/int8 与性能未做。
+
+- copied 21（root/SDK 逐文件 SHA-256 一致）：新增 tools 6（`xmnpu_p2_gemm_ab*.py` 与 `test_xmnpu_p2_gemm_ab*.py`），变更 tools 6（`xmnpu_guard.py`、`test_xmnpu_guard.py`、`xmnpu_p2_gemm_static*.py` 与测试）；新增 notes 5（`xmnpu-guard-review-gemm-s1i.md`、`xmnpu-p2-loop8-analysis.md`、`xmnpu-p2-gemm-next.md`、`xmnpu-p2-gemm-ab.md`、`xmnpu-guard-review-gemm-ab0.md`），变更 notes 4（`xmnpu-guard.md`、`xmnpu-p2-gemm-static.md`、`xmnpu-toolchain-status.md` §57–§58、`xmnpu-v1-acceptance.md`）。同步记录 `notes/xmnpu-p2-sdk-sync-20261224.md`；终版 **219 tools / 203 篇 notes**（notes/ 206 文件），全 SDK 1,299 文件 / 约 294.7 MB。
+- 验证（root 离线、无设备）：guard 192/192、preflight 65/65、AB0 250/250、AB0 device 66/66、AB0 run 6/6、gemm static 1145/1145、gemm static device 74/74、registry 7/7、QA 26/26（34.9 s）；`tools/xmnpu_p2_gemm_ab_device.py --check`（不 skip-guard）PASS。`artifacts/`、ELF/plan/evidence、二进制与 `models/` 不随 SDK 同步；完整 SHA-256 与限制见 `notes/xmnpu-p2-sdk-sync-20261224.md`。
+
+## 2026-12-24 验收口径校准与夹具隔离补同步（03:52）
 
 > 最新状态：`xmnpu-v1-acceptance.md` 更新为 2026-12-24 口径（§0 一页结论；§1–§5 明确标为 2026-12-22 历史快照）；生产 guard/preflight 语义未改，两处基线夹具改用空临时 `elf_root` 隔离，不受 P4 evidence 的 `convSplitHW.elf` 副本影响。
 

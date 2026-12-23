@@ -1179,3 +1179,73 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   `notes/xmnpu-sdk-sync-20261224-diag.md`（03:52 节），无新增文件；SDK 仍为
   **209 tools / 197 篇 notes（notes/ 200 文件）**、1,287 文件 / 294,399,553 B；
   artifacts/二进制不随 SDK 同步。
+
+## 57. 2026-12-24 04:02–04:51 P2 GEMM S1i 8 行独立探针与 loop8 安全性分析
+
+- **S1i（P2 静态 GEMM 探针）**：新 `artifacts/xmnpu/p2gemm_static/s1i/`（ELF
+  `69dc52d4201420cf186337b54ca09fef45370fbef7127b2971215fd4acd83515` 3,264 B、
+  plan `cba8309f90cedbe647b5c1f831f4830308d408f47851e30a9d92cd6e0e1b28aa` 500 B、input/expected
+  16,384 B、全 8 行独立逐行 `x[r,i]*x[r,0]`）。注意：该探针是**逐行 elementwise 乘积**，
+  不是 A·B 点积 GEMM。kc-guard3 独立复核并登记（新模板契约 `gemm_probe_static_s1i_f32` +
+  负例测试，`notes/xmnpu-guard-review-gemm-s1i.md`、guard §9.61）；guard 188/188、
+  gemm 1145/1145、device 74/74、preflight 65/65、registry 7/7；`--check --variant s1i`
+  rc=0（strict PASS、waived=26；no-waiver 仍 FAIL 26，仅 device-only policy）。
+  **真机单窗 PASS（2026-12-24 04:50:10，唯一窗口，无重试）**：`--run --confirm-window --variant s1i`；
+  evidence `artifacts/xmnpu/p2gemm_static/evidence_s1i_20261224_045010/`；输出 16,384 B
+  sha `ff0d658117e6f77e4377a37f4ebd8163ba0325e9ec0b80ae63c9711fc127fb0e` 与 expected
+  逐字节一致；runner rc=0（LaunchGraphAsync/StreamSync/DeviceSync 均 0，1.064 ms）；
+  health 前后 ok、boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 未变、清理 ok。
+- **loop8/计数循环（纯离线分析）**：新增 `notes/xmnpu-p2-loop8-analysis.md`（215 行）。
+  结论 `REJECT_DEVICE_COUNTED_LOOP`：loop8 不能被登记/执行；四个阻断项（word8 `d44` 被
+  `d02/13` 替换破坏 A 通路、copyKernel/stock TMA 计数骨架无对齐样本、ELF 无 zero-trip/上界、
+  逐轮 TMA/sync 组合未验证），且 `meta_loop8.json` guard_contract 与实际 d00 词存在矛盾。
+  可行替代仅为无运行时循环的静态展开 N=1..8；未来有界计数循环须先补 d44/d4c/d02/d00 语义
+  与 E0–E4 分窗实验。guard 维持 loop8 fail-closed（strict errors=13）；未触设备、未改
+  guard/冻结件。
+- **下一步设计**：`notes/xmnpu-p2-gemm-next.md`（360 行）明确真实 A·B 路线 AB0（M=3,K=2,N=512）
+  →AB1a/AB1b；**AB0 离线候选由 kc-elem 用新文件隔离实现**（`xmnpu_p2_gemm_ab*`，
+  不覆盖 S1i/S1d/S1h 冻结件，不触设备；随后登记、真机 PASS 与新增 runner 见 §58）。
+- 证据：`artifacts/xmnpu/p2gemm_static/evidence_s1i_20261224_045010/`、
+  `notes/xmnpu-p2-gemm-static.md` §18、`notes/xmnpu-guard-review-gemm-s1i.md`、
+  `notes/xmnpu-p2-loop8-analysis.md`、`notes/xmnpu-p2-gemm-next.md`。
+
+## 58. 2026-12-24 05:06–05:23 AB0 真实 A·B 探针 guard 登记与真机单窗 PASS
+
+- **候选**（kc-elem，离线）：`notes/xmnpu-p2-gemm-ab.md`（初始 381 行），新隔离文件
+  `tools/xmnpu_p2_gemm_ab.py`（927 行）、`tools/test_xmnpu_p2_gemm_ab.py`（583 行）、
+  `tools/xmnpu_p2_gemm_ab_device.py`（335 行，check-only 无 adb）、
+  `tools/test_xmnpu_p2_gemm_ab_device.py`（245 行）及 `artifacts/xmnpu/p2gemm_static/ab0/`
+  6 文件。144 词 M=3,K=2,N=512 f32 真实 A·B：预打包 A 窗口 8 行（2 行 B + 6 个 A 标量），
+  每行 `2×a00 T=4/T=5 + sync4 low=0 + MUL/ADD`（同一 v1 累加）→ `a20 T=8`，无 count read/
+  回边/B descriptor；**仅计算并比较 out[0:6144]（rows0..2）**，rows3..7 未定义不比较。
+  ELF `probe_ProbeGemmAb0M3K2N512F32_30b9ed3700.elf` sha `30b9ed37…`（2664 B/144 词），
+  plan `gemm_ab0_m3k2n512.xkg` sha `07001206…`（466 B），input `d9a8b8d8…`（16384 B），
+  expected `c49be999…`（6144 B），meta `3ad4c29f…`，SHA256SUMS `4ba7aa87…`；`--emit`
+  重放 6/6 byte-identical；AB0 250/250、AB0 device 66/66、`--check --skip-guard` PASS。
+- **guard 独立复核与登记**（kc-guard3）：`notes/xmnpu-guard-review-gemm-ab0.md`（sha
+  `a3212998…`，211 行）；guard §9.62；`tools/xmnpu_guard.py` 新增 AB0 精确 ELF/plan SHA、
+  `gemm_probe_ab0_f32` 模板契约（144 词/6144 B 比较范围）、`_tp_check_gemm_ab0`、
+  `_ab0_plan_node_check`、`PLAN_GEMM_AB0_*` nonwaivable 与负例测试。19 个 strict error 为
+  `2×d4c/06 + 17×d60`（均 S1i 24 变体子集，无新形式，未改 `VERIFIED_SYNC`、未加 waiver）；
+  登记后 strict PASS（waived=19；no-waiver 仍 19 policy-only）。回归：guard 192/192、preflight
+  65/65、AB0 250/250、AB0 device 66/66、gemm static 1145/1145、gemm static device 74/74、
+  registry 7/7；`xmnpu_p2_gemm_ab_device.py --check`（不 skip guard）PASS。
+- **真机单窗 prep 工具**：新增 `tools/xmnpu_p2_gemm_ab_run.py`
+  （host `--check` / `--run --confirm-window`；`.devlock` flock、timeout 30、health 前后、
+  boot_id `26dedf3e-…`、单 attempt/无 retry、只比前 6144 B、cleanup）与
+  `tools/test_xmnpu_p2_gemm_ab_run.py`（6/6 PASS）；`xmnpu_p2_gemm_ab_run.py --check` →
+  `AB0 RUN PRECHECK: PASS`。该 runner 不修改 guard、冻结表或 AB0 产物。
+- **唯一真机窗口 PASS（2026-12-24 05:23:43，lead 执行）**：
+  `tools/mlvenv/bin/python tools/xmnpu_p2_gemm_ab_run.py --run --confirm-window`；
+  evidence `artifacts/xmnpu/p2gemm_static/evidence_ab0_20261224_052343/`（result.json、
+  runner.txt、health_before/after.json、out.bin、run_ab0.sh、guard_summary.txt、sha256sums.txt）。
+  attempts=1、retry=false、runner adb_rc=0/rc=0、elapsed 0.108 s；instantiate 0.347 ms，
+  LaunchGraphAsync/StreamSync/DeviceSync 全 0（1.109 ms，1 iter）；out_bytes=16384
+  （output_size_ok=true），`out[0:6144]` sha `c49be999…` == expected；full out sha
+  `fae179aa…`；health 前后 ok、boot_id 未变、uid=0、remote cleanup ok。窗口后
+  `meta.device_verified=false` 保留（冻结产物 SHA 不改；结果记录于 evidence 与 notes §10）。
+  结论：K=2 同一 v1 两对 A·B 乘加+T=4/5 偏移+stock 同步/ABI/仅 3 行写回真机成立；
+  rows3..7 未定义且未比较；Gate M2 仍未达（静态度量最小探针；AB1a/AB1b、更大 M/K、动态
+  gather、f16/int8、性能矩阵未做）。
+- 证据：`notes/xmnpu-p2-gemm-ab.md` §10、`notes/xmnpu-guard-review-gemm-ab0.md` §9、
+  `notes/xmnpu-p2-gemm-next.md`、`artifacts/xmnpu/p2gemm_static/ab0/`。

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""P-G1-S1/S1b/S2/S1c/S1d-h gemm static-expansion single-window device runner.
+"""P-G1-S1/S1b/S2/S1c/S1d-i gemm static-expansion single-window device runner.
 
 Default ``--check`` is host-only and never touches adb:
-  * verifies the pinned SHA-256 of the twelve pinned artifact sets
+  * verifies the pinned SHA-256 of the thirteen pinned artifact sets
     (s1: K=1; k2: K=2; k4: K=4; s1b: K=1b; s1c_a/b/c: static8 controls;
     s1d/s1e/s1f/s1g: new offline controls; s1h: full 8-row data-body
-    control), their meta.json, plan binding
+    control; s1i: eight independent rows on the S1d/S1h skeleton), their
+    meta.json, plan binding
     and expected;
   * verifies the plan text is exactly xmnpu_p2_gemm_static.s_gen_plan() for
     s1/k2/k4, s1b_gen_plan() for s1b and s1c_gen_plan(<a..g>) for s1c
-    and s1c_gen_plan("h") for s1h;
+    and s1c_gen_plan(<h|i>) for s1h/s1i;
   * requires ``xmnpu_guard plan --summary`` (default waiver) to report
     ``PASS (strict=True errors=0 ...)``; after the §9.49 freeze this check
     intentionally fails, together with the frozen-SHA gate below.
@@ -24,8 +25,12 @@ registered plans pass guard strict.  S1e/S1g were not run.  S1h was
 generated offline after the S1d window and registered by lead 2026-12-23
 18:40 (guard §9.58, review notes/xmnpu-guard-review-gemm-s1h.md);
 device NOT RUN; any future device window requires separate lead approval.
+S1i was generated offline 2026-12-24 from the device-PASS S1d/S1h skeleton
+with eight independent rows (new ELF/plan/input/expected SHAs); it is NOT
+registered and NOT device-run.  Guard strict fails until lead registration;
+do not run it without a fresh lead-approved single window.
 
-``--run --confirm-window --variant s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|s1d|s1e|s1f|s1g|s1h``:
+``--run --confirm-window --variant s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|s1d|s1e|s1f|s1g|s1h|s1i``:
   * re-runs the local preflight with guard strict required;
   * checks device health (adb devices, boot_id == approved window, uptime,
     ``su -c id`` uid=0);
@@ -36,10 +41,10 @@ device NOT RUN; any future device window requires separate lead approval.
         ../xmnpu_kgraph_run --plan <plan>.xkg --elf-dir . \
             --in-file inp:<input> --out-file out:<out>
     Buffer names come from the pinned plan: ``inp``/``out`` for s1/k2/k4/s1b
-    and ``a``/``c`` for s1c_a..s1c_c and s1d..s1h.  S1b/s1c_b/s1c_c and
+    and ``a``/``c`` for s1c_a..s1c_c and s1d..s1i.  S1b/s1c_b/s1c_c and
     s1d/s1e plans declare an 8-row (16384 B) output buffer but only
     out[0:2048] is compared; the full pulled output must still be 16384 B.
-    S1c_a, s1f, s1g and s1h compare all 16384 B.
+    S1c_a, s1f, s1g, s1h and s1i compare all 16384 B.
   * pulls the output, compares it bytewise and by SHA-256 with expected;
   * writes evidence to
     artifacts/xmnpu/p2gemm_static/evidence_<variant>_<timestamp>/
@@ -78,7 +83,7 @@ ART = os.path.join(ROOT, "artifacts", "xmnpu", "p2gemm_static")
 EXPECTED_BOOT_ID = "26dedf3e-08ea-45fa-84f7-a615a0c1101a"
 TIMEOUT_S = 30
 ORDER = ("s1", "k2", "k4", "s1b", "s1c_a", "s1c_b", "s1c_c",
-         "s1d", "s1e", "s1f", "s1g", "s1h")
+         "s1d", "s1e", "s1f", "s1g", "s1h", "s1i")
 TEMPLATE = "gemm_probe_static_f32"
 
 # Pinned artifacts registered by lead (guard §9.48).  Do not replace these
@@ -467,6 +472,43 @@ VARIANTS = {
         "rows": list(range(8)),
         "undefined_rows": [],
     },
+    "s1i": {
+        "kind": "s1c",
+        "letter": "i",
+        "k": None,
+        "dir": "s1i",
+        "in_buf": "a",
+        "out_buf": "c",
+        "probe": "P-G1-S1i",
+        "template": "gemm_probe_static_s1i_f32",
+        "elf": "probe_ProbeGemmStaticS1i8RowIndependentF32_69dc52d420.elf",
+        "plan": "gemm_static_s1i.xkg",
+        "input": "gemm_static_s1i.input.bin",
+        "expected": "gemm_static_s1i.expected.bin",
+        "meta": "meta.json",
+        "elf_sha": "69dc52d4201420cf186337b54ca09fef45370fbef7127b2971215fd4acd83515",
+        "plan_sha": "cba8309f90cedbe647b5c1f831f4830308d408f47851e30a9d92cd6e0e1b28aa",
+        "input_sha": "c2ecafa38dd459103b0d0b10faf29391010c5ccbc32880e83f803eaac3ca81ff",
+        "expected_sha": "ff0d658117e6f77e4377a37f4ebd8163ba0325e9ec0b80ae63c9711fc127fb0e",
+        "meta_sha": "d45ac5f7fff41b8f1dd4cb99ffa08721b70657007027304d4aaaacc577289a36",
+        "kernel": "ProbeGemmStaticS1i8RowIndependentF32",
+        "words": 176,
+        "input_bytes": 16384,
+        "output_bytes": 16384,
+        "expected_bytes": 16384,
+        "compare_bytes": 16384,
+        "elf_bytes": 3264,
+        "box_rows": 8,
+        "out_box_rows": 8,
+        "arg_bytes": "0003020304020502",
+        "arg_raw": [0x0300, 0x0302, 0x0204, 0x0205],
+        "semantics": "y[r,i]=rn(+0.0f+rn(x[r,i]*x[r,0])) for r=0..7; "
+                      "all 8 rows carry independent data/offsets; data body "
+                      "2xa00 T=4/T=5 + MUL/ADD unchanged from S1d; eight a00 "
+                      "pairs and eight a20 T=8 row stores",
+        "rows": list(range(8)),
+        "undefined_rows": [],
+    },
 }
 
 # guard §9.49/§9.51/§9.54/§9.55: S1 2026-12-23 13:26, S1b 14:30,
@@ -815,6 +857,10 @@ def _meta_problems(meta: dict, spec: dict):
         chk("contract.differences_vs_s1b",
             contract.get("differences_vs_s1b"),
             meta.get("differences_vs_s1b"))
+        if spec["letter"] == "i":
+            chk("differences_vs_s1h",
+                meta.get("differences_vs_s1h"),
+                contract.get("differences_vs_s1h"))
         chk("tma.A.box", (meta.get("tma") or {}).get("A", {}).get("box"),
             "512x8 f32")
         chk("tma.C.box", (meta.get("tma") or {}).get("C", {}).get("box"),
@@ -1264,7 +1310,7 @@ def main(argv=None, timestamp=None):
     ap.add_argument("--confirm-window", action="store_true",
                     help="confirm lead-approved window (required for --run)")
     ap.add_argument("--variant", default="all",
-                    help="s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|s1d|s1e|s1f|s1g|all "
+                    help="s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|s1d|s1e|s1f|s1g|s1h|s1i|all "
                          "(all is only for --check; --run needs one)")
     ap.add_argument("--evidence-parent", default=ART,
                     help="evidence parent directory (default artifacts/xmnpu/p2gemm_static)")
@@ -1280,7 +1326,7 @@ def main(argv=None, timestamp=None):
             return 3
         if a.variant not in VARIANTS:
             print("REFUSED: --run requires exactly one --variant "
-                  "s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|s1d|s1e|s1f|s1g|s1h",
+                  "s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|s1d|s1e|s1f|s1g|s1h|s1i",
                   file=sys.stderr)
             return 4
         variant = a.variant

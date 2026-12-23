@@ -894,3 +894,191 @@ tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-win
   扩展在真机 PASS，16384 B 全 8 行与 numpy expected 逐位一致；T=4/5 数据体与
   C 8 行写回可推广。限制：rows1..7 仍是 row0 的复制，不是独立 GEMM 行累加；
   独立 8 行地址/数据将至后续新变体验证。
+
+## 18. S1i：8 行独立数据/地址静态探针（已登记；真机单窗 PASS，2026-12-24）
+
+**状态**：**已登记 + 真机单窗 PASS（2026-12-24 04:50:10，§18.8）**。新
+ELF/plan/input/expected/meta 位于 `artifacts/xmnpu/p2gemm_static/s1i/`；
+kc-guard3 独立复核后登记（`notes/xmnpu-guard-review-gemm-s1i.md`、guard
+§9.61），`--check --variant s1i` 现在 rc=0（strict PASS，waived=26；
+`--no-waiver` 仍 FAIL errors=26，只属 device-only policy，未获得永久 waiver）。
+本节 §18.1–§18.5 保留离线交付时的设计与验证记录，§18.8 为窗口实测。
+
+### 18.1 目标与设计约束
+
+- 响应 §16.3/§17.6 的下一步：S1d/S1h 只验证 T=4/5 数据体 + 8 行写回
+  （S1h rows1..7 是 row0 复制）；S1i 要让 8 行各自有独立的 A 行、独立的
+  scalar、独立的 C 行偏移，并由独立 NumPy 参考生成全 8 行 expected。
+- 沿用 S1d/S1h 已在真机 PASS 的元素，不做再发明：
+  - stock unary 4 参数骨架：prefix 0..7、word8 d44、A_SETUP 9..33、
+    marker 34、stock cleanup、C_SETUP、EXIT；
+  - S1d/S1h 的 2×a00 T=4/T=5 + MUL/ADD + a20 T=8 数据体；
+    word47 `sync4 low=0`；word8 保留 d44（不删、不换成 count read）；
+  - 4-arg `0003020304020502`（u32:0 ×2）、ABI vreg=11/dsmem=128 单位/
+    `.dsmem` symbol/.bss=0x20000、info word2=7、A/C box 512x8、
+    plan a/c 16384 zero、block=512 dispatch=1 traversal=0 shared=0x20000。
+- 8 行独立必须落在已验证的几何内：A box 512x8 ⇒ A window 0x0..0x4000 可容纳
+  8 行；C box 512x8 ⇒ C window 0x10000..0x14000 可容纳 8 行；row r 使用
+  `v4=0x800*r+v0`（A vector）、`v5=0x800*r`（A scalar）、
+  `v8=0x10000+0x800*r+v0`（C row）。由 S1d/S1h 的 `f00=0x1700c` /
+  `f10=0x100c` 8 行 box 与 rowparam 的 `T=9` uniform-offset 先例支撑。
+
+### 18.2 ELF 布局（176 words，1408 B text + pad = 3264 B ELF）
+
+| 区域 | 词索引 | 内容 |
+|---|---:|---|
+| stock prefix | 0..7 | stock unary prologue |
+| word8 | 8 | stock d44 `0xD44F7F0200000017`（保留） |
+| A_SETUP | 9..33 | stock unary A_SETUP（f00=0x1700c） |
+| marker | 34 | d4c/06 |
+| init | 35..44 | S1d/S1h init；仅 word37 从 `movi v4=0x800` 改为 `movi v4=0` |
+| row0 body | 45..51 | a00 T=4、a00 T=5、sync4 low=0、MUL、ADD、a20 T=8、sync4 low=0x7000 |
+| rows1..7 | 52..142 | 7×13 词独立行组（见下） |
+| tail | 143..145 | sync7、sync3、d4c/06 marker |
+| cleanup | 146..149 | stock cleanup（4 词） |
+| C_SETUP | 150..173 | stock unary C_SETUP（f10=0x100c） |
+| EXIT/pad | 174, 175 | stock EXIT、1×NOP |
+
+每行 r=1..7 的 13 词组（起点 `52+13*(r-1)`）：
+`movi v4=0x800*r`、`v4+=v0`、`movi v5=0x800*r`、
+`movi v8=0x10000+0x800*r`、`v8+=v0`、`a00 T=4 reg=2`、`a00 T=5 reg=3`、
+`sync4 low=0`、`movi v1=0`、`MUL 602/00`、`ADD 602/01`、
+`a20 T=8 reg=1`、`sync4 low=0x7000`。row r 读 A 的 row r（v4 是向量偏移；
+v5 是常量偏移，硬件 broadcast 到 512 lanes），写 C 的 row r；每行完全独立。
+
+### 18.3 ABI / plan / 输入 / 期望
+
+- `k_arg=0003020304020502`，`k_abi=1c0b00012026000018000000`，
+  `info=000000000000000007000000`，`.bss=0x20000` 且带
+  `llvm.xmnpu.kernel.ProbeGemmStaticS1i8RowIndependentF32.dsmem`；
+  template `gemm_probe_static_s1i_f32`、module
+  `probe_p2_gemm_static_s1i.mida`。
+- plan：`buf a 16384 zero`、`buf c 16384 zero`；args
+  `tma:a:3:0:512,8,1:512,8,1,1:512,8,1,1`、
+  `tma:c:3:1:512,8,1:512,8,1,1:512,8,1,1`、`u32:0`、`u32:0`；
+  `block=512 dispatch=1 traversal=0 shared=0x20000`。
+- 输入：8×512 f32 独立标准正态（seed 20261226，16384 B）。
+- 期望：独立 NumPy（非 `simulate_s1b`/`simulate_s`）逐行计算
+  `y[r,i]=rn(+0.0f+rn(x[r,i]*x[r,0]))`，全 8 行 16384 B；并已用向量化独立式
+  `(x * x[:,0:1]).astype(np.float32)` 复核 exact equal（max_abs=0.0）。
+  8 行 expected 的 SHA 各不相同；row0 expected SHA
+  `d4946385c92438f9b9d09e9546d0a4864a5a3602fe8c97864dd1b0096eeff3b9`
+  （与 S1h 的 row0 不同：S1i 的 word37=0 使 row0 用 A row0，而非 A row1）。
+
+### 18.4 与 S1h / S1d / static8 的逐词对照
+
+- **vs S1h**：两者都是 176 词、stock 0..34、init 35..44（仅 word37：S1h
+  `v4=0x800`，S1i `v4=0`）、row0 body 45..51 相同、word8 d44、word47
+  low=0、4-arg、ABI、box 相同。S1h 在 52..79 放 7×4 词“只写回”组
+  （`movi v8`/`v8+=v0`/`a20 T=8`/store wait），rows1..7 是 row0 复制；
+  S1i 在 52..142 放 7×13 词完整独立行组，tail 后移到 143..175。
+  其余 123 个词位置因 row 组长度不同而整体位移，未被改写的语义逐词沿用。
+- **vs S1d**：S1d 是同一 S1d/S1h 数据体的单行版（144 词、只比较 row0
+  2048 B，rows1..7 为 undefined）；S1i 保留其 row0 数据体并扩展七个独立
+  行组，同时把 word37 从 `0x800` 改 0 使 row0 使用 A row0。S1i 的
+  word47 low=0 与 S1d 一致。
+- **vs static8**：static8 是 stock 144 词、8×a00 T=0/2..8 + 8×ABS→ADD +
+  8×a20、1 行/步的静态 8 行；S1i 保持同一 stock 骨架与 8 行 box，但数据体
+  改为每行 2×a00 T=4/5 + MUL/ADD + a20 T=8，word37=0，输入/expected 全新。
+- **vs stock / v3a / v4（§6，旧 P-G1 路线）**：stock unary 是 144 词、
+  无 count arg、8 行 × `a00 T=0/2..8` + `ABS`→`ADD` 的静态基线（真机 PASS）；
+  v3a 是 stock 骨架 + 自写 TMA 计数循环/回边（真机 FAIL，StreamSync/DeviceSync=14）；
+  v4 `cleanup2` 是带循环/回边的 TMA 计数循环（FAIL），v4 `static2` 虽去循环但
+  box=2 与 stock 8 行 setup 不匹配（rc=0、输出错）。S1i 不沿用任何计数循环/
+  回边，也不再走 P-G1 的 count-read 路线；它是 stock 4 参数骨架 + S1d/S1h
+  已验证数据体的 8 行独立静态展开（`d44` 保留在 word8，作为 stock 前向
+  early-exit guard（word8→32），不是 count read），
+  因此与 v3a/v4/P-G1 的循环失败机制不同；其 176 词长度来自 7×13 词的独立
+  行组，而不是循环或计数更新。
+
+### 18.5 本地验证、guard strict 预检与产物 SHA
+
+- 生成器：`tools/xmnpu_p2_gemm_static.py --emit-s1i`（也可 `--list-s1i`）。
+- 独立重放：把 `--emit-s1i` 写到一个临时目录，5 个产物文件 + `SHA256SUMS`
+  与 `artifacts/xmnpu/p2gemm_static/s1i/` 全部 byte-identical。
+- 测试（离线交付时，2026-12-24）：
+  - `tools/test_xmnpu_p2_gemm_static.py` → **1145/1145 PASS**；
+  - `tools/test_xmnpu_p2_gemm_static_device.py` → **74/74 OK**；
+  - `tools/test_xmnpu_guard.py` → **184 passed, 0 failed**；
+  - `tools/test_xmnpu_preflight.py` → **65 tests OK**；
+  - `tools/test_xmnpu_guard_gemm_v5_registry.py` → **7 tests OK**。
+- **登记前离线状态**：`--check --variant s1i` 曾 rc=1（PIN 全中；guard strict
+  errors=26 = 2×`ISA_CTRL_UNVERIFIED` d4c/06 + 24×`ISA_SYNC_UNVERIFIED`，
+  无 meta/plan 绑定问题）。
+- **登记后（kc-guard3，2026-12-24）**：guard 188/188、gemm 1145/1145、
+  device 74/74、preflight 65/65、registry 7/7 全 PASS；
+  `--check --variant s1i` **rc=0（LOCAL CHECK PASS）**：PIN 5 SHA 命中，
+  guard strict PASS errors=0 waived=26；`--no-waiver` 仍 FAIL errors=26
+  （2×d4c/06 + 24×d60 policy-only，未永久豁免）。
+- 产物 SHA-256（`artifacts/xmnpu/p2gemm_static/s1i/`）：
+  - ELF `69dc52d4201420cf186337b54ca09fef45370fbef7127b2971215fd4acd83515`
+    （`probe_ProbeGemmStaticS1i8RowIndependentF32_69dc52d420.elf`，3264 B）
+  - plan `cba8309f90cedbe647b5c1f831f4830308d408f47851e30a9d92cd6e0e1b28aa`
+    （`gemm_static_s1i.xkg`，500 B）
+  - input `c2ecafa38dd459103b0d0b10faf29391010c5ccbc32880e83f803eaac3ca81ff`
+    （`gemm_static_s1i.input.bin`，16384 B）
+  - expected `ff0d658117e6f77e4377a37f4ebd8163ba0325e9ec0b80ae63c9711fc127fb0e`
+    （`gemm_static_s1i.expected.bin`，16384 B）
+  - meta `d45ac5f7fff41b8f1dd4cb99ffa08721b70657007027304d4aaaacc577289a36`
+    （`meta.json`）
+- guard 审查所需契约：176 词；前缀 0..34 stock + word8 d44；init 35..44
+  （word37=0）；row0 45..51；7×13 行组 52..142；143..145 sync7/sync3/marker；
+  146..149 stock cleanup；150..173 stock C_SETUP；174 EXIT；175 NOP。禁止
+  d4c/02 回边或任何 count read/update；只允许 plan 中 a/c 16384、A/C box
+  512x8、u32:0 ×2、launch 512/1/0/0x20000；必须对全部 16384 B 比较，
+  禁止复用 S1d/S1h/S1b 的期望或只比 row0。
+
+### 18.6 风险与真机窗口前置条件（离线交付时记录）
+
+以下为窗口前风险清单；窗口结果见 §18.8。新组合已由窗口 PASS 验证，剩余
+限制（scalar broadcast 依赖、仓库冻结节、窗口纪律）继续有效。
+
+- **新组合在当时未被真机验证**：S1i 首次把八组“2×a00 low=0 + 2×sync（load low=0、
+  store low=0x7000） + a20 T=8”顺序串在同一个 stock 8 行 box 上。S1d 证明
+  单组可 PASS，S1h 证明 8×a20 写回可 PASS，static8 证明多 sync 静态 8 行
+  可 PASS，但三者的确切组合尚未运行。若 FAIL，优先怀疑的是该组合的
+  sync/流水顺序或 8 行 A_SETUP 的多次 load wait，而不是数据体语义本身。
+- **行 0 与 S1h 不同**：S1i word37=0（`v4=0`），row0 是
+  `A[0,i]*A[0,0]`，因此 expected row0 与 S1h/S1d 的
+  `6d7cef74…` 不同；不要误用旧输入/期望。输入 seed 也是新的 20261226。
+- **scalar broadcast 仍依赖硬件 uniform-offset 语义**：v5 每行是一个 512
+  lane 相同的 0x800*r 偏移；rowparam 已验证 stock 的 T=9 uniform offset，
+  但 S1i 的每个 row 都依赖同一机制。
+- **登记与窗口（已完成）**：kc-guard3 已按精确 SHA 登记并新增
+  `gemm_probe_static_s1i_f32` 契约/负例，`--check` rc=0；lead 已执行唯一
+  一次真机单窗（持锁、confirm-window、timeout 30、前后健康、清理），
+  **PASS**（§18.8）。S1/S1b/S1c_b/S1c_c/S1f 冻结表不变。
+- 离线交付时未改 guard/未触设备/未 commit；后续的 guard 登记（kc-guard3）
+  与 lead 窗口/证据/提交见 §18.8 与 `notes/xmnpu-guard.md` §9.61。
+
+### 18.7 复现与审查命令
+
+```bash
+tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static.py --list-s1i
+tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static.py --emit-s1i
+tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static.py
+tools/mlvenv/bin/python tools/test_xmnpu_p2_gemm_static_device.py
+tools/mlvenv/bin/python tools/test_xmnpu_guard.py
+tools/mlvenv/bin/python tools/test_xmnpu_preflight.py
+tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check --variant s1i  # rc=0（已登记）
+# 已完成唯一真机单窗（lead；勿重跑）：
+# tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-window --variant s1i
+```
+
+### 18.8 真机单窗结果（lead，唯一窗口，PASS）
+
+- 时间/窗口：2026-12-24 04:50:10（本地）；`--variant s1i --run --confirm-window`；
+  timeout 30s（runner 实测 elapsed_s=0.122；LaunchGraphAsync=0 StreamSync=0
+  DeviceSync=0，1.064 ms）。
+- 证据目录：`artifacts/xmnpu/p2gemm_static/evidence_s1i_20261224_045010/`
+  （result.json、runner.txt、run_s1i.sh、out.bin、health_before/after.json、
+  sha256sums.txt）。
+- 结果：`ok=true match=true failed_at=null error=null`；输出 16384 B，
+  `out_sha256=out_full_sha256=expected_sha256=`
+  `ff0d658117e6f77e4377a37f4ebd8163ba0325e9ec0b80ae63c9711fc127fb0e`；
+  全 8 行逐字节一致（16384/16384）。
+- 健康：前后 `ok=true`、boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`
+  不变、uptime 正常增长、transition_problems=[]；清理 rc=0；无重试。
+- 结论：8 行各自独立的 A 行/scalar/C 行偏移 + 逐行 T=4/5/MUL/ADD/8×a00/sync4
+  静态展开真机语义成立（该探针是逐行 elementwise 乘积，不是 A·B 点积 GEMM）。
+  未写新冻结/失败条目；guard §9.61 仍为 device-only policy 风险提示。

@@ -7,6 +7,34 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 05:31 P2 GEMM 探针（S1i/AB0 真机）补同步
+
+- 触发：P2 GEMM 从 S1i（8 行独立逐行乘积探针，真机单窗 04:50:10 PASS，out 16384 B sha
+  `ff0d6581…`）推进到 AB0（真实 A·B M=3,K=2,N=512 f32 预打包 A；guard 登记
+  `gemm_probe_ab0_f32`，唯一真机单窗 05:23:43 PASS，out[0:6144] sha `c49be999…`；
+  runner rc=0、0.108 s；rows3..7 未定义未比较）。`xmnpu-p2-loop8-analysis.md` 记录 loop8
+  REJECT，仍 fail-closed、device NOT RUN。
+- copied 21（root/SDK 逐文件 SHA-256 一致）：新增 `tools/xmnpu_p2_gemm_ab.py`、
+  `tools/xmnpu_p2_gemm_ab_device.py`、`tools/xmnpu_p2_gemm_ab_run.py`、
+  `tools/test_xmnpu_p2_gemm_ab.py`、`tools/test_xmnpu_p2_gemm_ab_device.py`、
+  `tools/test_xmnpu_p2_gemm_ab_run.py`；变更 `tools/xmnpu_guard.py`、
+  `tools/test_xmnpu_guard.py`、`tools/xmnpu_p2_gemm_static.py`、
+  `tools/test_xmnpu_p2_gemm_static.py`、`tools/xmnpu_p2_gemm_static_device.py`、
+  `tools/test_xmnpu_p2_gemm_static_device.py`。新增 notes 5：`xmnpu-guard-review-gemm-s1i.md`、
+  `xmnpu-p2-loop8-analysis.md`、`xmnpu-p2-gemm-next.md`、`xmnpu-p2-gemm-ab.md`、
+  `xmnpu-guard-review-gemm-ab0.md`；变更 notes 4：`xmnpu-guard.md`（§9.61–§9.62）、
+  `xmnpu-p2-gemm-static.md`（§18）、`xmnpu-toolchain-status.md`（§57–§58）、
+  `xmnpu-v1-acceptance.md`（05:27 口径）。
+- 同步记录 `notes/xmnpu-p2-sdk-sync-20261224.md`（4449 B / sha256
+  `e42dc53d3945d4c78505e7ce1c2bc4212c4e594369b7270086448656e538e58e`）随后随 SDK 更新；
+  终版 **219 tools / 203 篇 notes**（notes/ 206 文件），全 SDK 1,299 文件约 294.7 MB；
+  完整 21 文件 SHA-256、AB0 guard 登记与窗口证据见该记录。
+- 验证（根仓库离线、无设备）：guard 192/192、preflight 65/65、AB0 250/250、AB0 device 66/66、
+  AB0 run 6/6、gemm static 1145/1145、gemm static device 74/74、registry 7/7、QA 26/26
+  （34.9 s）；`tools/xmnpu_p2_gemm_ab_device.py --check`（不 skip-guard）PASS。
+- 边界：`artifacts/`、ELF/plan/evidence、`models/` 与 `.github/` 不同步；AB0 仍为静态最小探针，
+  Gate M2 未达；AB1a/AB1b、更大 M/K、f16/int8 与性能未做；R1c 依赖、设备安全纪律不变。
+
 ## 2026-12-24 03:52 验收口径校准与夹具隔离补同步
 
 - 触发：P4 非 CNN 证据新增 `artifacts/xmnpu/p4_noncnn/<model>/elfs/convSplitHW.elf` 副本，被全局 artifact 索引看见，使两个既有基线夹具测试失败；为恢复回归且不删除 evidence，测试改用空临时 `elf_root` 隔离（生产 guard/preflight 逻辑未改）。

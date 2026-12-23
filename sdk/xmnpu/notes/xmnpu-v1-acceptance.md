@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 03:50（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 05:27（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§56。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§58。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -26,12 +26,15 @@
 >   `--reuse-stream`；旧二进制勿用于共享 alias 全图。R2/R2M（`--frames 3`）已真机逐位 PASS。
 > - **内存**：默认 memplan（含写覆盖证明）**4.11×**（6,093.2→1,482.3 MB），本地 15/15 逐位，
 >   新默认真机抽验 6/6 PASS；`--memplan-regions` 5.03× 设计真机 FAIL，默认关闭、不计验收。
-> - **P2**：v5 static8/v5safe chain1..8 真机 PASS；GEMM 仅 S1d/S1h 等探针 PASS（S1h 仅 row0 数据，
->   不证明完整 GEMM）；tma_loop v2a 仍 fail-closed；Gate M2 仍未达。
+> - **P2**：v5 static8/v5safe chain1..8 真机 PASS；**S1i 真机 PASS**（8 行独立逐行乘积 probe，
+>   `evidence_s1i_20261224_045010`）；**AB0 真实 A·B 探针真机 PASS**（M=3,K=2,N=512 f32 预打包 A；
+>   仅比 rows0..2 的 6144 B，`evidence_ab0_20261224_052343`）；loop8 仍 offline-only；
+>   S1d/S1h/S1i/AB0 为静态探针（不证明通用 M/K GEMM）；tma_loop v2a 仍 fail-closed；Gate M2 仍未达。
 > - **诊断**：tinyyolov3 的 `Loop` 现清晰报 `E_UNSUPPORTED_OP`（非 `E_ATTR_VALUE`），IR 34/34。
-> - **回归基线（2026-12-24 03:47–03:49 复跑）**：QA 26/26、guard 184/184、preflight 65/65、
->   e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock 13/13；guard/preflight 两处测试改为
->   隔离 `elf_root`，不受 `artifacts/xmnpu/p4_noncnn` 新 ELF 副本影响（见 §56）。
+> - **回归基线（2026-12-24 05:23 复跑口径）**：QA 26/26、guard 192/192、preflight 65/65、
+>   e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock 13/13、gemm static 1145/1145、
+>   gemm static device 74/74、AB0 250/250、AB0 device 66/66、AB0 runner 6/6；guard/preflight 两处
+>   测试改为隔离 `elf_root`，不受 `artifacts/xmnpu/p4_noncnn` 新 ELF 副本影响（见 §56）。
 
 ---
 

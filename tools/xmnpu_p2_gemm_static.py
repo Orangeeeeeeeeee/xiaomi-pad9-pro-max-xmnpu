@@ -68,6 +68,29 @@ Two families live in this file:
      name/module so the ELF has a new SHA).  Kernel words, ABI, arg and
      C_SETUP stay word-for-word S1/stock.
 
+4. Same stock 4-arg unary skeleton, later single-variable controls:
+   * S1c_{a,b,c}: S1c_a = static8 words with the 3-arg/u64 layout;
+     S1c_b = static8 with word8 = count read; S1c_c = static8 skeleton
+     (word8 d44, cleanup, C_SETUP) carrying the S1d data body (2xa00 T=4/5
+     + MUL/ADD + single a20 T=8, box 8).  S1c_a passed device; S1c_b failed
+     (all 1.0, word8 d44 removed) and S1c_c failed (row47 load-wait low
+     0x7000 for 2xa00).  All three are frozen/registered.
+   * S1d/S1e/S1f/S1g (2026-12-23): S1d = S1c_c with word47 low=0 (device
+     PASS); S1e = same with low=0x1000 (not run); S1f = static8 with word8
+     NOP (device FAIL, all 1.0, frozen); S1g = static8 with count read after
+     A_SETUP (not run).  S1d/S1f are frozen/registered; S1e/S1g unregistered.
+   * S1h: S1d skeleton plus seven a20 T=8 store groups after row0 so all
+     eight C rows are written; rows1..7 are copies of row0 (device PASS,
+     registered).
+   * S1i (2026-12-24, this emission): S1h/S1d stock 4-arg skeleton, ABI and
+     word47 low=0, but eight independent row groups (13 words each: offsets
+     v4=0x800*r+v0, v5=0x800*r, 2xa00 T=4/5, sync low=0, MUL/ADD, a20 T=8,
+     store wait low=0x7000) and 176 words.  Input is a new independent 8x512
+     f32 seed 20261226; expected is the independent numpy reference
+     y[r,i]=rn(+0.0f+rn(x[r,i]*x[r,0])) on all eight rows (16384 B, full
+     comparison).  S1i is offline only (not registered, not device-run);
+     guard strict fails until exact registration.
+
 DSMEM fix (2026-12-23): `.k_abi` resource dsmem is in 1 KiB units while
 `kernel_def(dsmem=...)` is in bytes.  The original K=1/2/3 ELFs (aee6aa44… /
 362958e9… / 55a25327…) had `.bss=0x80` against ABI dsmem=128 units (128 KiB);
@@ -1258,12 +1281,21 @@ S1X_VARIANTS = ("d", "e", "f", "g")
 # d44, word47 low=0) and inserts seven copies of the a20 row-store group after
 # word51 so C rows 1..7 are written with the same product as row0.
 S1H_VARIANTS = ("h",)
-S1C_ALL_VARIANTS = S1C_VARIANTS + S1X_VARIANTS + S1H_VARIANTS
+S1I_VARIANTS = ("i",)
+S1C_ALL_VARIANTS = (S1C_VARIANTS + S1X_VARIANTS + S1H_VARIANTS
+                    + S1I_VARIANTS)
 S1H_DIR_DEFAULT = os.path.join(ELFS_DIR_DEFAULT, "s1h")
+S1I_DIR_DEFAULT = os.path.join(ELFS_DIR_DEFAULT, "s1i")
+S1I_INPUT_SEED = 20261226
 S1H_SEMANTICS = (
     "y[r,i]=rn(x[1,i]*x[0,0]) for all rows r=0..7 (rows 1..7 replicate row0); "
     "data body 2xa00 T=4/T=5 + MUL/ADD unchanged from S1d; rows 1..7 written "
     "by extra a20 T=8 stores"
+)
+S1I_SEMANTICS = (
+    "y[r,i]=rn(+0.0f+rn(x[r,i]*x[r,0])) for r=0..7; all 8 rows carry "
+    "independent data/offsets; data body 2xa00 T=4/T=5 + MUL/ADD unchanged "
+    "from S1d; eight a00 pairs and eight a20 T=8 row stores"
 )
 S1C_ROWS = 8
 S1C_ABI = bytes.fromhex("1c0b00012026000018000000")  # sreg28/vreg11/dsmem128
@@ -1276,6 +1308,7 @@ S1C_KERNELS = {
     "f": "ProbeGemmStaticS1fWord8NopF32",
     "g": "ProbeGemmStaticS1gCountAfterSetupF32",
     "h": "ProbeGemmStaticS1hFull8RowF32",
+    "i": "ProbeGemmStaticS1i8RowIndependentF32",
 }
 S1C_MODULES = {
     "a": "probe_p2_gemm_static_s1c_a.mida",
@@ -1286,6 +1319,7 @@ S1C_MODULES = {
     "f": "probe_p2_gemm_static_s1f.mida",
     "g": "probe_p2_gemm_static_s1g.mida",
     "h": "probe_p2_gemm_static_s1h.mida",
+    "i": "probe_p2_gemm_static_s1i.mida",
 }
 S1C_TEMPLATES = {
     "a": "gemm_probe_static_s1c_a_f32",
@@ -1296,6 +1330,7 @@ S1C_TEMPLATES = {
     "f": "gemm_probe_static_s1f_f32",
     "g": "gemm_probe_static_s1g_f32",
     "h": "gemm_probe_static_s1h_f32",
+    "i": "gemm_probe_static_s1i_f32",
 }
 S1C_GEOMETRY = "512,8,1:512,8,1,1:512,8,1,1"
 S1C_S1B_BODY = slice(35, 55)
@@ -1307,6 +1342,7 @@ S1X_PLAN_DESC = {
     "f": "# S1f: static8 with only word8 stock d44 -> NOP",
     "g": "# S1g: static8 with word8 d44 kept and count read moved after A_SETUP",
     "h": "# S1h: S1d data body + seven extra a20 row stores so all 8 rows are defined",
+    "i": "# S1i: eight independent rows, each with 2xa00 T=4/5 + MUL/ADD + a20 T=8",
 }
 S1X_FILE_STEM = {v: "gemm_static_s1" + v for v in S1X_VARIANTS}
 
@@ -1325,14 +1361,47 @@ def s1c_arg_bytes(variant: str) -> bytes:
 
 def make_s1c_input(variant: str):
     variant = _s1c_require(variant)
+    if variant == "i":
+        return make_s1i_input()
     if variant in ("a", "b", "f", "g"):
         # exact static8 device-PASS input (seed 20261223, 8x512 standard normal)
         return V5.make_input("static8")
     return make_s1b_input()
 
 
+def make_s1i_input():
+    """S1i: 8x512 f32 independent rows (seed 20261226, new data)."""
+    import numpy as np
+    rng = np.random.default_rng(S1I_INPUT_SEED)
+    return rng.standard_normal((S1C_ROWS, WIDTH)).astype(np.float32)
+
+
+def simulate_s1i(x):
+    """Independent numpy reference for S1i (full 8 rows, row-wise scalar mul).
+
+    Each row r uses the vector x[r,:] read by a00 T=4 and the broadcast
+    scalar x[r,0] read by a00 T=5, with the kernel's +0.0f accumulator:
+        y[r,i] = rn(+0.0f + rn(x[r,i] * x[r,0])).
+    Deliberately not simulate_s1b/simulate_s and not row0-only.
+    """
+    import numpy as np
+    arr = np.asarray(x, dtype=np.float32)
+    if arr.shape != (S1C_ROWS, WIDTH):
+        raise GemmStaticError("S1i input shape %r != (%d, %d)"
+                              % (arr.shape, S1C_ROWS, WIDTH))
+    out = np.empty_like(arr)
+    for row in range(S1C_ROWS):
+        scalar = np.full(WIDTH, arr[row, 0], dtype=np.float32)
+        prod = np.multiply(arr[row], scalar, dtype=np.float32)
+        out[row] = np.add(np.zeros(WIDTH, dtype=np.float32), prod,
+                          dtype=np.float32)
+    return out.astype(np.float32)
+
+
 def simulate_s1c(variant: str, x):
     variant = _s1c_require(variant)
+    if variant == "i":
+        return simulate_s1i(x)
     if variant == "h":
         # Independent numpy reference for S1h: one product from A row1 and
         # the scalar A[0,0] broadcast from the offset-vreg-5 uniform row0,
@@ -1387,8 +1456,78 @@ def _s1h_store_groups() -> list[int]:
     return out
 
 
+def _s1i_row_group(row: int) -> list[int]:
+    """One independent row r>=1: 13 words (5 offset, 2 a00, 5 data, a20/wait).
+
+    The offset vregs (v4 row vector, v5 broadcast scalar, v8 C row) are set
+    absolutely from the row index, so each row is independent of every other
+    row.  a00 T=4/T=5, sync low=0, MUL/ADD, a20 T=8 and the store wait are
+    word-for-word S1d's data body.
+    """
+    if row < 1 or row >= S1C_ROWS:
+        raise GemmStaticError("S1i row %r out of range 1..%d"
+                              % (row, S1C_ROWS - 1))
+    base = 0x800 * row
+    return [
+        A.movi_v(4, base),
+        W_BASE_B,
+        A.movi_v(5, base),
+        A.movi_v(8, WINDOW_C_BASE + base),
+        W_BASE_C,
+        W_A00_B,
+        W_A00_A,
+        S1X_SYNC_LOW0_WORD,
+        W_ACC0,
+        W_MUL,
+        W_ADD,
+        W_A20_OUT,
+        W_SYNC_WAIT,
+    ]
+
+
+def _s1i_row_groups() -> list[int]:
+    out: list[int] = []
+    for row in range(1, S1C_ROWS):
+        out += _s1i_row_group(row)
+    if len(out) != 13 * (S1C_ROWS - 1):
+        raise GemmStaticError("S1i row groups length %d != %d"
+                              % (len(out), 13 * (S1C_ROWS - 1)))
+    return out
+
+
+def _s1i_words() -> list[int]:
+    """S1i: S1d/S1h stock skeleton with eight independent product rows.
+
+    Layout: stock words 0..34 (prologue, word8 d44, A_SETUP, marker 34);
+    S1d init 35..44 with only word37 changed (v4=0, so row0 uses A row0);
+    S1d row0 body 45..51 (word47 sync low=0); seven 13-word independent row
+    groups at 52..142; sync7/sync3/marker 143..145; stock cleanup 146..149;
+    stock C_SETUP 150..173; EXIT 174; one NOP pad word 175.
+    """
+    stock = list(V5.STOCK_UNARY_WORDS)
+    init = [
+        W_RAMP0, W_RAMP1, A.movi_v(4, 0), W_BASE_B, W_INIT_A0,
+        W_INIT_C, W_BASE_C, W_STEP_B_IMM, W_STEP_A_IMM, W_ACC0,
+    ]
+    row0 = [
+        W_A00_B, W_A00_A, S1X_SYNC_LOW0_WORD, W_MUL, W_ADD,
+        W_A20_OUT, W_SYNC_WAIT,
+    ]
+    words = (
+        stock[0:35] + init + row0 + _s1i_row_groups()
+        + [W_SYNC7, W_SYNC3, D4C06_WORD]
+        + stock[102:106] + stock[106:130] + [stock[130]]
+    )
+    if len(words) != 175:
+        raise GemmStaticError("S1i raw words %d != 175" % len(words))
+    words.append(W_NOP)
+    return words
+
+
 def build_s1c_words(variant: str) -> list[int]:
     variant = _s1c_require(variant)
+    if variant == "i":
+        return _s1i_words()
     if variant in ("a", "b", "f"):
         words = list(V5.build_static8_words())
         if variant == "b":
@@ -1429,7 +1568,8 @@ def s1c_check_words(variant: str, words) -> list[str]:
     static8 = list(V5.build_static8_words())
     stock = list(V5.STOCK_UNARY_WORDS)
     n = len(words)
-    want_n = 176 if variant == "h" else (160 if variant == "g" else 144)
+    want_n = (176 if variant in ("h", "i")
+              else (160 if variant == "g" else 144))
     chk(n == want_n, "text words %d != %d" % (n, want_n))
     if n != want_n:
         return issues
@@ -1496,6 +1636,57 @@ def s1c_check_words(variant: str, words) -> list[str]:
         chk(words[35:47] == build_s1b_words()[35:47]
             and words[48:52] == build_s1b_words()[48:52],
             "S1h data body except word47 must equal S1b's data body")
+    elif variant == "i":
+        cand = _s1i_words()
+        chk(words == cand,
+            "S1i must equal the fixed 176-word independent-row construction")
+        chk(words[0:35] == stock[0:35],
+            "S1i words[0:35] must equal stock unary (word8 d44, A_SETUP)")
+        chk(words[8] == stock[8] and ((words[8] >> 52) & 0xFFF) == 0xD44,
+            "S1i word8 must be the stock d44")
+        chk(words[35:45] == [
+            W_RAMP0, W_RAMP1, A.movi_v(4, 0), W_BASE_B, W_INIT_A0,
+            W_INIT_C, W_BASE_C, W_STEP_B_IMM, W_STEP_A_IMM, W_ACC0,
+        ], "S1i init 35..44 must be S1d init with only word37 v4=0")
+        chk(words[45:52] == [
+            W_A00_B, W_A00_A, S1X_SYNC_LOW0_WORD, W_MUL, W_ADD,
+            W_A20_OUT, W_SYNC_WAIT,
+        ], "S1i row0 body 45..51 must be the S1d data body")
+        chk(words[47] == S1X_SYNC_LOW0_WORD,
+            "S1i word47 must be sync4 rn low=0")
+        chk(words[52:143] == _s1i_row_groups(),
+            "S1i words[52:143] must be the seven independent row groups")
+        chk(words[143:146] == [W_SYNC7, W_SYNC3, D4C06_WORD],
+            "S1i tail syncs/marker 143..145 mismatch")
+        chk(words[146:150] == stock[102:106],
+            "S1i cleanup 146..149 must be stock cleanup")
+        chk(words[150:174] == stock[106:130],
+            "S1i C_SETUP 150..173 must be stock C_SETUP")
+        chk(words[174] == stock[130], "S1i EXIT must be at word174")
+        chk(words[175] == W_NOP and all(w == W_NOP for w in words[175:]),
+            "S1i padding must be one NOP at word175")
+        chk(sum(1 for w in words if w == COUNT_READ_WORD) == 0,
+            "S1i must not contain the count read")
+        chk(sum(1 for w in words if w == D4C06_WORD) == 2,
+            "S1i marker count != 2")
+        a00s = [i for i, w in enumerate(words) if ((w >> 52) & 0xFFF) == 0xA00]
+        a20s = [i for i, w in enumerate(words) if ((w >> 52) & 0xFFF) == 0xA20]
+        chk(a00s == [45, 46, 57, 58, 70, 71, 83, 84, 96, 97, 109, 110,
+                     122, 123, 135, 136],
+            "S1i a00 positions %r != eight pairs" % a00s)
+        chk(a20s == [50, 63, 76, 89, 102, 115, 128, 141],
+            "S1i a20 positions %r != eight row stores" % a20s)
+        chk(sum(1 for w in words if w == W_SYNC_WAIT) == 8,
+            "S1i sync low=0x7000 count != 8 (one store wait per row)")
+        chk(sum(1 for w in words if w == S1X_SYNC_LOW0_WORD) == 8,
+            "S1i sync b5l=4 low=0 count != 8 (one load wait per row)")
+        chk([i for i, w in enumerate(words)
+             if ((w >> 52) & 0xFFF) == 0xD44] == [8, 149],
+            "S1i d44 slots must be word8 and cleanup word149")
+        chk(words[143] == W_SYNC7 and words[144] == W_SYNC3
+            and sum(1 for w in words[143:] if w == W_SYNC7) == 1
+            and sum(1 for w in words[143:] if w == W_SYNC3) == 1,
+            "S1i final sync7/sync3 positions/count mismatch")
     elif variant == "g":
         exp = static8[0:35] + [COUNT_READ_WORD] + static8[35:144]
         while len(exp) < 160:
@@ -1577,6 +1768,11 @@ def s1c_check_words(variant: str, words) -> list[str]:
             "S1h expected exactly one sync b5l=4 low=0 (word47)")
         chk(not any(w == S1X_SYNC_LOW1000_WORD for w in words),
             "S1h unexpected sync b5l=4 low=0x1000")
+    elif variant == "i":
+        chk(sum(1 for w in words if w == S1X_SYNC_LOW0_WORD) == 8,
+            "S1i expected eight sync b5l=4 low=0 load waits")
+        chk(not any(w == S1X_SYNC_LOW1000_WORD for w in words),
+            "S1i unexpected sync b5l=4 low=0x1000")
     else:
         chk(not any(w == S1X_SYNC_LOW0_WORD for w in words),
             "unexpected v1-style sync b5l=4 low=0")
@@ -1584,7 +1780,7 @@ def s1c_check_words(variant: str, words) -> list[str]:
             "unexpected sync b5l=4 low=0x1000")
     chk(not any(w == A.sync(0x01, 0, 0, 1) for w in words),
         "unexpected sync b5l=1 low=0")
-    if variant in ("a", "b", "h"):
+    if variant in ("a", "b", "h", "i"):
         chk(not any(w == PG1_COUNT_UPDATE_WORD for w in words),
             "count update word present")
         chk(not any((w >> 32) == 0xD54F7F02 for w in words),
@@ -1801,6 +1997,26 @@ def s1c_contract(meta: dict) -> dict:
             "4-arg k_arg 0003020304020502, ABI vreg11/dsmem128/.dsmem symbol, "
             "plan a/c 16384, args u32:0 x2, blocks 512x8",
         ]
+    elif v == "i":
+        required += [
+            "words = S1d/S1h stock skeleton: stock words[0:35] (word8 d44, "
+            "A_SETUP, marker 34), S1d init 35..44 with only word37 v4=0 "
+            "(row0 uses A row0), row0 body 45..51 (word47 sync low=0), seven "
+            "13-word independent row groups 52..142, sync7/sync3/marker "
+            "143..145, stock cleanup 146..149, stock C_SETUP 150..173, EXIT "
+            "174, one NOP pad at 175",
+            "all 8 rows are independent: each row r sets v4=0x800*r+v0 "
+            "(a00 T=4 vector), v5=0x800*r (a00 T=5 broadcast scalar), "
+            "v8=0x10000+0x800*r+v0 (a20 T=8 store); body per row is "
+            "2xa00 T=4/5 + sync low=0 + MUL/ADD + a20 T=8 + sync low=0x7000",
+            "input = 8x512 f32 independent standard normal rows (seed "
+            "20261226, 16384B); expected = independent numpy reference "
+            "y[r,i]=rn(+0.0f+rn(x[r,i]*x[r,0])) on all 8 rows (16384B); "
+            "compare the full 16384B output",
+            "4-arg k_arg 0003020304020502, ABI vreg11/dsmem128/.dsmem symbol, "
+            "plan a/c 16384, args u32:0 x2, boxes 512x8, block=512 "
+            "dispatch=1 traversal=0 shared=0x20000",
+        ]
     else:  # g
         required += [
             "words = static8[0:35] + count read 0xD02FAF1300006004 at word35 "
@@ -1860,6 +2076,16 @@ def s1c_contract(meta: dict) -> dict:
             "expected reference or comparing only row0",
             "any count read, count update, or d4c/02 loop",
         ]
+    elif v == "i":
+        forbidden[2] = ("sync b5l=4 low=0x1000 anywhere; b5l=1 low=0; "
+                        "more or fewer than eight b5l=4 low=0 load waits")
+        forbidden += [
+            "any word difference from the fixed S1i 176-word construction or "
+            "any missing/reordered per-row a00 pair/a20 store",
+            "row0-only comparison, simulate_s1b/simulate_s row0*row1 reference, "
+            "or reusing S1d/S1h/S1c-c input/expected bytes",
+            "any count read, count update, or d4c/02 loop",
+        ]
     else:
         forbidden += [
             "any word difference from static8 other than the word35 count read "
@@ -1867,7 +2093,7 @@ def s1c_contract(meta: dict) -> dict:
             "any count read before A_SETUP or after the body; word8 changed "
             "from stock d44",
         ]
-    return {
+    result = {
         "template": meta["template"],
         "probe": meta["probe"],
         "variant": v,
@@ -1892,13 +2118,17 @@ def s1c_contract(meta: dict) -> dict:
             "tools/test_xmnpu_p2_gemm_static.py::"
             + ("test_s1c_negatives" if v in S1C_VARIANTS
                else ("test_s1x_negatives" if v in S1X_VARIANTS
-                     else "test_s1h_negatives"))
+                     else ("test_s1h_negatives" if v == "h"
+                           else "test_s1i_negatives")))
         ),
         "artifact_dir": (
             os.path.join(S1C_DIR_DEFAULT, v) if v in S1C_VARIANTS
             else os.path.join(ELFS_DIR_DEFAULT, "s1" + v)
         ),
     }
+    if v == "i":
+        result["differences_vs_s1h"] = meta["differences_vs_s1h"]
+    return result
 
 
 def _s1c_differences_vs_static8(v: str) -> list[str]:
@@ -1964,6 +2194,18 @@ def _s1c_differences_vs_static8(v: str) -> list[str]:
             "kernel/module renamed; input = S1b/S1d 8x512 (row0 constant a, "
             "row1 B); expected = independent numpy tile of p[i]=rn(x[1,i]*"
             "x[0,0]) (16384B), not static8's y=x+1",
+        ]
+    if v == "i":
+        return [
+            "static8's 8-row body (8xa00 + 8xABS->ADD + 8xa20) is replaced "
+            "by eight independent 2xa00 T=4/5 + MUL/ADD + a20 T=8 rows; "
+            "C_SETUP/EXIT moves to 150/174 and words = 176",
+            "stock prefix 0..34 (word8 d44, A_SETUP, marker34), stock 4-arg "
+            "0003020304020502, stock cleanup 146..149, word47 low=0 and boxes "
+            "512x8 are unchanged; ABI vreg11/dsmem128/.dsmem symbol same",
+            "input is new independent 8x512 seed 20261226 data (not static8's "
+            "seed 20261223); expected is independent numpy y[r,i]="
+            "rn(+0.0f+rn(x[r,i]*x[r,0])) on all 8 rows, 16384B, not y=x+1",
         ]
     return [
         "words = static8[0:35] + count read 0xD02FAF1300006004 at word35 + "
@@ -2040,6 +2282,19 @@ def _s1c_differences_vs_s1b(v: str) -> list[str]:
             "expected 16384B (all 8 rows equal p) from independent numpy "
             "tiling; S1b expected was 2048B row0 elementwise row0*row1",
         ]
+    if v == "i":
+        return [
+            "S1i keeps S1d/S1b's stock 4-arg skeleton and row-wise data body "
+            "(2xa00 T=4/5 + MUL/ADD) but defines all 8 independent rows with "
+            "7 extra 13-word groups; S1b is 3-arg, 80 words, one row only",
+            "S1i word8 is stock d44 (S1b: count read), S1i has stock cleanup "
+            "and word47 low=0 (S1b omits cleanup), word47 low=0x7000",
+            "same 8x512 input buffer layout but new independent seed 20261226; "
+            "S1i expected is full 16384B y[r,i]=rn(+0.0f+rn(x[r,i]*x[r,0])), "
+            "S1b expected 2048B row0 elementwise row0*row1",
+            "ABI vreg11 vs S1b vreg10; plan buffers a/c vs inp/out, boxes "
+            "512x8 identical",
+        ]
     return [
         "static8 4-arg 144-word skeleton with count read inserted at word35 "
         "(after A_SETUP/marker34), padded to 160 words; S1b has the count "
@@ -2077,12 +2332,52 @@ def _s1c_layout(v: str) -> dict:
             "cleanup": [83, 84, 85, 86],
             "c_setup_start": 87, "exit": 111, "pad_nops": 64,
         }
+    if v == "i":
+        return {
+            "body_start": 35, "body_end": 142,
+            "data_body_start": 35, "data_body_end": 142,
+            "word8": "stock d44 0xD44F7F0200000017",
+            "word37_v4": "0x0 (row0 A row; S1d/S1h 0x800=row1)",
+            "word47_sync_low": "0x0",
+            "row0_group": [45, 51],
+            "row_groups": [
+                {"row": r, "start": 52 + 13 * (r - 1),
+                 "a00": [57 + 13 * (r - 1), 58 + 13 * (r - 1)],
+                 "a20": 63 + 13 * (r - 1)}
+                for r in range(1, 8)
+            ],
+            "row_store_words": [50, 63, 76, 89, 102, 115, 128, 141],
+            "row_load_wait_words": [47, 59, 72, 85, 98, 111, 124, 137],
+            "cleanup": [146, 147, 148, 149],
+            "c_setup_start": 150, "exit": 174, "pad_nops": 1,
+        }
     out = {"body_start": 35, "body_end": 54, "body_equals_s1b": True,
            "cleanup_start": 55, "cleanup": [55, 56, 57, 58],
            "c_setup_start": 59, "exit": 83, "pad_nops": 60}
     if v in ("d", "e"):
         out["word47_sync_low"] = "0x0" if v == "d" else "0x1000"
     return out
+
+
+def _s1i_differences_vs_s1h() -> list[str]:
+    return [
+        "words[0:35] identical to S1h (only S1h's S1d prefix; word8 d44, "
+        "A_SETUP, marker34)",
+        "init 35..44 identical to S1h except word37: movi_v v4=0x800 -> 0, "
+        "so row0's a00 T=4 reads A row0 (S1h row0 read A row1)",
+        "row0 body 45..51 identical to S1h, including word47 sync low=0, "
+        "MUL/ADD and a20 at 50",
+        "rows 1..7: S1h inserted seven 4-word a20-only store groups after "
+        "word51 (words 52..79); S1i inserts seven 13-word full row groups "
+        "(movi/add offsets, 2xa00, sync low=0, MUL/ADD, a20, store wait) at "
+        "52..142, so each row is independent instead of a copy of row0",
+        "tail: S1h sync7/sync3/marker at 80..82, cleanup 83..86, C_SETUP "
+        "87..110, EXIT 111; S1i places the same words at 143..145, 146..149, "
+        "150..173, 174 with one NOP pad at 175",
+        "both are 176 words, 4-arg 0003020304020502, ABI vreg11, boxes "
+        "512x8, word8 d44, word47 low=0; S1i input/expected are new "
+        "independent data (seed 20261226, full 16384B), not S1h's row0-copy",
+    ]
 
 
 def build_s1c_variant(variant: str) -> tuple[bytes, bytes, bytes, str, dict]:
@@ -2093,12 +2388,13 @@ def build_s1c_variant(variant: str) -> tuple[bytes, bytes, bytes, str, dict]:
     xb = x.astype("<f4").tobytes()
     yb = simulate_s1c(variant, x).astype("<f4").tobytes()
     full_rows = variant in ("a", "b", "f", "g")
-    full_compare = full_rows or variant == "h"
+    full_compare = full_rows or variant in ("h", "i")
     probe = ("P-G1-S1c-" + variant if variant in S1C_VARIANTS
              else "P-G1-S1" + variant)
     stem = ("gemm_static_s1c_%s" % variant if variant in S1C_VARIANTS
             else (S1X_FILE_STEM[variant] if variant in S1X_VARIANTS
-                  else "gemm_static_s1h"))
+            else ("gemm_static_s1h" if variant == "h"
+                  else "gemm_static_s1i")))
     rows = list(range(S1C_ROWS))
     compared = rows if full_compare else [0]
     undefined = [] if full_compare else rows[1:]
@@ -2142,12 +2438,13 @@ def build_s1c_variant(variant: str) -> tuple[bytes, bytes, bytes, str, dict]:
                   "window": "0x10000"},
         },
         "semantics": (
-            S1H_SEMANTICS if variant == "h" else
+            S1I_SEMANTICS if variant == "i" else
+            (S1H_SEMANTICS if variant == "h" else
             ("y[r,i]=rn(x[r,i]+1.0f) on all rows 0..7 (602/01 ADD mode=1 srcB=v10)"
              if full_rows else
              "acc=+0.0f; prod=rn(x[0,i]*x[1,i]); out[0,i]=rn(acc+prod); "
              "x[0,:] is constant a=-1.5 on all 512 lanes; 602/00 MUL mode=1 is "
-             "elementwise vreg/vreg (not scalar broadcast); C rows 1..7 undefined")
+             "elementwise vreg/vreg (not scalar broadcast); C rows 1..7 undefined"))
         ),
         "geometry": {
             "A_box": "512x8 f32",
@@ -2160,29 +2457,42 @@ def build_s1c_variant(variant: str) -> tuple[bytes, bytes, bytes, str, dict]:
             "computed_output_rows": compared,
             "compared_output_rows": compared,
             "undefined_output_rows": undefined,
-            "kernel_a_rows_used": rows if full_rows else [0, 1],
-            "kernel_a_rows_loaded_unused": [] if full_rows else rows[2:],
+            "kernel_a_rows_used": (rows if (full_rows or variant == "i")
+                                   else [0, 1]),
+            "kernel_a_rows_loaded_unused": (
+                [] if (full_rows or variant == "i") else rows[2:]),
             "tma_store_rows": 8,
-            "note": ("all 8 rows are computed and stored" if full_rows else
+            "note": (
+                ("all 8 independent rows are computed and stored; row r uses "
+                 "A[r,:] * A[r,0] at v4/v5 offsets 0x800*r and an a20 T=8 "
+                 "store at 0x10000+0x800*r")
+                if variant == "i" else
+                ("all 8 rows are computed and stored" if full_rows else
                      ("all 8 rows are defined: row0 is the 2xa00/MUL/ADD "
                       "product and rows 1..7 are copies stored by the seven "
                       "extra a20 T=8 groups; only A rows 0/1 feed the data body"
                       if variant == "h" else
                       "the 8-row C TMA store copies rows 0..7 from SMEM; only "
-                      "row0 was computed; rows 1..7 are undefined and not compared")),
+                      "row0 was computed; rows 1..7 are undefined and not compared"))),
         },
         "compare": {
             "rows": compared,
             "bytes": len(yb),
-            "note": ("compare the full 16384B output with expected"
-                     if full_rows else
+            "note": ("compare the full 16384B output with expected; all 8 rows "
+                     "are independent and compared"
+                     if variant == "i" else
+                     ("compare the full 16384B output with expected"
+                      if full_rows else
                      ("compare the full 16384B output with expected; all 8 rows "
                       "are defined and compared (rows 1..7 are copies of row0)"
                       if variant == "h" else
-                      "compare out[0:2048] with expected; rows 1..7 not compared")),
+                      "compare out[0:2048] with expected; rows 1..7 not compared"))),
         },
         "input_row_layout": (
             {
+                "rows0..7": "8 independent standard normal f32 rows, seed "
+                            "20261226 (16384B; not static8/S1b/S1h data)",
+            } if variant == "i" else ({
                 "rows0..7": "standard normal f32, seed 20261223 (static8 "
                             "device-PASS input, byte-identical)",
             } if full_rows else {
@@ -2190,12 +2500,14 @@ def build_s1c_variant(variant: str) -> tuple[bytes, bytes, bytes, str, dict]:
                 "row1": "B vector; edge values at lanes 0..2: -0.0, 1e20, 2.0",
                 "rows2..7": "deterministic padding, loaded but unused by the kernel",
                 "seed": S1B_INPUT_SEED,
-            }
+            })
         ),
         "differences_vs_static8": _s1c_differences_vs_static8(variant),
         "differences_vs_s1b": _s1c_differences_vs_s1b(variant),
         "layout": _s1c_layout(variant),
     }
+    if variant == "i":
+        meta["differences_vs_s1h"] = _s1i_differences_vs_s1h()
     plan = s1c_gen_plan(variant, meta["elf_name"])
     issues = s1c_check_plan(variant, plan, meta["elf_name"])
     if issues:
@@ -2260,9 +2572,16 @@ def emit_s1h(out_dir: str | None = None) -> dict:
     return {"h": _emit_s1c_one("h", out_dir or S1H_DIR_DEFAULT)}
 
 
+def emit_s1i(out_dir: str | None = None) -> dict:
+    """Emit S1i into out_dir (default artifacts/xmnpu/p2gemm_static/s1i)."""
+    return {"i": _emit_s1c_one("i", out_dir or S1I_DIR_DEFAULT)}
+
+
 def load_s1c_meta(variant: str, out_dir: str | None = None) -> dict:
     variant = _s1c_require(variant)
-    if variant == "h":
+    if variant == "i":
+        path = os.path.join(out_dir or S1I_DIR_DEFAULT, "meta.json")
+    elif variant == "h":
         path = os.path.join(out_dir or S1H_DIR_DEFAULT, "meta.json")
     elif variant in S1X_VARIANTS:
         path = os.path.join(out_dir or ELFS_DIR_DEFAULT,
@@ -2284,12 +2603,14 @@ def main(argv=None):
     ap.add_argument("--emit-s1c", action="store_true")
     ap.add_argument("--emit-s1x", action="store_true")
     ap.add_argument("--emit-s1h", action="store_true")
+    ap.add_argument("--emit-s1i", action="store_true")
     ap.add_argument("--s1-out-dir", default=None)
     ap.add_argument("--s2-out-dir", default=None)
     ap.add_argument("--s1b-out-dir", default=None)
     ap.add_argument("--s1c-out-dir", default=None)
     ap.add_argument("--s1x-out-dir", default=None)
     ap.add_argument("--s1h-out-dir", default=None)
+    ap.add_argument("--s1i-out-dir", default=None)
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--list-s1", action="store_true")
     ap.add_argument("--list-s2", action="store_true")
@@ -2297,6 +2618,7 @@ def main(argv=None):
     ap.add_argument("--list-s1c", action="store_true")
     ap.add_argument("--list-s1x", action="store_true")
     ap.add_argument("--list-s1h", action="store_true")
+    ap.add_argument("--list-s1i", action="store_true")
     args = ap.parse_args(argv)
     if args.emit_s1:
         emit_s1(args.s1_out_dir)
@@ -2310,12 +2632,15 @@ def main(argv=None):
         emit_s1x(args.s1x_out_dir)
     if args.emit_s1h:
         emit_s1h(args.s1h_out_dir)
+    if args.emit_s1i:
+        emit_s1i(args.s1i_out_dir)
     if args.emit or args.list or (not (args.emit_s1 or args.emit_s2 or args.emit_s1b
                                        or args.emit_s1c or args.emit_s1x
-                                       or args.emit_s1h
+                                       or args.emit_s1h or args.emit_s1i
                                        or args.list_s1 or args.list_s2
                                        or args.list_s1b or args.list_s1c
-                                       or args.list_s1x or args.list_s1h)):
+                                       or args.list_s1x or args.list_s1h
+                                       or args.list_s1i)):
         meta = emit_all(args.out_dir) if args.emit else load_meta(args.out_dir)
         for key in sorted(meta["variants"], key=int):
             m = meta["variants"][key]
@@ -2358,6 +2683,12 @@ def main(argv=None):
     if args.list_s1h or args.emit_s1h:
         m = load_s1c_meta("h", args.s1h_out_dir)
         print("S1h words=%d elf=%s sha256=%s plan=%s plan_sha256=%s "
+              "input_sha256=%s expected_sha256=%s"
+              % (m["words"], m["elf_name"], m["sha256"], m["plan_name"],
+                 m["plan_sha256"], m["input_sha256"], m["expected_sha256"]))
+    if args.list_s1i or args.emit_s1i:
+        m = load_s1c_meta("i", args.s1i_out_dir)
+        print("S1i words=%d elf=%s sha256=%s plan=%s plan_sha256=%s "
               "input_sha256=%s expected_sha256=%s"
               % (m["words"], m["elf_name"], m["sha256"], m["plan_name"],
                  m["plan_sha256"], m["input_sha256"], m["expected_sha256"]))

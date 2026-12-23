@@ -1019,7 +1019,7 @@ class S1xDeviceTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def test_check_pending_guard_fails_closed_for_s1x(self):
-        for variant in ("s1d", "s1e", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1g", "s1h", "s1i"):
             with patch_guard(False), no_adb():
                 rc, out, err = quiet_main(["--check", "--variant", variant])
             self.assertEqual(rc, 1, variant + out + err)
@@ -1036,7 +1036,7 @@ class S1xDeviceTests(unittest.TestCase):
         self.assertIn("frozen by guard §9.57", out)
 
     def test_check_passes_when_guard_pass(self):
-        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h", "s1i"):
             with patch_guard(True), no_frozen(), no_adb():
                 rc, out, err = quiet_main(["--check", "--variant", variant])
             self.assertEqual(rc, 0, variant + out + err)
@@ -1049,13 +1049,13 @@ class S1xDeviceTests(unittest.TestCase):
         with patch_guard(True), no_frozen(), no_adb():
             rc, out, err = quiet_main(["--check"])
         self.assertEqual(rc, 0, out + err)
-        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h", "s1i"):
             self.assertIn("PIN " + variant, out)
             self.assertIn("GUARD STRICT " + variant, out)
         self.assertIn("LOCAL CHECK PASS", out)
 
     def test_check_pin_mismatch_for_s1x(self):
-        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h", "s1i"):
             with patch_guard(True), no_frozen(), no_adb(), \
                     mock.patch.dict(D.VARIANTS[variant],
                                     {"elf_sha": "0" * 64}):
@@ -1078,7 +1078,7 @@ class S1xDeviceTests(unittest.TestCase):
         self.assertIn("meta template", out)
 
     def test_s1x_plan_binding_accepts_and_rejects(self):
-        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h", "s1i"):
             spec = D.VARIANTS[variant]
             plan_path = os.path.join(D.ART, spec["dir"], spec["plan"])
             self.assertEqual(
@@ -1093,7 +1093,7 @@ class S1xDeviceTests(unittest.TestCase):
             self.assertTrue(any("plan missing" in p for p in issues), issues)
 
     def test_s1x_meta_binding_and_tamper(self):
-        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h", "s1i"):
             spec = D.VARIANTS[variant]
             meta = read_json(os.path.join(D.ART, spec["dir"], "meta.json"))
             self.assertEqual(D._meta_problems(meta, spec), [], variant)
@@ -1101,7 +1101,8 @@ class S1xDeviceTests(unittest.TestCase):
             tampered["semantics"] = "scalar broadcast"
             tampered["geometry"]["compared_output_rows"] = [0, 1, 2]
             tampered["compare"]["bytes"] = (
-                2048 if variant in ("s1f", "s1g", "s1h") else 16384)
+                4096 if variant == "s1i" else
+                (2048 if variant in ("s1f", "s1g", "s1h") else 16384))
             tampered["plan"]["buffers"][0] = "inp 16384 zero"
             tampered["plan"]["args"][2] = "u64:1"
             tampered["abi"]["arg_bytes"] = "000302030403"
@@ -1115,7 +1116,7 @@ class S1xDeviceTests(unittest.TestCase):
             self.assertIn("abi.arg_bytes", joined)
 
     def test_s1x_run_requires_confirm(self):
-        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h", "s1i"):
             with no_adb():
                 rc, out, err = quiet_main(
                     ["--run", "--variant", variant,
@@ -1124,7 +1125,7 @@ class S1xDeviceTests(unittest.TestCase):
             self.assertIn("--run requires --confirm-window", err)
 
     def test_s1x_run_refused_unregistered_guard_fail_no_adb(self):
-        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h", "s1i"):
             with patch_guard(False), no_adb():
                 rc, out, err = quiet_main(
                     ["--run", "--confirm-window", "--variant", variant,
@@ -1136,7 +1137,7 @@ class S1xDeviceTests(unittest.TestCase):
                 os.path.join(self.tmp, "evidence_%s_%s" % (variant, TS))))
 
     def test_s1x_frozen_table_not_extended(self):
-        for variant in ("s1d", "s1e", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1g", "s1h", "s1i"):
             spec = D.VARIANTS[variant]
             self.assertNotIn(spec["elf_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
             self.assertNotIn(spec["plan_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
@@ -1197,7 +1198,7 @@ class S1xDeviceTests(unittest.TestCase):
         self.assertEqual(result["out_full_sha256"], D.VARIANTS["s1g"]["expected_sha"])
 
     def test_s1x_run_once_preflight_failure_raises(self):
-        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h", "s1i"):
             with patch_guard(False), no_adb():
                 with self.assertRaises(RuntimeError):
                     D.run_once(variant, timestamp=TS,
@@ -1231,6 +1232,34 @@ class S1xDeviceTests(unittest.TestCase):
         self.assertIn("--in-file a:gemm_static_s1h.input.bin", script)
         self.assertIn("--out-file c:out_s1h.bin", script)
         self.assertIn("--plan gemm_static_s1h.xkg", script)
+
+    def test_s1i_run_success_full_compare(self):
+        full = expected_bytes("s1i")
+        self.assertEqual(len(full), 16384)
+        fake = FakeAdb(pull_bytes=full)
+        with patch_guard(True), no_frozen(), \
+                mock.patch.object(D, "adb", fake):
+            rc, out, err = quiet_main(
+                ["--run", "--confirm-window", "--variant", "s1i",
+                 "--evidence-parent", self.tmp], timestamp=TS)
+        self.assertEqual(rc, 0, out + err)
+        ev = os.path.join(self.tmp, "evidence_s1i_%s" % TS)
+        self.assertEqual(fake.runner_calls, 1)
+        self.assertEqual(fake.cleanup_calls, 1)
+        self.assertEqual(len(fake.pushes), 4)
+        result = read_json(os.path.join(ev, "result.json"))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["match"])
+        self.assertEqual(result["compare_bytes"], 16384)
+        self.assertEqual(result["output_bytes"], 16384)
+        self.assertEqual(result["out_sha256"], D.VARIANTS["s1i"]["expected_sha"])
+        self.assertEqual(result["out_full_sha256"],
+                         D.VARIANTS["s1i"]["expected_sha"])
+        script = read_text(os.path.join(ev, "run_s1i.sh"))
+        self.assertIn("--in-file a:gemm_static_s1i.input.bin", script)
+        self.assertIn("--out-file c:out_s1i.bin", script)
+        self.assertIn("--plan gemm_static_s1i.xkg", script)
+        self.assertIn("--elf-dir .", script)
 
 
 if __name__ == "__main__":

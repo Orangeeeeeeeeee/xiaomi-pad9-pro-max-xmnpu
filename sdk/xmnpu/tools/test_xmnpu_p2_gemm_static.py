@@ -1722,6 +1722,20 @@ FROZEN_S1H = {
     "words": 176, "exit": 111,
 }
 
+# S1i: 8 independent rows on the S1d/S1h skeleton.  expected is the full
+# 16384B independent numpy reference y[r,i]=rn(+0.0f+rn(x[r,i]*x[r,0])).
+FROZEN_S1I = {
+    "dir": "s1i",
+    "elf": "69dc52d4201420cf186337b54ca09fef45370fbef7127b2971215fd4acd83515",
+    "elf_name": "probe_ProbeGemmStaticS1i8RowIndependentF32_69dc52d420.elf",
+    "plan_sha": "cba8309f90cedbe647b5c1f831f4830308d408f47851e30a9d92cd6e0e1b28aa",
+    "input_sha": "c2ecafa38dd459103b0d0b10faf29391010c5ccbc32880e83f803eaac3ca81ff",
+    "expected_sha": "ff0d658117e6f77e4377a37f4ebd8163ba0325e9ec0b80ae63c9711fc127fb0e",
+    "meta_sha": "d45ac5f7fff41b8f1dd4cb99ffa08721b70657007027304d4aaaacc577289a36",
+    "elf_bytes": 3264, "input_bytes": 16384, "expected_bytes": 16384,
+    "words": 176, "exit": 174,
+}
+
 
 def test_s1x_structure():
     stock = list(V5.STOCK_UNARY_WORDS)
@@ -2445,6 +2459,385 @@ def test_s1h_contract():
           G.load_s1c_meta("h")["expected_sha256"] == fr["expected_sha"], "")
 
 
+def test_s1i_structure():
+    stock = list(V5.STOCK_UNARY_WORDS)
+    d = G.build_s1c_words("d")
+    i = G.build_s1c_words("i")
+    issues = G.s1c_check_words("i", i)
+    check("s1i.struct.clean", issues == [], str(issues))
+    check("s1i.struct.len",
+          len(i) == 176 and FROZEN_S1I["words"] == 176, str(len(i)))
+    check("s1i.struct.head",
+          i[0:37] == d[0:37] and i[38:52] == d[38:52], "")
+    check("s1i.struct.word37",
+          i[37] == A.movi_v(4, 0) and d[37] == A.movi_v(4, 0x800)
+          and i[45:52] == d[45:52], "")
+    check("s1i.struct.groups",
+          i[52:143] == G._s1i_row_groups(), "")
+    check("s1i.struct.tail",
+          i[143:175] == d[52:84] and i[175] == G.W_NOP, "")
+    a00s = [k for k, w in enumerate(i) if ((w >> 52) & 0xFFF) == 0xA00]
+    a20s = [k for k, w in enumerate(i) if ((w >> 52) & 0xFFF) == 0xA20]
+    check("s1i.struct.positions",
+          a00s == [45, 46, 57, 58, 70, 71, 83, 84, 96, 97, 109, 110,
+                   122, 123, 135, 136]
+          and a20s == [50, 63, 76, 89, 102, 115, 128, 141], str(a20s))
+    check("s1i.struct.word8",
+          i[8] == stock[8] and ((i[8] >> 52) & 0xFFF) == 0xD44, "")
+    check("s1i.struct.word47",
+          i[47] == G.S1X_SYNC_LOW0_WORD and i[47] != G.W_SYNC_WAIT, "")
+    check("s1i.struct.wait",
+          i.count(G.W_SYNC_WAIT) == 8
+          and i.count(G.S1X_SYNC_LOW0_WORD) == 8, "")
+    check("s1i.struct.d44",
+          [k for k, w in enumerate(i) if ((w >> 52) & 0xFFF) == 0xD44]
+          == [8, 149], "")
+    check("s1i.struct.markers",
+          [k for k, w in enumerate(i) if w == G.D4C06_WORD] == [34, 145], "")
+    check("s1i.struct.csetup",
+          i[146:150] == stock[102:106]
+          and i[150:174] == stock[106:130]
+          and i[174] == stock[130], "")
+    check("s1i.struct.noloop",
+          not any((w >> 32) == 0xD4CFAF02 for w in i)
+          and i.count(G.COUNT_READ_WORD) == 0
+          and G.PG1_COUNT_UPDATE_WORD not in i, "")
+    ok = True
+    used = set()
+    for r in range(1, 8):
+        st = 52 + 13 * (r - 1)
+        base = 0x800 * r
+        want = [
+            A.movi_v(4, base), G.W_BASE_B, A.movi_v(5, base),
+            A.movi_v(8, 0x10000 + base), G.W_BASE_C,
+            G.W_A00_B, G.W_A00_A, G.S1X_SYNC_LOW0_WORD, G.W_ACC0,
+            G.W_MUL, G.W_ADD, G.W_A20_OUT, G.W_SYNC_WAIT,
+        ]
+        if i[st:st + 13] != want:
+            ok = False
+        used.update((base, 0x10000 + base))
+    check("s1i.struct.row_groups", ok, "")
+    check("s1i.struct.independent_bases",
+          len(used) == 14
+          and A.movi_v(4, 0) in i[35:45]
+          and A.movi_v(5, 0) in i[35:45]
+          and A.movi_v(8, 0x10000) in i[35:45], "")
+    check("s1i.struct.s1d_body",
+          i[45] == G.W_A00_B and i[46] == G.W_A00_A
+          and i[48] == G.W_MUL and i[49] == G.W_ADD, "")
+
+
+def test_s1i_negatives():
+    stock = list(V5.STOCK_UNARY_WORDS)
+    base = G.build_s1c_words("i")
+    cases = [
+        ("word8_nop", 8, G.W_NOP),
+        ("word8_count", 8, G.COUNT_READ_WORD),
+        ("word37_row1", 37, A.movi_v(4, 0x800)),
+        ("word39_scalar", 39, A.movi_v(5, 0x800)),
+        ("word40_cbase", 40, A.movi_v(8, 0x10800)),
+        ("word45_t5", 45, A.word(0xA00, 0x00, 0x04100000 | (5 << 12),
+                                 reg=2, b5l=0)),
+        ("word46_t4", 46, A.word(0xA00, 0x00, 0x04100000 | (4 << 12),
+                                 reg=3, b5l=0)),
+        ("word47_wait", 47, G.W_SYNC_WAIT),
+        ("word47_low1000", 47, G.S1X_SYNC_LOW1000_WORD),
+        ("word48_nop", 48, G.W_NOP),
+        ("word49_nop", 49, G.W_NOP),
+        ("word50_nop", 50, G.W_NOP),
+        ("word50_t7", 50, A.word(0xA20, 0x00, 0x04100000 | (7 << 12),
+                                 reg=1, b5l=0)),
+        ("word50_reg2", 50, A.word(0xA20, 0x00, 0x04100000 | (8 << 12),
+                                   reg=2, b5l=0)),
+        ("word51_low0", 51, G.S1X_SYNC_LOW0_WORD),
+        ("word52_nop", 52, G.W_NOP),
+        ("word55_nop", 55, G.W_NOP),
+        ("word56_nop", 56, G.W_NOP),
+        ("word57_t6", 57, A.word(0xA00, 0x00, 0x04100000 | (6 << 12),
+                                 reg=2, b5l=0)),
+        ("word58_t4", 58, A.word(0xA00, 0x00, 0x04100000 | (4 << 12),
+                                 reg=3, b5l=0)),
+        ("word59_wait", 59, G.W_SYNC_WAIT),
+        ("word63_nop", 63, G.W_NOP),
+        ("word63_t7", 63, A.word(0xA20, 0x00, 0x04100000 | (7 << 12),
+                                 reg=1, b5l=0)),
+        ("word64_nop", 64, G.W_NOP),
+        ("word76_nop", 76, G.W_NOP),
+        ("word89_nop", 89, G.W_NOP),
+        ("word102_nop", 102, G.W_NOP),
+        ("word115_nop", 115, G.W_NOP),
+        ("word128_nop", 128, G.W_NOP),
+        ("word141_nop", 141, G.W_NOP),
+        ("word142_nop", 142, G.W_NOP),
+        ("word143_nop", 143, G.W_NOP),
+        ("word145_nop", 145, G.W_NOP),
+        ("word149_nop", 149, G.W_NOP),
+        ("word150_nop", 150, G.W_NOP),
+        ("word174_nop", 174, G.W_NOP),
+        ("word175_other", 175, G.W_SYNC7),
+    ]
+    for name, idx, val in cases:
+        w = list(base)
+        w[idx] = val
+        check("s1i.neg.%s" % name, G.s1c_check_words("i", w) != [], "")
+    check("s1i.neg.len_short", G.s1c_check_words("i", base[:175]) != [], "")
+    check("s1i.neg.len_long",
+          G.s1c_check_words("i", base + [G.W_NOP]) != [], "")
+    check("s1i.neg.cleanup_d44_removed",
+          G.s1c_check_words(
+              "i", base[:149] + [G.W_NOP] + base[150:]) != [], "")
+    check("s1i.neg.only_row0_not_equal",
+          G.s1c_check_words("i", base[:52]) != [], "")
+    elf = G.build_s1c_variant("i")[4]["elf_name"]
+    p = G.s1c_gen_plan("i", elf)
+    plan_cases = [
+        ("box4", p.replace("512,8,1", "512,4,1", 1)),
+        ("u64", p.replace("arg=u32:0 arg=u32:0", "arg=u64:1")),
+        ("one_u32", p.replace(" arg=u32:0", "", 1)),
+        ("wrong_kernel", p.replace(G.S1C_KERNELS["i"], "WrongKernel")),
+        ("no_node", "\n".join(l for l in p.splitlines()
+                               if not l.startswith("node ")) + "\n"),
+        ("wrong_elf", p.replace(elf, "wrong.elf")),
+        ("wrong_buf", p.replace("buf a 16384 zero", "buf a 8192 zero")),
+    ]
+    for name, bad in plan_cases:
+        check("s1i.neg.plan.%s" % name,
+              G.s1c_check_plan("i", bad, elf) != [], "")
+    good = G.s1c_check_plan("i", p, elf)
+    check("s1i.neg.plan.good", good == [], str(good))
+    check("s1i.neg.stock_d44_present",
+          stock[8] == base[8] and stock[105] == base[149], "")
+
+
+def test_s1i_elf():
+    fr = FROZEN_S1I
+    elfb, words = G.build_s1c_elf("i")
+    check("s1i.elf.sha",
+          hashlib.sha256(elfb).hexdigest() == fr["elf"], "")
+    check("s1i.elf.len",
+          len(words) == 176 and len(elfb) == fr["elf_bytes"], "")
+    m = E.MidaElf.parse(elfb)
+    check("s1i.elf.kernel",
+          len(m.kernels) == 1
+          and m.kernels[0].name == G.S1C_KERNELS["i"]
+          and m.kernels[0].arg == G.KERNEL_ARG
+          and m.kernels[0].abi == G.S1C_ABI
+          and m.kernels[0].info == G.KERNEL_INFO
+          and m.kernels[0].dsmem == 0x20000, "")
+    check("s1i.elf.module", m.module_name == "probe_p2_gemm_static_s1i.mida", "")
+    check("s1i.elf.text_padded", len(m.kernels[0].text) % 128 == 0, "")
+    check("s1i.elf.determinism",
+          G.build_s1c_elf("i")[0] == elfb, "")
+    check("s1i.elf.no_count_or_loop",
+          G.COUNT_READ_WORD not in words
+          and G.PG1_COUNT_UPDATE_WORD not in words
+          and not any((w >> 32) == 0xD4CFAF02 for w in words), "")
+
+
+def test_s1i_semantics():
+    fr = FROZEN_S1I
+    x = G.make_s1c_input("i")
+    y = G.simulate_s1c("i", x)
+    xb = x.astype("<f4").tobytes()
+    yb = y.astype("<f4").tobytes()
+    check("s1i.sem.input_sha",
+          hashlib.sha256(xb).hexdigest() == fr["input_sha"]
+          and len(xb) == 16384, "")
+    check("s1i.sem.expected_sha",
+          hashlib.sha256(yb).hexdigest() == fr["expected_sha"]
+          and len(yb) == 16384, "")
+    # independent vectorized numpy reference on all 8 rows
+    scalar = x[:, 0:1].astype(np.float32)
+    prod = np.multiply(x, scalar, dtype=np.float32)
+    exp = np.add(np.zeros_like(x, dtype=np.float32), prod,
+                 dtype=np.float32).astype("<f4").tobytes()
+    check("s1i.sem.independent_numpy", exp == yb, "")
+    check("s1i.sem.rows_independent",
+          len({y[r].tobytes() for r in range(8)}) == 8
+          and len({x[r].tobytes() for r in range(8)}) == 8, "")
+    ok = True
+    for r in range(8):
+        row = np.multiply(x[r], np.full(512, x[r, 0], dtype=np.float32),
+                          dtype=np.float32)
+        row = np.add(np.zeros(512, dtype=np.float32), row, dtype=np.float32)
+        if row.astype("<f4").tobytes() != yb[r * 2048:(r + 1) * 2048]:
+            ok = False
+    check("s1i.sem.each_row_reference", ok, "")
+    check("s1i.sem.expected_row0",
+          hashlib.sha256(yb[:2048]).hexdigest()
+          == "d4946385c92438f9b9d09e9546d0a4864a5a3602fe8c97864dd1b0096eeff3b9", "")
+    check("s1i.sem.not_s1h_or_s1b_data",
+          xb != G.make_s1c_input("h").astype("<f4").tobytes()
+          and xb != G.make_s1c_input("b").astype("<f4").tobytes()
+          and xb != G.make_s1c_input("d").astype("<f4").tobytes()
+          and yb != G.simulate_s1c("h", G.make_s1c_input("h")).astype("<f4").tobytes()
+          and yb[:2048] != G.simulate_s1b(x).astype("<f4").tobytes(), "")
+    check("s1i.sem.not_simulate_s",
+          yb != G.simulate_s1c("d", x).astype("<f4").tobytes()
+          and yb[:2048] != G.simulate_s1b(x).astype("<f4").tobytes(), "")
+
+
+def test_s1i_plan():
+    fr = FROZEN_S1I
+    elfb, xb, yb, plan, meta = G.build_s1c_variant("i")
+    check("s1i.plan.sha",
+          hashlib.sha256(plan.encode()).hexdigest() == fr["plan_sha"], "")
+    lines = [l for l in plan.splitlines()
+             if l.strip() and not l.lstrip().startswith("#")]
+    check("s1i.plan.lines",
+          len(lines) == 3
+          and "buf a 16384 zero" in lines
+          and "buf c 16384 zero" in lines, str(lines))
+    n = [l for l in lines if l.startswith("node ")][0]
+    check("s1i.plan.node",
+          (" " + meta["elf_name"] + " ") in n
+          and (" " + G.S1C_KERNELS["i"] + " ") in n, "")
+    check("s1i.plan.args",
+          "arg=u32:0 arg=u32:0" in n and "arg=u64" not in n
+          and n.count("arg=tma:") == 2, "")
+    check("s1i.plan.geom",
+          n.count("512,8,1:512,8,1,1:512,8,1,1") == 2
+          and "block=512 dispatch=1 traversal=0 shared=0x20000" in n, "")
+    check("s1i.plan.check",
+          G.s1c_check_plan("i", plan, meta["elf_name"]) == [], "")
+    check("s1i.plan.meta",
+          meta["plan"]["args"][0] == "tma:a:3:0:" + G.S1C_GEOMETRY
+          and meta["plan"]["args"][1] == "tma:c:3:1:" + G.S1C_GEOMETRY
+          and meta["plan"]["args"][2:] == ["u32:0", "u32:0"]
+          and meta["plan"]["buffers"] == ["a 16384 zero", "c 16384 zero"], "")
+    check("s1i.plan.names",
+          meta["plan_name"] == "gemm_static_s1i.xkg"
+          and meta["input_name"] == "gemm_static_s1i.input.bin"
+          and meta["expected_name"] == "gemm_static_s1i.expected.bin", "")
+
+
+def test_s1i_artifacts():
+    fr = FROZEN_S1I
+    d = os.path.join(ART, fr["dir"])
+    raw = open(os.path.join(d, "meta.json"), "rb").read()
+    meta = json.loads(raw)
+    check("s1i.art.meta_sha",
+          hashlib.sha256(raw).hexdigest() == fr["meta_sha"], "")
+    check("s1i.art.fields",
+          meta["probe"] == "P-G1-S1i"
+          and meta["template"] == "gemm_probe_static_s1i_f32"
+          and meta["device_verified"] is False
+          and meta["words"] == 176
+          and meta["sha256"] == fr["elf"]
+          and meta["plan_sha256"] == fr["plan_sha"]
+          and meta["input_sha256"] == fr["input_sha"]
+          and meta["expected_sha256"] == fr["expected_sha"]
+          and meta["elf_name"] == fr["elf_name"], "")
+    elfb = open(os.path.join(d, meta["elf_name"]), "rb").read()
+    plan = open(os.path.join(d, meta["plan_name"])).read()
+    xb = open(os.path.join(d, meta["input_name"]), "rb").read()
+    yb = open(os.path.join(d, meta["expected_name"]), "rb").read()
+    check("s1i.art.elf",
+          hashlib.sha256(elfb).hexdigest() == fr["elf"]
+          and len(elfb) == fr["elf_bytes"], "")
+    check("s1i.art.plan",
+          hashlib.sha256(plan.encode()).hexdigest() == fr["plan_sha"], "")
+    check("s1i.art.input",
+          hashlib.sha256(xb).hexdigest() == fr["input_sha"]
+          and len(xb) == fr["input_bytes"], "")
+    check("s1i.art.expected",
+          hashlib.sha256(yb).hexdigest() == fr["expected_sha"]
+          and len(yb) == fr["expected_bytes"], "")
+    sums = open(os.path.join(d, "SHA256SUMS")).read().splitlines()
+    ok = len(sums) == 5
+    for line in sums:
+        sha, name = line.split("  ", 1)
+        data = open(os.path.join(d, name), "rb").read()
+        if hashlib.sha256(data).hexdigest() != sha:
+            ok = False
+    check("s1i.art.sums", ok, str(len(sums)))
+    check("s1i.art.geometry",
+          meta["geometry"]["A_box"] == "512x8 f32"
+          and meta["geometry"]["C_box"] == "512x8 f32"
+          and meta["geometry"]["input_rows"] == 8
+          and meta["geometry"]["output_rows"] == 8
+          and meta["geometry"]["computed_output_rows"] == list(range(8))
+          and meta["geometry"]["compared_output_rows"] == list(range(8))
+          and meta["geometry"]["undefined_output_rows"] == []
+          and meta["geometry"]["kernel_a_rows_used"] == list(range(8))
+          and meta["geometry"]["kernel_a_rows_loaded_unused"] == []
+          and meta["geometry"]["tma_store_rows"] == 8, "")
+    check("s1i.art.compare",
+          meta["compare"]["rows"] == list(range(8))
+          and meta["compare"]["bytes"] == 16384, "")
+    check("s1i.art.diffs",
+          any("eight independent" in x or "7 extra 13-word" in x
+              for x in meta["differences_vs_s1b"])
+          and any("word37" in x for x in meta["differences_vs_s1h"])
+          and any("seed 20261226" in x for x in meta["differences_vs_s1h"])
+          and any("rows 1..7" in x and "independent" in x
+                  for x in meta["differences_vs_s1h"]), "")
+    check("s1i.art.layout",
+          meta["layout"]["row_store_words"]
+          == [50, 63, 76, 89, 102, 115, 128, 141]
+          and meta["layout"]["row_load_wait_words"]
+          == [47, 59, 72, 85, 98, 111, 124, 137]
+          and meta["layout"]["cleanup"] == [146, 147, 148, 149]
+          and meta["layout"]["c_setup_start"] == 150
+          and meta["layout"]["exit"] == 174
+          and meta["layout"]["pad_nops"] == 1
+          and meta["layout"]["word47_sync_low"] == "0x0", "")
+    check("s1i.art.unique",
+          fr["elf"] not in {FROZEN_S1C[k]["elf"] for k in "abc"}
+          and fr["elf"] not in {FROZEN_S1X[k]["elf"] for k in "defg"}
+          and fr["elf"] not in {FROZEN_S1B["elf"], STATIC8_ELF_SHA,
+                                FROZEN_S1H["elf"]}
+          and fr["plan_sha"] not in {FROZEN_S1C[k]["plan_sha"] for k in "abc"}
+          and fr["plan_sha"] not in {FROZEN_S1X[k]["plan_sha"] for k in "defg"}
+          and fr["plan_sha"] != FROZEN_S1H["plan_sha"]
+          and fr["expected_sha"] not in {FROZEN_S1X[k]["expected_sha"]
+                                         for k in "defg"}
+          and fr["expected_sha"] not in {FROZEN_S1B["expected_sha"],
+                                         FROZEN_S1C["c"]["expected_sha"],
+                                         FROZEN_S1H["expected_sha"]}, "")
+    check("s1i.art.semantics",
+          meta["semantics"] == G.S1I_SEMANTICS, "")
+
+
+def test_s1i_contract():
+    fr = FROZEN_S1I
+    meta = G.build_s1c_variant("i")[4]
+    c = meta["contract"]
+    check("s1i.contract.sha",
+          c["sha256"] == {"elf": fr["elf"], "plan": fr["plan_sha"],
+                          "input": fr["input_sha"],
+                          "expected": fr["expected_sha"]}, "")
+    check("s1i.contract.basic",
+          c["kernel"] == G.S1C_KERNELS["i"]
+          and c["probe"] == "P-G1-S1i"
+          and c["template"] == "gemm_probe_static_s1i_f32"
+          and c["words"] == 176, "")
+    check("s1i.contract.bind",
+          c["abi"] == meta["abi"] and c["plan"] == meta["plan"]
+          and c["geometry"] == meta["geometry"]
+          and c["compare"] == meta["compare"]
+          and c["semantics"] == meta["semantics"]
+          and c["differences_vs_s1h"] == meta["differences_vs_s1h"], "")
+    check("s1i.contract.tests",
+          c["negative_tests"].endswith("test_s1i_negatives")
+          and c["artifact_dir"].endswith(os.path.join("p2gemm_static", "s1i")), "")
+    check("s1i.contract.required",
+          any("176 words" in r for r in c["required"])
+          and any("independent numpy" in r for r in c["required"])
+          and any("all 8 rows are independent" in r for r in c["required"])
+          and any("compare the full 16384B" in r for r in c["required"]), "")
+    check("s1i.contract.forbidden",
+          any("any count read" in r for r in c["forbidden"])
+          and any("row0-only comparison" in r for r in c["forbidden"])
+          and any("word differ" in r for r in c["forbidden"]), "")
+    check("s1i.contract.abivreg",
+          c["abi"]["vreg"] == 11 and c["abi"]["arg_bytes"]
+          == G.KERNEL_ARG.hex()
+          and c["abi"]["abi_bytes"] == G.S1C_ABI.hex(), "")
+    check("s1i.contract.artifact_sha",
+          G.load_s1c_meta("i")["expected_sha256"] == fr["expected_sha"], "")
+
+
 def main():
     for fn in (test_stock_slices, test_structure, test_safety_scan,
                test_structure_negatives, test_elf, test_semantics,
@@ -2459,7 +2852,10 @@ def main():
                test_s1x_elf, test_s1x_semantics, test_s1x_plan,
                test_s1x_artifacts, test_s1x_contract, test_s1h_structure,
                test_s1h_negatives, test_s1h_elf, test_s1h_semantics,
-               test_s1h_plan, test_s1h_artifacts, test_s1h_contract):
+               test_s1h_plan, test_s1h_artifacts, test_s1h_contract,
+               test_s1i_structure, test_s1i_negatives, test_s1i_elf,
+               test_s1i_semantics, test_s1i_plan, test_s1i_artifacts,
+               test_s1i_contract):
         fn()
     print("")
     print("%d/%d PASS" % (PASS, PASS + FAIL))
