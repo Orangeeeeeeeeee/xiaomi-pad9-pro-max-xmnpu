@@ -636,6 +636,39 @@ def compile_model(
         io_layout = lres.io_layout
         lowering_stats = dict(lres.stats)
         lowering_notes = list(lres.notes)
+        if quant_route:
+            # The pure semantic int8 IR remains the reference contract
+            # (xmnpu_onnx_int8.interpret_ir).  For real compilation,
+            # xmnpu_int8_ops.lower_graph converts per-tensor scalar QDQ to
+            # native QDQ layout nodes, then expands the covered semantic ops
+            # (qconv/qlinear_add/qlinear_matmul/qgap/reshape) into GC
+            # primitives before xmnpu_graph_compiler.compile_graph.
+            # Unsupported ops raise typed E_INT8_* errors, so no fake plan is
+            # emitted and the CLI reports a structured diagnostic.
+            import xmnpu_int8_ops as _i8ops
+            try:
+                n_expanded = _i8ops.lower_graph(ir)
+            except XmnpuError:
+                raise
+            except Exception as exc:
+                raise XmnpuError(
+                    "E_INT8_NATIVE_LOWERING",
+                    "int8 native lowering failed: %s: %s"
+                    % (type(exc).__name__, exc),
+                    hint="see notes/xmnpu-int8-lowering.md; the semantic IR "
+                         "remains available through xmnpu_onnx_int8.interpret_ir") from exc
+            i8_stats = ir.get("lowering_stats") or {}
+            n_qdq = int(i8_stats.get("native_qdq", 0) or 0)
+            if n_qdq:
+                lowering_stats["native_qdq_converted"] = n_qdq
+                lowering_notes.append(
+                    "native QDQ pass: %d per-tensor semantic QDQ node(s) -> "
+                    "elem_affine_f32/dense/quant/copy2d" % n_qdq)
+            if n_expanded:
+                lowering_stats["int8_native_expanded"] = int(n_expanded)
+                lowering_notes.append(
+                    "int8 native graph pass: %d semantic node(s) -> GC primitives"
+                    % n_expanded)
     else:
         # P0 legacy lowering
         try:
@@ -655,9 +688,10 @@ def compile_model(
         raise XmnpuError("E_LOWERING", f"graph compile guard: {exc}",
                          hint="reduce layer/weight geometry (e.g. fewer OC or row splits) or see notes/xmnpu-lowering.md") from exc
     except XmnpuError as exc:
-        # kc-asm task-79: int8 semantic graphs are local-only; keep the
-        # explicit E_INT8_COMPILE_NOTIMPL code instead of wrapping E_LOWERING.
-        if str(exc.code) == "E_INT8_COMPILE_NOTIMPL":
+        # Keep typed int8/semantic refusals from the graph compiler (e.g.
+        # E_INT8_COMPILE_NOTIMPL from direct compile_node use) instead of
+        # wrapping them as E_LOWERING.
+        if str(exc.code).startswith("E_INT8_"):
             raise
         raise XmnpuError("E_LOWERING", f"graph compile failed: {type(exc).__name__}: {exc}") from exc
     except Exception as exc:
@@ -870,7 +904,10 @@ def _print_human(res: CompileResult, as_json: bool) -> None:
         if len(res.diagnostics) > 20:
             print(f"    ... and {len(res.diagnostics) - 20} more")
     if rep.get("lowering", {}).get("supported"):
-        print(f"  lowering: ok, plan={rep['lowering']['plan_bytes']} B -> {rep.get('plan_path')}")
+        if "plan_bytes" in rep["lowering"]:
+            print(f"  lowering: ok, plan={rep['lowering']['plan_bytes']} B -> {rep.get('plan_path')}")
+        else:
+            print("  lowering: ok (analyze-only: no plan compiled)")
     elif "lowering" in rep:
         print(f"  lowering: unsupported ({', '.join(rep['lowering'].get('unsupported_ops', []))})")
     seg = rep.get("segmentation")

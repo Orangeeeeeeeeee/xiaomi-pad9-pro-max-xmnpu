@@ -1,0 +1,141 @@
+name: xmnpu local regression
+
+# 无设备 / 无私有工具链的 Linux runner 回归：
+#   * 自包含部分（默认必跑）：robustness / conv_guard 回归、本地导出非 CNN 模型、
+#     prepared/ORT golden、非 CNN compile/dry-run/interpret 矩阵。
+#   * guard/preflight 与 artifacts/xmnpu/qa 依赖仓库 .gitignore 的 artifacts/
+#     语料；test_xmnpu_compile.py 的 TileIR ELF 用例和 test_xmnpu_model_lib.py
+#     依赖既有 18 模型的未入库资产；文件存在时才跑，否则显式 SKIP。
+# 真机烟雾（device-smoke）仅在手动 workflow_dispatch 且 run_device=true 时
+# 调度到带设备/NDK/runner 的 self-hosted runner；默认不跑，不引用任何 secrets。
+
+on:
+  push:
+    paths:
+      - "models/**"
+      - "tools/**"
+      - "notes/**"
+      - ".github/workflows/**"
+  pull_request:
+    paths:
+      - "models/**"
+      - "tools/**"
+      - "notes/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+    inputs:
+      run_device:
+        description: "Run guarded device smoke (requires self-hosted xmnpu-device runner, adb, NDK, prepared artifacts/)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xmnpu-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-local:
+    name: Linux host local (no device, no private toolchain)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install host Python deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=2.0" "onnx>=1.16" "onnxruntime>=1.18" pyyaml
+
+      - name: Guard + preflight (only with untracked artifacts/ corpus)
+        run: |
+          if [ -f artifacts/mac-analysis/kernels/elf07_copyKernel.elf ]; then
+            python tools/test_xmnpu_guard.py
+            python tools/test_xmnpu_preflight.py
+          else
+            echo "::notice title=SKIP guard/preflight::artifacts/ corpus is gitignored; see notes/xmnpu-p4-noncnn.md (CI)"
+          fi
+
+      - name: Self-contained compiler regressions (no device, no artifacts)
+        run: |
+          python tools/test_xmnpu_robustness.py
+          python tools/test_xmnpu_conv_guard.py
+
+      - name: P0 compile CLI + model library tests (only with untracked assets)
+        run: |
+          if [ -f artifacts/mac-analysis/kernels/elf22_DemoAddKernel.elf ]; then
+            python tools/test_xmnpu_compile.py
+          else
+            echo "::notice title=SKIP compile CLI::needs artifacts/mac-analysis/kernels/elf22_DemoAddKernel.elf for TileIR ELF fallback"
+          fi
+          if [ -f models/onnx/mnist.onnx ] && [ -f models/golden/mobilenetv2_int8.npz ]; then
+            python tools/test_xmnpu_model_lib.py
+          else
+            echo "::notice title=SKIP model library suite::needs the untracked 18 baseline models/goldens"
+          fi
+
+      - name: Generate local non-CNN models
+        run: python models/export_noncnn_models.py
+
+      - name: Prepare + ORT golden for non-CNN models
+        run: >-
+          python tools/xmnpu_model_lib.py
+          --only mlp_tabular,attn_pool,wide_deep_rec,seq_tagging_mlp,embedding_lookup
+          --oracle
+
+      - name: Non-CNN compile / dry-run / interpret matrix
+        run: python tools/test_xmnpu_noncnn.py
+
+      - name: Local QA (only if untracked QA driver is present)
+        run: |
+          if [ -f artifacts/xmnpu/qa/run_local_tests.py ]; then
+            python artifacts/xmnpu/qa/run_local_tests.py
+          else
+            echo "::notice title=SKIP local QA::artifacts/xmnpu/qa is gitignored; self-contained subset already ran"
+          fi
+
+      - name: Upload non-CNN matrix report
+        uses: actions/upload-artifact@v4
+        with:
+          name: xmnpu-p4-noncnn-matrix
+          path: |
+            models/reports/p4_noncnn_matrix.json
+            models/reports/mlp_tabular.json
+            models/reports/attn_pool.json
+            models/reports/wide_deep_rec.json
+            models/reports/seq_tagging_mlp.json
+            models/reports/embedding_lookup.json
+          if-no-files-found: error
+          retention-days: 7
+
+  device-smoke:
+    name: Device smoke (manual, self-hosted device + NDK, default off)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_device == true
+    runs-on: [self-hosted, linux, xmnpu-device]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check device-runner preconditions
+        run: |
+          set -euxo pipefail
+          command -v adb >/dev/null
+          test -n "${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}" || {
+            echo "ANDROID_NDK_HOME/ANDROID_NDK_ROOT is not set; provision an Android NDK on this runner" >&2
+            exit 1
+          }
+          test -f artifacts/xmnpu/qa/run_device_smoke.sh || {
+            echo "artifacts/xmnpu/qa/run_device_smoke.sh is missing; provision the untracked artifacts/ corpus" >&2
+            exit 1
+          }
+          echo "Runner must have the target device connected, root available, and use the script's flock device lock."
+
+      - name: Guarded device smoke
+        run: bash artifacts/xmnpu/qa/run_device_smoke.sh

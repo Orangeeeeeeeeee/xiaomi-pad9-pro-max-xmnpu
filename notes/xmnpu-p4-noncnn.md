@@ -1,0 +1,285 @@
+# P4 非 CNN / 异形状模型补齐（xmnpu 通用编译器 v1.0 真实性）
+
+> 执行：kc-p4；日期：2026-12-23；范围：模型库新增 + 本地覆盖矩阵 + CI 骨架 + 本笔记。
+> 未触碰共享编译器（`xmnpu_compile.py` / `xmnpu_lowering.py` / `xmnpu_graph_compiler.py` /
+> `xmnpu_onnx_min.py` / `xmnpu_onnx_int8.py` / `xmnpu_guard.py`）、未做真机测试、未 git commit。
+> 流程更正：探测阶段曾误运行会调用 adb 的 `tools/test_xmnpu_onnx_gather.py`，详见 §10 第 9 条。
+
+## 1. 结论
+
+新增 **5 个**控制流无关、固定种子、可复现的非 CNN / 异形状 ONNX 模型（opset 13、静态 shape、
+无 If/Loop/Scan/动态维度），已接入模型库（`sources.json` / `manifest.json` / `models.json` /
+`onnx/` / `prepared/` / `golden/` / 逐模型报告 / `reports/index.json` / README）。
+
+- 模型库 **23/23** `oracle_ok`；`xmnpu_model_lib.py --verify-download` 23/23 sha256 通过。
+- 逐模型覆盖（P1 f16）：**3/5 编译通过且本地解释一致**（`mlp_tabular`、`attn_pool`、
+  `wide_deep_rec`），**2/5 有明确、非崩溃的 lowering 缺口**：
+  - `seq_tagging_mlp`：P1 lowering 不支持 rank-3 图输入（只处理 rank-4 NCHW 与 rank-2 NC）；
+  - `embedding_lookup`：P1 lowering 无 `Gather`（P0 旧前端则拒绝 f32 data 的 Gather）。
+- 新增 `tools/test_xmnpu_noncnn.py`（无设备，53 assert 通过）和
+  `.github/workflows/xmnpu-local-ci.yml`（host 本地回归 + 默认不跑的真机 job）。
+- 既有回归不退化：`tools/test_xmnpu_model_lib.py` 8/8、`tools/test_xmnpu_e2e_model.py` 27/27、
+  `tools/test_xmnpu_guard.py` 184 tests OK、`tools/test_xmnpu_preflight.py` 65 tests OK、
+  `tools/test_xmnpu_compile.py` 28 passed、`artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS。
+
+**边界**：本批只做了**主机侧** analyze-only probe / P1 f16 compile / 本地 interpret 与 ORT golden；
+没有 `.mida` 真机运行、没有 NPU 结果、不声称 device PASS 或 ≤1–2 ULP 真机误差。真机留待后续持锁窗口。
+
+## 2. 新增模型
+
+生成器：`models/export_noncnn_models.py`（纯 NumPy RNG + onnx.helper，opset 13、IR 7、全静态）。
+运行 `--list` 可打印每个模型的说明与许可。
+
+| id | 家族 | 输入 → 输出 | 图算子（节点数） | 生成种子 | prepared 节点/算子 | raw sha256 | 大小 |
+|---|---|---|---|---|---|---:|---:|
+| `mlp_tabular` | 表格 MLP | `features` f32 [1,32] → `probs` f32 [1,10] | Gemm×3, Relu×2, Softmax (6) | 20261223 | 6 / 3 | `84c24d6c14805089101885495800158bc7ac73f470e1bc6b26f7218880495b6a` | 18,734 B |
+| `attn_pool` | 注意力池化 + 残差 | `query` f32 [1,16] → `embedding` f32 [1,16] | Gemm×2, Softmax, Add, Relu (5) | 20261224 | 5 / 4 | `3bb6fc3dcce08fbfc3a0d257cff94d986307a2670568e4e079baca2d30fb78cd` | 2,697 B |
+| `wide_deep_rec` | Wide & Deep 排序 | `user_features` f32 [1,48] → `logits` f32 [1,16] | Gemm×3, Relu, Add (5) | 20261227 | 5 / 3 | `0902a95d61c98b4d211588977c67b88ad30b87c7739f010161c5ee67c9dd57ca` | 12,252 B |
+| `seq_tagging_mlp` | 定长 token 标注 | `token_emb` f32 [1,16,8] → `logits` f32 [1,16,2] | Flatten, Gemm×2, Relu, Reshape (5) | 20261225 | 5 / 4 | `7aa6d3cf3d6d74d06cca706975cd79165d1ab4d8500e3ff8f990032cee0a5da9` | 41,957 B |
+| `embedding_lookup` | 嵌入查表 | `token_ids` int64 [1,8] → `embeddings` f32 [1,8,8] | Gather×1 (1) | 20261226 | 1 / 1 | `429b9ba975b6c073afa0d9a6ae1dde71ba431ebbf772b1a316bd4cefd2bf24c9` | 2,358 B |
+
+结构（全部无卷积、无控制流）：
+
+- `mlp_tabular`：`Gemm(transB=1)` 32→64 → Relu → 64→32 → Relu → 32→10 → `Softmax(axis=1)`；
+  偏置全零。
+- `attn_pool`：固定“键/值”的单 query 注意力：`query @ K^T`（K f32 [16,16]，经 Gemm 转置 B）
+  → `Softmax(axis=1)` → `@ V`（16→16）→ 残差 Add → Relu。特征维统一为 16，避免 padding 语义歧义。
+- `wide_deep_rec`：wide 分支 Gemm 48→16；deep 分支 Gemm 48→32 → Relu → Gemm 32→16；
+  两分支 Add → logits。
+- `seq_tagging_mlp`：`Flatten(axis=1)` [1,128] → Gemm 128→64 → Relu → Gemm 64→32
+  → `Reshape`（常量 shape `[1,16,2]`）。
+- `embedding_lookup`：initializer 表 f32 [64,8]，`Gather(axis=0)` 以 int64 token id [1,8]
+  查表，输出 [1,8,8]。输入是 ONNX 中少见的 **int64 非浮点输入**，因此同时暴露了
+  Gather 的 dtype 支持边界。
+
+## 3. 来源与许可
+
+- 来源：全部 5 个模型由仓库内脚本 `models/export_noncnn_models.py` **原始合成**，无任何
+  第三方模型/数据/权重；权重由 `numpy.random.default_rng(seed)` 按上表固定种子生成，
+  模型权重为 f32、偏置为 0（见各 `build_*` 函数）。
+- 许可/权利：**不含第三方许可素材**；本仓库未附 `LICENSE` 文件（见根 `README.md` 末尾），
+  因此不替这些合成模型另行授予许可——`sources.json` / `manifest.json` / `models.json` 中
+  `license` 字段如实记录为：
+  `in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party
+  data/model/weights); repository has no LICENSE file (no separate license granted)`。
+  项目所有者若要在发布时明确许可，可统一改为所选许可证。
+- 记录位置：`models/sources.json`（`origin=local_export`、`generator`、`generator_function`、
+  `seed`、`category`、`priority=P1`、`license`）、`models/manifest.json`（生成后
+  `source=local_export:models/export_noncnn_models.py::<fn>`、sha256、size、license）、
+  `models/models.json` 的 `source` 子字段、逐模型 `models/reports/<id>.json` 的 `generated_at`。
+- 这些模型是明确标注的**合成**模型，不冒充公开基准；设计目标仅是覆盖非 CNN 家族/非 NCHW
+  形状，并给编译器的缺口留下可复现证据。
+
+## 4. golden 机制
+
+- 参考：ONNX Runtime CPUExecutionProvider 1.32.0（本环境 ORT 可用；没有用到需要
+  ReferenceEvaluator 的量化/自定义算子），`models/golden/<id>.npz` 由既有
+  `tools/xmnpu_model_lib.py --oracle` 生成。
+- 固定种子：`default_seed = 0`（库默认）；输入规则是既有库逻辑——f32 输入 uniform[-1,1]，
+  int64 输入整数均匀采样 [0, 9]（对各模型输入 shape/dtype 取自 prepared 模型）。
+- 重复自检：`--oracle` 默认 `repeat=2`，同一输入连续运行 ORT 两次，`self_check.bitwise_exact`
+  全部为 true（5/5 exact）；模型、输入与输出均记录在 `models.json` / golden npz 的
+  `__meta__` 中。`tools/test_xmnpu_noncnn.py` 用 `verify_golden()` 重跑 ORT 核对
+  golden 可复现（5/5 `status=ok`）。
+- golden 与 raw/prepared ONNX **均不入库**（沿用 `models/.gitignore` 的既有策略）；CI 通过
+  `export_noncnn_models.py` + `download_models.py` + `--oracle` 现场重建。
+
+## 5. 模型库接入改动
+
+| 文件 | 改动 |
+|---|---|
+| `models/export_noncnn_models.py` | 新增；5 个 builder + `--only`/`--list`/`--out-dir`；schema/opset/IR 校验；原子写入 |
+| `models/sources.json` | 追加 5 项（23 个模型）；记录 origin/generator/seed/license 等 |
+| `models/download_models.py` | 新增 `generate_local()`：下载前按 generator 调用导出脚本；manifest 记录 local_export 来源、license 等 |
+| `models/manifest.json` | 追加 5 项（23 个模型） |
+| `models/models.json` | 5 个新条目 + `model_count/status_counts/op_gap_summary` 23 模型统计；`build_models_json()` 修复为**保留未知顶层登记字段**（见下） |
+| `models/onnx/`、`models/prepared/`、`models/golden/` | 5 个模型的新产物（gitignore，本地生成） |
+| `models/reports/<new id>.json`、`models/reports/p4_noncnn_matrix.json` | 5 个模型 prepare/oracle/golden 报告 + 覆盖矩阵 |
+| `models/reports/index.json` | 23 模型索引；保留 4 个 `bench_reports` 登记并重算计数 |
+| `models/README.md` | 说明 23 模型、§9 非 CNN 表、生成/校验/测试命令 |
+| `tools/xmnpu_model_lib.py` | 1) 新模型 license/source 字段接入；2) 重建 models.json 时保留未知顶层字段；3) 重建 index 时保留非模型登记（`bench_reports`）并重算计数 |
+| `tools/test_xmnpu_model_lib.py` | 模型数断言由硬编码 18 改为「等于 sources.json 模型数且 ≥18」 |
+| `tools/test_xmnpu_noncnn.py` | 新增；无设备自检（模型库字段 + golden 复现 + dry-run/compile/interpret + 报告） |
+| `models/reports/p4_noncnn_matrix.json` | 新增；覆盖矩阵机器可读文件 |
+| `.github/workflows/xmnpu-local-ci.yml` | 新增 host-local + 默认跳过的 device-smoke 工作流 |
+| `notes/xmnpu-p4-noncnn.md` | 本文件 |
+
+### 5.1 修复 models.json 重建吞字段的问题
+
+任务过程中发现既有 `build_models_json()` 只构造自己的顶层字段，而 `models.json` 里有其他
+阶段维护的登记字段（`effective_model_count`、`excluded_models`、`p1_phase2_models`、
+`p1_dispositions`、`p1_disposition_updated_at`、`non_v1_diagnostic_models`、
+`non_v1_diagnostic_note`、`local_pass_models_21_50`、`local_pass_updated_at`、`e2e_summary`、
+`e2e_updated_at`、`oracle_run`）。仅执行 `--only <新模型>` 重建就把这些字段清空/置 null。
+已在 `tools/xmnpu_model_lib.py` 的 `build_models_json()` 中改为：对新构建的核心字段之外
+保留旧文件的未知顶层键；并从 HEAD 版本恢复了本次已被清掉的历史字段（恢复后与 HEAD
+逐键相等，随后 `--only <5> --oracle` 重跑验证字段仍在）。修复后既有 18 个模型条目内容
+与 HEAD 逐项一致，仅新增 5 个条目和 23 模型汇总字段。
+
+## 6. 覆盖矩阵（P1 f16，主机侧）
+
+口径：
+- **dry-run**：`xmnpu_compile` CLI 没有 `--dry-run` 标志。覆盖矩阵的干跑用的是 Python API
+  `xmnpu_compile.compile_model(..., precision="f16", lowering="p1", analyze_only=True)`
+  （导入/校验 + `probe_lowering` probe，不物化 plan）。CLI 的 `--analyze-only` 单独使用时
+  只走 P0 诊断；`--precision f16 --analyze-only --json` 可以取得同一 P1 probe 结果，但
+  人类可读输出模式当前会因共享 `xmnpu_compile.py` 的 `_print_human` 缺少 `plan_bytes`
+  而 `KeyError`（G6，未在本次写范围内修改）。
+- **compile**：P1 f16 编译（`analysis.legacy_ir` 路径）。
+- **interpret**：仅在编译产出了 plan 时，用既有 e2e 库的 `run_local`/`interpret` 对比
+  ORT golden，默认容差策略 `atol=0.02, rtol=0.02`（f16 扩展策略，细节见 matrix 的
+  `interpret.tolerance`）；最大绝对误差与最大 ULP 同时记录，**不将默认 atol/rtol 通过
+  伪装成严格 ULP 通过**。
+
+| id | dry-run（P1 probe） | P0 旧前端 compile | P1 f16 compile | 本地 interpret | max_abs | max_ulp | 缺口/诊断 |
+|---|---|---|---|---|---|---|---|
+| `mlp_tabular` | 通过（analyze_only，lowering_supported=true） | `lowering_unsupported`（Gemm, Softmax） | **ok**，plan 31,315 B | **PASS** | 3.4802e-05 | 1.0 | 无（P0 缺 Gemm/Softmax，P1 已覆盖） |
+| `attn_pool` | 通过 | `lowering_unsupported`（Gemm, Softmax） | **ok**，plan 29,868 B | **PASS** | 3.40998e-04 | 1.0 | 无（P0 缺 Gemm/Softmax，P1 已覆盖） |
+| `wide_deep_rec` | 通过 | `lowering_unsupported`（Gemm） | **ok**，plan 3,941 B | **PASS** | 7.49648e-04 | 119.0 | P1 功能通过；近零抵消导致 max_ulp 高，默认 atol/rtol 门控通过，**strict_ulp 未通过** |
+| `seq_tagging_mlp` | 未通过（lowering_supported=false） | `lowering_unsupported`（Flatten, Gemm, Reshape） | `lowering_unsupported` | 跳过（无 plan） | — | — | `graph input 'token_emb' has unsupported rank 3 ([1, 16, 8]); P1 lowering handles rank-4 NCHW and rank-2 NC` |
+| `embedding_lookup` | 未通过（lowering_supported=false，unsupported_ops=[Gather]） | exception：`[E_LOWERING] legacy P0 frontend rejected the graph: Gather data 'embedding_table' dtype 'f32' unsupported (i8/f16 only)` | `lowering_unsupported` | 跳过（无 plan） | — | — | `lowering: op 'Gather' is not supported by P1 lowering (node 'gather_embedding')` |
+
+机器可读版本：`models/reports/p4_noncnn_matrix.json`（schema `xmnpu.p4.noncnn_matrix.v1`）。
+另：P0 对前 4 个模型给出 `lowering_unsupported` 而非崩溃；对 `embedding_lookup` 给出显式
+`XmnpuError` 异常——它仍是诊断性失败（未崩溃/未静默降级），但错误类型与其余不同。
+CI/测试不做“为了全绿而改模型”的处理；`seq_tagging_mlp` 的 rank-3 输入与
+`embedding_lookup` 的 Gather 就是刻意保留的缺口样例。
+
+## 7. 缺口与阻塞清单
+
+| # | 缺口 | 影响模型 | 证据 | 建议（不在本任务写范围内，未改） |
+|---|---|---|---|---|
+| G1 | P1 lowering 只支持 rank-4 NCHW / rank-2 NC 图输入，rank-3 序列张量直接拒绝 | `seq_tagging_mlp` | dry-run + compile 均报 `graph input 'token_emb' has unsupported rank 3 ([1, 16, 8])` | 在 `xmnpu_lowering.py` 的输入形状/布局判定中枚举 rank-3（或将 rank-3 输入视为带 batch 的 NC 序列）并补对应解释/测试；需要 lead 协调写范围 |
+| G2 | P1 lowering 完全缺 `Gather` | `embedding_lookup` | `lowering: op 'Gather' is not supported by P1 lowering (node 'gather_embedding')` | 在 P1 lowering/图编译中补 Gather（axis=0、int64 indices、f32/i8/f16 data），并复用既有 P0 Gather 语义测试；需要 lead 协调写范围 |
+| G3 | P0 旧前端 Gather 仅支持 i8/f16 data，f32 表直接 `E_LOWERING` | `embedding_lookup` | P0 error 原文见 §6 | 属旧前端已知 dtype 限制；若 P0 仍需保留，可把表转为 f16 另导出（但会改变模型语义/名称，不应为通过而伪造）或记录为 P0 限制 |
+| G4 | `wide_deep_rec` max_ulp=119（近零抵消），默认 atol/rtol 通过但 strict ULP 不通过 | `wide_deep_rec` | matrix `interpret.max_ulp=119.0`、`tolerance.basis=atol_rtol`、`strict_ulp=false` | 需要 P1 GEMM/Add 的 f16 累加顺序/归约精度核查；当前不把该模型标为“≤2 ULP 通过” |
+| G5 | `tools/xmnpu_e2e_model.py` 的 `ALL_MODELS`/`MODEL_SPECS` 仍固定 18 个，未纳入新模型 | 全部 5 个 | `test_xmnpu_e2e_model.py` 27/27 通过（保持 18 注册表契约） | 后续若要把新模型纳入统一 e2e/设备队列，需要更新注册表、golden spec、tolerance/测试计数；本任务为不回归而未改 |
+| G6 | CLI 人类可读模式的 P1 干跑崩溃：`xmnpu_compile.py --precision f16 --analyze-only` 在 `_print_human` 中 `KeyError: 'plan_bytes'`（`probe_lowering` 返回无该键） | 所有 P1 模型的 CLI dry-run 展示 | 实测 exit 1，Traceback 到 `tools/xmnpu_compile.py:873`；同参数加 `--json` 正常（rc=0），Python API 正常 | 属 `xmnpu_compile.py`（共享，非本任务写范围）：probe 结果与完整 compile 结果字段不同，`_print_human` 应识别 analyze-only 或改用 `.get('plan_bytes')`；请对应代理修复 |
+
+说明：`P4` 任务目标要求的“至少 3 个真实可解释的非 CNN/异形状模型”已满足（3 个 P1 f16
+编译 + interpret 一致）；另外 2 个是带精确诊断的覆盖样例。**未**修改共享编译器、未改
+guard；G1/G2 需由对应写范围代理修复。
+
+## 8. CI 工作流说明
+
+文件：`.github/workflows/xmnpu-local-ci.yml`。已用 PyYAML 6.0.5 `safe_load` 解析通过，
+并对所有 `run` 块做了 `bash -n` 语法检查；本环境未安装 actionlint，未在 GitHub 远端
+实际触发过（见 §10 限制）。
+
+- 触发：`push`（路径 `models/**`, `tools/**`, `.github/workflows/**`, `notes/**`）、
+  `pull_request`（同上路径）、`workflow_dispatch`（输入 `run_device: boolean`，默认 false）。
+- 权限：只读 `contents: read`；`concurrency` 按 ref 取消旧运行；**不引用 secrets、不带任何
+  凭据/token**。
+- `host-local`（`ubuntu-latest`，Python 3.11，超时 30 分钟）：
+  1. `actions/checkout@v4`、`actions/setup-python@v5`；
+  2. `pip install "numpy>=2.0" "onnx>=1.16" "onnxruntime>=1.18" pyyaml`（与仓库
+     `tools/mlvenv` 当前版本同量级；不使用私有工具链）；
+  3. 守卫/预检：仅当 `artifacts/mac-analysis/kernels/elf07_copyKernel.elf` 存在时运行
+     `tools/test_xmnpu_guard.py`、`tools/test_xmnpu_preflight.py`；这些脚本依赖被
+     `.gitignore` 的 `artifacts/` 本地语料，GitHub 干净 clone 默认缺失，故以
+     `::notice` 明确跳过而非伪装通过；
+  4. 总是运行真正自包含的两个回归：`tools/test_xmnpu_robustness.py`（23/23，明确
+     `No device access`）、`tools/test_xmnpu_conv_guard.py`（11/11，纯本地）；
+     `tools/test_xmnpu_compile.py` 与 `tools/test_xmnpu_model_lib.py` 只在未入库资产存在时
+     运行（分别检查 `artifacts/mac-analysis/kernels/elf22_DemoAddKernel.elf` 和
+     `models/onnx/mnist.onnx` + `models/golden/mobilenetv2_int8.npz`），否则 `::notice`：
+     干净 clone 实测前者因 TileIR fallback 缺 `elf22_DemoAddKernel.elf` 为 21/28，
+     后者因缺 18 模型资产为 6/8；因此不能宣称它们“自包含”；
+  5. 导出 5 个非 CNN 模型并生成/校验 golden：
+     `python models/export_noncnn_models.py`；
+     `python tools/xmnpu_model_lib.py --only <5 ids> --oracle`；
+     `python tools/test_xmnpu_noncnn.py`（53 assert）；上传
+     `models/reports/p4_noncnn_matrix.json` 和 5 份报告（保留 7 天）；
+  6. QA：仅当 `artifacts/xmnpu/qa/run_local_tests.py` 存在时运行完整 26 项；干净 clone
+     默认跳过并 `::notice`。
+- `device-smoke`（`self-hosted`、`linux`、`xmnpu-device`，超时 45 分钟）：
+  `if: github.event_name == 'workflow_dispatch' && inputs.run_device == true`，**默认不跑**；
+  只接受显式手动调度。步骤只做：检查 `adb` / `ANDROID_NDK_HOME`（或 `ANDROID_NDK_ROOT`）/
+  `artifacts/xmnpu/qa/run_device_smoke.sh` → 执行 `bash artifacts/xmnpu/qa/run_device_smoke.sh`。
+  设备安全要求由该脚本自身的持锁/最小用例逻辑保证；工作流本身不做 remount、不写系统分区、
+  不调用 su、不保存任何 secret。没有相应 self-hosted runner 时该 job 不会被调度/会失败，
+  不影响默认 host 工作流。
+- 运行范围诚实说明：GitHub 托管 runner 上能跑的是**无私有工具链、无设备、无 gitignore
+  语料**的子集（robustness 23/23、conv_guard 11/11、模型库导出/golden、非 CNN 矩阵
+  53 assert）；守护/预检/完整 QA、compile CLI 与 model_lib 全量只有在带本地 artifacts/
+  18 模型资产的环境（开发机或自建 runner）才有意义，CI 会跳过并注明。已在
+  `/tmp/p4_ci_sim` 用 `git archive HEAD` + 本次改动文件模拟干净 clone，self-contained
+  步骤全部通过（compile CLI 21/28、model_lib 6/8 按预期因缺资产失败并被 workflow
+  条件跳过）。`device-smoke` 仅作为人工触发的占位骨架，未在本机验证 runner。
+
+## 9. 复现命令与结果
+
+在仓库根目录：
+
+```bash
+PY=tools/mlvenv/bin/python
+# 1) 本地生成 + 模型库接入（生成 raw，更新 manifest）
+$PY models/export_noncnn_models.py
+$PY models/download_models.py --only mlp_tabular,attn_pool,wide_deep_rec,seq_tagging_mlp,embedding_lookup
+# 2) prepare + ORT golden + 报告 + models.json（23 模型）
+$PY tools/xmnpu_model_lib.py --only mlp_tabular,attn_pool,wide_deep_rec,seq_tagging_mlp,embedding_lookup --oracle
+$PY tools/xmnpu_model_lib.py --verify-download          # 期望 download_verify: 23/23 ok
+# 3) 覆盖矩阵（含 --analyze-only 干跑 / P1 compile / interpret / P0 诊断）
+$PY tools/test_xmnpu_noncnn.py                           # 期望 53 passed, 0 failed
+# 4) 既有回归
+$PY tools/test_xmnpu_model_lib.py                        # 8/8 passed
+$PY tools/test_xmnpu_e2e_model.py                        # 27/27 passed
+$PY tools/test_xmnpu_guard.py                            # 184 tests OK
+$PY tools/test_xmnpu_preflight.py                        # 65 tests OK
+$PY tools/test_xmnpu_compile.py                          # 28 passed
+$PY artifacts/xmnpu/qa/run_local_tests.py                # 26/26 PASS
+# 5) 手工单模型干跑 / 编译（xmnpu_compile CLI 无 --dry-run）
+$PY tools/xmnpu_compile.py models/prepared/mlp_tabular.onnx --precision f16 --analyze-only --json
+$PY tools/xmnpu_compile.py models/prepared/mlp_tabular.onnx --precision f16 --out /tmp/p4_mlp
+# 注意：--precision f16 --analyze-only 不加 --json 当前会 KeyError: 'plan_bytes'（G6）
+# 6) 工作流 YAML 语法自检（无 actionlint 时）
+$PY - <<'PY'
+import yaml; d=yaml.safe_load(open('.github/workflows/xmnpu-local-ci.yml', encoding='utf-8'))
+print(list(d['jobs']))
+PY
+```
+
+检查点（本次实际运行）：
+- `download_verify: 23/23 ok`；
+- `test_xmnpu_noncnn.py`：`SUMMARY 53 passed, 0 failed (compile+interpret:
+  mlp_tabular,attn_pool,wide_deep_rec)`；
+- 3 个编译通过模型 plan 大小：31,315 / 29,868 / 3,941 B；
+- interpret 误差见 §6 矩阵；golden 复现 5/5；
+- `test_xmnpu_guard.py`：`Ran 184 tests ... OK`；
+- `test_xmnpu_preflight.py`：`Ran 65 tests ... OK`；
+- `test_xmnpu_compile.py`：`28 passed`；
+- `test_xmnpu_e2e_model.py`：`27/27 passed`；
+- `run_local_tests.py`：`SUMMARY 26/26 PASS, total 35.8s`。
+- 干净 clone 模拟：robustness 23/23、conv_guard 11/11、noncnn 53 passed、golden 5/5；
+  compile CLI 21/28、model_lib 6/8（缺未入库 artifacts/18 模型资产，已在 workflow 条件跳过）。
+- 工作流：PyYAML `safe_load` 通过，所有 `run` 块 `bash -n` 通过（本机无 actionlint）。
+
+## 10. 未决限制与后续
+
+1. **仅主机侧**：没有真机/设备验证，无 `.mida` 上机、无 NPU 误差/耗时；不将本结果当作
+   真机 PASS 或验收口径 2 的完整补证。设备窗口需 lead 安排（本任务明确禁止 adb）。
+2. **G1/G2（rank-3 输入、P1 Gather）未修**：共享编译器由其他代理维护；本任务按写范围
+   只记录为阻塞/缺口。修复后可直接重跑 `tools/test_xmnpu_noncnn.py` 观察
+   `seq_tagging_mlp` / `embedding_lookup` 从 `lowering_unsupported` 变为通过。
+3. **P1 精度口径**：`wide_deep_rec` 默认 atol/rtol 通过但 max_ulp=119；若验收要求严格
+   ≤1–2 ULP，需要 P1 GEMM/Add f16 累加实现改进。本任务没有放宽/隐藏该数值。
+4. **e2e 注册表未扩展**：`xmnpu_e2e_model.py` 的 18 模型契约保持不变；新模型目前只在
+   `tools/test_xmnpu_noncnn.py` 和 `models.json`/矩阵中体现。统一注册表与设备队列扩展
+   留作后续。
+5. **CI 未在 GitHub 实际运行**：本环境无 actionlint，仅有 PyYAML 解析与 `bash -n` 验证；workflow
+   的 `host-local` 逻辑已在 `/tmp/p4_ci_sim` 干净 clone 模拟中逐条执行（自包含步骤通过；
+   依赖 artifacts/18 模型资产的步骤按条件跳过）；`device-smoke` 仅骨架，需要配置
+   self-hosted runner 与设备后才可用。
+6. **生成物不入库**：`models/onnx|prepared|golden` 被 `.gitignore` 忽略（与既有 18 模型一致）；
+   新测试与 CI 会按需重新生成。`models/reports/` 新报告与 `p4_noncnn_matrix.json` 入库。
+7. **许可**：仓库无 LICENSE 文件；本批模型为仓库内原始合成，`license` 字段如实说明
+   无第三方素材、无单独授权。如需对外发布，请由项目所有者统一决定许可证。
+8. **模型非公开基准**：5 个模型是合成单元/小型结构模型，不应当被统计为“公开真实模型”
+   （验收口径的公开模型仍以 18 个 ONNX Model Zoo 模型为准）；它们补的是非 CNN/异形状
+   家族与编译器缺口证据。
+9. **流程瑕疵（adb 误触）**：在 `/tmp/p4_ci_sim` 探测候选测试自包含性时运行了
+   `tools/test_xmnpu_onnx_gather.py`。该脚本默认调用 `adb -s 192.168.233.158:5555`：先执行
+   `adb shell mkdir -p /data/local/tmp/fsr4_npu/xmnpu/onnxgather`（`check=False`），随后 push
+   本地缺失的 runner/ELF，全部在本地 `stat` 阶段失败；host 侧 12/12 通过。没有推入任何文件、
+   没有运行内核；`mkdir` 是否到达设备未验证（本任务禁止再触碰 adb）。该测试未纳入 CI；
+   教训：即使标称 local 的测试也应先 grep `adb` 再运行。

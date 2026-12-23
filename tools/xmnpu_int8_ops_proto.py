@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""kc-conv2 task-106: Shuffle / ReduceMean / MaxPool 离线 plan 原型.
+"""kc-conv2: int8 算子 exact-first 离线 GC.interpret 原型.
 
 用 **现有已验证 ELF**（不新增内核、不改 GC/生产代码）在 GC 原语 IR 上构造
-三个非 QConv int8 子图的 plan 原型，并用 ``GC.compile_graph`` + ``GC.interpret``
+int8 语义子图的 plan 原型，并用 ``GC.compile_graph`` + ``GC.interpret``
 逐字节对 golden（ONNX ReferenceEvaluator 语义）验证：
 
   * ShuffleNetV2 13 个 channel-shuffle 布局块：
@@ -26,12 +26,30 @@
       无新 ELF；subbuf offset 均 16B 对齐（1344B/2688B）。输出逐字节等于
       golden（0/75,264 mismatch）。
 
+  * qlinear_add_u8（mobile 11 层 + shuffle 1 层，共 12 层）：
+      dense_u8_f32(a/b) -> elem 减 zp -> DD two_prod(scalar 权重) -> DD add
+      -> DD mul(1/csc 两项) -> DD add czp -> magic-number RNE -> stock_quant
+      (scale=1, zp=0)。DD 配方与 ``xmnpu_int8_qadd.dd_qadd`` 逐条指令一致，
+      仅把 numpy f32 指令换成 GC 原语节点（tile_{add,sub,mul}_f32 /
+      elem_affine_f32）。每层穷举 65,536 (a,b) 对 + 模型实际激活，均 0 mismatch。
+
+  * qconv_i8（mobile 52 层 + shuffle 56 层，共 108 层）：
+      复用 ``xmnpu_int8_device.build_plan`` 的 copy2d A 打包 / xpad /
+      exactconv 分块（u8 x s8 -> f32 部分和，TMA 8KB 窗口内），然后用现有
+      f32 原语做 exact-first 合并与 requant：
+        DD 合并所有 K 分块部分和（int 精确） -> DD 加 B_i32（Bh+Bl 两项）
+        -> DD 乘 r32（Dekker two_prod）-> DD 加 yzp -> magic RNE
+        -> stock_quant(scale=1, zp=0, W=512) -> copy2d 按 span 回填输出。
+      int32 合并内核（未落地的新内核）被 DD 精确整数和取代；int32 wrap 语义
+      未建模（见 notes/xmnpu-int8-ops-proto.md §5，两个模型输出逐字节 0 mismatch）。
+
 本模块只写 /tmp/... 输出（默认 /tmp/kc_conv2_int8/ops_proto）与自测输出；
 不触设备，不修改任何生产文件。
 """
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import os
@@ -43,6 +61,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import xmnpu_int8_survey as S  # noqa: E402
 import xmnpu_graph_compiler as GC  # noqa: E402
+import xmnpu_int8_qadd as QA  # noqa: E402
+import xmnpu_int8_device as D  # noqa: E402
 
 F = np.float32
 MODELS = ("mobile", "shuffle")
@@ -107,6 +127,48 @@ def _write_case(case_dir: str, ir: Dict[str, Any], compiled: Dict[str, Any]) -> 
 # ---------------------------------------------------------------------------
 # 1) ShuffleNetV2 channel-shuffle layout blocks
 # ---------------------------------------------------------------------------
+def _find_shuffle_blocks(m: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Locate concat→reshape→transpose→reshape→split blocks.
+
+    Tolerant of native QDQ nodes inserted between reshape2 and split by the
+    lowering (e.g. elem_affine_f32 + quant_u8 + copy2d, split consumes
+    ``<reshape2_out>_quantized``), unlike a fixed +3 window.  The prototype
+    only needs concat / reshape2 / split references (f32 physical buffers).
+    """
+    nodes = m["ir"]["nodes"]
+    idx = {id(n): i for i, n in enumerate(nodes)}
+    out: List[Dict[str, Any]] = []
+    for nd in nodes:
+        if nd.get("op") != "concat_f32":
+            continue
+        seq = [nd]
+        cur = nd
+        ok = True
+        for want in ("reshape_f32", "transpose_f32", "reshape_f32", "split_f32"):
+            nxt = None
+            cur_out = str(cur.get("out", ""))
+            i0 = idx[id(cur)]
+            for j in range(i0 + 1, min(i0 + 9, len(nodes))):
+                cand = nodes[j]
+                if cand.get("op") == "concat_f32":
+                    break
+                if cand.get("op") != want:
+                    continue
+                in0 = cand["in"][0]
+                if in0 in (cur_out, cur_out + "_quantized"):
+                    nxt = cand
+                    break
+            if nxt is None:
+                ok = False
+                break
+            seq.append(nxt)
+            cur = nxt
+        if ok and len(seq) == 5:
+            out.append(dict(concat=seq[0], reshape1=seq[1], transpose=seq[2],
+                            reshape2=seq[3], split=seq[4]))
+    return out
+
+
 def build_shuffle_ir(models: Dict[str, Dict[str, Any]]) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """构建全部 13 个 shuffle 块的原语 GC IR。
 
@@ -121,7 +183,7 @@ def build_shuffle_ir(models: Dict[str, Dict[str, Any]]) -> Tuple[Dict[str, Any],
         if tag not in models:
             continue
         m = models[tag]
-        blocks = S.shuffle_blocks(m)
+        blocks = _find_shuffle_blocks(m)
         if not blocks:
             continue
         for bi, b in enumerate(blocks):
@@ -445,17 +507,444 @@ def verify_maxpool(models: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# DD f32 primitive builder (GC IR)
+# ---------------------------------------------------------------------------
+MAGIC = F(12582912.0)          # 2^23 * 1.5: f32 RNE rounding magic number
+SPLIT = F(4097.0)              # Dekker split for 24-bit f32
+
+
+def _split_const_f32(b: float) -> Tuple[float, float]:
+    """Dekker split of one f32 scalar (same f32 op order as QA._two_prod)."""
+    b = F(b)
+    c = F(SPLIT * b)
+    t = F(c - b)
+    bh = F(c - t)
+    bl = F(b - bh)
+    return float(bh), float(bl)
+
+
+class _DdB:
+    """Build GC f32 primitive nodes for double-double arithmetic.
+
+    Every node is one of the already-verified f32 primitives:
+      * ``tile_{add,sub,mul}_f32`` (512-lane demo_add kernel; IEEE f32)
+      * ``elem_affine_f32`` (single-rounding f32 multiply + scalar bias)
+
+    The op order mirrors ``xmnpu_int8_qadd`` (``_two_sum``/``_two_prod``/
+    ``_dd_add``/``_dd_mul``/``_rint_dd``) and ``xmnpu_int8_device``
+    (``two_prod``/``two_sum``/``quick_two_sum``/``dd_add``) instruction by
+    instruction, so the interpreter result is bit-identical to the numpy
+    prototypes.
+    """
+
+    def __init__(self, nodes: List[Dict[str, Any]], prefix: str, zero: str,
+                 length: int) -> None:
+        self.nodes = nodes
+        self.prefix = prefix
+        self.zero = zero
+        self.L = int(length)
+        self.k = 0
+
+    def _n(self, tag: str) -> str:
+        self.k += 1
+        return "%s_%s%d" % (self.prefix, tag, self.k)
+
+    def aff(self, a: str, ka: float = 1.0, bias: float = 0.0) -> str:
+        out = self._n("e")
+        self.nodes.append({"op": "elem_affine_f32", "in": [a], "out": out,
+                           "len": self.L, "ka": float(ka), "kb": 0.0,
+                           "bias": float(bias)})
+        return out
+
+    def add(self, a: str, b: str) -> str:
+        out = self._n("a")
+        self.nodes.append(_tile("add", a, b, out, self.L, "f32"))
+        return out
+
+    def sub(self, a: str, b: str) -> str:
+        out = self._n("s")
+        self.nodes.append(_tile("sub", a, b, out, self.L, "f32"))
+        return out
+
+    def mul(self, a: str, b: str) -> str:
+        out = self._n("m")
+        self.nodes.append(_tile("mul", a, b, out, self.L, "f32"))
+        return out
+
+    def split(self, a: str) -> Tuple[str, str]:
+        """Dekker split of a f32 buffer: a = ah + al exactly."""
+        c = self.aff(a, ka=float(SPLIT))
+        t = self.sub(c, a)
+        ah = self.sub(c, t)
+        al = self.sub(a, ah)
+        return ah, al
+
+    def two_prod_const(self, a: str, b: float) -> Tuple[str, str]:
+        """p + e = a * b exactly (b f32 scalar), e computed Dekker-style."""
+        bh, bl = _split_const_f32(b)
+        ah, al = self.split(a)
+        p = self.aff(a, ka=float(F(b)))
+        e = self.sub(self.aff(ah, ka=bh), p)
+        e = self.add(e, self.aff(ah, ka=bl))
+        e = self.add(e, self.aff(al, ka=bh))
+        e = self.add(e, self.aff(al, ka=bl))
+        return p, e
+
+    def two_prod_buf(self, a: str, b: str) -> Tuple[str, str]:
+        """p + e = a * b exactly (both f32 buffers)."""
+        bh, bl = self.split(b)
+        ah, al = self.split(a)
+        p = self.mul(a, b)
+        e = self.sub(self.mul(ah, bh), p)
+        e = self.add(e, self.mul(ah, bl))
+        e = self.add(e, self.mul(al, bh))
+        e = self.add(e, self.mul(al, bl))
+        return p, e
+
+    def two_sum(self, a: str, b: str) -> Tuple[str, str]:
+        s = self.add(a, b)
+        bb = self.sub(s, a)
+        t1 = self.sub(s, bb)
+        t2 = self.sub(a, t1)
+        t3 = self.sub(b, bb)
+        e = self.add(t2, t3)
+        return s, e
+
+    def quick_two_sum(self, a: str, b: str) -> Tuple[str, str]:
+        s = self.add(a, b)
+        d = self.sub(s, a)
+        e = self.sub(b, d)
+        return s, e
+
+    def dd_add_qadd(self, ah: str, al: str, bh: str, bl: str) -> Tuple[str, str]:
+        """QA._dd_add: two_sum(ah,bh); e += (al + bl); two_sum(s, e)."""
+        s, e = self.two_sum(ah, bh)
+        t = self.add(al, bl)
+        e2 = self.add(e, t)
+        return self.two_sum(s, e2)
+
+    def dd_add_d(self, ah: str, al: str, bh: str, bl: str) -> Tuple[str, str]:
+        """D.dd_add: two_sum(ah,bh); e = (e + al) + bl; quick_two_sum(s, e)."""
+        s, e = self.two_sum(ah, bh)
+        t = self.add(e, al)
+        e2 = self.add(t, bl)
+        return self.quick_two_sum(s, e2)
+
+    def dd_mul_const(self, ah: str, al: str, bh: float, bl: float) -> Tuple[str, str]:
+        """QA._dd_mul for scalar DD (bh, bl)."""
+        ph, pl = self.two_prod_const(ah, bh)
+        x1h, x1l = self.two_prod_const(ah, bl)
+        x2h, x2l = self.two_prod_const(al, bh)
+        ph, pl = self.dd_add_qadd(ph, pl, x1h, x1l)
+        ph, pl = self.dd_add_qadd(ph, pl, x2h, x2l)
+        last = self.aff(al, ka=float(F(bl)))
+        zsign = self.aff(al, ka=0.0)     # mirrors al * F(0) signed zero
+        return self.dd_add_qadd(ph, pl, last, zsign)
+
+    def rint(self, h: str, l: str) -> str:
+        """QA._rint_dd: magic-number RNE of the DD sum (h + l)."""
+        q0 = self.aff(self.aff(h, bias=float(MAGIC)), bias=-float(MAGIC))
+        rem = self.add(self.sub(h, q0), l)
+        d = self.aff(self.aff(rem, bias=float(MAGIC)), bias=-float(MAGIC))
+        return self.add(q0, d)
+
+
+# ---------------------------------------------------------------------------
+# 4) qlinear_add_u8 (DD f32 pipeline on GC primitives)
+# ---------------------------------------------------------------------------
+def build_qadd_ir(layer: "QA.QAddLayer", a_raw: bytes, b_raw: bytes,
+                  length: Optional[int] = None) -> Dict[str, Any]:
+    """Build GC IR for one QLinearAdd layer (u8 x u8 -> u8, DD exact-first).
+
+    a_raw/b_raw are the flat physical u8 input buffers (length ``layer.n``).
+    Output buffer ``qa_y`` has ``ceil(n/512)*512`` u8 bytes (tail = 0); the
+    first ``layer.n`` bytes are the exact result.
+    """
+    n = int(layer.n if length is None else length)
+    R = max(1, (n + TILE - 1) // TILE)
+    N = R * TILE
+    if len(a_raw) != n or len(b_raw) != n:
+        raise SystemExit("qadd %s: input bytes %d/%d != n=%d"
+                         % (layer.out, len(a_raw), len(b_raw), n))
+    inputs: List[Dict[str, Any]] = [
+        _hex_input("qa_a", a_raw + b"\x00" * (N - n), N),
+        _hex_input("qa_b", b_raw + b"\x00" * (N - n), N),
+        _zero_input("qa_zero", N * 4),
+    ]
+    if int(layer.czp) != 0:
+        z = np.full(N, F(layer.czp), dtype=F)
+        inputs.append(_hex_input("qa_czp", np.ascontiguousarray(z).tobytes(), N * 4))
+        czp_buf = "qa_czp"
+    else:
+        czp_buf = "qa_zero"
+    nodes: List[Dict[str, Any]] = [
+        {"op": "dense_u8_f32", "in": ["qa_a"], "out": "qa_af", "len": n},
+        {"op": "dense_u8_f32", "in": ["qa_b"], "out": "qa_bf", "len": n},
+    ]
+    dd = _DdB(nodes, "qa", "qa_zero", n)
+    xa = dd.aff("qa_af", bias=-float(layer.azp))
+    xb = dd.aff("qa_bf", bias=-float(layer.bzp))
+    pa, qa = dd.two_prod_const(xa, float(layer.asc))
+    pb, qb = dd.two_prod_const(xb, float(layer.bsc))
+    nh, nl = dd.dd_add_qadd(pa, qa, pb, qb)
+    inv = 1.0 / float(F(layer.csc))
+    ih = F(inv)
+    il = F(inv - float(ih))
+    qh, ql = dd.dd_mul_const(nh, nl, float(ih), float(il))
+    rh, rl = dd.dd_add_qadd(qh, ql, czp_buf, "qa_zero")
+    r = dd.rint(rh, rl)
+    nodes.append({"op": "stock_quant_f32_u8", "in": [r], "out": "qa_y",
+                  "len": N, "W": TILE, "R": R, "scale": 1.0, "zp": 0})
+    return {"inputs": inputs, "nodes": nodes, "outputs": ["qa_y"]}
+
+
+def verify_qadd(models: Dict[str, Dict[str, Any]],
+                exhaustive: bool = True) -> Dict[str, Any]:
+    """Verify all QLinearAdd layers: exhaustive (a,b) pairs + model activations."""
+    a_pairs, b_pairs = QA.all_pairs()
+    pair_bytes = a_pairs.size
+    total_bad = 0
+    total_exh_bad = 0
+    total_elems = 0
+    total_nodes = 0
+    total_ir_nodes = 0
+    details: List[Dict[str, Any]] = []
+    for tag in MODELS:
+        if tag not in models:
+            continue
+        m = models[tag]
+        layers = QA.qadd_layers(m["ir"], model=tag, ce=m["ce"])
+        for layer in layers:
+            # 1) actual model activations
+            a_raw = _raw_bytes(m, layer.a)
+            b_raw = _raw_bytes(m, layer.b)
+            ir = build_qadd_ir(layer, a_raw, b_raw)
+            comp = GC.compile_graph(ir)
+            env = GC.interpret(ir, comp)
+            gold = np.asarray(m["env"][layer.out])
+            bad = _cmp_bytes(env, "qa_y", gold)
+            exh_bad = 0
+            exh_nodes = 0
+            if exhaustive:
+                ir2 = build_qadd_ir(layer, a_pairs.tobytes(), b_pairs.tobytes(),
+                                    length=pair_bytes)
+                comp2 = GC.compile_graph(ir2)
+                env2 = GC.interpret(ir2, comp2)
+                ref = QA.ref_qadd(a_pairs, b_pairs, layer.asc, layer.bsc,
+                                  layer.csc, layer.azp, layer.bzp, layer.czp)
+                exh_bad = _cmp_bytes(env2, "qa_y", ref)
+                exh_nodes = len(comp2["nodes"])
+            total_bad += bad
+            total_exh_bad += exh_bad
+            total_elems += int(gold.size)
+            total_nodes += len(comp["nodes"])
+            total_ir_nodes += len(ir["nodes"])
+            details.append(dict(
+                model=tag, out=layer.out, n=int(layer.n),
+                shape=list(layer.shape), mismatch=bad,
+                exhaustive_pairs=pair_bytes if exhaustive else 0,
+                exhaustive_mismatch=exh_bad,
+                plan_nodes=len(comp["nodes"]),
+                exhaustive_plan_nodes=exh_nodes,
+                asc=layer.asc, bsc=layer.bsc, csc=layer.csc,
+                azp=layer.azp, bzp=layer.bzp, czp=layer.czp,
+            ))
+    return dict(
+        case="qlinear_add_u8",
+        layers=len(details),
+        elements=total_elems,
+        mismatch=total_bad,
+        exhaustive_pairs_per_layer=pair_bytes if exhaustive else 0,
+        exhaustive_mismatch=total_exh_bad,
+        plan_nodes=total_nodes,
+        ir_nodes=total_ir_nodes,
+        details=details,
+        ir=ir,
+        compiled=comp,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 5) qconv_i8 (exactconv chunks + DD merge/bias/mul/round + stock_quant)
+# ---------------------------------------------------------------------------
+def _gc_copy(recipe: Dict[str, Any]) -> Dict[str, Any]:
+    """Convert a D-plan copy2d recipe (src/dst fields) to a GC copy2d node."""
+    return _copy2d(recipe["src"], recipe["dst"], recipe.get("dtype", "u8"),
+                   int(recipe["rows"]), int(recipe["copy"]),
+                   int(recipe["src_row"]), int(recipe["dst_row"]),
+                   int(recipe.get("src_off", 0)), int(recipe.get("dst_off", 0)))
+
+
+def build_qconv_ir(m: Dict[str, Any], nd: Dict[str, Any],
+                   consts: Dict[str, np.ndarray],
+                   metas: Dict[str, Dict[str, Any]],
+                   w_mode: str = "replicated") -> Tuple[Dict[str, Any], Any]:
+    """Build GC IR for one qconv_i8 node using the D-plan decomposition.
+
+    Inputs (IR-level): ``x`` (physical NHWC u8 activation), optional
+    ``<out>_xpad`` zero buffer + ``<out>_padbyte`` const, non-alias A buffers
+    (zero), packed B buffers (hex), per-span ``r32``/``bh``/``bl`` vectors and
+    shared ``qzero``/``qyzp``.  Output: buffer named ``nd["out"]``
+    (NHWC u8, ``n_pix * OC`` bytes).
+    """
+    out = nd["out"]
+    plan = D.build_plan(nd, consts, metas, w_mode=w_mode)
+    g = plan.geom
+    x_name = nd["in"][0]
+    x_raw = np.ascontiguousarray(np.asarray(m["env"][x_name])).tobytes()
+    inputs: List[Dict[str, Any]] = [_hex_input("x", x_raw, len(x_raw))]
+    nodes: List[Dict[str, Any]] = []
+    if plan.xpad is not None:
+        xp = plan.xpad
+        pad_raw = bytes([int(xp["pad_byte"])]) * int(xp["pad_const_len"])
+        inputs.append(_hex_input(xp["pad_buf"], pad_raw, int(xp["pad_const_len"])))
+        inputs.append(_zero_input(xp["buf"], int(xp["bytes"])))
+        for r in xp["nodes"]:
+            nodes.append(_gc_copy(r))
+    for a in plan.a_chunks:
+        if a.alias_x:
+            if a.buf != "x":
+                raise SystemExit("qconv %s: alias_x chunk buf=%r != x" % (out, a.buf))
+            continue
+        inputs.append(_zero_input(a.buf, int(plan.virt[a.buf]["bytes"])))
+        for r in a.recipes:
+            nodes.append(_gc_copy(r))
+    w = np.asarray(consts[nd["in"][3]], dtype=np.int8).reshape(
+        g.OC, g.Cg, g.KH, g.KW)
+    for ch in plan.exact_chunks:
+        braw = D.pack_chunk_b(plan, ch, w)
+        inputs.append(_hex_input(ch.b_buf, braw, len(braw)))
+        nodes.append({"op": "exactconv", "in": [ch.a_buf, ch.b_buf],
+                      "out": ch.c_buf, "spec": dataclasses.asdict(ch.spec),
+                      "n_pix": int(ch.n_pad)})
+    max_n = max(int(sp.n_pad) * int(sp.oc) for sp in plan.spans)
+    inputs.append(_zero_input("qzero", max_n * 4))
+    yzp_vec = np.full(max_n, F(plan.yzp), dtype=F)
+    inputs.append(_hex_input("qyzp", np.ascontiguousarray(yzp_vec).tobytes(),
+                             max_n * 4))
+    yzp_name = "qyzp" if float(F(plan.yzp)) != 0.0 else "qzero"
+    sq_op = "stock_quant_f32_%s" % g.out_dtype
+    for sp in plan.spans:
+        o0, ocs = int(sp.o0), int(sp.oc)
+        n_pad = int(sp.n_pad)
+        L = n_pad * ocs
+        p = "%s_s%d" % (out, int(sp.span_idx))
+        rv = np.tile(plan.r32[o0:o0 + ocs].astype(F), n_pad)
+        inputs.append(_hex_input(p + "_r32", np.ascontiguousarray(rv).tobytes(), L * 4))
+        bv = np.tile(plan.B_i32[o0:o0 + ocs].astype(np.int64), n_pad)
+        bh = bv.astype(F)
+        bl = (bv.astype(np.float64) - bh.astype(np.float64)).astype(F)
+        inputs.append(_hex_input(p + "_bh", np.ascontiguousarray(bh).tobytes(), L * 4))
+        if np.any(bl != 0):
+            inputs.append(_hex_input(p + "_bl", np.ascontiguousarray(bl).tobytes(), L * 4))
+            bl_name = p + "_bl"
+        else:
+            bl_name = "qzero"
+        dd = _DdB(nodes, p, "qzero", L)
+        chs = sp.chunks
+        sh, sl = chs[0].c_buf, "qzero"
+        for ch in chs[1:]:
+            sh, sl = dd.dd_add_d(sh, sl, ch.c_buf, "qzero")
+        th, tl = dd.dd_add_d(sh, sl, p + "_bh", bl_name)
+        ph, pl = dd.two_prod_buf(th, p + "_r32")
+        xh, xl = dd.two_prod_buf(tl, p + "_r32")
+        mh, ml = dd.dd_add_d(ph, pl, xh, xl)
+        yh, yl = dd.dd_add_d(mh, ml, yzp_name, "qzero")
+        r = dd.rint(yh, yl)
+        nodes.append({"op": sq_op, "in": [r], "out": p + "_y", "len": L,
+                      "W": TILE, "R": L // TILE, "scale": 1.0, "zp": 0})
+        nodes.append(_copy2d(p + "_y", out, "u8", int(sp.n_pix), int(sp.out_copy),
+                             ocs, int(g.OC), 0, int(sp.out_dst_off)))
+    ir = {"inputs": inputs, "nodes": nodes, "outputs": [out]}
+    return ir, plan
+
+
+def verify_qconv(models: Dict[str, Dict[str, Any]],
+                 w_mode: str = "replicated",
+                 tags: Sequence[str] = ("mobile", "shuffle"),
+                 limit: Optional[int] = None) -> Dict[str, Any]:
+    """Verify every qconv_i8 node of the selected models (GC.interpret vs golden)."""
+    per: List[Dict[str, Any]] = []
+    total_bad = 0
+    total_elems = 0
+    total_nodes = 0
+    total_ir_nodes = 0
+    total_exact = 0
+    total_copy2d = 0
+    total_spans = 0
+    for tag in tags:
+        if tag not in models:
+            continue
+        m = models[tag]
+        ir_model = m["ir"]
+        consts = m["ce"]
+        metas = ir_model["buffers"]
+        qcs = [nd for nd in ir_model["nodes"] if nd.get("op") == "qconv_i8"]
+        if limit is not None:
+            qcs = qcs[:int(limit)]
+        for nd in qcs:
+            ir, plan = build_qconv_ir(m, nd, consts, metas, w_mode=w_mode)
+            comp = GC.compile_graph(ir)
+            env = GC.interpret(ir, comp)
+            gold = np.asarray(m["env"][nd["out"]])
+            bad = _cmp_bytes(env, nd["out"], gold)
+            per.append(dict(
+                model=tag, out=nd["out"], shape=list(gold.shape),
+                elements=int(gold.size), mismatch=bad,
+                plan_nodes=len(comp["nodes"]), ir_nodes=len(ir["nodes"]),
+                exact_nodes=plan.exact_n_nodes(),
+                copy2d_nodes=plan.copy2d_n_nodes(),
+                spans=len(plan.spans),
+                xpad=plan.xpad is not None,
+                oc_chunks=plan.stats.get("oc_chunks"),
+                Ktot=int(plan.Ktot),
+            ))
+            total_bad += bad
+            total_elems += int(gold.size)
+            total_nodes += len(comp["nodes"])
+            total_ir_nodes += len(ir["nodes"])
+            total_exact += plan.exact_n_nodes()
+            total_copy2d += plan.copy2d_n_nodes()
+            total_spans += len(plan.spans)
+    return dict(
+        case="qconv_i8",
+        w_mode=w_mode,
+        layers=len(per),
+        elements=total_elems,
+        mismatch=total_bad,
+        plan_nodes=total_nodes,
+        ir_nodes=total_ir_nodes,
+        exact_nodes=total_exact,
+        copy2d_nodes=total_copy2d,
+        spans=total_spans,
+        details=per,
+        ir=ir,
+        compiled=comp,
+    )
+
+
+# ---------------------------------------------------------------------------
 # driver
 # ---------------------------------------------------------------------------
-def run_all_models(write: bool = True, out_dir: str = OUT_DIR) -> Dict[str, Any]:
-    models = S.load_models(["shuffle"])
+def run_all_models(write: bool = True, out_dir: str = OUT_DIR,
+                   qadd: bool = True, qconv: bool = True,
+                   qconv_limit: Optional[int] = None,
+                   qconv_w_mode: str = "replicated") -> Dict[str, Any]:
+    models = S.load_models(["mobile", "shuffle"])
     sh = verify_shuffle(models)
     rm = verify_reduce(models)
     mp = verify_maxpool(models)
+    qa = verify_qadd(models) if qadd else None
+    qc = (verify_qconv(models, w_mode=qconv_w_mode, limit=qconv_limit)
+          if qconv else None)
     if write:
         _write_case(os.path.join(out_dir, "shuffle_layout"), sh["ir"], sh["compiled"])
         _write_case(os.path.join(out_dir, "reduce_mean_f32"), rm["ir"], rm["compiled"])
         _write_case(os.path.join(out_dir, "maxpool_u8"), mp["ir"], mp["compiled"])
+        if qa is not None:
+            _write_case(os.path.join(out_dir, "qlinear_add_u8"), qa["ir"], qa["compiled"])
+        if qc is not None:
+            _write_case(os.path.join(out_dir, "qconv_i8"), qc["ir"], qc["compiled"])
     summary = dict(
         shuffle=dict(blocks=sh["blocks"], copy2d_nodes=sh["copy2d_nodes"],
                      plan_nodes=sh["plan_nodes"], sh_mismatch=sh["sh_mismatch"],
@@ -468,7 +957,21 @@ def run_all_models(write: bool = True, out_dir: str = OUT_DIR) -> Dict[str, Any]
                      out_bytes=mp["out_bytes"], mismatch=mp["mismatch"],
                      plan_nodes=mp["plan_nodes"], ir_nodes=mp["ir_nodes"],
                      gather_nodes=mp["gather_nodes"], max_nodes=mp["max_nodes"]),
-        total_nodes=int(sh["plan_nodes"] + rm["plan_nodes"] + mp["plan_nodes"]),
+        qadd=(dict(layers=qa["layers"], elements=qa["elements"],
+                   mismatch=qa["mismatch"],
+                   exhaustive_pairs_per_layer=qa["exhaustive_pairs_per_layer"],
+                   exhaustive_mismatch=qa["exhaustive_mismatch"],
+                   plan_nodes=qa["plan_nodes"], ir_nodes=qa["ir_nodes"],
+                   details=qa["details"]) if qa is not None else None),
+        qconv=(dict(w_mode=qc["w_mode"], layers=qc["layers"],
+                    elements=qc["elements"], mismatch=qc["mismatch"],
+                    plan_nodes=qc["plan_nodes"], ir_nodes=qc["ir_nodes"],
+                    exact_nodes=qc["exact_nodes"],
+                    copy2d_nodes=qc["copy2d_nodes"], spans=qc["spans"],
+                    details=qc["details"]) if qc is not None else None),
+        total_nodes=int(sh["plan_nodes"] + rm["plan_nodes"] + mp["plan_nodes"]
+                        + (qa["plan_nodes"] if qa is not None else 0)
+                        + (qc["plan_nodes"] if qc is not None else 0)),
         out_dir=out_dir if write else None,
     )
     return summary
@@ -479,8 +982,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--write", action="store_true", help="write plans/inputs under --out")
     ap.add_argument("--out", default=OUT_DIR)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--no-qadd", action="store_true", help="skip QLinearAdd layers")
+    ap.add_argument("--no-qconv", action="store_true", help="skip QConv layers")
+    ap.add_argument("--qconv-limit", type=int, default=None,
+                    help="verify only the first N qconv nodes per model")
+    ap.add_argument("--qconv-w-mode", default="replicated",
+                    choices=("replicated", "broadcast"))
     args = ap.parse_args(argv)
-    summary = run_all_models(write=args.write, out_dir=args.out)
+    summary = run_all_models(write=args.write, out_dir=args.out,
+                             qadd=not args.no_qadd, qconv=not args.no_qconv,
+                             qconv_limit=args.qconv_limit,
+                             qconv_w_mode=args.qconv_w_mode)
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
@@ -493,11 +1005,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("maxpool: nodes=%d mismatch=%d out_bytes=%d"
               % (summary["maxpool"]["plan_nodes"], summary["maxpool"]["mismatch"],
                  summary["maxpool"]["out_bytes"]))
+        if summary["qadd"] is not None:
+            qa = summary["qadd"]
+            print("qlinear_add: layers=%d nodes=%d mismatch=%d exhaustive_mismatch=%d"
+                  % (qa["layers"], qa["plan_nodes"], qa["mismatch"],
+                     qa["exhaustive_mismatch"]))
+        if summary["qconv"] is not None:
+            qc = summary["qconv"]
+            print("qconv: layers=%d nodes=%d mismatch=%d elems=%d"
+                  % (qc["layers"], qc["plan_nodes"], qc["mismatch"], qc["elements"]))
         print("total plan nodes=%d" % summary["total_nodes"])
     ok = (summary["shuffle"]["sh_mismatch"] == 0
           and summary["shuffle"]["split_mismatch"] == 0
           and summary["reduce_mean"]["mismatch"] == 0
-          and summary["maxpool"]["mismatch"] == 0)
+          and summary["maxpool"]["mismatch"] == 0
+          and (summary["qadd"] is None or (summary["qadd"]["mismatch"] == 0
+                                           and summary["qadd"]["exhaustive_mismatch"] == 0))
+          and (summary["qconv"] is None or summary["qconv"]["mismatch"] == 0))
     return 0 if ok else 1
 
 

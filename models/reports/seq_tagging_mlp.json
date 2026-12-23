@@ -1,0 +1,153 @@
+{
+  "id": "seq_tagging_mlp",
+  "generated_at": "2026-12-23T04:14:33Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/seq_tagging_mlp.onnx",
+    "sha256": "a9dc6fc7214432b47ed670f2376cb136a544c486a8141727fd594e3d294f13e2",
+    "size": 42057,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 7,
+    "nodes": 5,
+    "nodes_total": 5,
+    "has_subgraphs": false,
+    "initializers": 5,
+    "initializer_bytes": 41368
+  },
+  "input_spec": [
+    {
+      "name": "token_emb",
+      "shape": [
+        1,
+        16,
+        8
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "logits",
+      "dtype": "float32",
+      "shape": [
+        1,
+        16,
+        2
+      ]
+    }
+  ],
+  "op_counts": {
+    "Flatten": 1,
+    "Gemm": 2,
+    "Relu": 1,
+    "Reshape": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Relu",
+        "count": 1,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "Flatten",
+        "count": 1,
+        "class": "v1_target"
+      },
+      {
+        "op": "Gemm",
+        "count": 2,
+        "class": "v1_target"
+      },
+      {
+        "op": "Reshape",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "golden_source": "onnxruntime",
+  "golden": {
+    "path": "models/golden/seq_tagging_mlp.npz",
+    "sha256": "465a4d0d678b7a144ea551c4baee1bd0b1dcea10d974b280e4940a2d2ebd52f4",
+    "size": 1699
+  },
+  "legacy_ort_diff": null,
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 0.741,
+    "run_ms": 0.062,
+    "repeat_run_ms": [
+      0.032
+    ],
+    "process_maxrss_kb": 98952,
+    "inputs": [
+      {
+        "name": "token_emb",
+        "shape": [
+          1,
+          16,
+          8
+        ],
+        "dtype": "float32",
+        "sha256": "62a5e15e23689baa7f8ed11d8336678cd5df1cb473f23e06c7e5dd3d9ac1d7a0"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "logits",
+        "shape": [
+          1,
+          16,
+          2
+        ],
+        "dtype": "float32",
+        "n_elements": 32,
+        "sha256": "56d5e9bf489bf8db41546adcd21738aa8f88549d6087c88cf2230546b41c37ad",
+        "min": -0.4892265200614929,
+        "max": 0.6479758620262146,
+        "mean": 0.02340521977748722,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          16,
+          2
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/seq_tagging_mlp.npz",
+      "sha256": "465a4d0d678b7a144ea551c4baee1bd0b1dcea10d974b280e4940a2d2ebd52f4",
+      "size": 1699
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

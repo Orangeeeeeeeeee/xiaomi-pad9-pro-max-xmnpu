@@ -44,6 +44,8 @@ static int g_stream = 2;
 static int g_mod_loads = 0, g_mod_unloads = 0;
 static int g_g_create = 0, g_g_add = 0, g_g_inst = 0, g_g_launch = 0;
 static int g_g_destroy = 0, g_exec_destroy = 0, g_mem_alloc = 0, g_mem_free = 0;
+static int g_s_create = 0, g_s_add = 0, g_s_inst = 0, g_s_launch = 0;
+static int g_s_destroy = 0, g_s_exec_destroy = 0;
 
 typedef struct {
     int kind;  /* 0=none, 1=k0(copy p0->p1), 2=k1(xor p0 with u32), 3=k2(xor p0 with 1) */
@@ -58,6 +60,13 @@ typedef struct {
 typedef struct {
     MockGraph *g;
 } MockExec;
+typedef struct {
+    MockNode nodes[256];
+    int n;
+} MockSub;
+typedef struct {
+    MockSub *s;
+} MockSubExec;
 
 static int env_on(const char *k) {
     const char *v = getenv(k);
@@ -176,6 +185,71 @@ int midaStreamLaunchGraphAsync(void *e, void *a, void *s) {
 }
 int midaGraphExecDestroy(void *e) { g_exec_destroy++; free(e); return 0; }
 int midaGraphDestroy(void *g) { g_g_destroy++; free(g); return 0; }
+static void mock_capture_nodes(MockNode *nodes, int *n, void *xn) {
+    xnode *x = (xnode *)xn;
+    if (*n >= 256 || !x || !x->params) return;
+    MockNode *mn = &nodes[(*n)++];
+    memset(mn, 0, sizeof *mn);
+    if (x->func == (void *)0x2001) {
+        mn->kind = 1;
+        mn->p0 = ptr_from_blob(&x->params[0]);
+        mn->p1 = ptr_from_blob(&x->params[1]);
+    } else if (x->func == (void *)0x2002) {
+        mn->kind = 2;
+        mn->p0 = ptr_from_blob(&x->params[0]);
+        mn->u32 = u32_from_blob(&x->params[1]);
+    } else if (x->func == (void *)0x2003) {
+        mn->kind = 3;
+        mn->p0 = ptr_from_blob(&x->params[0]);
+    }
+}
+static void mock_run_nodes(MockNode *nodes, int n) {
+    for (int i = 0; i < n; i++) {
+        MockNode *mn = &nodes[i];
+        if (mn->kind == 1 && mn->p0 && mn->p1) {
+            memcpy(mn->p1, mn->p0, 16);
+        } else if (mn->kind == 2 && mn->p0) {
+            unsigned char *p = (unsigned char *)mn->p0;
+            uint32_t v = mn->u32;
+            for (int k = 0; k < 4; k++) p[k] ^= (unsigned char)((v >> (8 * k)) & 0xff);
+        } else if (mn->kind == 3 && mn->p0) {
+            ((unsigned char *)mn->p0)[0] ^= 1;
+        }
+    }
+}
+int midaSubgraphCreate(void **s, void *dev, void *cfg) {
+    g_s_create++;
+    if (cfg) return -1;  /* midaSubgraphCreate(sub, dev, config): runner passes NULL */
+    MockSub *ms = (MockSub *)calloc(1, sizeof(MockSub));
+    if (!ms) return -1;
+    *s = ms;
+    return 0;
+}
+int midaSubgraphAddKernelNode(void **n, void *s, uint32_t w2, void *xn) {
+    g_s_add++;
+    if (env_on("MOCK_EMULATE") && s && xn) mock_capture_nodes(((MockSub *)s)->nodes,
+                                                              &((MockSub *)s)->n, xn);
+    *n = (void *)0x5000;
+    return 0;
+}
+int midaSubgraphInstantiate(void **e, void *s, void *params) {
+    g_s_inst++;
+    if (env_on("MOCK_FAIL_SUB_INSTANTIATE")) return -1;
+    MockSubExec *me = (MockSubExec *)calloc(1, sizeof(MockSubExec));
+    if (!me) return -1;
+    me->s = (MockSub *)s;
+    *e = me;
+    return 0;
+}
+int midaStreamLaunchSubgraphAsync(void *e, void *cfg, void *stream) {
+    g_s_launch++;
+    if (env_on("MOCK_FAIL_SUB_LAUNCH")) return -1;
+    if (env_on("MOCK_EMULATE") && e) mock_run_nodes(((MockSubExec *)e)->s->nodes,
+                                                    ((MockSubExec *)e)->s->n);
+    return 0;
+}
+int midaSubgraphExecDestroy(void *e) { g_s_exec_destroy++; free(e); return 0; }
+int midaSubgraphDestroy(void *s) { g_s_destroy++; free(s); return 0; }
 
 __attribute__((destructor)) static void mock_stats_dump(void) {
     const char *p = getenv("MOCK_STATS_PATH");
@@ -184,9 +258,11 @@ __attribute__((destructor)) static void mock_stats_dump(void) {
     if (!f) return;
     fprintf(f, "{\"mod_loads\":%d,\"mod_unloads\":%d,\"g_create\":%d,\"g_add\":%d,"
                "\"g_inst\":%d,\"g_launch\":%d,\"g_destroy\":%d,\"exec_destroy\":%d,"
-               "\"mem_alloc\":%d,\"mem_free\":%d}\n",
+               "\"mem_alloc\":%d,\"mem_free\":%d,\"s_create\":%d,\"s_add\":%d,"
+               "\"s_inst\":%d,\"s_launch\":%d,\"s_destroy\":%d,\"s_exec_destroy\":%d}\n",
             g_mod_loads, g_mod_unloads, g_g_create, g_g_add, g_g_inst, g_g_launch,
-            g_g_destroy, g_exec_destroy, g_mem_alloc, g_mem_free);
+            g_g_destroy, g_exec_destroy, g_mem_alloc, g_mem_free, g_s_create, g_s_add,
+            g_s_inst, g_s_launch, g_s_destroy, g_s_exec_destroy);
     fclose(f);
 }
 }
@@ -561,7 +637,258 @@ def main():
         st13 = read_mock_stats(stats_pb)
         assert st13["g_create"] == 1 and st13["g_inst"] == 1 and st13["g_launch"] == 2
 
-        print("test_xmnpu_kgraph_runner_cli: 13/13 PASS")
+        # 14) R1c --reuse-subgraph: one subgraph per segment, add-order execution,
+        #     O(1) handles/segment (no per-node midaGraphAddKernelNode).
+        out_sg = tmp / "r1_sg_{frame}.bin"
+        stats_sg = tmp / "stats_subgraph.json"
+        env_sg = dict(env)
+        env_sg["MOCK_STATS_PATH"] = str(stats_sg)
+        p14 = run(base_r1 + ["--out-file", "out:" + str(out_sg), "--reuse", "2",
+                             "--reuse-subgraph", "--reuse-progress", "--timing"],
+                  env=env_sg)
+        assert p14.returncode == 0, (p14.stdout, p14.stderr)
+        for k in range(2):
+            assert (tmp / ("r1_sg_%d.bin" % k)).read_bytes() == expected
+        assert "midaGraphCreate" not in p14.stdout
+        assert "midaGraphAddKernelNode" not in p14.stdout
+        assert "midaGraphInstantiate" not in p14.stdout
+        assert p14.stdout.count("midaSubgraphCreate ->") == 1
+        assert p14.stdout.count("midaSubgraphAddKernelNode") == 2
+        assert p14.stdout.count("midaSubgraphInstantiate ->") == 1
+        assert p14.stdout.count("LaunchSubgraphAsync=") == 2
+        assert "LaunchGraphAsync=" not in p14.stdout
+        assert "REUSE mode: frames=2 segments=1 (subgraphs/execs/buffers/modules reused" in p14.stdout
+        for marker in ["R1P create start nodes=2 split=2 subgraph=1",
+                       "R1P seg=0 start=0 len=2 subgraph_created",
+                       "R1P seg=0 nodes_added=2",
+                       "R1P seg=0 budget ok",
+                       "R1P seg=0 instantiate start",
+                       "R1P seg=0 instantiated rc=0",
+                       "R1P create done segments=1"]:
+            assert marker in p14.stderr, (marker, p14.stderr)
+        r14 = json_lines(p14.stdout, "REUSE_TIMING ")[0]
+        assert r14["segments"] == 1 and r14["frames"] == 2
+        assert r14["counters"]["inst_calls"] == 1
+        assert r14["counters"]["launch_calls"] == 2
+        assert r14["counters"]["mod_loads"] == 1
+        assert r14["counters"]["graph_nodes"] == 2
+        assert r14["counters"]["graph_deps"] == 0
+        st_sg = read_mock_stats(stats_sg)
+        assert st_sg["g_create"] == 0 and st_sg["g_add"] == 0 and st_sg["g_inst"] == 0
+        assert st_sg["g_launch"] == 0 and st_sg["g_destroy"] == 0 and st_sg["exec_destroy"] == 0
+        assert st_sg["s_create"] == 1 and st_sg["s_add"] == 2 and st_sg["s_inst"] == 1
+        assert st_sg["s_launch"] == 2 and st_sg["s_destroy"] == 1 and st_sg["s_exec_destroy"] == 1
+        assert st_sg["mod_loads"] == 1 and st_sg["mod_unloads"] == 1
+        assert st_sg["mem_alloc"] == 2 and st_sg["mem_free"] == 2
+        # split segments: each segment is its own subgraph/exec; 2 launches per frame.
+        stats_sg2 = tmp / "stats_subgraph_split.json"
+        env_sg2 = dict(env)
+        env_sg2["MOCK_STATS_PATH"] = str(stats_sg2)
+        p14s = run(base_r1 + ["--out-file", "out:" + str(tmp / "r1_sgs_{frame}.bin"),
+                              "--split-nodes", "1", "--reuse", "2", "--reuse-subgraph",
+                              "--timing"], env=env_sg2)
+        assert p14s.returncode == 0, (p14s.stdout, p14s.stderr)
+        for k in range(2):
+            assert (tmp / ("r1_sgs_%d.bin" % k)).read_bytes() == expected
+        r14s = json_lines(p14s.stdout, "REUSE_TIMING ")[0]
+        assert r14s["segments"] == 2
+        assert r14s["counters"]["inst_calls"] == 2
+        assert r14s["counters"]["launch_calls"] == 4
+        assert p14s.stdout.count("midaSubgraphCreate ->") == 2
+        assert p14s.stdout.count("LaunchSubgraphAsync=") == 4
+        st_sg2 = read_mock_stats(stats_sg2)
+        assert st_sg2["s_create"] == 2 and st_sg2["s_add"] == 2 and st_sg2["s_inst"] == 2
+        assert st_sg2["s_launch"] == 4 and st_sg2["s_destroy"] == 2
+        assert st_sg2["s_exec_destroy"] == 2
+        # subgraph instantiate failure: clean teardown (sub destroyed, no exec leak).
+        stats_sgf = tmp / "stats_subgraph_fail.json"
+        env_sgf = dict(env)
+        env_sgf["MOCK_STATS_PATH"] = str(stats_sgf)
+        env_sgf["MOCK_FAIL_SUB_INSTANTIATE"] = "1"
+        p14f = run(base_r1 + ["--out-file", "out:" + str(tmp / "r1_sgf_{frame}.bin"),
+                              "--reuse", "2", "--reuse-subgraph"], check=False, env=env_sgf)
+        assert p14f.returncode == 7, (p14f.returncode, p14f.stdout, p14f.stderr)
+        st_sgf = read_mock_stats(stats_sgf)
+        assert st_sgf["s_create"] == 1 and st_sgf["s_inst"] == 1 and st_sgf["s_destroy"] == 1
+        assert st_sgf["s_exec_destroy"] == 0 and st_sgf["s_launch"] == 0
+        assert st_sgf["mem_alloc"] == 2 and st_sgf["mem_free"] == 2
+        assert st_sgf["mod_loads"] == 1 and st_sgf["mod_unloads"] == 1
+        assert not list(tmp.glob("r1_sgf_*_0.bin"))
+
+        # 15) R1c handle-budget preflight: graph mode refuses *before* instantiate
+        #     (exit 12, graph destroyed, no dangling driver objects); --reuse-subgraph
+        #     is self-checked in main; --help advertises the new flags.
+        stats_b = tmp / "stats_budget.json"
+        env_b = dict(env)
+        env_b["MOCK_STATS_PATH"] = str(stats_b)
+        p15 = run(base_r1 + ["--out-file", "out:" + str(tmp / "r1_b_{frame}.bin"),
+                             "--reuse", "2", "--reuse-fd-budget", "1",
+                             "--reuse-progress", "--timing"], check=False, env=env_b)
+        assert p15.returncode == 12, (p15.returncode, p15.stdout, p15.stderr)
+        assert "reuse handle budget exceeded before segment 0" in p15.stderr
+        assert "budget_refused" in p15.stderr
+        assert "Budget" not in p15.stdout and "budget" not in p15.stdout
+        st_b = read_mock_stats(stats_b)
+        assert st_b["g_create"] == 1 and st_b["g_add"] == 2
+        assert st_b["g_inst"] == 0 and st_b["g_launch"] == 0 and st_b["exec_destroy"] == 0
+        assert st_b["g_destroy"] == 1
+        assert st_b["mem_alloc"] == 2 and st_b["mem_free"] == 2
+        assert st_b["mod_loads"] == 1 and st_b["mod_unloads"] == 1
+        # budget override high enough -> normal run
+        stats_b2 = tmp / "stats_budget_ok.json"
+        env_b2 = dict(env)
+        env_b2["MOCK_STATS_PATH"] = str(stats_b2)
+        p15b = run(base_r1 + ["--out-file", "out:" + str(tmp / "r1_bo_{frame}.bin"),
+                              "--reuse", "2", "--reuse-fd-budget", "100000"], env=env_b2)
+        assert p15b.returncode == 0, (p15b.stdout, p15b.stderr)
+        assert (tmp / "r1_bo_0.bin").read_bytes() == expected
+        p15c = run(base_r1 + ["--reuse-subgraph"], check=False)
+        assert p15c.returncode == 2 and "requires --reuse/--serve" in p15c.stderr
+        ph3 = run([str(runner), "--help"])
+        assert "--reuse-subgraph" in ph3.stdout and "--reuse-fd-budget" in ph3.stdout
+
+        # 16) R2 --reuse-stream: buffers/modules/parsed plan resident, segment graph+exec
+        #     rebuilt inside every frame; outputs identical; timing/counters coherent.
+        out_r2 = tmp / "r2_{frame}.bin"
+        stats_r2 = tmp / "stats_r2.json"
+        env_r2 = dict(env)
+        env_r2["MOCK_STATS_PATH"] = str(stats_r2)
+        p16 = run(base_r1 + ["--out-file", "out:" + str(out_r2), "--reuse", "2",
+                             "--reuse-stream", "--reuse-progress", "--timing"], env=env_r2)
+        assert p16.returncode == 0, (p16.stdout, p16.stderr)
+        for k in range(2):
+            assert (tmp / ("r2_%d.bin" % k)).read_bytes() == expected
+        assert p16.stdout.count("midaGraphCreate ->") == 2
+        assert p16.stdout.count("midaGraphInstantiate ->") == 2
+        assert p16.stdout.count("LaunchGraphAsync=") == 2
+        assert "REUSE mode: frames=2 segments=1 (R2 stream" in p16.stdout
+        for marker in ["R2P prepare start nodes=2 edges=1",
+                       "R2P stream setup start nodes=2 split=2",
+                       "R2P stream setup done segments=1",
+                       "R2P frame=0 seg=0 start=0 len=2 build start",
+                       "R2P frame=0 seg=0 graph_created",
+                       "R2P frame=0 seg=0 nodes_added=2",
+                       "R2P seg=0 budget ok",
+                       "R2P frame=0 seg=0 instantiate start",
+                       "R2P frame=0 seg=0 instantiated rc=0",
+                       "R2P frame=0 seg=0 launch start",
+                       "R2P frame=0 seg=0 done launch_rc=0",
+                       "R2P frame=1 seg=0 graph_created",
+                       "R2P frame=1 seg=0 done launch_rc=0"]:
+            assert marker in p16.stderr, (marker, p16.stderr)
+        f16 = json_lines(p16.stdout, "FRAME_TIMING ")
+        r16 = json_lines(p16.stdout, "REUSE_TIMING ")[0]
+        assert len(f16) == 2 and r16["frames"] == 2 and r16["segments"] == 1
+        for fi, f in enumerate(f16):
+            assert f["rc"] == 0
+            assert f["phases"]["build"]["calls"] == 1 + (1 if fi == 0 else 0)
+            assert f["phases"]["instantiate"]["calls"] == 1
+            assert f["phases"]["launch"]["calls"] == 1
+            assert f["phases"]["stream_sync"]["calls"] == 1
+            assert f["phases"]["device_sync"]["calls"] == 1
+            assert f["phases"]["graph_destroy"]["calls"] == 1
+            assert f["counters"]["segments"] == 1
+            assert f["counters"]["inst_calls"] == 1
+            assert f["counters"]["launch_calls"] == 1
+            assert f["counters"]["graph_nodes"] == 2
+            assert f["counters"]["graph_deps"] == 1
+        assert f16[0]["counters"]["mod_loads"] == 1 and f16[0]["counters"]["alloc_calls"] == 2
+        assert f16[1]["counters"]["mod_loads"] == 0 and f16[1]["counters"]["alloc_calls"] == 0
+        assert r16["counters"]["inst_calls"] == 2
+        assert r16["counters"]["launch_calls"] == 2
+        assert r16["counters"]["graph_nodes"] == 4
+        assert r16["counters"]["graph_deps"] == 2
+        assert r16["counters"]["mod_loads"] == 1
+        assert r16["counters"]["alloc_calls"] == 2
+        st_r2 = read_mock_stats(stats_r2)
+        assert st_r2["g_create"] == 2 and st_r2["g_add"] == 4 and st_r2["g_inst"] == 2
+        assert st_r2["g_launch"] == 2 and st_r2["g_destroy"] == 2 and st_r2["exec_destroy"] == 2
+        assert st_r2["mod_loads"] == 1 and st_r2["mod_unloads"] == 1
+        assert st_r2["mem_alloc"] == 2 and st_r2["mem_free"] == 2
+        # split segments: each frame rebuilds 2 graphs/execs; cross-segment edge dropped
+        # (sequential per-segment launch+sync provides ordering, as in R0).
+        stats_r2s = tmp / "stats_r2_split.json"
+        env_r2s = dict(env)
+        env_r2s["MOCK_STATS_PATH"] = str(stats_r2s)
+        p16s = run(base_r1 + ["--out-file", "out:" + str(tmp / "r2s_{frame}.bin"),
+                              "--reuse", "2", "--reuse-stream", "--split-nodes", "1",
+                              "--timing"], env=env_r2s)
+        assert p16s.returncode == 0, (p16s.stdout, p16s.stderr)
+        for k in range(2):
+            assert (tmp / ("r2s_%d.bin" % k)).read_bytes() == expected
+        f16s = json_lines(p16s.stdout, "FRAME_TIMING ")
+        r16s = json_lines(p16s.stdout, "REUSE_TIMING ")[0]
+        assert r16s["segments"] == 2
+        assert r16s["counters"]["inst_calls"] == 4
+        assert r16s["counters"]["launch_calls"] == 4
+        assert r16s["counters"]["graph_nodes"] == 4
+        assert r16s["counters"]["graph_deps"] == 0
+        for fi, f in enumerate(f16s):
+            assert f["counters"]["segments"] == 2
+            assert f["phases"]["build"]["calls"] == 2 + (1 if fi == 0 else 0)
+            assert f["phases"]["instantiate"]["calls"] == 2
+            assert f["phases"]["graph_destroy"]["calls"] == 2
+            assert f["counters"]["graph_nodes"] == 2
+        st_r2s = read_mock_stats(stats_r2s)
+        assert st_r2s["g_create"] == 4 and st_r2s["g_add"] == 4 and st_r2s["g_inst"] == 4
+        assert st_r2s["g_launch"] == 4 and st_r2s["g_destroy"] == 4
+        assert st_r2s["exec_destroy"] == 4
+        assert st_r2s["mod_loads"] == 1 and st_r2s["mod_unloads"] == 1
+        assert st_r2s["mem_alloc"] == 2 and st_r2s["mem_free"] == 2
+
+        # 17) R2 safety: budget refusal before instantiate (exit 12, graph destroyed),
+        #     instantiate/launch failure cleanup, option conflicts, --help advertises flag.
+        stats_r2b = tmp / "stats_r2_budget.json"
+        env_r2b = dict(env)
+        env_r2b["MOCK_STATS_PATH"] = str(stats_r2b)
+        p17 = run(base_r1 + ["--out-file", "out:" + str(tmp / "r2b_{frame}.bin"),
+                             "--reuse", "2", "--reuse-stream", "--reuse-fd-budget", "1",
+                             "--reuse-progress", "--timing"], check=False, env=env_r2b)
+        assert p17.returncode == 12, (p17.returncode, p17.stdout, p17.stderr)
+        assert "R2P" in p17.stderr and "budget_refused" in p17.stderr
+        st_r2b = read_mock_stats(stats_r2b)
+        assert st_r2b["g_create"] == 1 and st_r2b["g_add"] == 2 and st_r2b["g_destroy"] == 1
+        assert st_r2b["g_inst"] == 0 and st_r2b["g_launch"] == 0
+        assert st_r2b["exec_destroy"] == 0
+        assert st_r2b["mem_alloc"] == 2 and st_r2b["mem_free"] == 2
+        assert st_r2b["mod_loads"] == 1 and st_r2b["mod_unloads"] == 1
+        stats_r2f = tmp / "stats_r2_fail.json"
+        env_r2f = dict(env)
+        env_r2f["MOCK_STATS_PATH"] = str(stats_r2f)
+        env_r2f["MOCK_FAIL_INSTANTIATE"] = "1"
+        p17f = run(base_r1 + ["--out-file", "out:" + str(tmp / "r2f_{frame}.bin"),
+                              "--reuse", "2", "--reuse-stream"], check=False, env=env_r2f)
+        assert p17f.returncode == 7, (p17f.returncode, p17f.stdout, p17f.stderr)
+        st_r2f = read_mock_stats(stats_r2f)
+        assert st_r2f["g_create"] == 1 and st_r2f["g_inst"] == 1 and st_r2f["g_destroy"] == 1
+        assert st_r2f["exec_destroy"] == 0 and st_r2f["g_launch"] == 0
+        assert st_r2f["mem_alloc"] == 2 and st_r2f["mem_free"] == 2
+        assert st_r2f["mod_loads"] == 1 and st_r2f["mod_unloads"] == 1
+        assert not list(tmp.glob("r2f_*_0.bin"))
+        stats_r2l = tmp / "stats_r2_faill.json"
+        env_r2l = dict(env)
+        env_r2l["MOCK_STATS_PATH"] = str(stats_r2l)
+        env_r2l["MOCK_FAIL_LAUNCH"] = "1"
+        p17l = run(base_r1 + ["--out-file", "out:" + str(tmp / "r2l_{frame}.bin"),
+                              "--reuse", "2", "--reuse-stream"], check=False, env=env_r2l)
+        assert p17l.returncode == 8, (p17l.returncode, p17l.stdout, p17l.stderr)
+        st_r2l = read_mock_stats(stats_r2l)
+        assert st_r2l["g_create"] == 1 and st_r2l["g_inst"] == 1 and st_r2l["g_launch"] == 1
+        assert st_r2l["g_destroy"] == 1 and st_r2l["exec_destroy"] == 1
+        assert st_r2l["mem_alloc"] == 2 and st_r2l["mem_free"] == 2
+        assert st_r2l["mod_loads"] == 1 and st_r2l["mod_unloads"] == 1
+        p17c = run(base_r1 + ["--reuse", "2", "--reuse-stream", "--reuse-subgraph"],
+                   check=False)
+        assert p17c.returncode == 2 and "mutually exclusive" in p17c.stderr
+        p17d = run(base_r1 + ["--reuse-stream"], check=False)
+        assert p17d.returncode == 2 and "requires --reuse/--serve" in p17d.stderr
+        p17e = run(base_r1 + ["--reuse", "2", "--reuse-stream", "--clobber-after-add"],
+                   check=False)
+        assert p17e.returncode == 2 and "mutually exclusive" in p17e.stderr
+        ph4 = run([str(runner), "--help"])
+        assert "--reuse-stream" in ph4.stdout
+
+        print("test_xmnpu_kgraph_runner_cli: 17/17 PASS")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

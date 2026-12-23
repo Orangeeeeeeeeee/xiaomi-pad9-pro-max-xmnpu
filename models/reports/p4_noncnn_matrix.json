@@ -1,0 +1,470 @@
+{
+  "schema": "xmnpu.p4.noncnn_matrix.v1",
+  "target": "xmnpu v1.0, precision=f16, lowering=p1",
+  "dry_run_note": "xmnpu_compile has no --dry-run flag; --analyze-only probes lowering feasibility without materializing a plan",
+  "models": {
+    "mlp_tabular": {
+      "id": "mlp_tabular",
+      "onnx": "models/onnx/mlp_tabular.onnx",
+      "dry_run": {
+        "status": "analyze_only",
+        "analysis_ok": true,
+        "lowering_supported": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
+        "diagnostics": []
+      },
+      "compile": {
+        "status": "ok",
+        "ok": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
+        "legacy_ops": [
+          "conv",
+          "softmax_f16",
+          "tile_max_f16"
+        ],
+        "plan_bytes": 31315
+      },
+      "p0": {
+        "status": "lowering_unsupported",
+        "error": "",
+        "unsupported_ops": [
+          "Gemm",
+          "Softmax"
+        ]
+      },
+      "interpret": {
+        "ran": true,
+        "ok": true,
+        "max_abs": 3.48016619682312e-05,
+        "max_ulp": 1.0,
+        "tolerance": {
+          "schema": "xmnpu.m1.tolerance.v1",
+          "precision": "f16",
+          "model": "mlp_tabular",
+          "basis": "atol_rtol",
+          "gate": "atol_rtol",
+          "atol": 0.02,
+          "rtol": 0.02,
+          "close_rule": "|a-b| <= atol + rtol*|ref|",
+          "strict_ulp": false,
+          "ulp_target": 2,
+          "ulp_domain_min_abs": 0.001,
+          "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+          "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+          "declared": false,
+          "ruling": null,
+          "kc_ir_f16_reference": null,
+          "provisional": false,
+          "quantized": false,
+          "output_overrides": {},
+          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+        }
+      },
+      "golden": {
+        "path": "models/golden/mlp_tabular.npz",
+        "status": "ok",
+        "golden_source": "onnxruntime",
+        "op_counts": {
+          "Gemm": 3,
+          "Relu": 2,
+          "Softmax": 1
+        },
+        "inputs": [
+          {
+            "name": "features",
+            "dtype": "float32",
+            "shape": [
+              1,
+              32
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "probs",
+            "dtype": "float32",
+            "shape": [
+              1,
+              10
+            ]
+          }
+        ]
+      }
+    },
+    "attn_pool": {
+      "id": "attn_pool",
+      "onnx": "models/onnx/attn_pool.onnx",
+      "dry_run": {
+        "status": "analyze_only",
+        "analysis_ok": true,
+        "lowering_supported": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
+        "diagnostics": []
+      },
+      "compile": {
+        "status": "ok",
+        "ok": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
+        "legacy_ops": [
+          "conv",
+          "softmax_f16",
+          "tile_add_f16",
+          "tile_max_f16"
+        ],
+        "plan_bytes": 29868
+      },
+      "p0": {
+        "status": "lowering_unsupported",
+        "error": "",
+        "unsupported_ops": [
+          "Gemm",
+          "Softmax"
+        ]
+      },
+      "interpret": {
+        "ran": true,
+        "ok": true,
+        "max_abs": 0.00034099817276000977,
+        "max_ulp": 1.0,
+        "tolerance": {
+          "schema": "xmnpu.m1.tolerance.v1",
+          "precision": "f16",
+          "model": "attn_pool",
+          "basis": "atol_rtol",
+          "gate": "atol_rtol",
+          "atol": 0.02,
+          "rtol": 0.02,
+          "close_rule": "|a-b| <= atol + rtol*|ref|",
+          "strict_ulp": false,
+          "ulp_target": 2,
+          "ulp_domain_min_abs": 0.001,
+          "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+          "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+          "declared": false,
+          "ruling": null,
+          "kc_ir_f16_reference": null,
+          "provisional": false,
+          "quantized": false,
+          "output_overrides": {},
+          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+        }
+      },
+      "golden": {
+        "path": "models/golden/attn_pool.npz",
+        "status": "ok",
+        "golden_source": "onnxruntime",
+        "op_counts": {
+          "Add": 1,
+          "Gemm": 2,
+          "Relu": 1,
+          "Softmax": 1
+        },
+        "inputs": [
+          {
+            "name": "query",
+            "dtype": "float32",
+            "shape": [
+              1,
+              16
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "embedding",
+            "dtype": "float32",
+            "shape": [
+              1,
+              16
+            ]
+          }
+        ]
+      }
+    },
+    "wide_deep_rec": {
+      "id": "wide_deep_rec",
+      "onnx": "models/onnx/wide_deep_rec.onnx",
+      "dry_run": {
+        "status": "analyze_only",
+        "analysis_ok": true,
+        "lowering_supported": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
+        "diagnostics": []
+      },
+      "compile": {
+        "status": "ok",
+        "ok": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
+        "legacy_ops": [
+          "conv",
+          "tile_add_f16",
+          "tile_max_f16"
+        ],
+        "plan_bytes": 3941
+      },
+      "p0": {
+        "status": "lowering_unsupported",
+        "error": "",
+        "unsupported_ops": [
+          "Gemm"
+        ]
+      },
+      "interpret": {
+        "ran": true,
+        "ok": true,
+        "max_abs": 0.0007496476173400879,
+        "max_ulp": 119.0,
+        "tolerance": {
+          "schema": "xmnpu.m1.tolerance.v1",
+          "precision": "f16",
+          "model": "wide_deep_rec",
+          "basis": "atol_rtol",
+          "gate": "atol_rtol",
+          "atol": 0.02,
+          "rtol": 0.02,
+          "close_rule": "|a-b| <= atol + rtol*|ref|",
+          "strict_ulp": false,
+          "ulp_target": 2,
+          "ulp_domain_min_abs": 0.001,
+          "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+          "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+          "declared": false,
+          "ruling": null,
+          "kc_ir_f16_reference": null,
+          "provisional": false,
+          "quantized": false,
+          "output_overrides": {},
+          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+        }
+      },
+      "golden": {
+        "path": "models/golden/wide_deep_rec.npz",
+        "status": "ok",
+        "golden_source": "onnxruntime",
+        "op_counts": {
+          "Add": 1,
+          "Gemm": 3,
+          "Relu": 1
+        },
+        "inputs": [
+          {
+            "name": "user_features",
+            "dtype": "float32",
+            "shape": [
+              1,
+              48
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "logits",
+            "dtype": "float32",
+            "shape": [
+              1,
+              16
+            ]
+          }
+        ]
+      }
+    },
+    "seq_tagging_mlp": {
+      "id": "seq_tagging_mlp",
+      "onnx": "models/onnx/seq_tagging_mlp.onnx",
+      "dry_run": {
+        "status": "analyze_only",
+        "analysis_ok": true,
+        "lowering_supported": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
+        "diagnostics": []
+      },
+      "compile": {
+        "status": "ok",
+        "ok": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
+        "legacy_ops": [
+          "conv",
+          "copy2d",
+          "tile_max_f16"
+        ],
+        "plan_bytes": 3183
+      },
+      "p0": {
+        "status": "lowering_unsupported",
+        "error": "",
+        "unsupported_ops": [
+          "Flatten",
+          "Gemm",
+          "Reshape"
+        ]
+      },
+      "interpret": {
+        "ran": true,
+        "ok": true,
+        "max_abs": 0.00024939700961112976,
+        "max_ulp": 16.0,
+        "tolerance": {
+          "schema": "xmnpu.m1.tolerance.v1",
+          "precision": "f16",
+          "model": "seq_tagging_mlp",
+          "basis": "atol_rtol",
+          "gate": "atol_rtol",
+          "atol": 0.02,
+          "rtol": 0.02,
+          "close_rule": "|a-b| <= atol + rtol*|ref|",
+          "strict_ulp": false,
+          "ulp_target": 2,
+          "ulp_domain_min_abs": 0.001,
+          "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+          "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+          "declared": false,
+          "ruling": null,
+          "kc_ir_f16_reference": null,
+          "provisional": false,
+          "quantized": false,
+          "output_overrides": {},
+          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+        }
+      },
+      "golden": {
+        "path": "models/golden/seq_tagging_mlp.npz",
+        "status": "ok",
+        "golden_source": "onnxruntime",
+        "op_counts": {
+          "Flatten": 1,
+          "Gemm": 2,
+          "Relu": 1,
+          "Reshape": 1
+        },
+        "inputs": [
+          {
+            "name": "token_emb",
+            "dtype": "float32",
+            "shape": [
+              1,
+              16,
+              8
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "logits",
+            "dtype": "float32",
+            "shape": [
+              1,
+              16,
+              2
+            ]
+          }
+        ]
+      }
+    },
+    "embedding_lookup": {
+      "id": "embedding_lookup",
+      "onnx": "models/onnx/embedding_lookup.onnx",
+      "dry_run": {
+        "status": "analyze_only",
+        "analysis_ok": true,
+        "lowering_supported": false,
+        "error": "Gather 'gather_embedding': runtime int64 indices 'token_ids' are not supported by P1 lowering: the stock gather kernel reads int32 indices and P1 lowering has no i64->i32 conversion kernel",
+        "unsupported_ops": [
+          "Gather"
+        ],
+        "unsupported_nodes": [
+          "gather_embedding"
+        ],
+        "diagnostics": []
+      },
+      "compile": {
+        "status": "lowering_unsupported",
+        "ok": false,
+        "error": "Gather 'gather_embedding': runtime int64 indices 'token_ids' are not supported by P1 lowering: the stock gather kernel reads int32 indices and P1 lowering has no i64->i32 conversion kernel",
+        "unsupported_ops": [
+          "Gather"
+        ],
+        "unsupported_nodes": [
+          "gather_embedding"
+        ],
+        "legacy_ops": [],
+        "plan_bytes": 0
+      },
+      "p0": {
+        "status": "exception",
+        "error": "XmnpuError: [E_LOWERING] legacy P0 frontend rejected the graph: Gather data 'embedding_table' dtype 'f32' unsupported (i8/f16 only) (hint: the legacy P0 frontend supports fewer shapes/dtypes/attrs than IR v2 (see notes/xmnpu-ir-v2.md))"
+      },
+      "interpret": {
+        "ran": false,
+        "ok": false,
+        "skipped": "P1 compile did not produce a plan"
+      },
+      "golden": {
+        "path": "models/golden/embedding_lookup.npz",
+        "status": "ok",
+        "golden_source": "onnxruntime",
+        "op_counts": {
+          "Gather": 1
+        },
+        "inputs": [
+          {
+            "name": "token_ids",
+            "dtype": "int64",
+            "shape": [
+              1,
+              8
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "embeddings",
+            "dtype": "float32",
+            "shape": [
+              1,
+              8,
+              8
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "summary": {
+    "compile_interpret_pass": [
+      "mlp_tabular",
+      "attn_pool",
+      "wide_deep_rec",
+      "seq_tagging_mlp"
+    ],
+    "compile_only": [],
+    "gaps": {
+      "embedding_lookup": {
+        "dry_run": "Gather 'gather_embedding': runtime int64 indices 'token_ids' are not supported by P1 lowering: the stock gather kernel reads int32 indices and P1 lowering has no i64->i32 conversion kernel",
+        "compile": "Gather 'gather_embedding': runtime int64 indices 'token_ids' are not supported by P1 lowering: the stock gather kernel reads int32 indices and P1 lowering has no i64->i32 conversion kernel",
+        "unsupported_ops": [
+          "Gather"
+        ]
+      }
+    }
+  }
+}

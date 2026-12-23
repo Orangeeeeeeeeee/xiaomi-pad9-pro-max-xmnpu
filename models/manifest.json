@@ -1,6 +1,15 @@
 {
   "source_repo": "https://github.com/onnx/models",
   "models": {
+    "attn_pool": {
+      "file": "onnx/attn_pool.onnx",
+      "size": 2697,
+      "sha256": "3bb6fc3dcce08fbfc3a0d257cff94d986307a2670568e4e079baca2d30fb78cd",
+      "source": "local_export:models/export_noncnn_models.py::build_attn_pool",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_attn_pool"
+    },
     "candy": {
       "file": "onnx/candy.onnx",
       "size": 6728029,
@@ -19,6 +28,15 @@
       "sha256": "d111689907c06eea7c82e4833ddef758da6453b9d4cf60b7e99ca05c7cbd9c12",
       "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/efficientnet-lite4/model/efficientnet-lite4-11.onnx"
     },
+    "embedding_lookup": {
+      "file": "onnx/embedding_lookup.onnx",
+      "size": 2358,
+      "sha256": "429b9ba975b6c073afa0d9a6ae1dde71ba431ebbf772b1a316bd4cefd2bf24c9",
+      "source": "local_export:models/export_noncnn_models.py::build_embedding_lookup",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_embedding_lookup"
+    },
     "emotion_ferplus": {
       "file": "onnx/emotion_ferplus.onnx",
       "size": 35040571,
@@ -36,6 +54,15 @@
       "size": 28021958,
       "sha256": "814b31a6316873bd03d2d808415ce1f40a7bf48ad88eab5ecc3cdc8dc6cf38ec",
       "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/inception_and_googlenet/inception_v1/model/inception-v1-12.onnx"
+    },
+    "mlp_tabular": {
+      "file": "onnx/mlp_tabular.onnx",
+      "size": 18734,
+      "sha256": "84c24d6c14805089101885495800158bc7ac73f470e1bc6b26f7218880495b6a",
+      "source": "local_export:models/export_noncnn_models.py::build_mlp_tabular",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_mlp_tabular"
     },
     "mnist": {
       "file": "onnx/mnist.onnx",
@@ -66,6 +93,15 @@
       "size": 46806737,
       "sha256": "3b4d048057854022232aa20bf68262e31718ab7119a17f920b8a2dc1433f824b",
       "source": "https://github.com/onnx/models/raw/main/validated/vision/classification/resnet/model/resnet18-v2-7.onnx"
+    },
+    "seq_tagging_mlp": {
+      "file": "onnx/seq_tagging_mlp.onnx",
+      "size": 41957,
+      "sha256": "7aa6d3cf3d6d74d06cca706975cd79165d1ab4d8500e3ff8f990032cee0a5da9",
+      "source": "local_export:models/export_noncnn_models.py::build_seq_tagging_mlp",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_seq_tagging_mlp"
     },
     "shufflenetv2": {
       "file": "onnx/shufflenetv2.onnx",
@@ -108,6 +144,15 @@
       "size": 1270727,
       "sha256": "34cd7e60aeff28744c657de7a3dc64e872d506741de66987f3426f2b79f88017",
       "source": "https://github.com/onnx/models/raw/main/validated/vision/body_analysis/ultraface/models/version-RFB-320.onnx"
+    },
+    "wide_deep_rec": {
+      "file": "onnx/wide_deep_rec.onnx",
+      "size": 12252,
+      "sha256": "0902a95d61c98b4d211588977c67b88ad30b87c7739f010161c5ee67c9dd57ca",
+      "source": "local_export:models/export_noncnn_models.py::build_wide_deep_rec",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_wide_deep_rec"
     }
   }
 }

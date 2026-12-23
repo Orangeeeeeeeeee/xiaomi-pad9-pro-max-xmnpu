@@ -134,6 +134,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
     "Split": {"category": "layout", "strategy": "channel-axis copy2d split (rank4 axis=1 / rank2 axis=1)"},
     "Slice": {"category": "layout", "strategy": "single-axis copy2d slice (channel / row / batch axes; step=1)"},
+    "Gather": {"category": "gather", "strategy": "stock gather axis=0 (constant idx_hex or runtime int32 index input; f32/f16 tables compute f16, raw i8/u8 tables keep integer dtype, K<=64)"},
     "Pad": {"category": "layout", "strategy": "xmnpu_ops.pad_reflect (reflect) / copy2d into zero-initialized buffer (constant 0)"},
     "Resize": {"category": "layout", "strategy": "xmnpu_ops.resize_nearest (nearest, asymmetric, floor)"},
     "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 channel axis=1, rank3 NLC axis=1 rows / axis=2 channels, rank2 NC axis=1"},
@@ -253,6 +254,7 @@ class Lowerer:
             "conv_convgen": 0, "conv_width_pad": 0, "gemm_fused_conv": 0, "pool_node": 0,
             "pool_fallback": 0, "layout_ops": 0, "tile_ops": 0,
             "copy2d_nodes": 0, "gather_nodes": 0, "const_buffers": 0,
+            "rank3_inputs": 0, "int_inputs": 0, "int_table_inputs": 0,
             "softmax_ops": 0, "exp_ops": 0, "reduce_ops": 0, "split_ops": 0,
             "slice_ops": 0, "resize_ops": 0, "pad_ops": 0, "nhwc_inputs": 0,
             "channel_shuffle": 0, "instance_norm_ops": 0, "lrn_ops": 0,
@@ -336,6 +338,44 @@ class Lowerer:
             v = g.values[name]
             shape = tuple(int(d) for d in v.shape)
             buf = self._unique("in_" + _sanitize(name))
+            dtype = str(v.dtype)
+            if dtype in ("i32", "i64"):
+                itemsize = 4 if dtype == "i32" else 8
+                n_el = int(np.prod(shape)) if shape else 1
+                self.ir_inputs.append({"name": buf, "bytes": int(n_el * itemsize), "init": "in"})
+                self.ready[name] = {"buf": buf, "rank": len(shape),
+                                    "N": int(shape[0]) if shape else 1,
+                                    "H": 1, "W": 1, "C": 1, "Cp": 1,
+                                    "dtype": dtype, "raw_input": True,
+                                    "logical_shape": shape}
+                self.stats["int_inputs"] += 1
+                continue
+            if dtype in ("i8", "u8"):
+                # Raw integer byte table (Gather data, e.g. an int8
+                # embedding/output); no f16 conversion. Physical rows pad the
+                # innermost axis to PAD_ALIGN bytes, same convention as float.
+                if len(shape) not in (2, 3, 4):
+                    raise _err("E_LOWERING",
+                               "graph input %r (%s) has unsupported rank %d (%r); integer table inputs "
+                               "need rank 2/3/4" % (name, dtype, len(shape), list(shape)), node=name)
+                C_last = int(shape[-1])
+                Cp = _align(C_last)
+                nrows = int(np.prod(shape[:-1]))
+                self.ir_inputs.append({"name": buf, "bytes": int(nrows * Cp), "init": "in"})
+                r = {"buf": buf, "rank": len(shape), "N": int(shape[0]),
+                     "H": int(shape[1]) if len(shape) == 4 else 1,
+                     "W": int(shape[2]) if len(shape) == 4 else 1,
+                     "L": int(shape[1]) if len(shape) == 3 else 1,
+                     "C": C_last, "Cp": Cp, "dtype": dtype, "raw_input": True,
+                     "logical_shape": shape}
+                self.ready[name] = r
+                self.stats["int_table_inputs"] += 1
+                continue
+            if dtype not in ("f32", "f16"):
+                raise _err("E_LOWERING",
+                           "graph input %r has unsupported dtype %r; P1 lowering handles f32/f16 tensors, "
+                           "i32/i64 integer index inputs and i8/u8 Gather table inputs" % (name, dtype),
+                           node=name, hint="convert the graph input to float32/float16 in the exporter")
             if len(shape) == 4:
                 N, D1, D2, D3 = shape
                 nhwc_in = False
@@ -374,10 +414,20 @@ class Lowerer:
                 self.ir_inputs.append({"name": buf, "bytes": int(N * Cp * 2), "init": "in"})
                 self.ready[name] = {"buf": buf, "rank": 2, "N": N, "H": 1, "W": 1,
                                     "C": C, "Cp": Cp, "logical_shape": shape}
+            elif len(shape) == 3:
+                # rank-3 [N,L,C] NLC linear tensor: physical [N,L,Cp] rows.
+                N, L, C = shape
+                Cp = _align(C)
+                self.ir_inputs.append({"name": buf, "bytes": int(N * L * Cp * 2), "init": "in"})
+                self.ready[name] = {"buf": buf, "rank": 3, "N": N, "L": L,
+                                    "C": C, "Cp": Cp, "logical_shape": shape}
+                self.stats["rank3_inputs"] += 1
             else:
                 raise _err("E_LOWERING",
-                           "graph input %r has unsupported rank %d (%r); P1 lowering handles rank-4 NCHW and rank-2 NC"
-                           % (name, len(shape), list(shape)), node=name, hint="reshape/export the model input to [N,C,H,W]")
+                           "graph input %r has unsupported rank %d (%r); P1 lowering handles rank-4 NCHW, "
+                           "rank-3 NLC and rank-2 NC"
+                           % (name, len(shape), list(shape)), node=name,
+                           hint="reshape/export the model input to [N,C,H,W], [N,S,C] or [N,C]")
         self._analyze_bn()
 
     def _unique(self, base: str) -> str:
@@ -631,6 +681,8 @@ class Lowerer:
     def _canon_ready(r: Dict[str, Any], shape: Tuple[int, ...], buf: Optional[str] = None) -> Dict[str, Any]:
         """Re-express an existing physical buffer with a new logical shape."""
         b = buf or r["buf"]
+        if r.get("raw_input") or r.get("dtype") is not None:
+            raise ValueError("integer input cannot be re-expressed as a float tensor")
         if len(shape) == 4:
             N, C, H, W = shape
             if r["rank"] == 4:
@@ -652,6 +704,22 @@ class Lowerer:
                 if N != r["N"] or C != r["C"]:
                     raise ValueError("shape mismatch")
             return {"buf": b, "rank": 2, "N": N, "H": 1, "W": 1, "C": C, "Cp": r["Cp"],
+                    "logical_shape": tuple(shape)}
+        if len(shape) == 3:
+            # NLC logical order == physical row order [N*L, Cp]; only
+            # rank-3/rank-2 sources preserve the logical flat element order.
+            N, L, C = shape
+            if r["rank"] == 3:
+                if N * L != r["N"] * r["L"] or C != r["C"]:
+                    raise ValueError("shape mismatch")
+                Cp = r["Cp"]
+            elif r["rank"] == 2:
+                if N * L != r["N"] or C != r["C"]:
+                    raise ValueError("shape mismatch")
+                Cp = r["Cp"]
+            else:
+                raise ValueError("shape mismatch")
+            return {"buf": b, "rank": 3, "N": N, "L": L, "C": C, "Cp": Cp,
                     "logical_shape": tuple(shape)}
         raise ValueError("unsupported rank")
 
@@ -681,6 +749,14 @@ class Lowerer:
                     phys[:, :C] = arr.astype(np.float16)
                     buf = self._hex_buf(phys.tobytes(), "k")
                     r = {"buf": buf, "rank": 2, "N": N, "H": 1, "W": 1, "C": C, "Cp": Cp,
+                         "logical_shape": shape}
+                elif len(shape) == 3:
+                    N, L, C = shape
+                    Cp = _align(C)
+                    phys = np.zeros((N * L, Cp), dtype=np.float16)
+                    phys[:, :C] = np.asarray(arr).reshape(N * L, C).astype(np.float16)
+                    buf = self._hex_buf(phys.tobytes(), "k")
+                    r = {"buf": buf, "rank": 3, "N": N, "L": L, "C": C, "Cp": Cp,
                          "logical_shape": shape}
                 else:
                     raise _err("E_LOWERING", "cannot materialize constant %r of rank %d" % (name, len(shape)))
@@ -794,6 +870,43 @@ class Lowerer:
                                             "H": 1, "W": 1, "C": C3, "Cp": Cp3,
                                             "logical_shape": tuple(out_shape)}
                     return
+                if len(out_shape) == 2 and int(out_shape[0]) == N3 and \
+                        int(out_shape[1]) == L3 * C3:
+                    # Flatten axis=1 of [N,L,C] -> [N, L*C] (e.g. seq_tagging_mlp):
+                    # rows are channel-major per position, so logical flat is
+                    # contiguous only if C was unpadded; otherwise repack.
+                    K2 = L3 * C3
+                    Cp2 = _align(K2)
+                    if Cp3 == C3 and Cp2 == K2:
+                        self.ready[out_name] = {"buf": r["buf"], "rank": 2, "N": N3,
+                                                "H": 1, "W": 1, "C": K2, "Cp": Cp2,
+                                                "logical_shape": tuple(out_shape)}
+                        self.notes.append("Flatten %r: NLC %r -> NC %r as contiguous view"
+                                          % (out_name, list(in_shape), list(out_shape)))
+                        return
+                    ob = self._out_buf(out_name)
+                    if N3 == 1 or Cp2 == K2:
+                        if N3 * L3 > 65535:
+                            raise _err("E_LOWERING",
+                                       "Flatten %r: rows=%d > 65535" % (out_name, N3 * L3),
+                                       node=out_name, op="Flatten")
+                        self._copy2d(r["buf"], ob, rows=N3 * L3, copy=C3,
+                                     src_row=Cp3, dst_row=C3)
+                    else:
+                        if L3 > 65535:
+                            raise _err("E_LOWERING",
+                                       "Flatten %r: rows per batch=%d > 65535" % (out_name, L3),
+                                       node=out_name, op="Flatten")
+                        for n in range(N3):
+                            self._copy2d(r["buf"], ob, rows=L3, copy=C3,
+                                         src_row=Cp3, dst_row=C3,
+                                         src_off=n * L3 * Cp3, dst_off=n * L3 * Cp2)
+                    self.ready[out_name] = {"buf": ob, "rank": 2, "N": N3,
+                                            "H": 1, "W": 1, "C": K2, "Cp": Cp2,
+                                            "logical_shape": tuple(out_shape)}
+                    self.notes.append("Flatten %r: NLC %r -> NC %r repacked via copy2d"
+                                      % (out_name, list(in_shape), list(out_shape)))
+                    return
                 if len(out_shape) == 3 and out_shape == (N3, L3, C3):
                     nr = dict(r)
                     nr["logical_shape"] = tuple(out_shape)
@@ -814,6 +927,44 @@ class Lowerer:
                                         "L": int(out_shape[1]), "C": r["C"], "Cp": r["Cp"],
                                         "logical_shape": tuple(out_shape)}
                 return
+            if r["rank"] == 2 and len(out_shape) == 3:
+                Nn, Ln, Cn = int(out_shape[0]), int(out_shape[1]), int(out_shape[2])
+                if Nn * Ln * Cn == r["N"] * r["C"] and not (
+                        Cn == r["C"] and Nn * Ln == r["N"]):
+                    # Regroup [M, Ctot] rows into [N, L, C] rows (e.g. final
+                    # Reshape of seq_tagging_mlp [1,32] -> [1,16,2]).
+                    Cp2 = _align(Cn)
+                    ob = self._out_buf(out_name)
+                    if r["N"] == 1 or r["Cp"] == r["C"]:
+                        if Nn * Ln > 65535:
+                            raise _err("E_LOWERING",
+                                       "Reshape %r: rows=%d > 65535" % (out_name, Nn * Ln),
+                                       node=out_name, op="Reshape")
+                        self._copy2d(r["buf"], ob, rows=Nn * Ln, copy=Cn,
+                                     src_row=Cn, dst_row=Cp2)
+                    elif Nn == r["N"]:
+                        if Ln > 65535:
+                            raise _err("E_LOWERING",
+                                       "Reshape %r: rows per batch=%d > 65535" % (out_name, Ln),
+                                       node=out_name, op="Reshape")
+                        for m in range(r["N"]):
+                            self._copy2d(r["buf"], ob, rows=Ln, copy=Cn,
+                                         src_row=Cn, dst_row=Cp2,
+                                         src_off=m * r["Cp"], dst_off=m * Ln * Cp2)
+                    else:
+                        raise _err("E_LOWERING",
+                                   "Reshape %r: rank-2 %r -> rank-3 %r needs contiguous source rows "
+                                   "(M=%d, C=%d, Cp=%d; N=%d)"
+                                   % (out_name, list(in_shape), list(out_shape),
+                                      r["N"], r["C"], r["Cp"], Nn),
+                                   node=out_name, op="Reshape",
+                                   hint="reshape to [N,L,C] before the channel padding is introduced")
+                    self.ready[out_name] = {"buf": ob, "rank": 3, "N": Nn, "L": Ln,
+                                            "C": Cn, "Cp": Cp2,
+                                            "logical_shape": tuple(out_shape)}
+                    self.notes.append("Reshape %r: NC %r -> NLC %r repacked via copy2d"
+                                      % (out_name, list(in_shape), list(out_shape)))
+                    return
             # Channel-group split view: [N,C,H,W] -> [N,g,m,H,W] (ShuffleNet
             # channel shuffle prologue; same NHWC physical buffer).
             if r["rank"] == 4 and len(out_shape) == 5 and out_shape[0] == r["N"] and \
@@ -3082,6 +3233,211 @@ class Lowerer:
         self.ready[out] = {"buf": out_buf, "rank": 2, "N": M, "H": 1, "W": 1,
                            "C": N, "Cp": OCp, "logical_shape": out_shape}
 
+    def _lower_gather(self, idx: int, node: Node) -> None:
+        """Gather(axis=0) on a materialized table, via the stock gather kernel.
+
+        The kernel reads int32 indices (``idx_hex`` for constant initializers,
+        ``in=[data, idx]`` for an int32 graph input) and copies whole physical
+        rows, so the table's physical inner width (padded channels * trailing
+        spatial dims) is preserved in the output.  Constant indices are
+        normalized (negative -> +D) and bounds-checked; runtime indices are
+        forwarded as-is (int64 runtime indices need an i64->i32 conversion
+        kernel and are diagnosed as E_LOWERING).
+        """
+        out = node.outputs[0]
+        label = node.name or out
+        if len(node.inputs) < 2 or not node.inputs[0] or not node.inputs[1]:
+            raise _err("E_LOWERING", "Gather %r: data and indices inputs are required" % label,
+                       node=label, op="Gather")
+        data_name, idx_name = node.inputs[0], node.inputs[1]
+        out_shape = self._shape_of(out)
+        data_shape = self._shape_of(data_name)
+        idx_shape = self._shape_of(idx_name)
+        axis = int(node.attrs.get("axis", 0))
+        if axis != 0:
+            raise _err("E_LOWERING",
+                       "Gather %r: axis=%d is not supported by P1 lowering (only axis=0 is implemented)"
+                       % (label, axis), node=label, op="Gather",
+                       hint="transpose/reshape so Gather runs on axis 0 in the exporter")
+        if len(data_shape) < 2 or len(data_shape) > 4:
+            raise _err("E_LOWERING",
+                       "Gather %r: data %r rank %d unsupported (need rank 2/3/4 table)"
+                       % (label, data_name, len(data_shape)), node=label, op="Gather")
+        if len(idx_shape) < 1:
+            raise _err("E_LOWERING",
+                       "Gather %r: scalar indices are not supported by P1 lowering (indices shape %r)"
+                       % (label, list(idx_shape)), node=label, op="Gather")
+        dv = self.graph.values.get(data_name)
+        ddtype = str(dv.dtype) if dv is not None else ""
+        if ddtype not in ("f32", "f16", "i8", "u8"):
+            raise _err("E_LOWERING",
+                       "Gather %r: data %r dtype %r unsupported by P1 lowering (supported: f32, f16, i8, u8)"
+                       % (label, data_name, ddtype), node=label, op="Gather")
+        int_out = ddtype in ("i8", "u8")
+        if int_out:
+            dr = self._int_table_ready(data_name, ddtype)
+        else:
+            dr = self._ensure_ready(data_name)
+            if dr.get("raw_input"):
+                raise _err("E_LOWERING", "Gather %r: integer data table %r is not supported"
+                           % (label, data_name), node=label, op="Gather")
+        D = int(data_shape[0])
+        if int(dr.get("N", -1)) != D:
+            raise _err("E_LOWERING",
+                       "Gather %r: data %r lowered batch %d != D=%d"
+                       % (label, data_name, int(dr.get("N", -1)), D), node=label, op="Gather")
+        if dr["rank"] == 2 and len(data_shape) == 2:
+            inner = int(dr["Cp"])
+        elif dr["rank"] == 3 and len(data_shape) == 3:
+            inner = int(dr["L"]) * int(dr["Cp"])
+        elif dr["rank"] == 4 and len(data_shape) == 4:
+            inner = int(dr["H"]) * int(dr["W"]) * int(dr["Cp"])
+        else:
+            raise _err("E_LOWERING",
+                       "Gather %r: data %r lowered rank %d (logical rank %d) is not supported on axis 0"
+                       % (label, data_name, dr["rank"], len(data_shape)),
+                       node=label, op="Gather")
+        K = int(np.prod(idx_shape)) if idx_shape else 1
+        if K > _POOL_GATHER_K_MAX:
+            raise _err("E_LOWERING",
+                       "Gather %r: K=%d exceeds the verified stock gather limit %d (block=[32,K,1])"
+                       % (label, K, _POOL_GATHER_K_MAX), node=label, op="Gather",
+                       hint="split the Gather into K<=%d batches" % _POOL_GATHER_K_MAX)
+        expected_out = tuple(idx_shape) + tuple(data_shape[1:])
+        if tuple(out_shape) != expected_out:
+            raise _err("E_SHAPE_INFER",
+                       "Gather %r: output shape %r != indices%r + data tail%r = %r"
+                       % (label, list(out_shape), list(idx_shape),
+                          list(data_shape[1:]), list(expected_out)),
+                       node=label, op="Gather")
+        data_buf = dr["buf"]
+        gather_kw: Dict[str, Any] = {}
+        if self._is_const(idx_name):
+            ind = np.asarray(self._const_array(idx_name)).astype(np.int64).reshape(-1)
+            if ind.size != K:
+                raise _err("E_SHAPE_INFER", "Gather %r: indices count %d != K=%d"
+                           % (label, ind.size, K), node=label, op="Gather")
+            if ind.size and D > 0:
+                ind = np.where(ind < 0, ind + D, ind)
+            if ind.size and (int(ind.min()) < 0 or int(ind.max()) >= D):
+                raise _err("E_SHAPE_INFER",
+                           "Gather %r: constant indices out of range for D=%d (min=%d max=%d)"
+                           % (label, D, int(ind.min()), int(ind.max())),
+                           node=label, op="Gather")
+            gather_kw["idx_hex"] = np.ascontiguousarray(ind, dtype="<i4").tobytes().hex()
+            ins = [data_buf]
+            idx_mode = "constant idx_hex"
+        else:
+            iv = self.graph.values.get(idx_name)
+            idtype = str(iv.dtype) if iv is not None else ""
+            if idtype == "i64":
+                raise _err("E_LOWERING",
+                           "Gather %r: runtime int64 indices %r are not supported by P1 lowering: "
+                           "the stock gather kernel reads int32 indices and P1 lowering has no "
+                           "i64->i32 conversion kernel" % (label, idx_name),
+                           node=label, op="Gather",
+                           hint="make indices a constant initializer (idx_hex path) or cast to int32 in the exporter")
+            if idtype != "i32":
+                raise _err("E_LOWERING",
+                           "Gather %r: runtime indices %r dtype %r unsupported by P1 lowering (need int32)"
+                           % (label, idx_name, idtype), node=label, op="Gather")
+            ir = self.ready.get(idx_name)
+            if ir is None or not ir.get("raw_input") or ir.get("dtype") != "i32":
+                raise _err("E_LOWERING",
+                           "Gather %r: runtime indices %r must be an int32 graph input in P1 lowering "
+                           "(computed indices are not supported)" % (label, idx_name),
+                           node=label, op="Gather",
+                           hint="expose indices as a graph input or make them a constant initializer")
+            ins = [data_buf, ir["buf"]]
+            idx_mode = "runtime int32 input"
+        out_buf = self._out_buf(out)
+        # gather dims = physical data dims on axis 0: [D, inner] (outer=1)
+        self._emit("gather", ins, out_buf, dtype=(ddtype if int_out else "f16"),
+                   dims=[D, inner],
+                   axis=0, K=K, **gather_kw)
+        self.stats["gather_nodes"] += 1
+        data_C = int(data_shape[-1])
+        if len(out_shape) == 2 and len(idx_shape) == 1 and len(data_shape) == 2:
+            r_out = {"buf": out_buf, "rank": 2, "N": int(out_shape[0]),
+                     "H": 1, "W": 1, "C": data_C, "Cp": inner,
+                     "logical_shape": out_shape}
+        elif len(out_shape) == 3 and len(idx_shape) == 2 and len(data_shape) == 2:
+            r_out = {"buf": out_buf, "rank": 3, "N": int(out_shape[0]),
+                     "L": int(out_shape[1]), "C": data_C, "Cp": inner,
+                     "logical_shape": out_shape}
+        elif len(out_shape) == 3 and len(idx_shape) == 1 and len(data_shape) == 3:
+            # [K, L, C] rows keep the per-position channel padding: each of
+            # the K output rows is the table's L*Cp physical slice.
+            r_out = {"buf": out_buf, "rank": 3, "N": int(out_shape[0]),
+                     "L": int(out_shape[1]), "C": data_C,
+                     "Cp": int(dr["Cp"]),
+                     "logical_shape": out_shape}
+        else:
+            raise _err("E_LOWERING",
+                       "Gather %r: output rank %d (indices rank %d, data rank %d) is not supported by "
+                       "P1 lowering (supported: rank-2 [K,C], rank-3 [K0,K1,C] and [K,L,C])"
+                       % (label, len(out_shape), len(idx_shape), len(data_shape)),
+                       node=label, op="Gather")
+        if int_out:
+            # P1 lowering computes in f16 and has no integer-consuming op, so
+            # an int8/uint8 Gather result is only usable as a graph output
+            # (reported with the exact integer dtype in io_layout).
+            if out not in self.graph.outputs:
+                raise _err("E_LOWERING",
+                           "Gather %r: %s output %r is consumed inside the graph; P1 lowering has no "
+                           "integer-consuming op (Cast/Dequantize lowering is not implemented)"
+                           % (label, ddtype, out), node=label, op="Gather",
+                           hint="keep the integer Gather as a graph output, or export a float table")
+            if self.consumers.get(out):
+                raise _err("E_LOWERING",
+                           "Gather %r: %s output %r is both a graph output and an input to node(s) %r; "
+                           "P1 lowering cannot feed an integer tensor into float compute"
+                           % (label, ddtype, out, self.consumers.get(out)), node=label, op="Gather")
+            r_out["dtype"] = ddtype
+        self.ready[out] = r_out
+        self.notes.append("Gather %r lowered on axis 0: data=%s D=%d inner=%d K=%d (%s)"
+                          % (label, data_name, D, inner, K, idx_mode))
+
+    def _int_table_ready(self, name: str, dtype: str) -> Dict[str, Any]:
+        """Raw i8/u8 Gather table buffer: initializer or graph input."""
+        key = self._resolve(name)
+        if key in self.ready:
+            r = self.ready[key]
+            if not r.get("raw_input") or r.get("dtype") != dtype:
+                raise _err("E_LOWERING",
+                           "Gather: %s data %r is not a raw %s table buffer"
+                           % (dtype, name, dtype), node=name, op="Gather")
+            return r
+        if not self._is_const(name):
+            raise _err("E_LOWERING",
+                       "Gather: %s data table %r is not a constant initializer or graph input"
+                       % (dtype, name), node=name, op="Gather",
+                       hint="P1 lowering reads raw integer tables only as initializers or graph inputs")
+        shape = self._shape_of(name)
+        if len(shape) not in (2, 3, 4):
+            raise _err("E_LOWERING",
+                       "Gather: %s table %r has rank %d (need 2/3/4)"
+                       % (dtype, name, len(shape)), node=name, op="Gather")
+        arr = self._const_array(name)
+        np_dt = np.int8 if dtype == "i8" else np.uint8
+        if arr.dtype != np.dtype(np_dt):
+            raise _err("E_DTYPE",
+                       "Gather: table %r constant dtype %s != declared %s"
+                       % (name, arr.dtype, dtype), node=name, op="Gather")
+        C_last = int(shape[-1])
+        Cp = _align(C_last)
+        nrows = int(np.prod(shape[:-1]))
+        phys = np.zeros((nrows, Cp), dtype=np_dt)
+        phys[:, :C_last] = arr.reshape(nrows, C_last)
+        buf = self._hex_buf(phys.tobytes(), "k" + dtype)
+        r = {"buf": buf, "rank": len(shape), "N": int(shape[0]),
+             "H": int(shape[1]) if len(shape) == 4 else 1,
+             "W": int(shape[2]) if len(shape) == 4 else 1,
+             "L": int(shape[1]) if len(shape) == 3 else 1,
+             "C": C_last, "Cp": Cp, "dtype": dtype, "logical_shape": shape}
+        self.ready[key] = r
+        return r
+
     # ------------------------------------------------------------- main loop
     def lower(self) -> LoweringResult:
         g = self.graph
@@ -3153,6 +3509,9 @@ class Lowerer:
                 if op == "Slice":
                     self._lower_slice(idx, node)
                     continue
+                if op == "Gather":
+                    self._lower_gather(idx, node)
+                    continue
                 if op == "Pad":
                     self._lower_pad(idx, node)
                     continue
@@ -3186,10 +3545,10 @@ class Lowerer:
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
-                            hint="P1 lowering covers Conv, BatchNormalization(fused), Relu/Clip/LeakyRelu, "
+                           hint="P1 lowering covers Conv, BatchNormalization(fused), Relu/Clip/LeakyRelu, "
                                  "Add/Sub/Mul/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "
-                                 "ReduceMean(spatial), Concat/Split/Slice, Softmax, "
+                                 "ReduceMean(spatial), Concat/Split/Slice, Gather(axis=0), Softmax, "
                                  "Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Transpose(NHWC view/pixel-shuffle)")
             except XmnpuError:
                 raise
@@ -3254,8 +3613,8 @@ class Lowerer:
         io_layout = {"inputs": io_in, "outputs": io_out,
                      "internal_layout": "NHWC", "internal_dtype": "f16",
                      "channel_align": PAD_ALIGN,
-                     "logical_layout": ("NCHW/NC", "rank4: ONNX NCHW; rank2: NC"),
-                     "physical_layout": ("NHWC/NC", "rank4: [N,H,W,Cp]; rank2: [N,Cp]"),
+                     "logical_layout": ("NCHW/NC", "rank4: ONNX NCHW/NHWC; rank3: NLC linear; rank2: NC"),
+                     "physical_layout": ("NHWC/NC", "rank4: [N,H,W,Cp]; rank3: [N,L,Cp]; rank2: [N,Cp]"),
                      "precision": self.precision}
         res = LoweringResult(legacy_ir=legacy, io_layout=io_layout, stats=stats,
                              notes=list(dict.fromkeys(self.notes)), diagnostics=[],
@@ -3267,6 +3626,41 @@ class Lowerer:
     def _io_entry(self, name: str, r: Dict[str, Any], shape: Tuple[int, ...],
                   direction: str) -> Dict[str, Any]:
         buf = r["buf"]
+        if r.get("dtype") in ("i32", "i64"):
+            # Raw integer index input (Gather runtime indices): never padded,
+            # stage the exact int32/int64 payload (e.g. [1,8] -> 32 bytes).
+            logical = [int(d) for d in shape]
+            dt = "int32" if r["dtype"] == "i32" else "int64"
+            ch = int(logical[-1]) if len(logical) >= 2 else 0
+            return {
+                "buffer": buf, "dtype": dt, "logical_name": name,
+                "logical_shape": logical,
+                "logical_layout": "linear",
+                "physical_shape": list(logical),
+                "physical_layout": "linear",
+                "channel_pad": ch, "channel_logical": ch,
+                "direction": direction,
+            }
+        if r.get("dtype") in ("i8", "u8"):
+            # Raw integer table / integer Gather output: row-major with the
+            # innermost axis padded to Cp bytes (no float conversion).
+            logical = [int(d) for d in shape]
+            if len(logical) < 2:
+                raise _err("E_LOWERING", "%s %r integer tensor has rank %d (need >= 2)"
+                           % (direction, name, len(logical)), node=name)
+            Cp = int(r["Cp"])
+            C = int(logical[-1])
+            return {
+                "buffer": buf,
+                "dtype": "int8" if r["dtype"] == "i8" else "uint8",
+                "logical_name": name,
+                "logical_shape": logical,
+                "logical_layout": "linear" if len(logical) >= 3 else "NC",
+                "physical_shape": logical[:-1] + [Cp],
+                "physical_layout": "linear" if len(logical) >= 3 else "NC",
+                "channel_pad": Cp, "channel_logical": C,
+                "direction": direction,
+            }
         if len(shape) == 4:
             if r.get("nhwc"):
                 N, H, W, C = shape

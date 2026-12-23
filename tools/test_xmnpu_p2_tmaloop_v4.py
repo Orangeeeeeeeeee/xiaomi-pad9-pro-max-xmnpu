@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Local structure/simulation/plan tests for P-L2a v4 TMA loop probes.
 
-No device access. Device execution requires a separate lead-approved window
-after kc-guard2 registers/audits every new ELF SHA and plan SHA.
+No device access.  All four v4 probes are now frozen by DEVICE_FAILED records
+(cleanup2: runner rc=8 / StreamSync=14; static2: runner rc=0 but wrong output;
+geom8/sync0: retired with the shared setup/sync skeleton).  xmnpu_guard.py
+therefore rejects every v4 ELF and plan fail-closed even under --lax
+(ELF_DEVICE_FAIL_RECORDED / PLAN_PL1_DEVICE_FAILED).  These tests keep the
+offline static checks green and assert that the guard freeze stays in force.
 """
 from __future__ import annotations
 
@@ -222,19 +226,53 @@ def main():
             with open(os.path.join(V4_DIR, "meta_%s.json" % v)) as fh:
                 meta_disk = json.load(fh)
             check(meta_disk["sha256"] == meta["sha256"], "%s meta sha" % v)
-            # guard lax (strict is expected to need kc-guard2 SHA registration)
+            # Fail-closed guard freeze: v4 cleanup2/static2 failed on device and
+            # geom8/sync0 were retired with the same shared skeleton.  Guard
+            # must reject all four ELF/plan digests even under --lax:
+            #   ELF  -> ELF_DEVICE_FAIL_RECORDED (rc!=0)
+            #   plan -> PLAN_PL1_DEVICE_FAILED   (rc!=0)
+            # This is expected and must not be bypassed by weakening the test.
             g = subprocess.run(
                 [sys.executable, os.path.join(HERE, "xmnpu_guard.py"),
-                 "elf", "--lax", "--summary", os.path.join(V4_DIR, meta["elf_name"])],
+                 "elf", "--lax", os.path.join(V4_DIR, meta["elf_name"])],
                 capture_output=True, text=True, timeout=60)
-            check(g.returncode == 0 and "PASS" in g.stdout,
-                  "%s guard elf --lax: rc=%s %s" % (v, g.returncode, (g.stdout + g.stderr)[-200:]))
+            gout = g.stdout + g.stderr
+            check(g.returncode != 0 and "ELF_DEVICE_FAIL_RECORDED" in gout,
+                  "%s guard elf fail-closed (DEVICE_FAILED): rc=%s %s"
+                  % (v, g.returncode, gout[-200:]))
             g = subprocess.run(
                 [sys.executable, os.path.join(HERE, "xmnpu_guard.py"),
-                 "plan", "--lax", "--summary", os.path.join(V4_DIR, idx[v]["plan_name"])],
+                 "plan", "--lax", os.path.join(V4_DIR, idx[v]["plan_name"])],
                 capture_output=True, text=True, timeout=60)
-            check(g.returncode == 0 and "PASS" in g.stdout,
-                  "%s guard plan --lax: rc=%s %s" % (v, g.returncode, (g.stdout + g.stderr)[-200:]))
+            gout = g.stdout + g.stderr
+            check(g.returncode != 0 and "PLAN_PL1_DEVICE_FAILED" in gout,
+                  "%s guard plan fail-closed (DEVICE_FAILED): rc=%s %s"
+                  % (v, g.returncode, gout[-200:]))
+
+        # Recorded device-failure evidence stays frozen (no retry / no PASS).
+        ev_dir = os.path.join(V4_DIR, "evidence")
+        ev_result = os.path.join(ev_dir, "result.json")
+        if os.path.exists(ev_result):
+            with open(ev_result) as fh:
+                res = json.load(fh)
+            check(res.get("ok") is False, "evidence result ok=false (frozen FAIL)")
+            check(res.get("failed_at") in ("cleanup2", "static2"),
+                  "evidence records failed variant")
+            check("output != expected" in str(res.get("error", "")),
+                  "evidence records static2 wrong-output failure")
+        c2_runner = os.path.join(ev_dir, "cleanup2_runner.txt")
+        if os.path.exists(c2_runner):
+            with open(c2_runner) as fh:
+                c2log = fh.read()
+            check("RUNNER_RC=8" in c2log and "StreamSync=14" in c2log,
+                  "cleanup2 evidence retains runner rc=8/StreamSync=14")
+        s2_out = os.path.join(ev_dir, "static2_out.bin")
+        if os.path.exists(s2_out):
+            with open(s2_out, "rb") as fh:
+                got = fh.read()
+            with open(os.path.join(V4_DIR, "v4_static2.expected.bin"), "rb") as fh:
+                want = fh.read()
+            check(got != want, "static2 evidence output != expected (device FAIL)")
     else:
         print("  (skipped: artifacts not emitted)")
 

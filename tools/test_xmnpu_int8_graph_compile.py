@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+"""test_xmnpu_int8_graph_compile.py — P1 int8 离线整图编译：真实量化模型 compile→plan→interpret。
+
+范围（task-107，host-only，不触设备/adb）：
+* 整图 ``models/prepared/mobilenetv2_int8.onnx``（69 节点：QDQ + 52 QLinearConv
+  + 11 QLinearAdd + QGAP + QLinearMatMul + Reshape）：``compile_model`` 走
+  P1 量化路由，由 ``xmnpu_int8_ops.lower_graph`` 展开为 190,564 个原生 GC
+  节点并生成真实 plan（约 102 MB，非假 plan）；注入固定 golden 输入后
+  ``GC.interpret`` 与 ``models/golden/mobilenetv2_int8.ref.npz`` 的输出逐位
+  0 mismatch（输出 sha256 08e522ed…）。
+* QDQ 最小切片（复用 mobile input QuantizeLinear 的真实 per-tensor 参数
+  scale=0.018658448, zp=114）：per-tensor QDQ 语义节点降为 elem_affine_f32 /
+  dense_u8_f32 / quant_u8 / copy2d，plan.xkg 生成成功；GC.interpret 与 ONNX
+  Runtime CPU golden 逐位 0 mismatch（固定种子 20261223）。
+* CLI ``xmnpu_compile.py`` 同模型生成 plan；``--analyze-only``（人类可读输出）
+  不触发 ``KeyError 'plan_bytes'``。
+* --opt/--memplan 组合对支持的 QDQ 切片仍逐位一致。
+* 负例：shufflenetv2_int8 整图因 maxpool/reduce/transpose/concat/split 等
+  未覆盖语义 op 给结构化 ``E_INT8_OP_UNSUPPORTED``（不生成 plan.xkg、无裸
+  traceback）；per-axis QDQ 保持语义节点并给 ``E_INT8_QDQ_UNSUPPORTED``；
+  dtype/shape 错误给 ``E_DTYPE`` / ``E_SHAPE_INFER``（带 node/op 诊断）。
+  ``xmnpu_int8_ops.compile_node`` 作为 per-node hook 仍按契约拒绝语义节点
+  （``E_INT8_COMPILE_NOTIMPL``）。
+
+运行：tools/mlvenv/bin/python tools/test_xmnpu_int8_graph_compile.py
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(TOOLS_DIR)
+if TOOLS_DIR not in sys.path:
+    sys.path.insert(0, TOOLS_DIR)
+
+import onnx  # noqa: E402
+from onnx import TensorProto, helper, numpy_helper  # noqa: E402
+
+import xmnpu_compile as XC  # noqa: E402
+import xmnpu_graph_compiler as GC  # noqa: E402
+import xmnpu_ir as IR  # noqa: E402
+import xmnpu_lowering as L  # noqa: E402
+import xmnpu_onnx_importer as IM  # noqa: E402
+import xmnpu_onnx_int8 as I8  # noqa: E402
+
+MOBILE_INT8 = os.path.join(ROOT, "models", "prepared", "mobilenetv2_int8.onnx")
+SHUFFLE_INT8 = os.path.join(ROOT, "models", "prepared", "shufflenetv2_int8.onnx")
+GOLDEN_NPZ = os.path.join(ROOT, "models", "golden", "mobilenetv2_int8.ref.npz")
+CLI = os.path.join(TOOLS_DIR, "xmnpu_compile.py")
+
+SEED = 20261223
+INPUT_SHAPE = (1, 3, 224, 224)
+SEED_INPUT_SHA = "ec1dd121ec12b8e3250360466fc3b2e30486de0176ed474cf914a820241cf76d"
+GOLDEN_SHA = "224db80bc8d2036a455900e0230d14ac1cf1e44a7fc286a05a44f6abc0727410"
+FROZEN_PLAN_SHA = "044caf56494e1e0f947d0716d5b85c908488eb5635cc86953859e18682905596"
+MOBILE_OUTPUT_SHA = "08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981"
+MOBILE_PLAN_SHA = "54303e13822c87dd0b6e1fa557f1c5099a326f37a3cc90585076530b67c8cdca"
+MOBILE_PLAN_BYTES = 102254277
+
+
+def _mobile_qdq_params():
+    model = onnx.load(MOBILE_INT8)
+    init = {t.name: numpy_helper.to_array(t) for t in model.graph.initializer}
+    scale = np.asarray(init["input_scale"], dtype=np.float32).reshape(())
+    zp = np.asarray(init["input_zero_point"]).reshape(())
+    return float(scale), int(zp)
+
+
+def build_qdq_slice(path, scale, zp, *, per_axis=False, bad_zp_dtype=False):
+    """Build the QDQ slice used by compile tests; returns the ORT input name."""
+    if per_axis:
+        scale_t = helper.make_tensor("scale", TensorProto.FLOAT, [3],
+                                     [0.1, 0.2, 0.3])
+        zp_t = helper.make_tensor("zp", TensorProto.UINT8, [3], [0, 0, 0])
+        axis = 1
+    else:
+        scale_t = helper.make_tensor("scale", TensorProto.FLOAT, [],
+                                     [float(scale)])
+        zp_t = helper.make_tensor("zp", TensorProto.UINT8, [], [int(zp)])
+        axis = 0
+    inits = [scale_t, zp_t]
+    if bad_zp_dtype:
+        inits.append(helper.make_tensor("zp2", TensorProto.INT8, [], [-5]))
+        dq_zp = "zp2"
+    else:
+        dq_zp = "zp"
+    inp = helper.make_tensor_value_info("input", TensorProto.FLOAT, list(INPUT_SHAPE))
+    out = helper.make_tensor_value_info("out", TensorProto.FLOAT, list(INPUT_SHAPE))
+    q = helper.make_node("QuantizeLinear", ["input", "scale", "zp"], ["q"], axis=axis)
+    dq = helper.make_node("DequantizeLinear", ["q", "scale", dq_zp], ["out"], axis=axis)
+    graph = helper.make_graph([q, dq], "qdq_slice", [inp], [out], inits)
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    model.ir_version = 7
+    onnx.checker.check_model(model)
+    onnx.save(model, path)
+    return path
+
+
+def _ort_golden(path, feed):
+    import onnxruntime as ort
+    sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+    return sess.run(None, {sess.get_inputs()[0].name: feed})[0]
+
+
+def _run_interpret_f32(result, x):
+    """Feed physical NHWC bytes into result.legacy_ir and decode the output."""
+    ir = copy.deepcopy(result.legacy_ir)
+    ent_in = result.io_layout["inputs"]["input"]
+    ent_out = result.io_layout["outputs"]["out"]
+    self_pad = ent_in.get("channel_pad", ent_in["physical_shape"][-1])
+    # NCHW -> NHWC physical (channel pad allowed by io_layout).
+    xh = np.transpose(x, (0, 2, 3, 1)).astype("<f4")
+    if self_pad != xh.shape[-1]:
+        pad = np.zeros((xh.shape[0], xh.shape[1], xh.shape[2], self_pad), dtype="<f4")
+        pad[..., :xh.shape[-1]] = xh
+        xh = pad
+    raw_in = np.ascontiguousarray(xh).tobytes()
+    hit = 0
+    for it in ir.get("inputs", []):
+        if it["name"] == ent_in["buffer"]:
+            it["init"] = "hex:" + raw_in.hex()
+            hit += 1
+    assert hit == 1, (ent_in["buffer"], [it["name"] for it in ir.get("inputs", [])])
+    env = GC.interpret(ir, result.compiled)
+    nbytes = int(np.prod(ent_out["logical_shape"])) * 4
+    raw = env[ent_out["buffer"]][:nbytes].tobytes()
+    phys_shape = tuple(int(v) for v in ent_out["physical_shape"])
+    y = np.frombuffer(raw, dtype="<f4").reshape(phys_shape)
+    c = int(ent_out["logical_shape"][1])
+    y = np.transpose(y[..., :c], (0, 3, 1, 2))
+    return np.ascontiguousarray(y)
+
+
+def _sha_file(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def _run_cli(args, timeout=180):
+    return subprocess.run([sys.executable, CLI] + args, capture_output=True,
+                          text=True, timeout=timeout, cwd=ROOT)
+
+
+class Int8QdqGraphCompileTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="xmnpu_i8_compile_")
+        cls.scale, cls.zp = _mobile_qdq_params()
+        assert cls.scale == float(np.float32(0.018658448)), cls.scale
+        assert cls.zp == 114, cls.zp
+        cls.model = os.path.join(cls.tmp.name, "qdq_slice.onnx")
+        build_qdq_slice(cls.model, cls.scale, cls.zp)
+        rng = np.random.default_rng(SEED)
+        cls.x = rng.standard_normal(INPUT_SHAPE).astype(np.float32)
+        cls.golden = _ort_golden(cls.model, cls.x)
+        cls.input_sha = hashlib.sha256(cls.x.tobytes()).hexdigest()
+        cls.golden_sha = hashlib.sha256(cls.golden.tobytes()).hexdigest()
+        assert cls.input_sha == SEED_INPUT_SHA, cls.input_sha
+        assert cls.golden_sha == GOLDEN_SHA, cls.golden_sha
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_semantic_lowering_unchanged_and_qdq_interpret(self):
+        """旧语义契约保留：lower_graph 仍输出 quant_u8_f32/dequant_u8_f32。"""
+        g = IM.import_onnx(self.model)
+        lr = L.lower_graph(g, precision="f32")
+        self.assertEqual(lr.stats.get("schema"), "xmnpu_int8_semantic_v1")
+        self.assertEqual(lr.stats.get("op_counts"),
+                         {"dequant_u8_f32": 1, "quant_u8_f32": 1})
+        self.assertEqual(I8.lower_native_qdq(copy.deepcopy(lr.legacy_ir)), 2)
+        got = I8.interpret_ir(lr.legacy_ir, {"input": self.x})["out"]
+        self.assertTrue(np.array_equal(got, self.golden))
+
+    def test_api_compile_plan_interpret_bitwise_zero_mismatch(self):
+        out = os.path.join(self.tmp.name, "api_out")
+        res = XC.compile_model(self.model, precision="f32", out_dir=out,
+                               emit_plan=True, run_reference=False)
+        self.assertEqual(res.status, "ok")
+        self.assertGreater(res.plan_bytes, 0)
+        self.assertEqual(res.lowering_stats.get("native_qdq_converted"), 2)
+        ops = [n.get("op") for n in res.legacy_ir["nodes"]]
+        self.assertNotIn("quant_u8_f32", ops)
+        self.assertNotIn("dequant_u8_f32", ops)
+        self.assertIn("elem_affine_f32", ops)
+        self.assertIn("dense_u8_f32", ops)
+        self.assertTrue(os.path.exists(res.plan_path))
+        plan_sha = _sha_file(res.plan_path)
+        self.assertEqual(plan_sha, FROZEN_PLAN_SHA)
+        self.assertEqual(res.plan_bytes, 4261)
+        got = _run_interpret_f32(res, self.x)
+        self.assertTrue(np.array_equal(got.view(np.uint32),
+                                       self.golden.view(np.uint32)),
+                        "interpret vs ORT golden mismatch")
+        self.assertEqual(int(np.count_nonzero(got != self.golden)), 0)
+        self.assertEqual(hashlib.sha256(got.tobytes()).hexdigest(), GOLDEN_SHA)
+
+    def test_cli_plan_and_analyze_only_human(self):
+        out = os.path.join(self.tmp.name, "cli_out")
+        r = _run_cli([self.model, "--precision", "f32", "--default-batch", "1",
+                      "--json", "--out", out])
+        self.assertEqual(r.returncode, 0, r.stderr[-600:])
+        self.assertNotIn("Traceback", r.stderr)
+        with open(os.path.join(out, "compile_report.json"), encoding="utf-8") as f:
+            rep = json.load(f)
+        self.assertEqual(rep.get("status"), "ok")
+        low = rep.get("lowering", {})
+        self.assertTrue(low.get("supported"))
+        self.assertTrue(low.get("quant_route"))
+        self.assertEqual(low.get("stats", {}).get("native_qdq_converted"), 2)
+        self.assertEqual(_sha_file(os.path.join(out, "plan.xkg")),
+                         FROZEN_PLAN_SHA)
+        # G6: human-readable --analyze-only must not KeyError on plan_bytes.
+        r2 = _run_cli([self.model, "--precision", "f32", "--default-batch", "1",
+                       "--analyze-only"])
+        self.assertEqual(r2.returncode, 0, r2.stderr[-600:])
+        self.assertNotIn("KeyError", r2.stderr)
+        self.assertNotIn("Traceback", r2.stderr)
+        self.assertIn("lowering: ok (analyze-only: no plan compiled)", r2.stdout)
+        r3 = _run_cli([self.model, "--precision", "f32", "--default-batch", "1",
+                       "--analyze-only", "--json"])
+        self.assertEqual(r3.returncode, 0, r3.stderr[-600:])
+        rep3 = json.loads(r3.stdout)
+        self.assertEqual(rep3.get("status"), "analyze_only")
+        self.assertTrue(rep3.get("lowering", {}).get("supported"))
+
+    def test_opt_memplan_keep_bitwise_golden_and_bundle(self):
+        base_out = os.path.join(self.tmp.name, "base_ref")
+        base = XC.compile_model(self.model, precision="f32", run_reference=True,
+                                out_dir=base_out)
+        self.assertEqual(base.status, "ok")
+        self.assertTrue(base.outputs_fnv64)
+        for kw in ({"optimize": True}, {"memplan": True},
+                   {"optimize": True, "memplan": True}):
+            res = XC.compile_model(self.model, precision="f32",
+                                   run_reference=True, **kw)
+            self.assertEqual(res.status, "ok", kw)
+            self.assertGreater(res.plan_bytes, 0, kw)
+            self.assertEqual(dict(res.outputs_fnv64), dict(base.outputs_fnv64), kw)
+            got = _run_interpret_f32(res, self.x)
+            self.assertTrue(np.array_equal(got.view(np.uint32),
+                                           self.golden.view(np.uint32)), kw)
+        bundle = os.path.join(self.tmp.name, "bundle")
+        rb = XC.compile_model(self.model, precision="f32",
+                              out_dir=os.path.join(self.tmp.name, "bundle_out"),
+                              bundle_dir=bundle, bundle_preflight=True)
+        self.assertEqual(rb.status, "ok")
+        self.assertTrue(os.path.exists(os.path.join(bundle, "plan.xkg")))
+        self.assertTrue(os.path.exists(os.path.join(bundle, "preflight.json")))
+        self.assertTrue(os.path.exists(os.path.join(bundle, "manifest.json")))
+
+    def test_whole_mobile_compile_interpret_matches_golden(self):
+        """真实 mobilenetv2_int8 整图离线 compile→plan→interpret 逐位 0 mismatch。"""
+        import xmnpu_int8_device as D
+
+        ir0, feed, golden = D.load_model_ir("mobile")
+        res = XC.compile_model(MOBILE_INT8, default_batch=1, precision="f32",
+                               run_reference=False)
+        self.assertEqual(res.status, "ok")
+        self.assertGreater(res.plan_bytes, 0)
+        self.assertEqual(res.lowering_stats.get("native_qdq_converted"), 3)
+        self.assertEqual(res.lowering_stats.get("int8_native_expanded"), 69)
+        ops = {n.get("op") for n in res.legacy_ir["nodes"]}
+        self.assertNotIn("qconv_i8", ops)
+        self.assertNotIn("qlinear_add_u8", ops)
+        self.assertNotIn("qgap_u8", ops)
+        # GC native plan has real kernels (copy2d/dense/elem/stock_quant).
+        self.assertIn("copy2d", ops)
+        env0 = D.init_physical_env(ir0, feed)
+        ent_in = res.io_layout["inputs"]["input"]
+        ir = copy.deepcopy(res.legacy_ir)
+        hit = 0
+        raw = np.ascontiguousarray(env0[ent_in["buffer"]]).tobytes()
+        for it in ir.get("inputs", []):
+            if it["name"] == ent_in["buffer"]:
+                it["init"] = "hex:" + raw.hex()
+                hit += 1
+        self.assertEqual(hit, 1)
+        env = GC.interpret(ir, res.compiled)
+        ent_out = res.io_layout["outputs"]["output"]
+        nbytes = int(np.prod(ent_out["logical_shape"])) * 4
+        got = np.frombuffer(
+            np.ascontiguousarray(env[ent_out["buffer"]])[:nbytes].tobytes(),
+            dtype="<f4").reshape(ent_out["logical_shape"]).copy()
+        self.assertTrue(np.array_equal(got.view(np.uint32),
+                                       golden.view(np.uint32)))
+        self.assertEqual(int(np.count_nonzero(got != golden)), 0)
+        self.assertEqual(hashlib.sha256(got.tobytes()).hexdigest(),
+                         MOBILE_OUTPUT_SHA)
+
+    def test_unsupported_shuffle_and_per_axis_controlled_diagnostics(self):
+        """未覆盖整图/未覆盖 QDQ：E_INT8_* 结构化失败，不生成假 plan、无裸 traceback。"""
+        out = os.path.join(self.tmp.name, "shuffle_bad")
+        with self.assertRaises(IR.XmnpuError) as cm:
+            XC.compile_model(SHUFFLE_INT8, default_batch=1, precision="f32",
+                             out_dir=out)
+        exc = cm.exception
+        self.assertEqual(exc.code, "E_INT8_OP_UNSUPPORTED")
+        self.assertIn("semantic int8 op", str(exc))
+        self.assertIn("supported today", str(exc))
+        self.assertFalse(os.path.exists(os.path.join(out, "plan.xkg")))
+        # CLI: typed error, exit 2, JSON diagnostics, no traceback, no fake plan.
+        out2 = os.path.join(self.tmp.name, "shuffle_bad_cli")
+        r = _run_cli([SHUFFLE_INT8, "--precision", "f32", "--default-batch", "1",
+                      "--json", "--out", out2])
+        self.assertEqual(r.returncode, 2, r.stderr[-400:])
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("E_INT8_OP_UNSUPPORTED", r.stdout + r.stderr)
+        rep = json.loads(r.stdout)
+        self.assertEqual(rep.get("error", {}).get("code"), "E_INT8_OP_UNSUPPORTED")
+        self.assertFalse(os.path.exists(os.path.join(out2, "plan.xkg")))
+
+    def test_cli_whole_mobile_emits_real_plan(self):
+        """CLI 同样可离线生成 mobilenetv2_int8 整图真实 plan（非假 plan）。"""
+        out = os.path.join(self.tmp.name, "mobile_cli")
+        r = _run_cli([MOBILE_INT8, "--precision", "f32", "--default-batch", "1",
+                      "--json", "--out", out], timeout=600)
+        self.assertEqual(r.returncode, 0, r.stderr[-600:])
+        self.assertNotIn("Traceback", r.stderr)
+        rep = json.loads(r.stdout)
+        self.assertEqual(rep.get("status"), "ok")
+        low = rep.get("lowering", {})
+        self.assertTrue(low.get("supported"))
+        self.assertTrue(low.get("quant_route"))
+        self.assertEqual(low.get("stats", {}).get("native_qdq_converted"), 3)
+        self.assertEqual(low.get("stats", {}).get("int8_native_expanded"), 69)
+        plan = os.path.join(out, "plan.xkg")
+        self.assertTrue(os.path.exists(plan))
+        self.assertEqual(os.path.getsize(plan), MOBILE_PLAN_BYTES)
+        self.assertEqual(_sha_file(plan), MOBILE_PLAN_SHA)
+
+    def test_negative_qdq_per_axis_dtype_shape_diagnostics(self):
+        pa = os.path.join(self.tmp.name, "per_axis.onnx")
+        build_qdq_slice(pa, self.scale, self.zp, per_axis=True)
+        with self.assertRaises(IR.XmnpuError) as cm:
+            XC.compile_model(pa, precision="f32")
+        self.assertEqual(cm.exception.code, "E_INT8_QDQ_UNSUPPORTED")
+        self.assertIn("per-tensor scalar f32", str(cm.exception))
+        self.assertIn("quant_u8_f32", str(cm.exception))
+        bad = os.path.join(self.tmp.name, "bad_zp.onnx")
+        build_qdq_slice(bad, self.scale, self.zp, bad_zp_dtype=True)
+        with self.assertRaises(IR.XmnpuError) as cm2:
+            XC.compile_model(bad, precision="f32")
+        self.assertEqual(cm2.exception.code, "E_DTYPE")
+        self.assertTrue(cm2.exception.diagnostics)
+        self.assertEqual(cm2.exception.diagnostics[0].op, "DequantizeLinear")
+        # axis size mismatch is caught at import/shape inference, not a traceback.
+        shape_bad = os.path.join(self.tmp.name, "shape_bad.onnx")
+        inp = helper.make_tensor_value_info("input", TensorProto.FLOAT, [1, 1, 4, 4])
+        out = helper.make_tensor_value_info("out", TensorProto.FLOAT, [1, 1, 4, 4])
+        q = helper.make_node("QuantizeLinear", ["input", "scale", "zp"], ["q"], axis=0)
+        dq = helper.make_node("DequantizeLinear", ["q", "scale", "zp"], ["out"], axis=0)
+        graph = helper.make_graph(
+            [q, dq], "shape_bad", [inp], [out],
+            [helper.make_tensor("scale", TensorProto.FLOAT, [3], [0.1, 0.2, 0.3]),
+             helper.make_tensor("zp", TensorProto.UINT8, [3], [0, 0, 0])])
+        model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        model.ir_version = 7
+        onnx.save(model, shape_bad)
+        with self.assertRaises(IR.XmnpuError) as cm3:
+            XC.compile_model(shape_bad, precision="f32")
+        self.assertEqual(cm3.exception.code, "E_SHAPE_INFER")
+        self.assertTrue(cm3.exception.diagnostics)
+
+    def test_i8_qdq_slice_compiles_and_matches_ort(self):
+        """i8 输出 dtype 走 quant_i8/dense_i8_f32，同样 0 mismatch。"""
+        import copy as _copy
+        path = os.path.join(self.tmp.name, "qdq_i8.onnx")
+        shape = (1, 3, 16, 16)
+        inp = helper.make_tensor_value_info("input", TensorProto.FLOAT, list(shape))
+        out = helper.make_tensor_value_info("out", TensorProto.FLOAT, list(shape))
+        q = helper.make_node("QuantizeLinear", ["input", "scale", "zp"], ["q"], axis=0)
+        dq = helper.make_node("DequantizeLinear", ["q", "scale", "zp"], ["out"], axis=0)
+        graph = helper.make_graph(
+            [q, dq], "qdq_i8", [inp], [out],
+            [helper.make_tensor("scale", TensorProto.FLOAT, [], [0.05]),
+             helper.make_tensor("zp", TensorProto.INT8, [], [-5])])
+        model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        model.ir_version = 7
+        onnx.save(model, path)
+        x = np.random.default_rng(SEED).standard_normal(shape).astype(np.float32)
+        golden = _ort_golden(path, x)
+        res = XC.compile_model(path, precision="f32")
+        self.assertEqual(res.status, "ok")
+        self.assertGreater(res.plan_bytes, 0)
+        self.assertEqual(res.lowering_stats.get("native_qdq_converted"), 2)
+        ir = _copy.deepcopy(res.legacy_ir)
+        phys = np.ascontiguousarray(np.transpose(x, (0, 2, 3, 1)).astype("<f4"))
+        for it in ir["inputs"]:
+            if it["name"] == res.io_layout["inputs"]["input"]["buffer"]:
+                it["init"] = "hex:" + phys.tobytes().hex()
+        env = GC.interpret(ir, res.compiled)
+        buf = res.io_layout["outputs"]["out"]["buffer"]
+        raw = env[buf][:phys.nbytes].tobytes()
+        got = np.transpose(np.frombuffer(raw, dtype="<f4").reshape(1, 16, 16, 3),
+                           (0, 3, 1, 2))
+        self.assertTrue(np.array_equal(got, golden))
+
+
+if __name__ == "__main__":
+    import warnings
+    warnings.filterwarnings("ignore", category=RuntimeWarning)
+    unittest.main(verbosity=2)

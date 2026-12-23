@@ -4406,3 +4406,75 @@ task-105 item3/kc-guard2，离线、未触设备）：
   kc-guard2 在 08:50 之后未再改 guard.py/tests；本 §9.47 仅为事件与状态记录。后续 task-116 的
   v5（static8/static2y/loop8）需等 kc-asm 新 SHA 到货，按精确 SHA 做独立契约/负例/登记后再报
   lead 窗口；在此之前不触设备、不复活任何冻结条目。
+
+### 9.48 task-116/new：gemm_static S1/S2 与 TMA-loop v5 static8 登记（lead，2026-12-23 13:15）
+
+- **独立审查**：`notes/xmnpu-guard-review-gemm-v5.md`（321 行，sha256
+  `913805fd800ad02f28cae80e573ba5dedfd990cc94e375cd4c3ae7cbc15f5233`，kc-guard3）。
+  Verdict：S1 K1、S2 K2、S2 K4、v5 static8 可登记为 device 候选（尚未真机）；
+  loop8 拒绝登记（离线候选，保持 fail-closed）。
+- **登记（REVIEWED_P1_ELF_SHA256）**：
+  - S1 `a1d1ffc016dba54758da73963bc216679724ff6a880684dbd7a8188ecb32f663`
+  - K2 `a0b307e57d695bfa009be89986b51082033fd38c3c54808e6c668bbb4852360e`
+  - K4 `111d70b2290cb0734deaee25ac879c45174e1d31a48aca901bf97753945fd4ec`
+  - static8 `61bfad37a38e5e5a8c14f56db9a8209d43247045590ced9482f29f7fffcf7cde`
+- **登记（BASELINE_PLAN_SHA256）**：
+  - S1 `7bb675104ba5f723c8167281d2d229f37896240a7876f8337d307a23601a475b`
+  - S2 `e990533872bd2d0dfa06d0955e538781e959486ba5285a9533b91e9a931c16ee`
+  - S4 `a409a7042f2c39c2988e64c5797a48c2211db329698243537228830db36e439a`
+  - static8 `854c393cacd5b93901aed496df096c21539c5eae9544545c04bad4bf990f39a5`
+- **不登记**：loop8 ELF `940297cf…` / plan `ce79ab0e…`；`device_allowed=false` 保持。
+- **policy findings（全部 waived）**：S1 12（sync10+ctrl2）、K2 13（11+2）、K4 15（13+2）、
+  static8 18（16+2）。诊断均为 `ISA_CTRL_UNVERIFIED`(d4c/06) + `ISA_SYNC_UNVERIFIED`；
+  `--no-waiver` 仍 FAIL（预期）；`xmnpu_preflight.py` 默认无 waiver，门禁需 `--allow-waiver`。
+- **本地证据**：lead 复核 `xmnpu_guard.py elf/plan --summary` 四个新 ELF/plan 均 strict PASS
+  （waived 12/13/15/18），loop8 strict FAIL（13 errors）；`test_xmnpu_guard.py` 184/184；
+  新增 `tools/test_xmnpu_guard_gemm_v5_registry.py` 5/5（登记 SHA/文件存在、strict PASS、
+  --no-waiver FAIL、loop8 fail-closed、新老 SHA 区分）。
+- **审查要点与限制**：
+  - 期望值由审查方独立 numpy 重算，全部与作者 expected 逐字节一致（S1/K2/K4/static8/loop8）。
+  - static8 = stock unary 144 词 + w35 `movi_v v10,1.0f` + 8 处 ABS→f32 ADD（mode=1,srcB=v10）；
+    作者差异表把 stock d44 记作 w106 有误，实际 stock w105、v5 w106（语义目标一致）。
+  - `.bss=0x20000`、ABI vreg（S1/S2=10，static8=11）、k_arg、plan box/buf/shared 一致；
+    S1/S2 的 A box 4 行/5 行是新几何，P-G1 的 uniform A 广播假设未真机验证。
+  - **guard 不校验 plan 字节/几何/arg 值**（plan SHA 登记不强制未列出 plan）：
+    实机脚本必须另行 pin plan SHA（每个窗口脚本固定 plan/ELF/input/expected SHA）。
+  - 负例：改传递 1 opcode/未知指令/d4c/06/同 basename 副本/内嵌换 ELF/arg u64→u32 均 FAIL；
+    plan 改 block/buf/shared/arg 仍 PASS（记录为 guard 已知缺口）。
+  - 旧 task-115 gemm_static K1–K3（`1868bae3…/bf523b21…/4b4d648f…`，plans
+    `eae140ca…/255b4d5b…/29fa4898…`）**superseded**，设备不得再跑；当前保留在登记集合仅为
+    历史/测试稳定，不视为已验证基线；§9.46 补记即此状态。
+- **设备窗口**：尚未真机。static8 先行单独窗口（不跑 loop8、不重试）；gemm S1 次之，
+  K1/K2→K4 分级。窗口脚本须 pin plan SHA、guard strict、持锁 `.devlock`、timeout 30、
+  前后 boot_id/uptime/root 健康检查。v4 cleanup2 已 DEVICE_FAILED，`test_xmnpu_p2_tmaloop_v4.py`
+  的 8 项失败应改为期望 fail-closed（作者待修，非本次问题）。
+
+## 9.49 P-G1-S1 gemm static 真机输出 FAIL 与冻结（2026-12-23 13:26，lead）
+
+- 单次窗口：`tools/xmnpu_p2_gemm_static_device.py --run --confirm-window --variant s1`
+  （13:26:48，evidence `artifacts/xmnpu/p2gemm_static/evidence_s1_20261223_132648/`）。
+  runner rc=0、instantiate 0.306 ms、launch/sync 18.160 ms、StreamSync=0、DeviceSync=0、
+  buf inp fnv64=8ba2b34709f0810d、buf out fnv64=988a10ca40cdc15f；**输出错误**：
+  2048 B，got sha256 `53f99e62604b4e1cb7ef338d95f10a16e444248915b9f73d71ce6d13b45e73b8`
+  vs expected `ecf96604bf3b26f17668581564f3b578be78744fd537601fbbdccd0bb96d1456`。
+- 离线对比：512 个 float 中 511 个不同（仅 idx0 同为 0.0），got 值呈量级异常/随机
+  （如 -5.56e7、-6.35e-11、32.5、-2.99e34），exp 为正常量级；尚不能判定是 TMA A box
+  行数 4 与 stock 8 行几何不匹配、MUL+ADD 数据通路，还是 sync/unpack 问题——待 kc-elem 离线根因。
+- 设备健康：boot_id 不变 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uptime 466582.44→466582.90、
+  uid=0、无残留 runner；remote run_dir 清理完成、无重试。
+- 冻结：S1/K2/K4 三个 ELF（`a1d1ffc0…`/`a0b307e5…`/`111d70b2…`）与三个 plan
+  （`7bb67510…`/`e9905338…`/`a409a704…`）从 REVIEWED/baseline 移入
+  `DEVICE_FAILED_ELF_SHA256`/`DEVICE_FAILED_PLAN_SHA256`，fail-closed 不可豁免；
+  K2/K4 从未执行，共享 K1 骨架一并冻结。static8（`61bfad37…`/`854c393c…`）保持 reviewed
+  device PASS。任何修复必须生成新 ELF/plan/新 SHA 并重新审查登记。
+- 测试/脚本待同步：`test_xmnpu_guard_gemm_v5_registry.py` 与
+  `xmnpu_p2_gemm_static_device.py --check` 需改为 S1/K2/K4 预期 fail-closed（kc-elem 处理）。
+
+### 9.49 补记（2026-12-23 13:45，kc-elem 复核）
+
+- S1/S2 的 `simulate_s` 参考把 `a00 T=4/5` + `602/00 MUL (mode=1)` 误当成“标量广播”；
+  实际 `a00 T=5` 是整 512-lane 向量装载、`MUL` 是逐 lane 相乘（elementwise），
+  因此 S1/S2 的 expected 文件本身与内核真实数据通路不一致（S1 输入 row0 非常数，511/512 lane 不同）。
+  S2 K=2/4 每轮 +4B 是行内未对齐平移，不是 a[k] 广播，expected 更不可复用。
+- 这不改变冻结结论：S1 真机 got 出现 -2.99e34 等异常量级，仍指向 TMA 几何/搬运或数据通路问题；
+  S1b（新 ELF/plan）按真实 elementwise 语义重算 expected，并只比较 row0，作为几何假设对照。

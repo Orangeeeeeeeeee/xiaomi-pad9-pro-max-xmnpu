@@ -192,10 +192,15 @@ def check_model(tag: str, verify: bool = False):
     assert inp["logical_shape"] == [1, 3, 224, 224]
     assert inp["physical_shape"] == [1, 224, 224, 3]
     assert out["dtype"] == "f32" and out["logical_shape"] == [1, 1000]
-    # no fake device plan: compile hook must refuse clearly
+    # Semantic IR stays the exact reference contract.  Whole-graph compile
+    # expands the covered subset through xmnpu_int8_ops.lower_graph (tested in
+    # test_xmnpu_int8_graph_compile.py); the per-node compile_node hook still
+    # intentionally refuses a semantic node directly with a typed diagnostic.
+    sem = [n for n in res.legacy_ir["nodes"] if n.get("op") in I8OPS.OPS]
+    assert sem, "%s: expected semantic int8 nodes" % tag
     try:
-        I8OPS.compile_node(res.legacy_ir["nodes"][0])
-        raise AssertionError("compile_node must refuse (E_INT8_COMPILE_NOTIMPL)")
+        I8OPS.compile_node(sem[0])
+        raise AssertionError("compile_node must refuse semantic op (E_INT8_COMPILE_NOTIMPL)")
     except XmnpuError as e:
         assert e.code == "E_INT8_COMPILE_NOTIMPL"
 

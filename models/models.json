@@ -1,13 +1,13 @@
 {
-  "generated_at": "2026-12-21T22:54:30Z",
+  "generated_at": "2026-12-23T04:14:33Z",
   "spec": "notes/xmnpu-v1-spec.md",
   "target_opset": 13,
   "default_seed": 0,
   "source_repo": "https://github.com/onnx/models",
   "license": "ONNX Model Zoo (see repo; models from public research, research/interop use)",
-  "model_count": 18,
+  "model_count": 23,
   "status_counts": {
-    "oracle_ok": 18
+    "oracle_ok": 23
   },
   "op_gap_summary": {
     "classes": {
@@ -30,22 +30,27 @@
           "tinyyolov2",
           "tinyyolov3",
           "efficientnet_lite4",
-          "resnet18_v2"
+          "resnet18_v2",
+          "mlp_tabular",
+          "attn_pool",
+          "wide_deep_rec",
+          "seq_tagging_mlp",
+          "embedding_lookup"
         ],
         "ops": {
-          "Add": 201,
+          "Add": 203,
           "Conv": 602,
           "DequantizeLinear": 36,
-          "Gather": 18,
+          "Gather": 19,
           "Identity": 13,
           "Mul": 147,
           "QLinearConv": 108,
           "QuantizeLinear": 19,
-          "Relu": 390,
+          "Relu": 395,
           "Slice": 49,
           "Sub": 12
         },
-        "total_occurrences": 1595
+        "total_occurrences": 1603
       },
       "v1_target": {
         "models": [
@@ -66,7 +71,11 @@
           "tinyyolov2",
           "tinyyolov3",
           "efficientnet_lite4",
-          "resnet18_v2"
+          "resnet18_v2",
+          "mlp_tabular",
+          "attn_pool",
+          "wide_deep_rec",
+          "seq_tagging_mlp"
         ],
         "ops": {
           "AveragePool": 7,
@@ -77,24 +86,24 @@
           "Div": 27,
           "Dropout": 9,
           "Exp": 3,
-          "Flatten": 1,
-          "Gemm": 5,
+          "Flatten": 2,
+          "Gemm": 15,
           "GlobalAveragePool": 3,
           "LeakyRelu": 19,
           "MatMul": 5,
           "MaxPool": 51,
           "Pad": 32,
           "ReduceMean": 2,
-          "Reshape": 98,
+          "Reshape": 99,
           "Resize": 5,
           "Sigmoid": 6,
-          "Softmax": 4,
+          "Softmax": 6,
           "Split": 26,
           "Squeeze": 14,
           "Transpose": 45,
           "Unsqueeze": 305
         },
-        "total_occurrences": 1236
+        "total_occurrences": 1250
       },
       "extension": {
         "models": [
@@ -8006,13 +8015,1031 @@
       },
       "report_status": "pass",
       "e2e_report": "models/reports/m1_resnet18_v2.json"
+    },
+    "mlp_tabular": {
+      "id": "mlp_tabular",
+      "category": "tabular_mlp",
+      "priority": "P1",
+      "desc": "P4 non-CNN: 2-hidden-layer tabular MLP classifier (rank-2 IO)",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "source": {
+        "repo": "local in-repo generator (models/export_noncnn_models.py)",
+        "path": "models/export_noncnn_models.py::build_mlp_tabular",
+        "url": "",
+        "origin": "local_export",
+        "generator": "models/export_noncnn_models.py",
+        "generator_function": "build_mlp_tabular",
+        "seed": 20261223
+      },
+      "raw_path": "models/onnx/mlp_tabular.onnx",
+      "status": "oracle_ok",
+      "raw_sha256": "84c24d6c14805089101885495800158bc7ac73f470e1bc6b26f7218880495b6a",
+      "raw_size": 18734,
+      "prepare": {
+        "status": "ok",
+        "source": "models/onnx/mlp_tabular.onnx",
+        "output": "models/prepared/mlp_tabular.onnx",
+        "target_opset": 13,
+        "opset_original": {
+          "ai.onnx": 13
+        },
+        "opset": {
+          "ai.onnx": 13
+        },
+        "converted_opset": false,
+        "ir_version_original": 7,
+        "ir_version": 7,
+        "staticized": [],
+        "shape_overrides": {},
+        "dropped_initializer_inputs": [],
+        "dynamic_inputs": [],
+        "dynamic_outputs": [],
+        "self_check": {
+          "onnx_checker": true,
+          "ort_loadable": true
+        },
+        "warnings": [],
+        "errors": [],
+        "source_sha256": "84c24d6c14805089101885495800158bc7ac73f470e1bc6b26f7218880495b6a",
+        "source_size": 18734,
+        "output_sha256": "57ea1c95aaac70bdbb22a81f90021bbe75b5ef16d35749bd43a12ce449c49258",
+        "output_size": 18848,
+        "nodes_original": 6,
+        "op_counts_original": {
+          "Gemm": 3,
+          "Relu": 2,
+          "Softmax": 1
+        },
+        "initializer_inputs": [],
+        "opset_converted_from": null
+      },
+      "prepared": {
+        "path": "models/prepared/mlp_tabular.onnx",
+        "sha256": "57ea1c95aaac70bdbb22a81f90021bbe75b5ef16d35749bd43a12ce449c49258",
+        "size": 18848,
+        "opset": 13,
+        "opsets": {
+          "ai.onnx": 13
+        },
+        "ir_version": 7,
+        "nodes": 6,
+        "nodes_total": 6,
+        "has_subgraphs": false,
+        "initializers": 6,
+        "initializer_bytes": 18088
+      },
+      "opset": 13,
+      "op_counts": {
+        "Gemm": 3,
+        "Relu": 2,
+        "Softmax": 1
+      },
+      "op_gap": {
+        "supported": [
+          {
+            "op": "Relu",
+            "count": 2,
+            "class": "supported"
+          }
+        ],
+        "v1_target": [
+          {
+            "op": "Gemm",
+            "count": 3,
+            "class": "v1_target"
+          },
+          {
+            "op": "Softmax",
+            "count": 1,
+            "class": "v1_target"
+          }
+        ],
+        "extension": [],
+        "custom": [],
+        "out_of_scope": []
+      },
+      "custom_ops": [],
+      "inputs": [
+        {
+          "name": "features",
+          "dtype": "float32",
+          "shape": [
+            1,
+            32
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "probs",
+          "dtype": "float32",
+          "shape": [
+            1,
+            10
+          ]
+        }
+      ],
+      "input_names": [
+        "features"
+      ],
+      "output_names": [
+        "probs"
+      ],
+      "input_spec": [
+        {
+          "name": "features",
+          "shape": [
+            1,
+            32
+          ],
+          "dtype": "float32",
+          "rule": "uniform[-1,1]",
+          "seed": 0
+        }
+      ],
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 2.476,
+        "run_ms": 0.122,
+        "repeat_run_ms": [
+          0.032
+        ],
+        "process_maxrss_kb": 98440,
+        "inputs": [
+          {
+            "name": "features",
+            "shape": [
+              1,
+              32
+            ],
+            "dtype": "float32",
+            "sha256": "765148f41d9ccff3eede1ac5be29f05ada586d75e3a3d7da972caecc27ddf97e"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/mlp_tabular.npz",
+          "sha256": "6d683effc05b1577dcd841cc432f7fdc9bed157ee21fb2e5a97b8b7555c528e5",
+          "size": 1180
+        },
+        "outputs": [
+          {
+            "name": "probs",
+            "shape": [
+              1,
+              10
+            ],
+            "dtype": "float32",
+            "n_elements": 10,
+            "sha256": "f99a1ff24aef1624daca3356ca55984fc2b9f3eec16c8405fe55f71d43c601e9",
+            "min": 0.07056920975446701,
+            "max": 0.12790444493293762,
+            "mean": 0.10000000596046447,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              10
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/mlp_tabular.npz",
+        "sha256": "6d683effc05b1577dcd841cc432f7fdc9bed157ee21fb2e5a97b8b7555c528e5",
+        "size": 1180
+      },
+      "report": "models/reports/mlp_tabular.json"
+    },
+    "attn_pool": {
+      "id": "attn_pool",
+      "category": "attention_pooling",
+      "priority": "P1",
+      "desc": "P4 non-CNN: fixed-key/value attention pooling + residual (rank-2 IO)",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "source": {
+        "repo": "local in-repo generator (models/export_noncnn_models.py)",
+        "path": "models/export_noncnn_models.py::build_attn_pool",
+        "url": "",
+        "origin": "local_export",
+        "generator": "models/export_noncnn_models.py",
+        "generator_function": "build_attn_pool",
+        "seed": 20261224
+      },
+      "raw_path": "models/onnx/attn_pool.onnx",
+      "status": "oracle_ok",
+      "raw_sha256": "3bb6fc3dcce08fbfc3a0d257cff94d986307a2670568e4e079baca2d30fb78cd",
+      "raw_size": 2697,
+      "prepare": {
+        "status": "ok",
+        "source": "models/onnx/attn_pool.onnx",
+        "output": "models/prepared/attn_pool.onnx",
+        "target_opset": 13,
+        "opset_original": {
+          "ai.onnx": 13
+        },
+        "opset": {
+          "ai.onnx": 13
+        },
+        "converted_opset": false,
+        "ir_version_original": 7,
+        "ir_version": 7,
+        "staticized": [],
+        "shape_overrides": {},
+        "dropped_initializer_inputs": [],
+        "dynamic_inputs": [],
+        "dynamic_outputs": [],
+        "self_check": {
+          "onnx_checker": true,
+          "ort_loadable": true
+        },
+        "warnings": [],
+        "errors": [],
+        "source_sha256": "3bb6fc3dcce08fbfc3a0d257cff94d986307a2670568e4e079baca2d30fb78cd",
+        "source_size": 2697,
+        "output_sha256": "600b1462ea609b8c3f117b5ddccf987895eb748340a06cc4c835af9af52b0200",
+        "output_size": 2797,
+        "nodes_original": 5,
+        "op_counts_original": {
+          "Add": 1,
+          "Gemm": 2,
+          "Relu": 1,
+          "Softmax": 1
+        },
+        "initializer_inputs": [],
+        "opset_converted_from": null
+      },
+      "prepared": {
+        "path": "models/prepared/attn_pool.onnx",
+        "sha256": "600b1462ea609b8c3f117b5ddccf987895eb748340a06cc4c835af9af52b0200",
+        "size": 2797,
+        "opset": 13,
+        "opsets": {
+          "ai.onnx": 13
+        },
+        "ir_version": 7,
+        "nodes": 5,
+        "nodes_total": 5,
+        "has_subgraphs": false,
+        "initializers": 3,
+        "initializer_bytes": 2112
+      },
+      "opset": 13,
+      "op_counts": {
+        "Add": 1,
+        "Gemm": 2,
+        "Relu": 1,
+        "Softmax": 1
+      },
+      "op_gap": {
+        "supported": [
+          {
+            "op": "Add",
+            "count": 1,
+            "class": "supported"
+          },
+          {
+            "op": "Relu",
+            "count": 1,
+            "class": "supported"
+          }
+        ],
+        "v1_target": [
+          {
+            "op": "Gemm",
+            "count": 2,
+            "class": "v1_target"
+          },
+          {
+            "op": "Softmax",
+            "count": 1,
+            "class": "v1_target"
+          }
+        ],
+        "extension": [],
+        "custom": [],
+        "out_of_scope": []
+      },
+      "custom_ops": [],
+      "inputs": [
+        {
+          "name": "query",
+          "dtype": "float32",
+          "shape": [
+            1,
+            16
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "embedding",
+          "dtype": "float32",
+          "shape": [
+            1,
+            16
+          ]
+        }
+      ],
+      "input_names": [
+        "query"
+      ],
+      "output_names": [
+        "embedding"
+      ],
+      "input_spec": [
+        {
+          "name": "query",
+          "shape": [
+            1,
+            16
+          ],
+          "dtype": "float32",
+          "rule": "uniform[-1,1]",
+          "seed": 0
+        }
+      ],
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 0.651,
+        "run_ms": 0.076,
+        "repeat_run_ms": [
+          0.03
+        ],
+        "process_maxrss_kb": 98696,
+        "inputs": [
+          {
+            "name": "query",
+            "shape": [
+              1,
+              16
+            ],
+            "dtype": "float32",
+            "sha256": "d7743751214a36f76a6097fde69726625a6cc819d10168aadb10023049ce76a0"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/attn_pool.npz",
+          "sha256": "d0d93f94c17ddb987063e24ca40cae55a9245bbb722c606d9e9d14180a82d06c",
+          "size": 1123
+        },
+        "outputs": [
+          {
+            "name": "embedding",
+            "shape": [
+              1,
+              16
+            ],
+            "dtype": "float32",
+            "n_elements": 16,
+            "sha256": "4cdcc7416334a96f416ad39706a0ccc204d55880e090624389ee2e85cbad1453",
+            "min": 0.0,
+            "max": 0.8868858814239502,
+            "mean": 0.31492326874285936,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              16
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/attn_pool.npz",
+        "sha256": "d0d93f94c17ddb987063e24ca40cae55a9245bbb722c606d9e9d14180a82d06c",
+        "size": 1123
+      },
+      "report": "models/reports/attn_pool.json"
+    },
+    "wide_deep_rec": {
+      "id": "wide_deep_rec",
+      "category": "recommendation",
+      "priority": "P1",
+      "desc": "P4 non-CNN: wide & deep multi-task recommender ranker (rank-2 IO)",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "source": {
+        "repo": "local in-repo generator (models/export_noncnn_models.py)",
+        "path": "models/export_noncnn_models.py::build_wide_deep_rec",
+        "url": "",
+        "origin": "local_export",
+        "generator": "models/export_noncnn_models.py",
+        "generator_function": "build_wide_deep_rec",
+        "seed": 20261227
+      },
+      "raw_path": "models/onnx/wide_deep_rec.onnx",
+      "status": "oracle_ok",
+      "raw_sha256": "0902a95d61c98b4d211588977c67b88ad30b87c7739f010161c5ee67c9dd57ca",
+      "raw_size": 12252,
+      "prepare": {
+        "status": "ok",
+        "source": "models/onnx/wide_deep_rec.onnx",
+        "output": "models/prepared/wide_deep_rec.onnx",
+        "target_opset": 13,
+        "opset_original": {
+          "ai.onnx": 13
+        },
+        "opset": {
+          "ai.onnx": 13
+        },
+        "converted_opset": false,
+        "ir_version_original": 7,
+        "ir_version": 7,
+        "staticized": [],
+        "shape_overrides": {},
+        "dropped_initializer_inputs": [],
+        "dynamic_inputs": [],
+        "dynamic_outputs": [],
+        "self_check": {
+          "onnx_checker": true,
+          "ort_loadable": true
+        },
+        "warnings": [],
+        "errors": [],
+        "source_sha256": "0902a95d61c98b4d211588977c67b88ad30b87c7739f010161c5ee67c9dd57ca",
+        "source_size": 12252,
+        "output_sha256": "0455f0eb3a4850a75bf76939a6d5e3541303ffaf84a013482061d55026f8d0a4",
+        "output_size": 12352,
+        "nodes_original": 5,
+        "op_counts_original": {
+          "Add": 1,
+          "Gemm": 3,
+          "Relu": 1
+        },
+        "initializer_inputs": [],
+        "opset_converted_from": null
+      },
+      "prepared": {
+        "path": "models/prepared/wide_deep_rec.onnx",
+        "sha256": "0455f0eb3a4850a75bf76939a6d5e3541303ffaf84a013482061d55026f8d0a4",
+        "size": 12352,
+        "opset": 13,
+        "opsets": {
+          "ai.onnx": 13
+        },
+        "ir_version": 7,
+        "nodes": 5,
+        "nodes_total": 5,
+        "has_subgraphs": false,
+        "initializers": 6,
+        "initializer_bytes": 11520
+      },
+      "opset": 13,
+      "op_counts": {
+        "Add": 1,
+        "Gemm": 3,
+        "Relu": 1
+      },
+      "op_gap": {
+        "supported": [
+          {
+            "op": "Add",
+            "count": 1,
+            "class": "supported"
+          },
+          {
+            "op": "Relu",
+            "count": 1,
+            "class": "supported"
+          }
+        ],
+        "v1_target": [
+          {
+            "op": "Gemm",
+            "count": 3,
+            "class": "v1_target"
+          }
+        ],
+        "extension": [],
+        "custom": [],
+        "out_of_scope": []
+      },
+      "custom_ops": [],
+      "inputs": [
+        {
+          "name": "user_features",
+          "dtype": "float32",
+          "shape": [
+            1,
+            48
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "logits",
+          "dtype": "float32",
+          "shape": [
+            1,
+            16
+          ]
+        }
+      ],
+      "input_names": [
+        "user_features"
+      ],
+      "output_names": [
+        "logits"
+      ],
+      "input_spec": [
+        {
+          "name": "user_features",
+          "shape": [
+            1,
+            48
+          ],
+          "dtype": "float32",
+          "rule": "uniform[-1,1]",
+          "seed": 0
+        }
+      ],
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 0.549,
+        "run_ms": 0.059,
+        "repeat_run_ms": [
+          0.028
+        ],
+        "process_maxrss_kb": 98952,
+        "inputs": [
+          {
+            "name": "user_features",
+            "shape": [
+              1,
+              48
+            ],
+            "dtype": "float32",
+            "sha256": "add1cb72406b08dc4a95469d6bd92eb78d113532f3a573222bcf3a9a3ba2d7f0"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/wide_deep_rec.npz",
+          "sha256": "bc086885e924e32ed767bcc3e4a5bab401892629cadae3632cc7dea918d69bea",
+          "size": 1292
+        },
+        "outputs": [
+          {
+            "name": "logits",
+            "shape": [
+              1,
+              16
+            ],
+            "dtype": "float32",
+            "n_elements": 16,
+            "sha256": "a7f251631ca70db2eb377ecbb10ac34b2a3b5114005fb44fecb5ed9c90224062",
+            "min": -1.6485660076141357,
+            "max": 0.6616546511650085,
+            "mean": -0.10128119913861156,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              16
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/wide_deep_rec.npz",
+        "sha256": "bc086885e924e32ed767bcc3e4a5bab401892629cadae3632cc7dea918d69bea",
+        "size": 1292
+      },
+      "report": "models/reports/wide_deep_rec.json"
+    },
+    "seq_tagging_mlp": {
+      "id": "seq_tagging_mlp",
+      "category": "sequence_tagging",
+      "priority": "P1",
+      "desc": "P4 non-CNN: fixed-length token tagging MLP (rank-3 input; P1 lowering rank gap)",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "source": {
+        "repo": "local in-repo generator (models/export_noncnn_models.py)",
+        "path": "models/export_noncnn_models.py::build_seq_tagging_mlp",
+        "url": "",
+        "origin": "local_export",
+        "generator": "models/export_noncnn_models.py",
+        "generator_function": "build_seq_tagging_mlp",
+        "seed": 20261225
+      },
+      "raw_path": "models/onnx/seq_tagging_mlp.onnx",
+      "status": "oracle_ok",
+      "raw_sha256": "7aa6d3cf3d6d74d06cca706975cd79165d1ab4d8500e3ff8f990032cee0a5da9",
+      "raw_size": 41957,
+      "prepare": {
+        "status": "ok",
+        "source": "models/onnx/seq_tagging_mlp.onnx",
+        "output": "models/prepared/seq_tagging_mlp.onnx",
+        "target_opset": 13,
+        "opset_original": {
+          "ai.onnx": 13
+        },
+        "opset": {
+          "ai.onnx": 13
+        },
+        "converted_opset": false,
+        "ir_version_original": 7,
+        "ir_version": 7,
+        "staticized": [],
+        "shape_overrides": {},
+        "dropped_initializer_inputs": [],
+        "dynamic_inputs": [],
+        "dynamic_outputs": [],
+        "self_check": {
+          "onnx_checker": true,
+          "ort_loadable": true
+        },
+        "warnings": [],
+        "errors": [],
+        "source_sha256": "7aa6d3cf3d6d74d06cca706975cd79165d1ab4d8500e3ff8f990032cee0a5da9",
+        "source_size": 41957,
+        "output_sha256": "a9dc6fc7214432b47ed670f2376cb136a544c486a8141727fd594e3d294f13e2",
+        "output_size": 42057,
+        "nodes_original": 5,
+        "op_counts_original": {
+          "Flatten": 1,
+          "Gemm": 2,
+          "Relu": 1,
+          "Reshape": 1
+        },
+        "initializer_inputs": [],
+        "opset_converted_from": null
+      },
+      "prepared": {
+        "path": "models/prepared/seq_tagging_mlp.onnx",
+        "sha256": "a9dc6fc7214432b47ed670f2376cb136a544c486a8141727fd594e3d294f13e2",
+        "size": 42057,
+        "opset": 13,
+        "opsets": {
+          "ai.onnx": 13
+        },
+        "ir_version": 7,
+        "nodes": 5,
+        "nodes_total": 5,
+        "has_subgraphs": false,
+        "initializers": 5,
+        "initializer_bytes": 41368
+      },
+      "opset": 13,
+      "op_counts": {
+        "Flatten": 1,
+        "Gemm": 2,
+        "Relu": 1,
+        "Reshape": 1
+      },
+      "op_gap": {
+        "supported": [
+          {
+            "op": "Relu",
+            "count": 1,
+            "class": "supported"
+          }
+        ],
+        "v1_target": [
+          {
+            "op": "Flatten",
+            "count": 1,
+            "class": "v1_target"
+          },
+          {
+            "op": "Gemm",
+            "count": 2,
+            "class": "v1_target"
+          },
+          {
+            "op": "Reshape",
+            "count": 1,
+            "class": "v1_target"
+          }
+        ],
+        "extension": [],
+        "custom": [],
+        "out_of_scope": []
+      },
+      "custom_ops": [],
+      "inputs": [
+        {
+          "name": "token_emb",
+          "dtype": "float32",
+          "shape": [
+            1,
+            16,
+            8
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "logits",
+          "dtype": "float32",
+          "shape": [
+            1,
+            16,
+            2
+          ]
+        }
+      ],
+      "input_names": [
+        "token_emb"
+      ],
+      "output_names": [
+        "logits"
+      ],
+      "input_spec": [
+        {
+          "name": "token_emb",
+          "shape": [
+            1,
+            16,
+            8
+          ],
+          "dtype": "float32",
+          "rule": "uniform[-1,1]",
+          "seed": 0
+        }
+      ],
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 0.741,
+        "run_ms": 0.062,
+        "repeat_run_ms": [
+          0.032
+        ],
+        "process_maxrss_kb": 98952,
+        "inputs": [
+          {
+            "name": "token_emb",
+            "shape": [
+              1,
+              16,
+              8
+            ],
+            "dtype": "float32",
+            "sha256": "62a5e15e23689baa7f8ed11d8336678cd5df1cb473f23e06c7e5dd3d9ac1d7a0"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/seq_tagging_mlp.npz",
+          "sha256": "465a4d0d678b7a144ea551c4baee1bd0b1dcea10d974b280e4940a2d2ebd52f4",
+          "size": 1699
+        },
+        "outputs": [
+          {
+            "name": "logits",
+            "shape": [
+              1,
+              16,
+              2
+            ],
+            "dtype": "float32",
+            "n_elements": 32,
+            "sha256": "56d5e9bf489bf8db41546adcd21738aa8f88549d6087c88cf2230546b41c37ad",
+            "min": -0.4892265200614929,
+            "max": 0.6479758620262146,
+            "mean": 0.02340521977748722,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              16,
+              2
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/seq_tagging_mlp.npz",
+        "sha256": "465a4d0d678b7a144ea551c4baee1bd0b1dcea10d974b280e4940a2d2ebd52f4",
+        "size": 1699
+      },
+      "report": "models/reports/seq_tagging_mlp.json"
+    },
+    "embedding_lookup": {
+      "id": "embedding_lookup",
+      "category": "embedding",
+      "priority": "P1",
+      "desc": "P4 non-CNN: int64 token embedding lookup (Gather; P1 lowering gap)",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "source": {
+        "repo": "local in-repo generator (models/export_noncnn_models.py)",
+        "path": "models/export_noncnn_models.py::build_embedding_lookup",
+        "url": "",
+        "origin": "local_export",
+        "generator": "models/export_noncnn_models.py",
+        "generator_function": "build_embedding_lookup",
+        "seed": 20261226
+      },
+      "raw_path": "models/onnx/embedding_lookup.onnx",
+      "status": "oracle_ok",
+      "raw_sha256": "429b9ba975b6c073afa0d9a6ae1dde71ba431ebbf772b1a316bd4cefd2bf24c9",
+      "raw_size": 2358,
+      "prepare": {
+        "status": "ok",
+        "source": "models/onnx/embedding_lookup.onnx",
+        "output": "models/prepared/embedding_lookup.onnx",
+        "target_opset": 13,
+        "opset_original": {
+          "ai.onnx": 13
+        },
+        "opset": {
+          "ai.onnx": 13
+        },
+        "converted_opset": false,
+        "ir_version_original": 7,
+        "ir_version": 7,
+        "staticized": [],
+        "shape_overrides": {},
+        "dropped_initializer_inputs": [],
+        "dynamic_inputs": [],
+        "dynamic_outputs": [],
+        "self_check": {
+          "onnx_checker": true,
+          "ort_loadable": true
+        },
+        "warnings": [],
+        "errors": [],
+        "source_sha256": "429b9ba975b6c073afa0d9a6ae1dde71ba431ebbf772b1a316bd4cefd2bf24c9",
+        "source_size": 2358,
+        "output_sha256": "429b9ba975b6c073afa0d9a6ae1dde71ba431ebbf772b1a316bd4cefd2bf24c9",
+        "output_size": 2358,
+        "nodes_original": 1,
+        "op_counts_original": {
+          "Gather": 1
+        },
+        "initializer_inputs": [],
+        "opset_converted_from": null
+      },
+      "prepared": {
+        "path": "models/prepared/embedding_lookup.onnx",
+        "sha256": "429b9ba975b6c073afa0d9a6ae1dde71ba431ebbf772b1a316bd4cefd2bf24c9",
+        "size": 2358,
+        "opset": 13,
+        "opsets": {
+          "ai.onnx": 13
+        },
+        "ir_version": 7,
+        "nodes": 1,
+        "nodes_total": 1,
+        "has_subgraphs": false,
+        "initializers": 1,
+        "initializer_bytes": 2048
+      },
+      "opset": 13,
+      "op_counts": {
+        "Gather": 1
+      },
+      "op_gap": {
+        "supported": [
+          {
+            "op": "Gather",
+            "count": 1,
+            "class": "supported"
+          }
+        ],
+        "v1_target": [],
+        "extension": [],
+        "custom": [],
+        "out_of_scope": []
+      },
+      "custom_ops": [],
+      "inputs": [
+        {
+          "name": "token_ids",
+          "dtype": "int64",
+          "shape": [
+            1,
+            8
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "embeddings",
+          "dtype": "float32",
+          "shape": [
+            1,
+            8,
+            8
+          ]
+        }
+      ],
+      "input_names": [
+        "token_ids"
+      ],
+      "output_names": [
+        "embeddings"
+      ],
+      "input_spec": [
+        {
+          "name": "token_ids",
+          "shape": [
+            1,
+            8
+          ],
+          "dtype": "int64",
+          "rule": "randint[0,9]",
+          "seed": 0
+        }
+      ],
+      "oracle": {
+        "provider": "CPUExecutionProvider",
+        "ort_version": "1.32.0",
+        "load_ms": 0.304,
+        "run_ms": 0.035,
+        "repeat_run_ms": [
+          0.022
+        ],
+        "process_maxrss_kb": 99080,
+        "inputs": [
+          {
+            "name": "token_ids",
+            "shape": [
+              1,
+              8
+            ],
+            "dtype": "int64",
+            "sha256": "4b636acf954fda62aff4d2ae7b6be8b1c73c4657335789928eb211551ca50d8f"
+          }
+        ],
+        "self_check": {
+          "repeat": 2,
+          "runs": 2,
+          "bitwise_exact": true,
+          "max_abs": 0.0,
+          "max_ulp": 0
+        },
+        "golden": {
+          "path": "models/golden/embedding_lookup.npz",
+          "sha256": "abc33b78dcb653271ba8e15edcae8b2e75c33ffc5520dc0d769954613006c386",
+          "size": 1238
+        },
+        "outputs": [
+          {
+            "name": "embeddings",
+            "shape": [
+              1,
+              8,
+              8
+            ],
+            "dtype": "float32",
+            "n_elements": 64,
+            "sha256": "127ac78de0be5857d30ed9dc3d3e2298ab74b12e916b1ab80fabd3a25cfd92ab",
+            "min": -0.19974687695503235,
+            "max": 0.2548387050628662,
+            "mean": 0.006014965707436204,
+            "nonfinite": 0,
+            "declared_dtype": "float32",
+            "declared_shape": [
+              1,
+              8,
+              8
+            ]
+          }
+        ]
+      },
+      "golden": {
+        "path": "models/golden/embedding_lookup.npz",
+        "sha256": "abc33b78dcb653271ba8e15edcae8b2e75c33ffc5520dc0d769954613006c386",
+        "size": 1238
+      },
+      "report": "models/reports/embedding_lookup.json"
     }
   },
   "oracle_run": {
-    "finished_at": "2026-12-21T22:54:30Z",
+    "finished_at": "2026-12-23T04:14:33Z",
     "seed": 0,
     "repeat": 2,
-    "elapsed_s": 2.01
+    "elapsed_s": 0.39
   },
   "effective_model_count": 17,
   "excluded_models": {

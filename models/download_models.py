@@ -5,7 +5,7 @@
   tools/mlvenv/bin/python models/download_models.py [--only id,id] [--jobs 4] [--verify]
 只从 models/sources.json 读取 URL；不覆盖已存在文件（--verify 时校验 sha256）。
 """
-import argparse, hashlib, json, os, sys, threading, urllib.request
+import argparse, hashlib, json, os, subprocess, sys, threading, urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +37,21 @@ def fetch(m, verify):
     os.replace(tmp, dst)
     return m["id"], "downloaded", os.path.getsize(dst), sha256(dst)
 
+
+def generate_local(models):
+    """本地生成 sources.json 中带 generator 字段的模型（不联网、固定种子）。"""
+    by_gen = {}
+    for m in models:
+        if m.get("generator"):
+            by_gen.setdefault(m["generator"], []).append(m["id"])
+    for gen, ids in sorted(by_gen.items()):
+        script = os.path.join(ROOT, gen)
+        if not os.path.isfile(script):
+            raise FileNotFoundError("local model generator not found: %s" % script)
+        subprocess.run([sys.executable, script, "--only", ",".join(ids)],
+                       check=True, cwd=ROOT)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
@@ -46,6 +61,7 @@ def main():
     if args.only:
         want = set(args.only.split(","))
         models = [m for m in models if m["id"] in want]
+    generate_local(models)
     try:
         man = json.load(open(MAN))
     except Exception:
@@ -61,7 +77,15 @@ def main():
                 print(f"FAIL {m['id']}: {e}", file=sys.stderr)
                 continue
             print(f"{st:10s} {mid:20s} {sz:>10d} {h}", flush=True)
-            man["models"][mid] = {"file": "onnx/" + mid + ".onnx", "size": sz, "sha256": h, "source": m["url"]}
+            entry = {"file": "onnx/" + mid + ".onnx", "size": sz, "sha256": h,
+                     "source": m.get("url") or ("local_export:%s::%s" % (
+                         m.get("generator", ""), m.get("generator_function", mid)))}
+            if m.get("license"):
+                entry["license"] = m["license"]
+            if m.get("generator"):
+                entry["generator"] = m["generator"]
+                entry["generator_function"] = m.get("generator_function")
+            man["models"][mid] = entry
             ok += 1
     os.makedirs(os.path.dirname(MAN), exist_ok=True)
     old = {}

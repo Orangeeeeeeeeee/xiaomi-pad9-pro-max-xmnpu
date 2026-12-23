@@ -146,6 +146,76 @@
       "url": "https://github.com/onnx/models/raw/main/validated/vision/classification/resnet/model/resnet18-v2-7.onnx",
       "desc": "ResNet-18 v2 (opset 7)",
       "priority": "P1"
+    },
+    {
+      "id": "mlp_tabular",
+      "category": "tabular_mlp",
+      "path": "models/export_noncnn_models.py::build_mlp_tabular",
+      "url": "",
+      "desc": "P4 non-CNN: 2-hidden-layer tabular MLP classifier (rank-2 IO)",
+      "priority": "P1",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "origin": "local_export",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_mlp_tabular",
+      "seed": 20261223,
+      "source_repo": "local in-repo generator (models/export_noncnn_models.py)"
+    },
+    {
+      "id": "attn_pool",
+      "category": "attention_pooling",
+      "path": "models/export_noncnn_models.py::build_attn_pool",
+      "url": "",
+      "desc": "P4 non-CNN: fixed-key/value attention pooling + residual (rank-2 IO)",
+      "priority": "P1",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "origin": "local_export",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_attn_pool",
+      "seed": 20261224,
+      "source_repo": "local in-repo generator (models/export_noncnn_models.py)"
+    },
+    {
+      "id": "wide_deep_rec",
+      "category": "recommendation",
+      "path": "models/export_noncnn_models.py::build_wide_deep_rec",
+      "url": "",
+      "desc": "P4 non-CNN: wide & deep multi-task recommender ranker (rank-2 IO)",
+      "priority": "P1",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "origin": "local_export",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_wide_deep_rec",
+      "seed": 20261227,
+      "source_repo": "local in-repo generator (models/export_noncnn_models.py)"
+    },
+    {
+      "id": "seq_tagging_mlp",
+      "category": "sequence_tagging",
+      "path": "models/export_noncnn_models.py::build_seq_tagging_mlp",
+      "url": "",
+      "desc": "P4 non-CNN: fixed-length token tagging MLP (rank-3 input; P1 lowering rank gap)",
+      "priority": "P1",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "origin": "local_export",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_seq_tagging_mlp",
+      "seed": 20261225,
+      "source_repo": "local in-repo generator (models/export_noncnn_models.py)"
+    },
+    {
+      "id": "embedding_lookup",
+      "category": "embedding",
+      "path": "models/export_noncnn_models.py::build_embedding_lookup",
+      "url": "",
+      "desc": "P4 non-CNN: int64 token embedding lookup (Gather; P1 lowering gap)",
+      "priority": "P1",
+      "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+      "origin": "local_export",
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_embedding_lookup",
+      "seed": 20261226,
+      "source_repo": "local in-repo generator (models/export_noncnn_models.py)"
     }
   ]
 }

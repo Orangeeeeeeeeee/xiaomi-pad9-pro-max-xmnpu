@@ -783,3 +783,45 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 下一步：task-116（kc-asm）离线构建 v5 `static8`（P3 行=8/8 行 setup/静态展开 8 行）+ 逐词对照
   stock 真 TMA-in-loop（elf17/elf50/Softmax）给 `loop8` 候选；所有新候选需 guard 登记 + lead 批准
   单次窗口。当前无放行真机窗口。证据：`artifacts/xmnpu/p2tmaloop_v4/evidence/`。
+
+## 37. 2026-12-23 13:18–13:22 P3 R2 常驻复用 1080p 真机 PASS；P2 static8 真机 PASS（lead）
+
+- **P3 R2**：`--reuse-stream`（每段 R0 式 graph+exec 重建、instantiate→launch→同步→销毁，
+  buffers/modules 常驻）单帧 1080p 单次窗口 PASS：runner_exit=[0]、R2P 517、输出 14/14 与 R0 逐位
+  一致、host_wall 96.716 s（frame_total 93.34 s）、health OK、remote run_dir 清理。
+  证据 `artifacts/xmnpu/p3fusion/evidence/r2_1080p_20261223_1320/`（详见
+  `notes/xmnpu-p3-runner-r1.md §4.7`）。R1b 根因=32k handle 耗尽（R1c subgraph 为 1/14 输出，
+  已记录为非默认路径）。
+- **P2 v5 static8**：修正 runner `--in-file NAME:PATH` 参数顺序后单次窗口 PASS：runner rc=0，
+  instantiate 0.352 ms、launch/sync 2.209 ms，输出 sha `06d97fbc…` 与 expected 逐位一致，
+  health OK、清理完成。证据 `artifacts/xmnpu/p2tmaloop_v5/evidence/evidence_20261223_132237/`
+  （详见 `notes/xmnpu-p2-tmaloop-v5.md §10`）。loop8 仍 offline-only、未登记、未执行。
+- 之前 13:21:50 的 static8 窗口因脚本 `--in-file file:a` 顺序错误在 runner 解析层 rc=1 拒绝
+  （`cannot open in-file a`，未执行内核），已记录并修正后重跑一次；两次均健康、无重试。
+- **guard**：§9.48 登记 gemm S1/S2（`a1d1ffc0…/a0b307e5…/111d70b2…`）与 static8
+  （`61bfad37…`）及四个 plan；`test_xmnpu_guard.py` 184/184、新登记回归
+  `test_xmnpu_guard_gemm_v5_registry.py` 5/5 PASS；loop8 保持 fail-closed。
+- 尚未真机：gemm static S1/K2/K4（窗口脚本 kc-elem 在做）、loop8（offline-only）。
+- 下一步：gemm S1 单窗；int8 整图 compile 接入（kc-ir 进行中）；P4 交付与本地提交。
+
+## 38. 2026-12-23 13:35 P1 int8 整图 compile 接入（kc-ir task-107）
+
+- `tools/xmnpu_int8_ops.py` 新增 `lower_graph(ir)`：语义 IR（xmnpu_int8_semantic_v1，
+  `interpret_ir` 精确参考）保持不动；compile 期唯一展开入口，子 IR 局部名重命名 g_*，
+  丢弃未引用旧常量；qconv→proto exactconv、qadd/qgap→DD 原型、qmatmul→1×1 qconv、
+  reshape→字节保持 copy2d；未覆盖 op 抛 E_INT8_OP_UNSUPPORTED。
+- `tools/xmnpu_compile.py` 量化路由在 compile 前调 lower_graph（line ~639），保留
+  E_INT8_* 结构化诊断；`--analyze-only` 不再 KeyError；compile_node 仍按 per-node hook
+  抛 E_INT8_COMPILE_NOTIMPL（保留语义路径契约）。
+- 端到端（无设备）：mobilenetv2_int8（69 节点）compile_model → status ok，
+  native_qdq_converted=3、int8_native_expanded=69、GC 节点 190,564；plan 102,254,277 B
+  sha 54303e13822c87dd0b6e1fa557f1c5099a326f37a3cc90585076530b67c8cdca；按 io_layout
+  注入 NHWC 后 GC.interpret 输出与 golden 逐位 0 mismatch（golden sha 08e522ed…）。
+  QDQ 真实参数切片 plan 4261 B sha 044caf56…，0 mismatch；--opt/--memplan 一致。
+- 负例：shuffle 整图在 maxpool_u8 抛 E_INT8_OP_UNSUPPORTED（hint），CLI exit 2、
+  无 Traceback/plan；per-axis QDQ→E_INT8_QDQ_UNSUPPORTED 等。
+- 回归：graph_compile 9/9、onnx_int8 3/3、p3_compat 6 OK、guard 184、preflight 65、
+  QA 26/26（35.0s）；全部 test_xmnpu_int8_*.py PASS。
+- 未覆盖：shuffle 的 transpose/concat/split/maxpool/reduce_mean；非 per-tensor QDQ、
+  非 0 权重 zero_point、batch!=1/channels_last=1 QGAP、非 1×1 QMM。102 MB plan/190k
+  节点真机前需 guard 审核与最小超时冒烟（本轮未触设备）。

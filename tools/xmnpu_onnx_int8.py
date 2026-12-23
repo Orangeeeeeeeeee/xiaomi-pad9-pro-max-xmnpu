@@ -13,9 +13,14 @@ P1-d skeleton (Scheme A, 2026-12-22):
     ``split_f32``) awaiting a later copy2d expansion (P1-d phase 2).
   * ``interpret_ir(ir, feeds)`` is an exact numpy reference interpreter of the
     emitted legacy IR (used for local-only golden comparison).
-  * Device compilation of the quantized nodes is intentionally NOT
-    implemented yet: ``xmnpu_int8_ops.compile_node`` raises a clear
-    E_INT8_COMPILE_NOTIMPL diagnostic. This module never emits a fake plan.
+  * Offline compilation of the covered semantic subset is implemented in
+    ``xmnpu_int8_ops.lower_graph``: per-tensor scalar QDQ plus qconv_i8 /
+    qlinear_add_u8 / qlinear_matmul_u8 / qgap_u8 / reshape_f32 expand to
+    existing GC primitives (validated by GC.interpret vs ONNX golden).
+    Unsupported semantic ops (maxpool_u8 / reduce_mean_f32 / transpose_f32 /
+    concat_f32 / split_f32 and per-axis QDQ) raise typed ``E_INT8_*``
+    diagnostics; no fake plan is ever emitted.  ``compile_node`` remains the
+    per-node typed refusal for direct semantic node calls.
 """
 from __future__ import annotations
 
@@ -25,6 +30,7 @@ import numpy as np
 
 from xmnpu_lowering import LoweringResult, _err
 from xmnpu_ir import XmnpuError
+import xmnpu_kernels_elem as KE
 
 try:  # ONNX reference convolution implementation (int32 im2col matmul)
     from onnx.reference.ops.op_conv import _conv_implementation
@@ -177,6 +183,260 @@ def _arr_from_hex(hexstr: str, dtype: str, shape: Sequence[int]) -> np.ndarray:
     return a.reshape(tuple(int(x) for x in shape)).astype(_NP[dtype], copy=True)
 
 
+def _meta_nbytes(meta: Dict[str, Any]) -> int:
+    shape = meta.get("physical_shape", meta.get("shape", []))
+    n = 1
+    for d in shape:
+        n *= int(d)
+    return n * _BYTES[meta["dtype"]]
+
+
+def _read_bytes(env: Dict[str, np.ndarray], name: str) -> bytes:
+    return np.ascontiguousarray(env[name]).tobytes()
+
+
+def _write_bytes(env: Dict[str, np.ndarray], name: str, raw: bytes,
+                 meta: Dict[str, Any]) -> None:
+    """Store raw physical bytes into ``env[name]`` using the buffer meta."""
+    shape = [int(x) for x in meta.get("physical_shape", meta.get("shape", []))]
+    n = _meta_nbytes(meta)
+    raw = bytes(raw[:n]).ljust(n, b"\x00")
+    arr = np.frombuffer(raw, dtype=np.dtype(_NP[meta["dtype"]]).newbyteorder("<"))
+    env[name] = arr.reshape(shape).astype(_NP[meta["dtype"]], copy=True)
+
+
+def _native_scalar_param(v: Any, kind: str):
+    """Return a scalar f32 scale or integer zero_point, else None (fallback)."""
+    if v is None or not getattr(v, "is_const", False):
+        return None
+    if int(np.prod(v.shape)) != 1:
+        return None
+    dt = str(v.dtype)
+    if kind == "scale":
+        if dt != "f32":
+            return None
+        arr = np.frombuffer(bytes(v.const), dtype="<f4")
+        if arr.size != 1:
+            return None
+        val = float(arr[0])
+        if not np.isfinite(val) or val <= 0.0:
+            return None
+        return np.float32(val)
+    if dt not in ("u8", "i8", "i32", "i64"):
+        return None
+    arr = np.frombuffer(bytes(v.const), dtype=np.dtype(_NP[dt]).newbyteorder("<"))
+    if arr.size != 1:
+        return None
+    return int(arr[0])
+
+
+def _ir_scalar_param(meta: Any, kind: str):
+    """Same contract as ``_native_scalar_param`` for an IR buffer meta."""
+    if not isinstance(meta, dict) or meta.get("role") != "const":
+        return None
+    init = str(meta.get("init", ""))
+    if not init.startswith("hex:"):
+        return None
+    shape = meta.get("shape") or []
+    if shape and int(np.prod([int(x) for x in shape])) != 1:
+        return None
+    dt = str(meta.get("dtype"))
+    try:
+        raw = bytes.fromhex(init[4:])
+    except ValueError:
+        return None
+    if kind == "scale":
+        if dt != "f32" or len(raw) != 4:
+            return None
+        val = float(np.frombuffer(raw, dtype="<f4")[0])
+        if not np.isfinite(val) or val <= 0.0:
+            return None
+        return float(np.float32(val))
+    if dt not in ("u8", "i8", "i32", "i64"):
+        return None
+    width = {"i8": 1, "u8": 1, "i32": 4, "i64": 8}[dt]
+    if len(raw) != width:
+        return None
+    arr = np.frombuffer(raw, dtype=np.dtype(_NP[dt]).newbyteorder("<"))
+    return int(arr[0])
+
+
+def lower_native_qdq(ir: Dict[str, Any]) -> int:
+    """Rewrite per-tensor scalar f32 QDQ semantic nodes to native GC nodes.
+
+    ``lower_int8_graph`` deliberately keeps the pure semantic IR (exact numpy
+    reference, stable schema).  Compilation applies this opt-in pass to the
+    IR before ``xmnpu_graph_compiler.compile_graph``:
+
+    * QuantizeLinear -> elem_affine_f32 (hi/lo reciprocal split) + quant_u8/i8
+      + copy2d trim (exact n output elements).
+    * DequantizeLinear -> dense_u8/i8_f32 + optional zp subtract + scale
+      multiply + copy2d trim.
+
+    Nodes that do not match the native contract (per-axis scales, non-f32
+    scale, non-const scale/zp, mismatched dtypes/shapes) stay semantic and
+    hit the typed ``E_INT8_QDQ_UNSUPPORTED`` refusal in
+    ``xmnpu_int8_ops.lower_graph`` (or ``E_INT8_COMPILE_NOTIMPL`` when a
+    semantic node is passed to ``compile_node`` directly).
+
+    Mutates ``ir`` in place and returns the number of semantic nodes
+    converted.  Buffer naming is deterministic.
+    """
+    buffers = ir.get("buffers") or {}
+    nodes = ir.get("nodes") or []
+    used = set(buffers)
+
+    def uniq(base: str) -> str:
+        if base not in used:
+            used.add(base)
+            return base
+        i = 1
+        while "%s_%d" % (base, i) in used:
+            i += 1
+        name = "%s_%d" % (base, i)
+        used.add(name)
+        return name
+
+    def add_flat(name: str, dtype: str, nelems: int) -> None:
+        buffers[name] = {
+            "dtype": dtype, "shape": [int(nelems)],
+            "physical_shape": [int(nelems)], "layout": "logical",
+            "role": "value", "logical_name": name,
+        }
+
+    def make(op: str, ins, out: str, **kw: Any) -> Dict[str, Any]:
+        node = {"op": op, "name": "", "in": list(ins), "out": out}
+        node.update(kw)
+        return node
+
+    out_nodes: List[Dict[str, Any]] = []
+    converted = 0
+    for nd in nodes:
+        op = nd.get("op")
+        if op not in ("quant_u8_f32", "dequant_u8_f32"):
+            out_nodes.append(nd)
+            continue
+        ins = nd.get("in") or []
+        out = nd.get("out")
+        attrs = nd.get("attrs") or {}
+        if len(ins) != 3 or not out or out not in buffers:
+            out_nodes.append(nd)
+            continue
+        mx = buffers.get(ins[0]); mo = buffers.get(out)
+        if not isinstance(mx, dict) or not isinstance(mo, dict):
+            out_nodes.append(nd)
+            continue
+        scale = _ir_scalar_param(buffers.get(ins[1]), "scale")
+        zp = _ir_scalar_param(buffers.get(ins[2]), "zero_point")
+        if scale is None or zp is None:
+            out_nodes.append(nd)
+            continue
+        in_dt = str(mx.get("dtype"))
+        out_dt = str(mo.get("dtype"))
+        xshape = attrs.get("in_shape") or mx.get("shape") or []
+        n = int(np.prod([int(x) for x in xshape])) if xshape else 1
+        oshape = mo.get("shape") or []
+        n_out = int(np.prod([int(x) for x in oshape])) if oshape else n
+        if n <= 0 or n_out != n:
+            out_nodes.append(nd)
+            continue
+        N = ((n + 511) // 512) * 512
+
+        if op == "quant_u8_f32":
+            zp_meta = buffers.get(ins[2]) or {}
+            if not (in_dt == "f32" and out_dt in ("u8", "i8")
+                    and str(zp_meta.get("dtype")) == out_dt):
+                out_nodes.append(nd)
+                continue
+            xb = ins[0]
+            inv64 = 1.0 / float(scale)
+            ih = np.float32(inv64)
+            il = np.float32(inv64 - float(ih))
+            lo, hi = (0.0, 255.0) if out_dt == "u8" else (-128.0, 127.0)
+            eb = uniq("q_%s_f32" % out)
+            qb = uniq("q_%s_q" % out)
+            add_flat(eb, "f32", N)
+            add_flat(qb, out_dt, N * 4)
+            out_nodes.append(make("elem_affine_f32", [xb, xb], eb,
+                                  ka=float(ih), kb=float(il), bias=float(zp),
+                                  lo=lo, hi=hi, len=N))
+            out_nodes.append(make("quant_u8" if out_dt == "u8" else "quant_i8",
+                                  [eb], qb, len=N))
+            for s0 in range(0, n, 60000):
+                rows = min(60000, n - s0)
+                out_nodes.append(make("copy2d", [qb], out, dtype="u8",
+                                      src_off=4 * s0, dst_off=s0, rows=rows,
+                                      copy=1, src_row=4, dst_row=1))
+            converted += 1
+            continue
+
+        # dequant_u8_f32
+        zp_meta = buffers.get(ins[2]) or {}
+        if not (in_dt in ("u8", "i8") and out_dt == "f32"
+                and str(zp_meta.get("dtype")) == in_dt):
+            out_nodes.append(nd)
+            continue
+        xb = ins[0]
+        db = uniq("dq_%s_dense" % out)
+        add_flat(db, "f32", N)
+        out_nodes.append(make(
+            "dense_u8_f32" if in_dt == "u8" else "dense_i8_f32",
+            [xb], db, len=N))
+        cur = db
+        if zp != 0:
+            sb = uniq("dq_%s_sub" % out)
+            add_flat(sb, "f32", N)
+            out_nodes.append(make("elem_affine_f32", [cur], sb, ka=1.0, kb=0.0,
+                                  bias=-float(zp), lo=float("-inf"),
+                                  hi=float("inf"), len=N))
+            cur = sb
+        fb = uniq("dq_%s_f32" % out)
+        add_flat(fb, "f32", N)
+        out_nodes.append(make("elem_affine_f32", [cur], fb,
+                              ka=float(scale), kb=0.0, bias=0.0,
+                              lo=float("-inf"), hi=float("inf"), len=N))
+        for s0 in range(0, n, 60000):
+            rows = min(60000, n - s0)
+            out_nodes.append(make("copy2d", [fb], out, dtype="f32",
+                                  src_off=s0, dst_off=s0, rows=rows,
+                                  copy=1, src_row=1, dst_row=1))
+        converted += 1
+
+    if converted:
+        ir["nodes"] = out_nodes
+    return converted
+
+
+def _native_elem_ref(nd: Dict[str, Any], raw_a: bytes,
+                     raw_b: bytes = None) -> bytes:
+    """Reference for native ``elem_affine_f32`` / ``elem_mul_f32`` nodes.
+
+    Matches xmnpu_graph_compiler.elem_ref (same constant f32 canonicalisation
+    via xmnpu_kernels_elem.norm_cfg and the exact rounding order).
+    """
+    L = int(nd.get("len", 512))
+    R = max(1, (L + 511) // 512)
+    N = R * 512
+    mode = "mul" if nd.get("op") == "elem_mul_f32" else "affine"
+    cfg = KE.norm_cfg(nd.get("ka", 1.0), nd.get("kb", 0.0), nd.get("bias", 0.0),
+                      nd.get("lo", float("-inf")), nd.get("hi", float("inf")),
+                      mode=mode)
+    f = lambda k: np.float32(KE.bits_f32(cfg[k]))
+    a = np.frombuffer(bytes(raw_a)[:N * 4].ljust(N * 4, b"\x00"), dtype="<f4")
+    if raw_b is None:
+        b = np.zeros(N, dtype=np.float32)
+    else:
+        b = np.frombuffer(bytes(raw_b)[:N * 4].ljust(N * 4, b"\x00"), dtype="<f4")
+    if mode == "mul":
+        s = (a * b).astype(np.float32) + f("bias")
+    else:
+        t1 = (a * f("ka")).astype(np.float32)
+        t2 = (b * f("kb")).astype(np.float32)
+        s = (t1 + t2).astype(np.float32) + f("bias")
+    y = np.minimum(np.maximum(s, f("lo")), f("hi")).astype("<f4")
+    return y.tobytes()
+
+
 def _broadcast_axis(param: np.ndarray, shape: Tuple[int, ...], axis: int) -> np.ndarray:
     p = np.asarray(param)
     if p.size == 1:
@@ -276,6 +536,66 @@ def _exec_node(nd: Dict[str, Any], env: Dict[str, np.ndarray],
         env[buf] = _to_physical(y_logical, metas[buf])
 
     attrs = nd.get("attrs", {})
+
+    # Native GC primitives emitted by the QDQ slice (no semantic round trip).
+    if op in ("elem_affine_f32", "elem_mul_f32"):
+        raw_a = _read_bytes(env, ins[0])
+        raw_b = _read_bytes(env, ins[1]) if len(ins) > 1 and ins[1] else None
+        _write_bytes(env, out, _native_elem_ref(nd, raw_a, raw_b), metas[out])
+        return
+
+    if op in ("dense_u8_f32", "dense_i8_f32"):
+        L = int(nd.get("len", 512))
+        R = max(1, (L + 511) // 512)
+        N = R * 512
+        raw = _read_bytes(env, ins[0])[:N].ljust(N, b"\x00")
+        dt = np.uint8 if op == "dense_u8_f32" else np.int8
+        y = np.frombuffer(raw, dtype=dt).astype(np.float32)
+        _write_bytes(env, out, y.tobytes(), metas[out])
+        return
+
+    if op in ("quant_u8", "quant_i8"):
+        L = int(nd.get("len", 512))
+        R = max(1, (L + 511) // 512)
+        N = R * 512
+        raw = _read_bytes(env, ins[0])[:N * 4].ljust(N * 4, b"\x00")
+        a = np.frombuffer(raw, dtype="<f4")
+        lo, hi = (0.0, 255.0) if op == "quant_u8" else (-128.0, 127.0)
+        r = np.clip(np.rint(a.astype(np.float64)), lo, hi).astype(np.int64)
+        o = np.zeros(N * 4, dtype=np.uint8)
+        o[0::4] = r.astype(np.uint8)
+        _write_bytes(env, out, o.tobytes(), metas[out])
+        return
+
+    if op == "copy2d":
+        dt = nd.get("dtype", "u8")
+        dt = "u8" if dt in ("i8", "u8") else dt
+        elem = 2 if dt == "f16" else (4 if dt == "f32" else 1)
+        src = _read_bytes(env, ins[0])
+        if out in env:
+            dst = bytearray(_read_bytes(env, out))
+        else:
+            dst = bytearray(_meta_nbytes(metas[out]))
+        src_off = int(nd.get("src_off", 0))
+        dst_off = int(nd.get("dst_off", 0))
+        rows = int(nd.get("rows", 1))
+        copy = int(nd.get("copy", 0))
+        src_row = int(nd.get("src_row", copy))
+        dst_row = int(nd.get("dst_row", copy))
+        if copy <= 0 or rows < 1 or src_off < 0 or dst_off < 0 or src_row < 0 or dst_row < 0:
+            raise _rt_err("E_INT8_RUNTIME", "copy2d: bad geometry", nd)
+        n = copy * elem
+        for r in range(rows):
+            so = (src_off + r * src_row) * elem
+            do = (dst_off + r * dst_row) * elem
+            if so + n > len(src):
+                raise _rt_err("E_INT8_RUNTIME",
+                              "copy2d: src row %d out of bounds" % r, nd)
+            if do + n > len(dst):
+                dst.extend(b"\x00" * (do + n - len(dst)))
+            dst[do:do + n] = src[so:so + n]
+        _write_bytes(env, out, bytes(dst), metas[out])
+        return
 
     if op == "quant_u8_f32":
         axis = int(attrs.get("axis", 1))
@@ -591,6 +911,19 @@ def lower_int8_graph(graph: Any, *, strict: bool = True) -> LoweringResult:
     def add(op: str, ins: List[str], out: str, attrs: Dict[str, Any]) -> None:
         counts[op] = counts.get(op, 0) + 1
         nodes.append({"op": op, "name": "", "in": ins, "out": out, "attrs": attrs})
+
+    def add_native(op: str, ins: List[str], out: str, **kw: Any) -> None:
+        counts[op] = counts.get(op, 0) + 1
+        node = {"op": op, "name": "", "in": ins, "out": out, "attrs": {}}
+        node.update(kw)
+        nodes.append(node)
+
+    def flat_buf(prefix: str, name: str, dtype: str, n: int) -> str:
+        b = fresh(prefix, name)
+        buffers[b] = {"dtype": dtype, "shape": [int(n)],
+                      "physical_shape": [int(n)], "layout": "logical",
+                      "role": "value", "logical_name": name}
+        return b
 
     for nd in graph.nodes:
         gop = nd.op
@@ -919,13 +1252,13 @@ def lower_int8_graph(graph: Any, *, strict: bool = True) -> LoweringResult:
         "op_counts": dict(sorted(counts.items())),
         "const_buffers": sum(1 for b in buffers.values() if b.get("role") == "const"),
         "schema": "xmnpu_int8_semantic_v1",
-        "note": "f32 external IO; semantic int8/layout nodes; compile E_INT8_COMPILE_NOTIMPL (Scheme A skeleton)",
+        "note": "f32 external IO; semantic int8/layout nodes; compile the covered subset via xmnpu_int8_ops.lower_graph, or use interpret_ir",
     }
     notes = [
         "int8 quantized graph lowered to semantic nodes (qconv_i8/qlinear_*/maxpool_u8/quant/dequant/reduce_mean + float layout ops)",
         "interpreter implements exact ONNX ReferenceEvaluator + com.microsoft QLinearAdd/QGAP semantics",
-        "P1-d phase 2: lower semantic nodes to existing GC kernels / new int8 kernels; float layout nodes to copy2d/transposes",
-        "device compile intentionally raises E_INT8_COMPILE_NOTIMPL until qconv kernels are validated",
+        "P1-d phase 2: xmnpu_int8_ops.lower_graph expands per-tensor QDQ + qconv_i8/qlinear_add_u8/qlinear_matmul_u8/qgap_u8/reshape_f32 to existing GC primitives; other semantic ops refuse with typed E_INT8_* diagnostics (no fake plan)",
+        "device execution is not claimed by the offline compile path; validate on host with GC.interpret first",
     ]
     return LoweringResult(legacy_ir=legacy, io_layout=io_layout, stats=stats,
                           notes=notes, diagnostics=[])

@@ -835,3 +835,232 @@ tie 风险；DD 除法作为严格模式后置/可选项，不进本轮交付。
   （需 kc-ir task-107 接线 + GC 原语/新内核评审）；Shuffle 3,416 节点/ReduceMean 160/MaxPool 17
   已 plan 原型验证但未生产化；TMA broadcast 未真机验证（切片用 replicated）；严格 DD quant
   未真机/未入整图；所有真机窗口须 lead 批准。写范围未触 guard/lowering/GC/设备。
+
+## 15. task-107：int8 编译接入（QDQ 原生切片，kc-ir，2026-12-23）
+
+> 状态注（2026-12-23 13:30，§16 之后）：§15 记录第一阶段 QDQ-only 切片；§16 把
+> compile 期展开扩展到 qconv/qadd/qmm/qgap/reshape，mobile 整图现已可编译。
+> §15 中“整图仍不能编译”和“7 用例”是当时状态；当前覆盖边界与 9 用例测试结果
+> 以 §16 为准。QDQ 切片 plan 因 `lower_graph` 丢弃未被引用的旧常量输入，由
+> 4298 B / `f03565a5…` 变为 4261 B / `044caf56…`。
+
+### 15.1 设计盘点：语义节点 → 现有可编译原语
+
+`lower_int8_graph` 继续只产出语义 IR（`schema=xmnpu_int8_semantic_v1`，
+`I8OPS.interpret_gc`/`interpret_ir` 与 ONNX 参考对齐），不在 lowering 内改语义；
+编译期在 `xmnpu_compile.compile_model` 的量化路由（precision=f32/auto）里调用
+`xmnpu_onnx_int8.lower_native_qdq(ir)` 做逐节点替换，再交给
+`xmnpu_graph_compiler.compile_graph`。选择这条“语义 IR + 编译期原生 pass”路线的原因：
+保留既有语义测试/解释器契约（survey/qdq 测试无需改期望），不新增 ELF/不改 GC/guard/
+lowering 接口，能先让真实参数 QDQ 生成真 plan；后续算子切片可复用同一 pass 或后续
+在 GC 接原型 IR。
+
+| 语义节点（lower_int8_graph 产物） | 现有可编译原语 / 原型 | 本轮状态 |
+|---|---|---|
+| `quant_u8_f32` / `dequant_u8_f32`（per-tensor scalar f32 scale、整型 zp、f32/u8/i8） | `elem_affine_f32`（hi/lo 倒数拆分）+ `quant_u8`/`quant_i8` + `dense_u8_f32`/`dense_i8_f32` + `copy2d` 分带 trim；仅用已有 GC 节点/已有 ELF | **已实现并验证**（mobile 真实 Q 参数切片） |
+| per-axis / 非 f32 scale / 动态 scale-zp 的 QDQ | 需 per-channel elem 配置或新内核；当前无验证路径 | 保留语义节点，编译给 `E_INT8_COMPILE_NOTIMPL`（明确提示仅 per-tensor QDQ 可编） |
+| `reshape_f32` / `transpose_f32` / `concat_f32` / `split_f32` | GC 已有 `layout_*` + `copy2d`/gather 展开（kc-conv2 Shuffle 原型 3,416 节点/13 块）；但 int8 lowering 产出的是 `*_f32` 语义名，当前不在 `lower_native_qdq` 映射范围 | 未接（保留语义拒绝）；需逐类验证形状/padding 后引入 |
+| `maxpool_u8` | 9 gather + 8 `tile_max_u8`（17 节点原型，0/75,264 mismatch） | 未接（原型只到 plan 原型，需生产化） |
+| `reduce_mean_f32` | 49 copy2d + 48 `tile_add_f32` + 14 个 `tile_*` 精确除法（160 节点原型，0/1024） | 未接 |
+| `qlinear_add_u8` | kc-conv2 QAdd 原型（DD 拆分，0 mismatch；见 ops-proto 笔记） | 未接 |
+| `qlinear_matmul_u8` | QMM 原型（r32/p_f32/bias 等，0 mismatch） | 未接 |
+| `qgap_u8` | QGAP 原型（4 节点，0 mismatch） | 未接 |
+| `qconv_i8` | kc-conv2 QConv 原型（exactconv/int8_kernels ELF，两模型全部 52/56 层 0 mismatch） | 未接；需 GC 接入/guard 审核后才能进入 compile |
+
+结论：**QDQ → 原生 elem/dense/quant/copy2d** 是当前改动范围内唯一能端到端产出真 plan
+的切片；layout/池化/归约/量化算术算子需后续按原型逐个接入（或扩展本 pass）。
+
+### 15.2 实现
+
+* `tools/xmnpu_onnx_int8.py`：新增 `_ir_scalar_param(meta, kind)` 与
+  `lower_native_qdq(ir) -> int`。仅当节点为 `quant_u8_f32`/`dequant_u8_f32`、
+  scale 为 const f32 标量且有限>0、zp 为 const 且 dtype 匹配 u8/i8、输入/输出
+  元素数相同（n>0）、scale/zp 均为标量时替换；否则原样保留。n 补到 512 倍数 N，
+  输出按 60,000 行一段用 `copy2d` 精确 trim 回 n 元素（避免越界）。
+  quant：`elem_affine_f32(ka=hi(1/s), kb=lo(1/s), bias=zp, clamp 0..255/-128..127)`
+  → `quant_u8|quant_i8`（sparse stride4）→ `copy2d(u8, src_row=4,dst_row=1)`。
+  dequant：`dense_u8_f32|dense_i8_f32` → 可选 `elem_affine_f32(bias=-zp)` →
+  `elem_affine_f32(ka=scale)` → `copy2d(f32)`。所有新增 buffer 为 flat 1-D，
+  命名确定性去重（`q_<out>_f32`、`q_<out>_q`、`dq_<out>_dense` 等）。
+* `tools/xmnpu_compile.py`：量化路由拿到 `lres.legacy_ir` 后调用
+  `lower_native_qdq`，记录 `lowering_stats["native_qdq_converted"]` 和
+  `lowering_notes`；`_print_human` 对 analyze-only 的 `lowering` 报告不含
+  `plan_bytes` 时打印 `lowering: ok (analyze-only: no plan compiled)`（修复
+  `--analyze-only` KeyError）。
+* `tools/xmnpu_int8_ops.py`：`compile_node` 仍拒绝未接管的语义算子，诊断消息
+  明确“only per-tensor QDQ (elem/dense/quant/copy2d) compiles offline today.
+  No fake plan is emitted”。`xmnpu_lowering/GC/IR/guard` 未改。
+* 覆盖计数（`lower_native_qdq` 后的 IR）：mobile 69 语义节点中 **3** 个 QDQ
+  转为原生（52 qconv、11 qadd、1 qgap、1 qmm、1 reshape_f32 仍为语义 → 整图编译
+  `E_INT8_COMPILE_NOTIMPL`）；shuffle 189 节点中 **52** 个 QDQ 转为原生（其余含
+  56 qconv、32 reshape、16 concat、16 transpose、13 split、1 maxpool、1 reduce、
+  1 qadd、1 qmm 等仍为语义）。
+
+### 15.3 离线证据（无设备）
+
+* 真实参数来源：`models/prepared/mobilenetv2_int8.onnx` 的 `input_scale`
+  = 0.018658448（f32，bytes `9ad9983c`）、`input_zero_point` = 114。该图没有
+  直接 Q→DQ 相邻对（input Quantize 后即 QLinearConv），因此构造
+  `input[f32 NCHW] → QuantizeLinear(真实 input 参数) → DequantizeLinear(同参数) → out`
+  的最小 QDQ 切片验证往返（不是伪造 plan：走同一 lowering/compile 管线）。
+* 种子 20261223，输入 `np.random.default_rng(20261223).standard_normal((1,3,224,224)).astype(np.float32)`；
+  输入 sha256 `ec1dd121ec12b8e3250360466fc3b2e30486de0176ed474cf914a820241cf76d`；
+  ONNX Runtime 1.32.0 CPU golden sha256
+  `224db80bc8d2036a455900e0230d14ac1cf1e44a7fc286a05a44f6abc0727410`。
+  `compile_model(precision="f32")` → plan.xkg 4298 B，
+  sha256 `f03565a5dcc171aaea58ab4e3e4ccd4e35fc70aa4572c8edcba3e9a7d7a029c5`；
+  用 legacy_ir + `GC.interpret` 读物理 NHWC 输入（`io_layout` 契约）输出与 ORT
+  golden **0 mismatch、max diff 0、输出 sha 相同**。
+* `--opt`：plan 不变（4298 B）；`--memplan`：4411 B，输出仍逐位一致；bundle dir
+  产物含 `elfs/{demo_add_f32_copy.elf, demo_add_u8_copy.elf, dense_cvt.elf,
+  elem_91b30d7b.elf, quant.elf}`，`preflight.json` `ok=true, errors=[]`。
+* CLI：`tools/xmnpu_compile.py <slice.onnx> --precision f32 --default-batch 1
+  --json --out <dir>` 返回 0 并写 plan.xkg（sha 同上）；`--analyze-only` 人类输出
+  返回 0 且打印 analyze-only 提示（不再 KeyError）。整图 mobile CLI 返回 2、
+  stdout 含 `E_INT8_COMPILE_NOTIMPL`、无 Traceback、无 plan.xkg。
+* 负例：per-axis QDQ（scale [3] axis=1）保留语义 → `E_INT8_COMPILE_NOTIMPL`
+  并提示仅 per-tensor QDQ 可编；zp dtype 错误 → `E_DTYPE`（node/op 诊断）；
+  scale 与 axis 尺寸不一致 → `E_SHAPE_INFER`（node/op 诊断）。
+* i8 输出切片（scale=0.05、zp=-5、16×16）同样编译成功（2 个 QDQ 转原生），
+  GC.interpret 与 ORT golden 逐位 0 mismatch（quant_i8/dense_i8_f32 路径）。
+* 新测试：`tools/test_xmnpu_int8_graph_compile.py`（§15 当时 7 用例，后续扩展见 §16）。
+
+复现命令：
+
+```bash
+tools/mlvenv/bin/python tools/test_xmnpu_int8_graph_compile.py
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_int8.py
+tools/mlvenv/bin/python tools/test_xmnpu_p3_compat.py
+```
+
+### 15.4 边界、guard 与真机前置
+
+* 本轮只支持 per-tensor scalar f32 QDQ（u8/i8 输出或输入、f32 对端）；per-axis、
+  非 f32 scale、动态参数、空张量、元素数不一致均不转换，走
+  `E_INT8_COMPILE_NOTIMPL`/导入诊断。
+* 整图 mobile/shuffle 仍不能编译（qconv/qadd/qmm/qgap/reduce/maxpool/layout
+  语义节点未接），因此没有任何真机执行；不改 `xmnpu_guard.py`，不触设备/adb。
+  现有动态 elem / dense_cvt / quant ELF 的 guard provenance 已覆盖，QDQ 切片
+  bundle preflight 本地通过；若后续接入 QConv/QAdd/QMM/QGAP 原型，需先把新
+  plan 形态与 ELF 引用提交 kc-guard2 审核再谈真机。
+* 后续建议顺序：布局（reshape/transpose/concat/split）→ maxpool/reduce →
+  qadd/qmm/qgap → qconv；每步保持 `lower_int8_graph` 语义契约和逐位 golden。
+
+## 16. task-107 续：int8 语义算子展开与 mobile 整图离线编译（kc-ir，2026-12-23）
+
+### 16.1 设计决策与实现
+
+继续采用“语义 IR 不变 + 编译期展开”的路线：`lower_int8_graph` 仍只产出
+`xmnpu_int8_semantic_v1` 语义节点（`interpret_ir`/`interpret_gc` 仍是精确参考），
+`xmnpu_onnx_int8.lower_native_qdq` 仍负责 per-tensor scalar QDQ。新增
+`tools/xmnpu_int8_ops.py:lower_graph(ir) -> int` 作为编译期唯一展开入口：
+
+1. 先调用 `lower_native_qdq(ir)`（幂等）把可覆盖的 QDQ 转原生；
+2. 按原图节点顺序遍历，用 `xmnpu_int8_ops_proto` 的已存在构造器/分解把覆
+   盖语义算子展开为 GC 原语（`elem_affine_f32`、`dense_*`、`copy2d`、`tile_*`、
+   `stock_quant_f32_u8`、`quant_*` 等），不新增/不改 ELF，不修改
+   `xmnpu_graph_compiler.py`、`xmnpu_ir.py`、`xmnpu_lowering.py` 或 guard；
+3. 子 IR 合并时把局部名重命名为全局唯一 `g_*` 缓冲，输入/输出映射回语义
+   缓冲名；保留 `ir["buffers"]` 语义元数据表，只重写 `nodes`/`inputs`；未被
+   最终节点引用的旧常量输入被丢弃（真实图输入按 `role=input` 保留）；
+4. 任一节点不能展开时立即抛结构化 `XmnpuError`（`E_INT8_OP_UNSUPPORTED`/
+   `E_INT8_QDQ_UNSUPPORTED`/`E_DTYPE`/`E_SHAPE_INFER` 等，带节点/算子/hint），
+   由 `compile_model` 原样上抛，不生成 plan.xkg、不产生 Fake plan。
+
+`tools/xmnpu_compile.py` 的量化路由（precision=f32/auto）在
+`lowering_stats` 前调用 `xmnpu_int8_ops.lower_graph(ir)`（本任务前仅调
+`lower_native_qdq`），记录 `native_qdq_converted`（来自
+`ir["lowering_stats"]["native_qdq"]`）和 `int8_native_expanded`；非 XmnpuError
+异常包装为 `E_INT8_NATIVE_LOWERING`。`tools/xmnpu_int8_ops.py:compile_node`
+仍是 per-node hook，保持 `E_INT8_COMPILE_NOTIMPL` 拒绝语义节点（整图不经它）。
+
+| 语义算子 | 展开路径 | 约束/边界 |
+|---|---|---|
+| `quant_u8_f32` / `dequant_u8_f32` | §15 的 `lower_native_qdq`（elem affine hi/lo + quant/dense + copy2d trim） | per-tensor scalar f32 scale、常数 zp、u8/i8；否则 `E_INT8_QDQ_UNSUPPORTED` |
+| `qconv_i8` | `xmnpu_int8_ops_proto.build_qconv_ir(..., w_mode="replicated")`（exactconv 分解） | proto 构造器自检权重/偏移/通道；u8 输入输出、常数 i8 权重 |
+| `qlinear_add_u8` | `build_qadd_ir` 的 DD 精度拆分 + 尾部 copy2d | u8 输入/输出；输出 shape/元素数必须与 a/b 一致 |
+| `qlinear_matmul_u8` | 当作 1×1 `qconv_i8` 调 `build_qconv_ir`；u8 [M,K]×i8 常数权重 [K,N]，转置/reshape 为 1×1 权重 | 仅 u8 rank2 输入、i8 常数权重、权重 zero_point 为 0、N>0、per-channel/scalar w_scale 尺寸匹配 |
+| `qgap_u8` | DD 全局平均：逐行 `copy2d` + `dense_u8_f32` → `tile_add` 求和 → affine 减 `n_sp*xzp` → DD 乘 `xs/n_sp/ys`、加 `yzp`、rint → `stock_quant_f32_u8` → 对齐 trimming copy2d | `channels_last=0`、rank4 NHWC 物理输入、batch=1、输出 `[1,1,1,C]`、u8；通道补到 512 倍数 |
+| `reshape_f32` | 字节保持的 `copy2d`（u8/i8/f32，N=总元素数） | dtype 不变、输入输出字节数相等；不支持的 dtype/长度给 `E_INT8_OP_UNSUPPORTED` |
+| `transpose_f32` / `concat_f32` / `split_f32` / `maxpool_u8` / `reduce_mean_f32` / 其它 | 无生产化路径 | `E_INT8_OP_UNSUPPORTED`（node/op 与 `supported today: ...` hint） |
+
+设计盘点的结论：QConv/QAdd/QMM/QGAP/Reshape 已有可复用的 proto 分解且不需要
+新 ELF 或新内核；因此先接通这些、保留 layout（transpose/concat/split）、
+maxpool、reduce_mean 的拒绝路径，是当前写范围内能达成“真实量化图整图
+compile→plan→interpret 0 mismatch”的最小可行路线。
+
+### 16.2 整图与切片离线证据（host-only，无设备/adb）
+
+* **mobile 整图**：`models/prepared/mobilenetv2_int8.onnx`（69 ONNX 节点）。
+  API：`XC.compile_model(MOBILE, precision="f32", default_batch=1)` 返回
+  `status=ok`，`lowering_stats.native_qdq_converted=3`、
+  `int8_native_expanded=69`，展开后 **190,564** 个原生 GC 节点，plan.xkg
+  **102,254,277 B**，sha256
+  `54303e13822c87dd0b6e1fa557f1c5099a326f37a3cc90585076530b67c8cdca`。
+  CLI：`tools/xmnpu_compile.py models/prepared/mobilenetv2_int8.onnx
+  --precision f32 --default-batch 1 --json --out <dir>` 返回 0，plan 大小/sha
+  同上，报告 `lowering` 带 `quant_route=true`、`native_qdq_converted=3`、
+  `int8_native_expanded=69`；产出 `compile_report.json`、`ir_v2.json`、
+  `plan.xkg`、`segmentation.json`。
+* **mobile golden / 输入来源**：测试用
+  `tools/xmnpu_int8_device.py:load_model_ir("mobile")` 读取
+  `models/golden/mobilenetv2_int8.ref.npz`（keys `in::input` / `out::output`）；
+  其 `__meta__` 记录 `seed=0`、`input rule=uniform[-1,1]`、
+  `provider=onnx.reference.ReferenceEvaluator/int32`（opset 13→19）、
+  prepared model sha256 `6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd`。
+  输入 `in::input` sha256
+  `ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408`；
+  golden 输出 sha256
+  `08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981`。
+  把该输入按 `io_layout` 转成物理 NHWC 注入 `res.legacy_ir`，
+  `GC.interpret(ir, res.compiled)` 读 `io_layout.outputs.output` 后反变换，
+  与 golden 逐位 **0 mismatch**（`np.array_equal(got.view(uint32),
+  golden.view(uint32))`，输出 sha 与 golden 相同）。
+* **QDQ 切片**（§15 真实 input 参数 scale=0.018658448、zp=114，种子 20261223）：
+  plan 4261 B，sha256
+  `044caf56494e1e0f947d0716d5b85c908488eb5635cc86953859e18682905596`；
+  输入 sha `ec1dd121…`，ONNX Runtime golden sha `224db80b…`，interpret
+  逐位 0 mismatch；`--opt` 不改 plan，`--memplan` 仍逐位一致，bundle
+  preflight `ok=true, errors=[]`。
+* **负例/诊断**：shuffle 整图 `lower_graph` 展开到 `maxpool_u8`（node
+  `v_342_quantized`）时抛 `E_INT8_OP_UNSUPPORTED`，message 含
+  `semantic int8 op` 与 `supported today`，CLI exit 2、JSON
+  `error.code=E_INT8_OP_UNSUPPORTED`、无 Traceback、无 plan.xkg；
+  per-axis QDQ → `E_INT8_QDQ_UNSUPPORTED`；zp dtype → `E_DTYPE`；
+  scale/axis 尺寸不一致 → `E_SHAPE_INFER`（均带 node/op 诊断）。
+* 测试：`tools/test_xmnpu_int8_graph_compile.py` **9 用例全绿**
+  （23.6 s）：mobile 整图 API+CLI plan/sha、interpret 0 mismatch、
+  QDQ 切片 opt/memplan bitwise、i8 切片、语义契约保留、shuffle/per-axis
+  受控诊断；`tools/test_xmnpu_p3_compat.py` 的 int8 断言已改为 QDQ 切片
+  成功 + shuffle `E_INT8_OP_UNSUPPORTED` 守卫（保留 --opt/--memplan 无假 plan）。
+
+复现命令：
+
+```bash
+tools/mlvenv/bin/python tools/test_xmnpu_int8_graph_compile.py
+tools/mlvenv/bin/python tools/xmnpu_compile.py \
+  models/prepared/mobilenetv2_int8.onnx --precision f32 --default-batch 1 \
+  --json --out /tmp/xmnpu_i8_mobile
+tools/mlvenv/bin/python tools/xmnpu_compile.py \
+  models/prepared/shufflenetv2_int8.onnx --precision f32 --default-batch 1 --json
+```
+
+### 16.3 覆盖边界、guard 与真机前置
+
+* 已覆盖整图：`mobilenetv2_int8.onnx`（QDQ + QLinearConv + QLinearAdd +
+  QLinearGlobalAveragePool + QLinearMatMul + Reshape）离线编译计划与精确
+  interpret；**未覆盖**：shufflenetv2_int8 的 transpose/concat/split/maxpool/
+  reduce_mean（以及任何非 per-tensor QDQ、非 0 权重 zero_point、非 batch=1
+  QGAP、`channels_last=1` QGAP、非 1×1 QMM 之外形状等，均有明确
+  `E_INT8_*` 诊断）。未接入 layout/maxpool/reduce 的原型，不声称这些可用。
+* 全部产物为 host-only 离线编译/仿真；**未执行任何设备/adb/真机命令**。
+  整图 plan 约 102 MB，含 190,564 节点和动态/固定 elem、dense_cvt、
+  quant、exactconv 等 ELF 引用；本轮未新增或修改 ELF，也未改 guard
+  (`tools/xmnpu_guard.py`) 的 provenance 清单。真机前必须由 guard/lead
+  审核整图 plan 形态、bundle ELF 清单与执行时间/内存预算，并持锁做最小
+  单次 `timeout` 冒烟；当前只算本地编译与仿真验证通过。
+* 文件名/写范围：`tools/xmnpu_onnx_int8.py`、`tools/xmnpu_int8_ops.py`、
+  `tools/xmnpu_compile.py`、`tools/test_xmnpu_onnx_int8.py`、
+  `tools/test_xmnpu_p3_compat.py`、新增 `tools/test_xmnpu_int8_graph_compile.py`、
+  `notes/xmnpu-int8-lowering.md`、`notes/xmnpu-int8-p1d-status.md`；未改
+  GC/IR/guard/lowering/proto 文件。

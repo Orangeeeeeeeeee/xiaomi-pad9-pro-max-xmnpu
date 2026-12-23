@@ -6,9 +6,14 @@
   （compile_model 的 interpret 参考 outputs_fnv64 与 base 逐位一致）。
 * f32 非量化图：仍走 legacy 路径，返回 lowering_unsupported（E_LOWERING 诊断）而不是崩溃；
   `lowering='p1', precision='f32'` 抛 E_DTYPE。
-* f32 + int8 量化图（QDQ/QLinear*）：kc-ir 已把 dispatch 接到 `tools/xmnpu_onnx_int8.py`
-  （`lower_int8_graph`，当前为 local-only 语义骨架）。`compile_model(precision="f32")` 必须以
-  `E_INT8_COMPILE_NOTIMPL` 受控失败（不生成假 plan、不裸 traceback），`--opt/--memplan` 不改变该诊断；
+* f32 + int8 量化图（QDQ/QLinear*）：`compile_model(precision="f32")` 走 `tools/xmnpu_onnx_int8.py`
+  量化路由。可编译子集（per-tensor scalar QDQ；以及 lower_graph 覆盖的 qconv/qadd/qmatmul/qgap/reshape）
+  在 compile 前由 `xmnpu_int8_ops.lower_graph` 降为原生 GC 节点，`--opt/--memplan` 组合下仍成功且参考
+  输出逐位一致（见 `test_int8_qdq_slice_opt_memplan_bitwise`；
+  `tools/test_xmnpu_int8_graph_compile.py` 另验整图 mobilenetv2_int8）。未覆盖的整图
+  （shufflenetv2 的 maxpool/reduce/transpose/concat/split）仍必须以 `E_INT8_OP_UNSUPPORTED`
+  受控失败（不生成假 plan、不裸 traceback），`--opt/--memplan` 不改变该诊断
+  （`test_int8_f32_route_with_opt_and_memplan_controlled_diagnostic`）；
   同时 `xmnpu_passes.optimize_graph` 作用在 int8 图上不破坏语义（lower→interpret_ir 与 golden 逐位一致）。
 * CLI：`--opt --memplan --passes ...` 正常退出 0 且 report 含 optimization/memplan 字段；
   `--precision f32 --opt --memplan` 在非量化图上退出码 3（lowering_unsupported）。
@@ -37,6 +42,7 @@ MODELS_DIR = os.path.join(ROOT, "models", "prepared")
 MNIST = os.path.join(MODELS_DIR, "mnist.onnx")
 SUPER_RES = os.path.join(MODELS_DIR, "super_resolution.onnx")
 MOBILE_INT8 = os.path.join(MODELS_DIR, "mobilenetv2_int8.onnx")
+SHUFFLE_INT8 = os.path.join(MODELS_DIR, "shufflenetv2_int8.onnx")
 INT8_MODULE = os.path.join(TOOLS_DIR, "xmnpu_onnx_int8.py")
 GOLDEN_DIR = os.path.join(ROOT, "models", "golden")
 FROZEN_MNIST_SHA = "5c650c473905b449a04e03c9f709d9602274241a0437d5c2beac8123142393f4"
@@ -82,20 +88,52 @@ class P3PrecisionCompatTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, "E_DTYPE")
 
     def test_int8_f32_route_with_opt_and_memplan_controlled_diagnostic(self):
-        """int8 量化图当前仅 local-only 语义 lowering：设备编译必须清晰失败，不生成假 plan。"""
+        """未覆盖的 int8 整图：编译必须清晰失败，不生成假 plan；--opt/--memplan 不改变诊断。"""
         if not os.path.exists(INT8_MODULE) or not os.path.exists(os.path.join(TOOLS_DIR, "xmnpu_int8_ops.py")):
             self.skipTest("tools/xmnpu_onnx_int8.py / xmnpu_int8_ops.py not present")
         for kw in ({}, {"optimize": True}, {"memplan": True},
                    {"optimize": True, "memplan": True}):
             with self.assertRaises(IR.XmnpuError, msg=str(kw)) as cm:
-                XC.compile_model(MOBILE_INT8, default_batch=1, precision="f32", **kw)
-            self.assertEqual(cm.exception.code, "E_INT8_COMPILE_NOTIMPL", kw)
-        # CLI 同样受控：exit code 2（错误）+ JSON 诊断里带 E_INT8_COMPILE_NOTIMPL，无 Traceback
-        r = _cli([MOBILE_INT8, "--precision", "f32", "--default-batch", "1",
+                XC.compile_model(SHUFFLE_INT8, default_batch=1, precision="f32", **kw)
+            self.assertEqual(cm.exception.code, "E_INT8_OP_UNSUPPORTED", kw)
+            self.assertIn("maxpool_u8", str(cm.exception), kw)
+        # CLI 同样受控：exit code 2（错误）+ JSON 诊断里带 E_INT8_OP_UNSUPPORTED，无 Traceback
+        r = _cli([SHUFFLE_INT8, "--precision", "f32", "--default-batch", "1",
                   "--opt", "--memplan", "--json"])
         self.assertEqual(r.returncode, 2, r.stderr[-400:])
         self.assertNotIn("Traceback", r.stderr)
-        self.assertIn("E_INT8_COMPILE_NOTIMPL", r.stdout + r.stderr)
+        self.assertIn("E_INT8_OP_UNSUPPORTED", r.stdout + r.stderr)
+
+    def test_int8_qdq_slice_opt_memplan_bitwise(self):
+        """per-tensor QDQ 子集在 --opt/--memplan 下仍成功且参考输出逐位一致。"""
+        if not os.path.exists(INT8_MODULE) or not os.path.exists(os.path.join(TOOLS_DIR, "xmnpu_int8_ops.py")):
+            self.skipTest("tools/xmnpu_onnx_int8.py / xmnpu_int8_ops.py not present")
+        import onnx
+        from onnx import TensorProto, helper
+        with tempfile.TemporaryDirectory(prefix="xmnpu_p3_int8_qdq_") as td:
+            path = os.path.join(td, "qdq_slice.onnx")
+            inp = helper.make_tensor_value_info("input", TensorProto.FLOAT, [1, 3, 32, 32])
+            out = helper.make_tensor_value_info("out", TensorProto.FLOAT, [1, 3, 32, 32])
+            q = helper.make_node("QuantizeLinear", ["input", "scale", "zp"], ["q"], axis=0)
+            dq = helper.make_node("DequantizeLinear", ["q", "scale", "zp"], ["out"], axis=0)
+            graph = helper.make_graph(
+                [q, dq], "qdq_slice", [inp], [out],
+                [helper.make_tensor("scale", TensorProto.FLOAT, [], [0.018658448]),
+                 helper.make_tensor("zp", TensorProto.UINT8, [], [114])])
+            model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+            model.ir_version = 7
+            onnx.save(model, path)
+            base = XC.compile_model(path, precision="f32", run_reference=True)
+            self.assertEqual(base.status, "ok")
+            self.assertGreater(base.plan_bytes, 0)
+            self.assertEqual(base.lowering_stats.get("native_qdq_converted"), 2)
+            self.assertTrue(base.outputs_fnv64)
+            for kw in ({"optimize": True}, {"memplan": True},
+                       {"optimize": True, "memplan": True}):
+                res = XC.compile_model(path, precision="f32", run_reference=True, **kw)
+                self.assertEqual(res.status, "ok", kw)
+                self.assertGreater(res.plan_bytes, 0, kw)
+                self.assertEqual(dict(res.outputs_fnv64), dict(base.outputs_fnv64), kw)
 
     def test_int8_opt_passes_preserve_local_semantics(self):
         """opt passes 在 int8 图上运行后，lowering + interpret_ir 仍与 golden 逐位一致。"""

@@ -1,0 +1,148 @@
+{
+  "id": "attn_pool",
+  "generated_at": "2026-12-23T04:14:33Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/attn_pool.onnx",
+    "sha256": "600b1462ea609b8c3f117b5ddccf987895eb748340a06cc4c835af9af52b0200",
+    "size": 2797,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 7,
+    "nodes": 5,
+    "nodes_total": 5,
+    "has_subgraphs": false,
+    "initializers": 3,
+    "initializer_bytes": 2112
+  },
+  "input_spec": [
+    {
+      "name": "query",
+      "shape": [
+        1,
+        16
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "embedding",
+      "dtype": "float32",
+      "shape": [
+        1,
+        16
+      ]
+    }
+  ],
+  "op_counts": {
+    "Add": 1,
+    "Gemm": 2,
+    "Relu": 1,
+    "Softmax": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Add",
+        "count": 1,
+        "class": "supported"
+      },
+      {
+        "op": "Relu",
+        "count": 1,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "Gemm",
+        "count": 2,
+        "class": "v1_target"
+      },
+      {
+        "op": "Softmax",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "golden_source": "onnxruntime",
+  "golden": {
+    "path": "models/golden/attn_pool.npz",
+    "sha256": "d0d93f94c17ddb987063e24ca40cae55a9245bbb722c606d9e9d14180a82d06c",
+    "size": 1123
+  },
+  "legacy_ort_diff": null,
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 0.651,
+    "run_ms": 0.076,
+    "repeat_run_ms": [
+      0.03
+    ],
+    "process_maxrss_kb": 98696,
+    "inputs": [
+      {
+        "name": "query",
+        "shape": [
+          1,
+          16
+        ],
+        "dtype": "float32",
+        "sha256": "d7743751214a36f76a6097fde69726625a6cc819d10168aadb10023049ce76a0"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "embedding",
+        "shape": [
+          1,
+          16
+        ],
+        "dtype": "float32",
+        "n_elements": 16,
+        "sha256": "4cdcc7416334a96f416ad39706a0ccc204d55880e090624389ee2e85cbad1453",
+        "min": 0.0,
+        "max": 0.8868858814239502,
+        "mean": 0.31492326874285936,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          16
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/attn_pool.npz",
+      "sha256": "d0d93f94c17ddb987063e24ca40cae55a9245bbb722c606d9e9d14180a82d06c",
+      "size": 1123
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

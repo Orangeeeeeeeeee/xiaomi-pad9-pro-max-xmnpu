@@ -1,0 +1,142 @@
+{
+  "id": "mlp_tabular",
+  "generated_at": "2026-12-23T04:14:33Z",
+  "seed": 0,
+  "precision_default": "f32",
+  "spec": "notes/xmnpu-v1-spec.md §2",
+  "prepared": {
+    "path": "models/prepared/mlp_tabular.onnx",
+    "sha256": "57ea1c95aaac70bdbb22a81f90021bbe75b5ef16d35749bd43a12ce449c49258",
+    "size": 18848,
+    "opset": 13,
+    "opsets": {
+      "ai.onnx": 13
+    },
+    "ir_version": 7,
+    "nodes": 6,
+    "nodes_total": 6,
+    "has_subgraphs": false,
+    "initializers": 6,
+    "initializer_bytes": 18088
+  },
+  "input_spec": [
+    {
+      "name": "features",
+      "shape": [
+        1,
+        32
+      ],
+      "dtype": "float32",
+      "rule": "uniform[-1,1]",
+      "seed": 0
+    }
+  ],
+  "outputs": [
+    {
+      "name": "probs",
+      "dtype": "float32",
+      "shape": [
+        1,
+        10
+      ]
+    }
+  ],
+  "op_counts": {
+    "Gemm": 3,
+    "Relu": 2,
+    "Softmax": 1
+  },
+  "op_gap": {
+    "supported": [
+      {
+        "op": "Relu",
+        "count": 2,
+        "class": "supported"
+      }
+    ],
+    "v1_target": [
+      {
+        "op": "Gemm",
+        "count": 3,
+        "class": "v1_target"
+      },
+      {
+        "op": "Softmax",
+        "count": 1,
+        "class": "v1_target"
+      }
+    ],
+    "extension": [],
+    "custom": [],
+    "out_of_scope": []
+  },
+  "golden_source": "onnxruntime",
+  "golden": {
+    "path": "models/golden/mlp_tabular.npz",
+    "sha256": "6d683effc05b1577dcd841cc432f7fdc9bed157ee21fb2e5a97b8b7555c528e5",
+    "size": 1180
+  },
+  "legacy_ort_diff": null,
+  "oracle": {
+    "provider": "CPUExecutionProvider",
+    "ort_version": "1.32.0",
+    "load_ms": 2.476,
+    "run_ms": 0.122,
+    "repeat_run_ms": [
+      0.032
+    ],
+    "process_maxrss_kb": 98440,
+    "inputs": [
+      {
+        "name": "features",
+        "shape": [
+          1,
+          32
+        ],
+        "dtype": "float32",
+        "sha256": "765148f41d9ccff3eede1ac5be29f05ada586d75e3a3d7da972caecc27ddf97e"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "probs",
+        "shape": [
+          1,
+          10
+        ],
+        "dtype": "float32",
+        "n_elements": 10,
+        "sha256": "f99a1ff24aef1624daca3356ca55984fc2b9f3eec16c8405fe55f71d43c601e9",
+        "min": 0.07056920975446701,
+        "max": 0.12790444493293762,
+        "mean": 0.10000000596046447,
+        "nonfinite": 0,
+        "declared_dtype": "float32",
+        "declared_shape": [
+          1,
+          10
+        ]
+      }
+    ],
+    "self_check": {
+      "repeat": 2,
+      "runs": 2,
+      "bitwise_exact": true,
+      "max_abs": 0.0,
+      "max_ulp": 0
+    },
+    "golden": {
+      "path": "models/golden/mlp_tabular.npz",
+      "sha256": "6d683effc05b1577dcd841cc432f7fdc9bed157ee21fb2e5a97b8b7555c528e5",
+      "size": 1180
+    }
+  },
+  "self_check": {
+    "repeat": 2,
+    "runs": 2,
+    "bitwise_exact": true,
+    "max_abs": 0.0,
+    "max_ulp": 0
+  },
+  "status": "ok"
+}

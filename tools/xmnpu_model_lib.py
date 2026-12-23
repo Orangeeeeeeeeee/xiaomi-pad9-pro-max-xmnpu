@@ -1367,15 +1367,23 @@ def build_models_json(only=None, force=False, shape_overrides=None, seed=DEFAULT
             "category": m.get("category", ""),
             "priority": m.get("priority", ""),
             "desc": m.get("desc", ""),
-            "license": LICENSE_NOTE,
+            "license": m.get("license", LICENSE_NOTE),
             "source": {
-                "repo": src.get("source_repo", SOURCE_REPO),
+                "repo": m.get("source_repo", src.get("source_repo", SOURCE_REPO)),
                 "path": m.get("path", ""),
                 "url": m.get("url", ""),
             },
             "raw_path": rel_path(os.path.join(ONNX_DIR, mid + ".onnx")),
             "status": "not_downloaded",
         }
+        if m.get("origin"):
+            entry["source"]["origin"] = m["origin"]
+        if m.get("generator"):
+            entry["source"]["generator"] = m["generator"]
+            if m.get("generator_function"):
+                entry["source"]["generator_function"] = m["generator_function"]
+            if m.get("seed") is not None:
+                entry["source"]["seed"] = m["seed"]
         raw_path = os.path.join(ONNX_DIR, mid + ".onnx")
         prepared_path = os.path.join(PREPARED_DIR, mid + ".onnx")
         if not os.path.exists(raw_path):
@@ -1503,6 +1511,12 @@ def build_models_json(only=None, force=False, shape_overrides=None, seed=DEFAULT
         "op_gap_summary": _op_gap_summary(all_models, entries),
         "models": {m["id"]: entries[m["id"]] for m in all_models if m["id"] in entries},
     }
+    # 顶层可能有其他工具/阶段维护的登记字段（如 excluded_models、p1_dispositions、
+    # local_pass_models_21_50、e2e_summary 等）。重建本工具的核心字段时原样保留未知键，
+    # 避免仅执行 --only 重建就把这些历史/权威字段抹掉。
+    for key, value in old.items():
+        if key not in doc:
+            doc[key] = value
     save_json(MODELS_JSON_PATH, doc)
     return doc
 
@@ -1641,7 +1655,10 @@ def run_oracle_for_models(only=None, seed=DEFAULT_SEED, repeat=2, save_golden=Tr
     doc["oracle_run"] = {"finished_at": _now_utc(), "seed": int(seed), "repeat": int(repeat),
                          "elapsed_s": round(time.perf_counter() - t_all, 2)}
     save_json(MODELS_JSON_PATH, doc)
-    # 小型索引报告（便于汇总/检索，不重复保存大数组）
+    # 小型索引报告（便于汇总/检索，不重复保存大数组）；bench_reports 等非模型
+    # 登记字段由其他工具维护，重建模型索引时原样保留并更新计数。
+    index_path = os.path.join(REPORTS_DIR, "index.json")
+    previous_index = load_json(index_path, {}) or {}
     idx = {
         "generated_at": _now_utc(),
         "seed": int(seed),
@@ -1658,7 +1675,14 @@ def run_oracle_for_models(only=None, seed=DEFAULT_SEED, repeat=2, save_golden=Tr
             for mid, e in doc.get("models", {}).items()
         },
     }
-    save_json(os.path.join(REPORTS_DIR, "index.json"), idx)
+    if isinstance(previous_index.get("bench_reports"), dict):
+        idx["bench_reports"] = previous_index["bench_reports"]
+        bench = previous_index["bench_reports"]
+        n_models = len(doc.get("models", {}))
+        n_bench = int(bench.get("count") or len(bench.get("items") or []))
+        idx["report_counts"] = {"models": n_models, "bench_reports": n_bench,
+                                "total": n_models + n_bench}
+    save_json(index_path, idx)
     return doc
 
 

@@ -1,6 +1,7 @@
 # models/ — xmnpu 通用编译器 v1.0 模型库与 golden 工具
 
-本目录是 P0-MODEL 交付：**18 个 ONNX Model Zoo 真实模型**的下载清单、静态化准备产物、
+本目录是 P0-MODEL / P4 交付：**18 个 ONNX Model Zoo 真实模型 + 5 个本地导出的非 CNN /
+异形状模型**（P4 新增，见 §9）的下载清单、静态化准备产物、
 golden 参考（非量化 ORT CPU；两个 int8 模型用 ONNX ReferenceEvaluator 规范口径）、逐模型报告与
 算子缺口统计。**全部只做主机侧参考**，未接触设备，
 不代表 xmnpu 编译器已能编译/运行这些模型；编译状态与 P1 算子缺口见 `notes/xmnpu-model-library.md`。
@@ -8,6 +9,8 @@ golden 参考（非量化 ORT CPU；两个 int8 模型用 ONNX ReferenceEvaluato
 - 规格：`notes/xmnpu-v1-spec.md` §2 精度口径 / §3 模型表
 - 工具：`tools/xmnpu_model_lib.py`（prepare / oracle / compare / report / models.json）
 - 测试：`tools/test_xmnpu_model_lib.py`（本地真实运行，构造小模型 + 已下载真实模型）
+- P4 非 CNN/异形状模型：`notes/xmnpu-p4-noncnn.md`、`tools/test_xmnpu_noncnn.py`、
+  `models/export_noncnn_models.py`、`models/reports/p4_noncnn_matrix.json`
 - 详细结果与缺口优先级：`notes/xmnpu-model-library.md`
 - P4 18 模型完整目录（来源/许可/prepared/golden/真机状态）：`notes/xmnpu-p4-model-catalog.md`
 - P4 离线性能基准：`notes/xmnpu-p4-bench.md` / `models/reports/p4_bench.json`
@@ -22,19 +25,26 @@ golden 参考（非量化 ORT CPU；两个 int8 模型用 ONNX ReferenceEvaluato
 - 来源：ONNX Model Zoo <https://github.com/onnx/models>（`validated/vision/...` 公开模型；
   研究/互操作使用，具体许可见上游仓库各模型目录）。逐模型来源 URL 记录在 `sources.json`，
   下载后的 sha256/大小/来源记录在 `manifest.json`。
-- 清单：`sources.json`（18 个模型，id/category/path/url/desc/priority；P0 烟雾：`mnist`、
-  `mobilenetv2`、`super_resolution`）。
+- 本地新增：5 个控制流无关、固定种子的非 CNN / 异形状 ONNX 模型由
+  `models/export_noncnn_models.py` 生成（opset 13、静态 shape；仓库内原始合成、无第三方数据/
+  权重，仓库未附 LICENSE 文件故不另行授予许可）；逐模型来源/许可/
+  生成函数/种子记录在 `sources.json`、`manifest.json`、`models.json` 与 `notes/xmnpu-p4-noncnn.md`。
+- 清单：`sources.json`（23 个模型 = 18 个 ONNX Model Zoo + 5 个本地生成；
+  id/category/path/url/desc/priority；P0 烟雾：`mnist`、`mobilenetv2`、`super_resolution`）。
 - 下载：`models/download_models.py`（断点续传/大小与 sha256 校验/`--only`/`--verify`）。
-  18/18 已下载完成，`tools/xmnpu_model_lib.py --verify-download` 对照 manifest 全部校验通过。
+  本地生成模型在下载前自动调用 `export_noncnn_models.py --only ...`；当前
+  `tools/xmnpu_model_lib.py --verify-download` 对照 manifest 23/23 通过。
 
 ## 2. 目录与入库策略（大文件不入库）
 
 | 路径 | 内容 | 是否入库 | 体积（当前） |
 |---|---|---|---|
-| `sources.json` | 18 模型来源/优先级清单 | 是 | 小 |
-| `manifest.json` | 下载结果：url/path/sha256/size/下载时间 | 是（保留 sha256 可复现校验） | 小 |
-| `models.json` | 18 模型汇总：prepare 结果、op 清单/缺口、输入规格、oracle、golden、报告路径 | 是 | ~百 KB |
-| `reports/<id>.json` + `reports/index.json` | 逐模型 prepare/op/oracle/golden 报告 + 索引（18 模型 + bench 登记） | 是（`reports/evidence/` 为已有设备证据目录，未改入库策略） | 索引 57 KB；报告含证据目录约 196 MB |
+| `sources.json` | 23 模型来源/优先级清单（18 Model Zoo + 5 本地生成） | 是 | 小 |
+| `export_noncnn_models.py` | P4 非 CNN/异形状模型固定种子导出脚本（生成到 `onnx/`） | 是 | 小 |
+| `manifest.json` | 下载/生成结果：url/path/generator/sha256/size/许可 | 是（保留 sha256 可复现校验） | 小 |
+| `models.json` | 23 模型汇总：prepare 结果、op 清单/缺口、输入规格、oracle、golden、报告路径 | 是 | ~百 KB |
+| `reports/<id>.json` + `reports/index.json` | 逐模型 prepare/op/oracle/golden 报告 + 索引（23 模型 + bench 登记） | 是（`reports/evidence/` 为已有设备证据目录，未改入库策略） | 索引 ~60 KB；报告含证据目录约 196 MB |
+| `reports/p4_noncnn_matrix.json` | P4 非 CNN 模型 dry-run/compile/interpret 覆盖矩阵 | 是 | 小 |
 | `reports/p3_memory_summary.json`、`p3_bench_io.json`、`p3_batch_64x40_smoke.json` | P3 内存/IO/batch 基准与 smoke 报告（登记在 `index.json` 的 `bench_reports`） | 是 | ~24 KB |
 | `onnx/` | 下载的原始 ONNX（未修改） | **否**（`.gitignore`） | ~354 MB |
 | `prepared/` | 静态化 + opset 13 的模型 | **否**（`.gitignore`） | ~354 MB |
@@ -49,16 +59,19 @@ cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
 PY=tools/mlvenv/bin/python
 $PY models/download_models.py --only mnist,super_resolution   # 单独补下载（断点续传）
 $PY models/download_models.py --verify                        # 下载脚本自检 sha256
-$PY tools/xmnpu_model_lib.py --verify-download               # 对照 manifest 校验 18/18
-$PY tools/xmnpu_model_lib.py --list                          # 列出 18 模型
+$PY models/export_noncnn_models.py                            # 本地生成 5 个非 CNN 模型
+$PY tools/xmnpu_model_lib.py --verify-download               # 对照 manifest 校验 23/23
+$PY tools/xmnpu_model_lib.py --list                          # 列出 23 模型
 $PY tools/xmnpu_model_lib.py --info models/prepared/mnist.onnx
 $PY tools/xmnpu_model_lib.py --build --force                  # prepare 全部 + 生成 models/models.json
 $PY tools/xmnpu_model_lib.py --oracle --only mnist --repeat 2 # ORT CPU 参考 + 保存 golden + 报告
+$PY tools/xmnpu_model_lib.py --only mlp_tabular,attn_pool,wide_deep_rec,seq_tagging_mlp,embedding_lookup --oracle
 $PY tools/xmnpu_model_lib.py --all --force                    # prepare+oracle+golden+models.json（全流程）
 $PY tools/xmnpu_model_lib.py --verify-golden                  # 用固定 seed 重跑 ORT 对比 golden
 $PY tools/xmnpu_model_lib.py --compare REF.npz CAND.npz --precision f16
 $PY tools/xmnpu_model_lib.py --summary                        # op 缺口汇总
 $PY tools/test_xmnpu_model_lib.py                             # 本地测试（真实运行）
+$PY tools/test_xmnpu_noncnn.py                                # P4 非 CNN 矩阵（无设备）
 ```
 
 ## 4. prepare 口径
@@ -126,6 +139,8 @@ ULP 采用 IEEE 有序整数映射（`±0` 差 0，NaN 双向记 mismatch）。`
   留档于 `.ort.npz` 与 `legacy_ort_diff`/旧报告 `*_ort_oracle_history.json`（详见
   `notes/xmnpu-model-library.md` §7 第 1 条）。
 - 逐模型表、op 缺口与 P1 建议见 `notes/xmnpu-model-library.md`。
+- P4 新增的 5 个本地非 CNN 模型同样 `oracle_ok`（golden 来自 ORT CPU，seed=0），
+  详见 §9 与 `notes/xmnpu-p4-noncnn.md`。
 
 ## 8. P3/P4 bench 报告与最终状态（2026-12-22）
 
@@ -167,3 +182,17 @@ ULP 采用 IEEE 有序整数映射（`±0` 差 0，NaN 双向记 mismatch）。`
   49,894 bufs、buffer 总量 6,093,246,944 B；compile 17,549.08 ms、local interpret 27,340.379 ms、
   instantiate 25,253.022 ms、sync 3,467.153 ms、graph core 28,720.175 ms、run step 106.187 s、
   all steps 367.387 s（push 261.200 s）。15 模型逐行表见 `notes/xmnpu-p4-final.md`。
+
+## 9. P4 非 CNN / 异形状模型（2026-12-23）
+
+| id | 家族 | 输入 | 主要算子 | P1 f16 compile | interpret |
+|---|---|---|---|---|---|
+| `mlp_tabular` | tabular MLP | `features` f32 [1,32] → `probs` [1,10] | Gemm×3, Relu×2, Softmax | ok | PASS（max_abs 3.48e-5, ULP 1） |
+| `attn_pool` | attention pooling + residual | `query` f32 [1,16] → `embedding` [1,16] | Gemm×2, Softmax, Add, Relu | ok | PASS（max_abs 3.41e-4, ULP 1） |
+| `wide_deep_rec` | wide & deep ranker | `user_features` f32 [1,48] → `logits` [1,16] | Gemm×3, Relu, Add | ok | PASS（max_abs 7.50e-4；近零抵消处 ULP=119，默认 atol/rtol 门控通过） |
+| `seq_tagging_mlp` | 序列标注 MLP | `token_emb` f32 [1,16,8] → `logits` [1,16,2] | Flatten, Gemm×2, Relu, Reshape | `lowering_unsupported`：rank-3 输入 | 未执行 |
+| `embedding_lookup` | 嵌入查表（int64） | `token_ids` int64 [1,8] → `embeddings` [1,8,8] | Gather | `lowering_unsupported`：P1 无 Gather | 未执行 |
+
+来源/许可见 `sources.json` 与 `notes/xmnpu-p4-noncnn.md`；golden 为 ORT CPU 固定 seed=0 输出，
+`models/golden/`/`onnx/`/`prepared/` 不入库（同原 18 模型策略）。覆盖矩阵完整字段见
+`models/reports/p4_noncnn_matrix.json`。

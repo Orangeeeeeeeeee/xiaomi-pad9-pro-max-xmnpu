@@ -543,6 +543,25 @@ DEVICE_FAILED_ELF_SHA256: Dict[str, str] = {
         "(tile_d9d265f3b7) device FAIL 2026-12-22 (7/8 cases PASS; rb2 "
         "large-R fold failed). Superseded by banded tile_1179fe1d8031.elf; "
         "notes/xmnpu-guard.md §9.41",
+    # P-G1-S1 gemm static K1 (lead single window 2026-12-23 13:26, evidence
+    # artifacts/xmnpu/p2gemm_static/evidence_s1_20261223_132648/): runner
+    # rc=0, instantiate 0.306 ms, launch/sync 18.160 ms, no stream error,
+    # but output WRONG (2048 B; got sha 53f99e62…, want ecf96604…; 511/512
+    # floats differ, got has huge/random magnitudes).  Device healthy,
+    # cleanup ok.  K2/K4 share the same skeleton and were frozen unexecuted.
+    # Frozen fail-closed; notes/xmnpu-guard.md §9.49.
+    "a1d1ffc016dba54758da73963bc216679724ff6a880684dbd7a8188ecb32f663":
+        "artifacts/xmnpu/p2gemm_static/s1/probe_ProbeGemmOuterStaticK1F32_a1d1ffc016.elf: "
+        "P-G1-S1 static K1 device output FAIL 2026-12-23 13:26 (rc=0, wrong "
+        "output sha 53f99e62… want ecf96604…). Frozen; notes/xmnpu-guard.md §9.49",
+    "a0b307e57d695bfa009be89986b51082033fd38c3c54808e6c668bbb4852360e":
+        "artifacts/xmnpu/p2gemm_static/s2/probe_ProbeGemmOuterStaticK2F32_a0b307e57d.elf: "
+        "P-G1-S1 static K2 (NOT executed; frozen with the device-FAILED K1 "
+        "a1d1ffc0… and shared skeleton). Retired; notes/xmnpu-guard.md §9.49",
+    "111d70b2290cb0734deaee25ac879c45174e1d31a48aca901bf97753945fd4ec":
+        "artifacts/xmnpu/p2gemm_static/s2/probe_ProbeGemmOuterStaticK4F32_111d70b229.elf: "
+        "P-G1-S1 static K4 (NOT executed; frozen with the device-FAILED K1 "
+        "a1d1ffc0… and shared skeleton). Retired; notes/xmnpu-guard.md §9.49",
 }
 
 # Exact-SHA device-failure records for graph plans (kc-guard2/task-85,
@@ -617,6 +636,20 @@ DEVICE_FAILED_PLAN_SHA256: Dict[str, str] = {
         "R=600 single tile_reduce): device FAIL 2026-12-22 in the 8-case "
         "reduce_anyd run (R=600>verified R<=7). Superseded by banded plan "
         "sha256 899e2b8e…; notes/xmnpu-guard.md §9.41",
+    # task-116/P-G1-S1: gemm static S1 plan, device output FAIL 2026-12-23
+    # 13:26 (runner rc=0, wrong output sha 53f99e62…). K2/K4 frozen with it.
+    "7bb675104ba5f723c8167281d2d229f37896240a7876f8337d307a23601a475b":
+        "artifacts/xmnpu/p2gemm_static/s1/gemm_static_s1.xkg: P-G1-S1 static "
+        "K1 plan, device output FAIL 2026-12-23 13:26 (got sha 53f99e62…, "
+        "want ecf96604…). Retired; notes/xmnpu-guard.md §9.49",
+    "e990533872bd2d0dfa06d0955e538781e959486ba5285a9533b91e9a931c16ee":
+        "artifacts/xmnpu/p2gemm_static/s2/gemm_static_s2.xkg: P-G1-S1 static "
+        "K2 plan (NOT executed; frozen with device-FAILED K1 plan). Retired; "
+        "notes/xmnpu-guard.md §9.49",
+    "a409a7042f2c39c2988e64c5797a48c2211db329698243537228830db36e439a":
+        "artifacts/xmnpu/p2gemm_static/s2/gemm_static_s4.xkg: P-G1-S1 static "
+        "K4 plan (NOT executed; frozen with device-FAILED K1 plan). Retired; "
+        "notes/xmnpu-guard.md §9.49",
 }
 
 # Plans withdrawn before any device run (never approved, never executed).
@@ -656,6 +689,15 @@ REVIEWED_P1_ELF_SHA256: Dict[str, str] = {
         'artifacts/xmnpu/p2gemm_static/probe_ProbeGemmStaticK2F32_bf523b2144.elf (task-113 lead gemm_static K2; .bss=0x20000; 185/185; device NOT RUN; guard §9.46)',
     '4b4d648f7342bd76ca5dea8049b876cb66188aea5c26c6ad6a7ae34194059ddb':
         'artifacts/xmnpu/p2gemm_static/probe_ProbeGemmStaticK3F32_4b4d648f73.elf (task-113 lead gemm_static K3; .bss=0x20000; 185/185; device NOT RUN; guard §9.46)',
+    # task-116/new (lead, 2026-12-23 13:15): reviewed TMA-loop v5 static8
+    # (kc-guard3 independent review, notes/xmnpu-guard.md §9.48).  Policy-only
+    # ISA_CTRL_UNVERIFIED (d4c/06) + ISA_SYNC_UNVERIFIED findings; device PASS
+    # 2026-12-23 13:22 (evidence_20261223_132237).  gemm_static S1/S2 were
+    # moved to DEVICE_FAILED_* on 13:26 (notes §9.49).  loop8 (940297cf…) is
+    # NOT enrolled: offline_only/device_allowed=false.  The earlier task-115
+    # K1/K2/K3 entries above are SUPERSEDED and must not be run on device.
+    '61bfad37a38e5e5a8c14f56db9a8209d43247045590ced9482f29f7fffcf7cde':
+        'artifacts/xmnpu/p2tmaloop_v5/probe_ProbeTmaLoopV5Static8F32_61bfad37a3.elf (P-L2a v5 static8; stock unary + movi_v v10=1.0f + 8x ABS->ADD; .bss=0x20000; device PASS 2026-12-23 13:22 evidence_20261223_132237; guard §9.48)',
     "5b6e4d8716639b80f82175ed87b7053b02f7722eed84237cf4ba732136d8fa7f":
         "artifacts/xmnpu/kernels/bcast_f16.elf (tools/xmnpu_kernels_bcast.py "
         "rebuilt: stock DemoAdd template + pre_prologue + s6/s7 restore "
@@ -1232,6 +1274,13 @@ BASELINE_PLAN_SHA256 = frozenset({
     'eae140cac6cac31a43914b49f57eb8cc4cfafcfdf8ee11f9a08760d8c34ed7ec',  # gemm_static K1
     '255b4d5ba874865553a02ad5a30cec70414e529e8924017a55de7622e4a86490',  # gemm_static K2
     '29fa48980bb0f827c9522f33e543c2058e01a43f722a7fd27e2d3aa64460dd6c',  # gemm_static K3
+    # task-116/new (lead, 2026-12-23 13:15): reviewed S1/S2/v5-static8 plans.
+    # The earlier task-115 K1/K2/K3 plans above are SUPERSEDED (device must not
+    # run them).  loop8 plan ce79ab0e… is intentionally NOT enrolled.
+    '7bb675104ba5f723c8167281d2d229f37896240a7876f8337d307a23601a475b',  # gemm static S1
+    'e990533872bd2d0dfa06d0955e538781e959486ba5285a9533b91e9a931c16ee',  # gemm static S2 (K2)
+    'a409a7042f2c39c2988e64c5797a48c2211db329698243537228830db36e439a',  # gemm static S4 (K4)
+    '854c393cacd5b93901aed496df096c21539c5eae9544545c04bad4bf990f39a5',  # tmaloop v5 static8
     '00344e81e3bf37c1026f73df6fc8f5625caf929c1f759101a139dc57de729a39',
     '018200bde1de5dae45bd83a8f5bf34e0231ba1dc0cfd476ae14f6b88131d952f',
     '0a66b3e1a1ddb44e2bab7e14cd9de00a6d0f1af84df37da87a2a7fa15a906b41',

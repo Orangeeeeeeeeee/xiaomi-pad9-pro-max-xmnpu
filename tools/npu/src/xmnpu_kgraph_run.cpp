@@ -54,13 +54,26 @@
 //                      their plan init and reloads in-files; output paths containing
 //                      {frame} expand per frame (otherwise frame>=1 gets ".frame<k>").
 //                      --serve N is an alias for --reuse N.  Default one-shot unchanged.
+//   --reuse-subgraph   opt-in R1c (requires --reuse/--serve): build each plan segment as
+//                      ONE midaSubgraph (midaSubgraphCreate/AddKernelNode/Instantiate/
+//                      StreamLaunchSubgraphAsync) instead of a graph of kernel nodes.
+//                      Nodes run in add order (plan order); each resident segment costs
+//                      O(1) driver buffers instead of ~3 per kernel node.
+//   --reuse-fd-budget N  opt-in R1c: override the automatic handle-budget preflight run
+//                      before every segment instantiate (default min(RLIMIT_NOFILE,
+//                      32768)-64).  Exceeding it refuses cleanly with exit code 12
+//                      instead of exhausting driver handles mid-instantiate.
 //
 // Kernel ABI notes: see xmnpu_elf_run.cpp / notes/xmnpu-runner.md.
 // Buffer init "in": byte i = (i*37+11)&0xff; "out": 0x55 sentinel.
 
 #include <dlfcn.h>
 #include <time.h>
+#include <dirent.h>
+#include <sys/resource.h>
+#include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -93,6 +106,21 @@ struct xnode {
     xparam *params;
     uint32_t subGridId, gridId, interleave, traversal;
 };
+struct midaSubgraphStackInfo {
+    uint64_t stack_size;
+    void *stack_mem;
+};
+struct midaSubgraphExecParams {
+    uint32_t l2bSize, vaSize, regFenceFlag, regNum;
+    midaSubgraphStackInfo stackInfo;
+};
+struct midaLaunchConfig {
+    uint32_t cu_num, performance_level;
+    float ddr_ratio;
+    uint32_t fw_timeout;
+    const char *name;
+    char stripe_names[32][5];
+};
 
 struct api_t {
     int (*device_get)(void **, int, midaDeviceConfig *);
@@ -120,6 +148,13 @@ struct api_t {
     int (*g_print)(void *);
     int (*g_exec_print)(void *);
     int (*mod_unload)(void *);
+    // Optional R1c subgraph path (dlsym only: absent symbols keep R0/R1 behavior).
+    int (*sub_create)(void **, void *, void *);
+    int (*sub_add)(void **, void *, uint32_t, void *);
+    int (*sub_inst)(void **, void *, midaSubgraphExecParams *);
+    int (*sub_destroy)(void *);
+    int (*sub_exec_destroy)(void *);
+    int (*sub_launch)(void *, midaLaunchConfig *, void *);
 };
 static api_t *A = nullptr;
 static void *g_hnumd = nullptr;
@@ -129,6 +164,9 @@ static int g_mem_flag = 5;
 static bool g_timing_on = false;
 static bool g_quiet = false;
 static bool g_reuse_progress = false;
+static bool g_reuse_subgraph = false;
+static bool g_reuse_stream = false;
+static const char *reuse_progress_prefix() { return g_reuse_stream ? "R2P" : "R1P"; }
 static int g_timing_job = 0;
 
 // R0 instrumentation: all fields are only touched when g_timing_on is true.
@@ -202,6 +240,18 @@ static void bind_api() {
     A->g_print = reinterpret_cast<int (*)(void *)>(dlsym(g_hnumd, "midaGraphPrintInfo"));
     A->g_exec_print = reinterpret_cast<int (*)(void *)>(dlsym(g_hnumd, "midaGraphExecPrintInfo"));
     A->mod_unload = reinterpret_cast<int (*)(void *)>(dlsym(g_hnumd, "midaModuleUnload"));
+    A->sub_create = reinterpret_cast<int (*)(void **, void *, void *)>(
+        dlsym(g_hnumd, "midaSubgraphCreate"));
+    A->sub_add = reinterpret_cast<int (*)(void **, void *, uint32_t, void *)>(
+        dlsym(g_hnumd, "midaSubgraphAddKernelNode"));
+    A->sub_inst = reinterpret_cast<int (*)(void **, void *, midaSubgraphExecParams *)>(
+        dlsym(g_hnumd, "midaSubgraphInstantiate"));
+    A->sub_destroy =
+        reinterpret_cast<int (*)(void *)>(dlsym(g_hnumd, "midaSubgraphDestroy"));
+    A->sub_exec_destroy =
+        reinterpret_cast<int (*)(void *)>(dlsym(g_hnumd, "midaSubgraphExecDestroy"));
+    A->sub_launch = reinterpret_cast<int (*)(void *, midaLaunchConfig *, void *)>(
+        dlsym(g_hnumd, "midaStreamLaunchSubgraphAsync"));
 }
 
 static double now_ms() {
@@ -742,6 +792,9 @@ struct GraphOpts {
     bool no_inspect = false;
     bool reuse_progress = false;
     bool reuse_preload = false;
+    bool reuse_subgraph = false;
+    bool reuse_stream = false;
+    uint64_t reuse_fd_budget = 0;
 };
 
 static std::string node_label(const std::vector<NodeDef> &nodes, const std::vector<void *> &h,
@@ -1651,7 +1704,11 @@ static int run_plan(const std::string &plan_path, const GraphOpts &gopts,
 // Opt-in (--reuse N / --serve N).  Default one-shot and batch paths are untouched.
 struct ReuseSeg {
     void *graph = nullptr;
+    void *sub = nullptr;
     void *exec = nullptr;
+    // R2 stream mode only: node range used to rebuild the graph in every frame.
+    size_t start = 0;
+    size_t len = 0;
 };
 
 static int parse_plan_reuse(Rt &rt, const std::string &plan_path,
@@ -1765,7 +1822,8 @@ static int prepare_reuse_nodes(Rt &rt, std::vector<NodeDef> &nodes,
         return 7;
     }
     if (g_reuse_progress) {
-        fprintf(stderr, "R1P prepare start nodes=%zu edges=%zu\n", nodes.size(), edges.size());
+        fprintf(stderr, "%s prepare start nodes=%zu edges=%zu\n", reuse_progress_prefix(),
+                nodes.size(), edges.size());
         fflush(stderr);
     }
     double tb = g_timing_on ? now_ms() : 0.0;
@@ -1891,12 +1949,13 @@ static int prepare_reuse_nodes(Rt &rt, std::vector<NodeDef> &nodes,
                    nd.dispatch[1], nd.dispatch[2], nd.block[0], nd.block[1], nd.block[2],
                    nd.shared, nd.interleave, nd.traversal);
         if (g_reuse_progress && ((ni + 1) % 20000 == 0 || ni + 1 == nodes.size())) {
-            fprintf(stderr, "R1P prepare %zu/%zu bufs=%zu\n", ni + 1, nodes.size(), g_bufs.size());
+            fprintf(stderr, "%s prepare %zu/%zu bufs=%zu\n", reuse_progress_prefix(), ni + 1,
+                    nodes.size(), g_bufs.size());
             fflush(stderr);
         }
     }
     if (g_reuse_progress) {
-        fprintf(stderr, "R1P validate start\n");
+        fprintf(stderr, "%s validate start\n", reuse_progress_prefix());
         fflush(stderr);
     }
     std::map<std::string, size_t> id2idx;
@@ -1922,7 +1981,71 @@ static int prepare_reuse_nodes(Rt &rt, std::vector<NodeDef> &nodes,
         g_timing.bufs = g_bufs.size();
     }
     if (g_reuse_progress) {
-        fprintf(stderr, "R1P prepare done bufs=%zu\n", g_bufs.size());
+        fprintf(stderr, "%s prepare done bufs=%zu\n", reuse_progress_prefix(), g_bufs.size());
+        fflush(stderr);
+    }
+    return 0;
+}
+
+static int count_open_fds() {
+    DIR *d = opendir("/proc/self/fd");
+    if (!d) return -1;
+    int n = 0;
+    while (struct dirent *e = readdir(d)) {
+        if (e->d_name[0] == '.') continue;
+        n++;
+    }
+    closedir(d);
+    return n;
+}
+
+// Driver handle budget: R1b 1080p crashed inside seg=3 instantiate after ~32,752
+// driver allocations succeeded (midaMemoryAlloc -> 9), i.e. the ~32,768 fd/handle
+// limit.  Use min(RLIMIT_NOFILE, 32768) minus a 64-fd reserve unless overridden.
+static uint64_t reuse_fd_budget(const GraphOpts &o) {
+    if (o.reuse_fd_budget > 0) return o.reuse_fd_budget;
+    uint64_t cap = 32768;
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY &&
+        (uint64_t)rl.rlim_cur < cap)
+        cap = (uint64_t)rl.rlim_cur;
+    return cap > 128 ? cap - 64 : cap / 2;
+}
+
+// Refuse before instantiate if the process would cross the estimate.  Graph mode
+// instantiates ~3 driver buffers per kernel node (IB, always-nonempty OB, printf)
+// plus a stack buffer for stack-using kernels -> 4/node + graph-level reserve.
+// Subgraph mode allocates O(1) buffers per segment (IB/OB/stack), so 64 is ample.
+static int reuse_handle_preflight(const GraphOpts &o, size_t seg_idx, size_t seg_len) {
+    int cur = count_open_fds();
+    if (cur < 0) {
+        if (g_reuse_progress) {
+            fprintf(stderr, "%s seg=%zu budget_check skipped (cannot read /proc/self/fd)\n",
+                    reuse_progress_prefix(), seg_idx);
+            fflush(stderr);
+        }
+        return 0;
+    }
+    uint64_t budget = reuse_fd_budget(o);
+    uint64_t need = o.reuse_subgraph ? 64 : (uint64_t)seg_len * 4 + 16;
+    if ((uint64_t)cur + need > budget) {
+        fprintf(stderr,
+                "error: reuse handle budget exceeded before segment %zu: open_fds=%d "
+                "need<=%llu budget=%llu (use --reuse-subgraph for O(1) handles per segment, "
+                "lower --split-nodes, or raise --reuse-fd-budget only if the device allows)\n",
+                seg_idx, cur, (unsigned long long)need, (unsigned long long)budget);
+        if (g_reuse_progress) {
+            fprintf(stderr, "%s seg=%zu budget_refused open_fds=%d need=%llu budget=%llu\n",
+                    reuse_progress_prefix(), seg_idx, cur, (unsigned long long)need,
+                    (unsigned long long)budget);
+            fflush(stderr);
+        }
+        return 12;
+    }
+    if (g_reuse_progress) {
+        fprintf(stderr, "%s seg=%zu budget ok open_fds=%d need<=%llu budget=%llu\n",
+                reuse_progress_prefix(), seg_idx, cur, (unsigned long long)need,
+                (unsigned long long)budget);
         fflush(stderr);
     }
     return 0;
@@ -2073,6 +2196,11 @@ static int create_reuse_graphs(Rt &rt, std::vector<NodeDef> &nodes,
                        "xn.func=NULL\n");
         }
         if (g_timing_on) add_phase(g_timing.build, tseg);
+        rc = reuse_handle_preflight(o, seg_idx, seg_len);
+        if (rc) {
+            if (A->g_destroy) A->g_destroy(graph);
+            return rc;
+        }
         void *exec = nullptr;
         double t0 = now_ms();
         if (g_reuse_progress) {
@@ -2102,7 +2230,7 @@ static int create_reuse_graphs(Rt &rt, std::vector<NodeDef> &nodes,
                     tinst);
             fflush(stderr);
         }
-        segs.push_back({graph, exec});
+        segs.push_back({graph, nullptr, exec});
         if (g_reuse_progress) {
             fprintf(stderr, "R1P seg=%zu kept segs=%zu\n", seg_idx, segs.size());
             fflush(stderr);
@@ -2116,13 +2244,336 @@ static int create_reuse_graphs(Rt &rt, std::vector<NodeDef> &nodes,
     return 0;
 }
 
+// R1c: one midaSubgraph per plan segment.  Nodes execute in add order (which is
+// plan order, topological: prepare_reuse_nodes rejects deps that point forward or
+// outside the plan), and cross-segment edges are implied by the sequential
+// launches.  A single subgraph exec allocates one IB/OB/stack set per segment
+// instead of ~3 driver buffers per kernel node, keeping the 62-segment 1080p
+// plan far below the ~32k handle limit that killed graph-based R1b.
+static int create_reuse_subgraphs(Rt &rt, std::vector<NodeDef> &nodes, const GraphOpts &o,
+                                  std::vector<ReuseSeg> &segs) {
+    const size_t ntotal = nodes.size();
+    const size_t split = o.split_nodes > 0 ? (size_t)o.split_nodes : ntotal;
+    size_t seg_idx = 0;
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P create start nodes=%zu split=%zu subgraph=1\n", ntotal, split);
+        fflush(stderr);
+    }
+    for (size_t seg_start = 0; seg_start < ntotal; seg_start += split) {
+        size_t seg_end = std::min(ntotal, seg_start + split);
+        size_t seg_len = seg_end - seg_start;
+        double tseg = g_timing_on ? now_ms() : 0.0;
+        if (g_timing_on) g_timing.segments++;
+        void *sub = nullptr;
+        int rc = A->sub_create(&sub, rt.dev, nullptr);
+        if (!g_quiet || rc || !sub)
+            printf("midaSubgraphCreate -> %d sub=%p (segment %zu..%zu)\n", rc, sub, seg_start,
+                   seg_end - 1);
+        if (rc || !sub) return 7;
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu start=%zu len=%zu subgraph_created\n", seg_idx,
+                    seg_start, seg_len);
+            fflush(stderr);
+        }
+        std::map<std::string, size_t> local_idx;
+        for (size_t i = 0; i < seg_len; i++) local_idx[nodes[seg_start + i].id] = i;
+        std::vector<void *> handles(seg_len, nullptr);
+        for (size_t i = 0; i < seg_len; i++) {
+            NodeDef &nd = nodes[seg_start + i];
+            for (auto &d : nd.deps) {
+                auto it = local_idx.find(d);
+                if (it == local_idx.end()) continue;
+                if (it->second >= i || !handles[it->second])
+                    die("dep must refer to an earlier node", nd.id + ":" + d);
+            }
+            void *h = nullptr;
+            // w2 = subgridId, matching xnnl's midaSubgraphAddKernelNode usage.
+            rc = A->sub_add(&h, sub, nd.xn.subGridId, &nd.xn);
+            if (g_timing_on) g_timing.graph_nodes++;
+            if (!g_quiet || rc || !h)
+                printf("midaSubgraphAddKernelNode[%s] -> %d node=%p\n", nd.id.c_str(), rc, h);
+            if (rc || !h) {
+                if (A->sub_destroy) A->sub_destroy(sub);
+                return 7;
+            }
+            handles[i] = h;
+            nd.handle = h;
+        }
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu nodes_added=%zu\n", seg_idx, seg_len);
+            fflush(stderr);
+        }
+        if (o.clobber) {
+            for (size_t i = 0; i < seg_len; i++) {
+                NodeDef &nd = nodes[seg_start + i];
+                for (auto &b : nd.blobs)
+                    for (auto &c : b) c = 0xEE;
+                for (auto &xp : nd.xps) {
+                    xp.data = nullptr;
+                    xp.size = 0;
+                }
+                nd.xn.params = nullptr;
+                nd.xn.func = nullptr;
+            }
+            if (!g_quiet)
+                printf("clobber-after-add: blobs->0xEE, xps.data=NULL, xn.params=NULL, "
+                       "xn.func=NULL\n");
+        }
+        if (g_timing_on) add_phase(g_timing.build, tseg);
+        rc = reuse_handle_preflight(o, seg_idx, seg_len);
+        if (rc) {
+            if (A->sub_destroy) A->sub_destroy(sub);
+            return rc;
+        }
+        void *exec = nullptr;
+        double t0 = now_ms();
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu instantiate start\n", seg_idx);
+            fflush(stderr);
+        }
+        if (!g_quiet) {
+            printf("instantiate: subgraph nodes=%zu (segment %zu..%zu)\n", seg_len, seg_start,
+                   seg_end - 1);
+            fflush(stdout);
+        }
+        // Zero params: libxnumd allocates its own single IB/OB/stack (flag 4,
+        // "NPU_KernelStack") for the whole subgraph, like xnnl's zero params.
+        midaSubgraphExecParams eparams;
+        memset(&eparams, 0, sizeof eparams);
+        rc = A->sub_inst(&exec, sub, &eparams);
+        double tinst = now_ms() - t0;
+        if (g_timing_on) {
+            g_timing.instantiate.ms += tinst;
+            g_timing.instantiate.calls++;
+            g_timing.inst_calls++;
+        }
+        if (!g_quiet || rc || !exec)
+            printf("midaSubgraphInstantiate -> %d exec=%p (%.3f ms)\n", rc, exec, tinst);
+        if (rc || !exec) {
+            if (A->sub_destroy) A->sub_destroy(sub);
+            return 7;
+        }
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu instantiated rc=%d exec=%p ms=%.1f\n", seg_idx, rc,
+                    exec, tinst);
+            fflush(stderr);
+        }
+        segs.push_back({nullptr, sub, exec});
+        if (g_reuse_progress) {
+            fprintf(stderr, "R1P seg=%zu kept segs=%zu\n", seg_idx, segs.size());
+            fflush(stderr);
+        }
+        seg_idx++;
+    }
+    if (g_reuse_progress) {
+        fprintf(stderr, "R1P create done segments=%zu\n", segs.size());
+        fflush(stderr);
+    }
+    return 0;
+}
+
+// R2 stream mode: rebuild one graph per plan segment inside every frame and run the
+// R0-faithful instantiate -> launch -> stream_sync -> device_sync -> destroy sequence.
+// Only parsed plan / buffers / modules / side tables stay resident across frames; per-node
+// exec buffers live for one segment only, so the ~32k driver handle limit is never reached.
+struct StreamTotals {
+    uint64_t inst = 0;
+    uint64_t nodes = 0;
+    uint64_t deps = 0;
+};
+
+static int stream_reuse_frame(Rt &rt, std::vector<NodeDef> &nodes,
+                              const std::vector<std::pair<std::string, std::string>> &edges,
+                              const GraphOpts &o, const std::vector<ReuseSeg> &segs, int frame,
+                              uint64_t &launch_total, StreamTotals &tot) {
+    std::map<std::string, size_t> id2idx;
+    for (size_t i = 0; i < nodes.size(); i++) id2idx[nodes[i].id] = i;
+    for (size_t si = 0; si < segs.size(); si++) {
+        const size_t seg_start = segs[si].start;
+        const size_t seg_len = segs[si].len;
+        const size_t seg_end = seg_start + seg_len;
+        double tseg = g_timing_on ? now_ms() : 0.0;
+        if (g_reuse_progress) {
+            fprintf(stderr, "R2P frame=%d seg=%zu start=%zu len=%zu build start\n", frame, si,
+                    seg_start, seg_len);
+            fflush(stderr);
+        }
+        void *graph = nullptr;
+        int rc = A->g_create(&graph, rt.dev);
+        if (!g_quiet || rc || !graph)
+            printf("midaGraphCreate -> %d graph=%p (frame %d segment %zu..%zu)\n", rc, graph,
+                   frame, seg_start, seg_end - 1);
+        if (rc || !graph) return 7;
+        if (g_reuse_progress) {
+            fprintf(stderr, "R2P frame=%d seg=%zu graph_created\n", frame, si);
+            fflush(stderr);
+        }
+        std::map<std::string, size_t> local_idx;
+        for (size_t i = 0; i < seg_len; i++) local_idx[nodes[seg_start + i].id] = i;
+        std::vector<void *> handles(seg_len, nullptr);
+        for (size_t i = 0; i < seg_len; i++) {
+            NodeDef &nd = nodes[seg_start + i];
+            std::vector<void *> dh;
+            for (auto &d : nd.deps) {
+                auto it = local_idx.find(d);
+                if (it == local_idx.end()) continue;
+                if (it->second >= i || !handles[it->second])
+                    die("dep must refer to an earlier node", nd.id + ":" + d);
+                dh.push_back(handles[it->second]);
+            }
+            void *h = nullptr;
+            rc = A->g_add(&h, graph, dh.empty() ? nullptr : dh.data(), (uint32_t)dh.size(),
+                          &nd.xn);
+            if (g_timing_on) {
+                g_timing.graph_nodes++;
+                tot.nodes++;
+            }
+            if (!g_quiet || rc || !h)
+                printf("midaGraphAddKernelNode[%s] -> %d node=%p deps=%zu (frame %d segment "
+                       "%zu)\n",
+                       nd.id.c_str(), rc, h, dh.size(), frame, si);
+            if (rc || !h) {
+                if (A->g_destroy) A->g_destroy(graph);
+                return 7;
+            }
+            handles[i] = h;
+            nd.handle = h;
+        }
+        if (g_reuse_progress) {
+            fprintf(stderr, "R2P frame=%d seg=%zu nodes_added=%zu\n", frame, si, seg_len);
+            fflush(stderr);
+        }
+        for (auto &e : edges) {
+            size_t fi = id2idx[e.first], ti = id2idx[e.second];
+            if (fi < seg_start || fi >= seg_end || ti < seg_start || ti >= seg_end) continue;
+            rc = A->g_add_deps(graph, &handles[fi - seg_start], &handles[ti - seg_start], 1);
+            if (g_timing_on) {
+                g_timing.graph_deps++;
+                tot.deps++;
+            }
+            if (!g_quiet || rc)
+                printf("midaGraphAddDependencies(%s->%s) -> %d (frame %d segment %zu)\n",
+                       e.first.c_str(), e.second.c_str(), rc, frame, si);
+            if (rc) {
+                if (A->g_destroy) A->g_destroy(graph);
+                return 7;
+            }
+        }
+        if (o.chain) {
+            for (size_t i = 1; i < seg_len; i++) {
+                rc = A->g_add_deps(graph, &handles[i - 1], &handles[i], 1);
+                if (g_timing_on) {
+                    g_timing.graph_deps++;
+                    tot.deps++;
+                }
+                if (!g_quiet || rc)
+                    printf("midaGraphAddDependencies(chain %s->%s) -> %d (frame %d segment "
+                           "%zu)\n",
+                           nodes[seg_start + i - 1].id.c_str(),
+                           nodes[seg_start + i].id.c_str(), rc, frame, si);
+                if (rc) {
+                    if (A->g_destroy) A->g_destroy(graph);
+                    return 7;
+                }
+            }
+        }
+        if (!g_quiet && !o.no_inspect)
+            printf("graph inspection skipped (R2 stream; --no-inspect path)\n");
+        if (g_timing_on) add_phase(g_timing.build, tseg);
+        rc = reuse_handle_preflight(o, si, seg_len);
+        if (rc) {
+            if (A->g_destroy) A->g_destroy(graph);
+            return rc;
+        }
+        void *exec = nullptr;
+        double t0 = now_ms();
+        if (g_reuse_progress) {
+            fprintf(stderr, "R2P frame=%d seg=%zu instantiate start\n", frame, si);
+            fflush(stderr);
+        }
+        if (!g_quiet) {
+            printf("instantiate: graph nodes=%zu (frame %d segment %zu..%zu)\n", seg_len, frame,
+                   seg_start, seg_end - 1);
+            fflush(stdout);
+        }
+        rc = A->g_inst(&exec, graph);
+        double tinst = now_ms() - t0;
+        if (g_timing_on) {
+            g_timing.instantiate.ms += tinst;
+            g_timing.instantiate.calls++;
+            g_timing.inst_calls++;
+        }
+        if (!g_quiet || rc || !exec)
+            printf("midaGraphInstantiate -> %d exec=%p (%.3f ms)\n", rc, exec, tinst);
+        if (rc || !exec) {
+            if (A->g_exec_destroy && exec) A->g_exec_destroy(exec);
+            if (A->g_destroy) A->g_destroy(graph);
+            return 7;
+        }
+        tot.inst++;
+        if (g_reuse_progress) {
+            fprintf(stderr, "R2P frame=%d seg=%zu instantiated rc=%d exec=%p ms=%.1f\n", frame,
+                    si, rc, exec, tinst);
+            fflush(stderr);
+        }
+        if (g_reuse_progress) {
+            fprintf(stderr, "R2P frame=%d seg=%zu launch start\n", frame, si);
+            fflush(stderr);
+        }
+        double l0 = now_ms();
+        double tl0 = l0;
+        int lrc = A->g_launch(exec, nullptr, rt.stream);
+        double tlaunch = g_timing_on ? now_ms() : 0.0;
+        int src = lrc == 0 ? A->stream_sync(rt.stream) : lrc;
+        double tstream = g_timing_on ? now_ms() : 0.0;
+        int drc = (lrc == 0 && src == 0) ? A->dev_sync(rt.dev) : (src ? src : lrc);
+        double dt = now_ms() - l0;
+        if (g_timing_on) {
+            double lend = l0 + dt;
+            g_timing.launch.ms += tlaunch - tl0;
+            g_timing.launch.calls++;
+            if (lrc == 0) {
+                g_timing.stream_sync.ms += tstream - tlaunch;
+                g_timing.stream_sync.calls++;
+            }
+            if (lrc == 0 && src == 0) {
+                g_timing.device_sync.ms += lend - tstream;
+                g_timing.device_sync.calls++;
+            }
+            g_timing.launch_calls++;
+        }
+        launch_total++;
+        if (!g_quiet || lrc || src || drc)
+            printf("LaunchGraphAsync=%d StreamSync=%d DeviceSync=%d (%.3f ms) (frame %d "
+                   "segment %zu)\n",
+                   lrc, src, drc, dt, frame, si);
+        double td = g_timing_on ? now_ms() : 0.0;
+        if (A->g_exec_destroy) A->g_exec_destroy(exec);
+        if (A->g_destroy) A->g_destroy(graph);
+        if (g_timing_on) add_phase(g_timing.graph_destroy, td);
+        if (g_reuse_progress) {
+            fprintf(stderr, "R2P frame=%d seg=%zu done launch_rc=%d sync_rc=%d dev_rc=%d\n",
+                    frame, si, lrc, src, drc);
+            fflush(stderr);
+        }
+        if (lrc || src || drc) return 8;
+    }
+    return 0;
+}
+
 static void destroy_reuse_segs(std::vector<ReuseSeg> &segs) {
     for (auto &s : segs) {
+        if (!s.graph && !s.sub && !s.exec) continue;  // R2 stream range placeholder
         double td = g_timing_on ? now_ms() : 0.0;
-        if (s.exec && A->g_exec_destroy) A->g_exec_destroy(s.exec);
-        if (s.graph && A->g_destroy) A->g_destroy(s.graph);
+        if (s.sub) {
+            if (s.exec && A->sub_exec_destroy) A->sub_exec_destroy(s.exec);
+            if (A->sub_destroy) A->sub_destroy(s.sub);
+        } else {
+            if (s.exec && A->g_exec_destroy) A->g_exec_destroy(s.exec);
+            if (s.graph && A->g_destroy) A->g_destroy(s.graph);
+        }
         if (g_timing_on) add_phase(g_timing.graph_destroy, td);
-        s.exec = s.graph = nullptr;
+        s.exec = s.graph = s.sub = nullptr;
     }
     segs.clear();
 }
@@ -2188,7 +2639,23 @@ static int launch_reuse_frame(Rt &rt, const std::vector<ReuseSeg> &segs,
     for (auto &s : segs) {
         double l0 = now_ms();
         double tl0 = l0;
-        int lrc = A->g_launch(s.exec, nullptr, rt.stream);
+        int lrc = 0;
+        const char *kind = "LaunchGraphAsync";
+        if (s.sub) {
+            // Fixed xnnl/runner launch config (notes: cu_num=1, performance_level=0,
+            // ddr_ratio=1.0, fw_timeout=10000 ms) on the async stream.
+            midaLaunchConfig lc;
+            memset(&lc, 0, sizeof lc);
+            lc.cu_num = 1;
+            lc.performance_level = 0;
+            lc.ddr_ratio = 1.0f;
+            lc.fw_timeout = 10000;
+            lc.name = "xmnpu_kgraph_run";
+            lrc = A->sub_launch(s.exec, &lc, rt.stream);
+            kind = "LaunchSubgraphAsync";
+        } else {
+            lrc = A->g_launch(s.exec, nullptr, rt.stream);
+        }
         double tlaunch = g_timing_on ? now_ms() : 0.0;
         int src = lrc == 0 ? A->stream_sync(rt.stream) : lrc;
         double tstream = g_timing_on ? now_ms() : 0.0;
@@ -2210,8 +2677,8 @@ static int launch_reuse_frame(Rt &rt, const std::vector<ReuseSeg> &segs,
         }
         launch_total++;
         if (!g_quiet || lrc || src || drc)
-            printf("LaunchGraphAsync=%d StreamSync=%d DeviceSync=%d (%.3f ms)\n", lrc, src,
-                   drc, dt);
+            printf("%s=%d StreamSync=%d DeviceSync=%d (%.3f ms)\n", kind, lrc, src, drc,
+                   dt);
         if (lrc || src || drc) return 8;
     }
     return 0;
@@ -2330,6 +2797,7 @@ static void emit_frame_timing(int frame, int rc) {
     ph("launch", g_timing.launch);
     ph("stream_sync", g_timing.stream_sync);
     ph("device_sync", g_timing.device_sync);
+    ph("graph_destroy", g_timing.graph_destroy);
     ph("post_fnv", g_timing.post_fnv);
     ph("dump", g_timing.dump);
     ph("write", g_timing.write);
@@ -2360,7 +2828,8 @@ static void emit_frame_timing(int frame, int rc) {
     fflush(stdout);
 }
 
-static void emit_reuse_timing(const std::string &label, int frames, size_t segments, int rc, double total_ms,
+static void emit_reuse_timing(const std::string &label, int frames, size_t segments,
+                              uint64_t inst_total, int rc, double total_ms,
                               double setup_ms, double teardown_ms,
                               const std::vector<double> &frame_totals, uint64_t launch_total,
                               uint64_t mod_loads, uint64_t alloc_calls, uint64_t graph_nodes,
@@ -2376,11 +2845,12 @@ static void emit_reuse_timing(const std::string &label, int frames, size_t segme
     printf("],\"phases\":{\"graph_destroy\":{\"ms\":%.3f,\"calls\":%llu},"
            "\"buffer_free\":{\"ms\":%.3f,\"calls\":%llu},"
            "\"mod_unload\":{\"ms\":%.3f,\"calls\":%llu}},"
-           "\"counters\":{\"inst_calls\":%zu,\"launch_calls\":%llu,\"mod_loads\":%llu,"
+           "\"counters\":{\"inst_calls\":%llu,\"launch_calls\":%llu,\"mod_loads\":%llu,"
            "\"alloc_calls\":%llu,\"graph_nodes\":%llu,\"graph_deps\":%llu}}\n",
            g_timing.graph_destroy.ms, (unsigned long long)g_timing.graph_destroy.calls,
            g_timing.buffer_free.ms, (unsigned long long)g_timing.buffer_free.calls,
-           g_timing.mod_unload.ms, (unsigned long long)g_timing.mod_unload.calls, segments,
+           g_timing.mod_unload.ms, (unsigned long long)g_timing.mod_unload.calls,
+           (unsigned long long)inst_total,
            (unsigned long long)launch_total, (unsigned long long)mod_loads,
            (unsigned long long)alloc_calls, (unsigned long long)graph_nodes,
            (unsigned long long)graph_deps);
@@ -2394,6 +2864,8 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
     if (rt_init(rt)) return 3;
     double run_start = g_timing_on ? now_ms() : 0.0;
     g_reuse_progress = gopts.reuse_progress;
+    g_reuse_subgraph = gopts.reuse_subgraph;
+    g_reuse_stream = gopts.reuse_stream;
     timing_begin(plan_path);
     if (g_quiet)
         printf("QUIET mode: per-node/alloc/elf/deps/graph logs suppressed; post-run "
@@ -2418,18 +2890,18 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
     bool preloaded = false;
     if (gopts.reuse_preload) {
         if (g_reuse_progress) {
-            fprintf(stderr, "R1P preload in-files start\n");
+            fprintf(stderr, "%s preload in-files start\n", reuse_progress_prefix());
             fflush(stderr);
         }
         load_in_files_frame();
         preloaded = true;
         if (g_reuse_progress) {
-            fprintf(stderr, "R1P preload in-files done\n");
+            fprintf(stderr, "%s preload in-files done\n", reuse_progress_prefix());
             fflush(stderr);
         }
     }
     if (g_reuse_progress) {
-        fprintf(stderr, "R1P prepare call\n");
+        fprintf(stderr, "%s prepare call\n", reuse_progress_prefix());
         fflush(stderr);
     }
     rc = prepare_reuse_nodes(rt, nodes, edges);
@@ -2439,13 +2911,31 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
         return rc;
     }
     if (g_reuse_progress) {
-        fprintf(stderr, "R1P create call\n");
+        fprintf(stderr, "%s create call\n", reuse_progress_prefix());
         fflush(stderr);
     }
-    rc = create_reuse_graphs(rt, nodes, edges, gopts, segs);
-    if (rc) {
-        cleanup_reuse_all(segs);
-        return rc;
+    StreamTotals stream_tot;
+    if (gopts.reuse_stream) {
+        const size_t split = gopts.split_nodes > 0 ? (size_t)gopts.split_nodes : nodes.size();
+        if (g_reuse_progress) {
+            fprintf(stderr, "R2P stream setup start nodes=%zu split=%zu\n", nodes.size(), split);
+            fflush(stderr);
+        }
+        for (size_t seg_start = 0; seg_start < nodes.size(); seg_start += split) {
+            size_t seg_end = std::min(nodes.size(), seg_start + split);
+            segs.push_back({nullptr, nullptr, nullptr, seg_start, seg_end - seg_start});
+        }
+        if (g_reuse_progress) {
+            fprintf(stderr, "R2P stream setup done segments=%zu\n", segs.size());
+            fflush(stderr);
+        }
+    } else {
+        rc = g_reuse_subgraph ? create_reuse_subgraphs(rt, nodes, gopts, segs)
+                              : create_reuse_graphs(rt, nodes, edges, gopts, segs);
+        if (rc) {
+            cleanup_reuse_all(segs);
+            return rc;
+        }
     }
     size_t nsegments = segs.size();
     double setup_ms = g_timing_on ? now_ms() - run_start : 0.0;
@@ -2454,12 +2944,18 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
     uint64_t graph_nodes = g_timing_on ? g_timing.graph_nodes : 0;
     uint64_t graph_deps = g_timing_on ? g_timing.graph_deps : 0;
     if (g_reuse_progress) {
-        fprintf(stderr, "R1P setup done segments=%zu ms=%.1f\n", segs.size(), setup_ms);
+        fprintf(stderr, "%s setup done segments=%zu ms=%.1f\n", reuse_progress_prefix(),
+                segs.size(), setup_ms);
         fflush(stderr);
     }
-    printf("REUSE mode: frames=%d segments=%zu (graphs/execs/buffers/modules reused; buffers "
-           "reset + in-files reloaded each frame)\n",
-           frames, segs.size());
+    printf("REUSE mode: frames=%d segments=%zu (%s; buffers reset + in-files reloaded each "
+           "frame)\n",
+           frames, segs.size(),
+           gopts.reuse_stream
+               ? "R2 stream: buffers/modules/parsed plan kept, segment graphs+execs rebuilt "
+                 "per frame"
+               : (gopts.reuse_subgraph ? "subgraphs/execs/buffers/modules reused"
+                                       : "graphs/execs/buffers/modules reused"));
     std::vector<double> frame_totals;
     uint64_t launch_total = 0;
     for (int k = 0; k < frames; k++) {
@@ -2474,11 +2970,13 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
         } else if (g_timing_on) {
             g_timing.label = plan_path + "#frame0";
         }
+        if (g_timing_on) g_timing.segments = segs.size();
         double tf0 = g_timing_on ? now_ms() : 0.0;
         printf("REUSE_FRAME %d\n", k);
         bool skip_load = (k == 0 && preloaded);
         if (g_reuse_progress) {
-            fprintf(stderr, "R1P frame=%d start preloaded=%d\n", k, skip_load ? 1 : 0);
+            fprintf(stderr, "%s frame=%d start preloaded=%d\n", reuse_progress_prefix(), k,
+                    skip_load ? 1 : 0);
             fflush(stderr);
         }
         double tr = g_timing_on ? now_ms() : 0.0;
@@ -2488,12 +2986,15 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
             load_in_files_frame();
         }
         if (g_reuse_progress) {
-            fprintf(stderr, "R1P frame=%d launch start\n", k);
+            fprintf(stderr, "%s frame=%d launch start\n", reuse_progress_prefix(), k);
             fflush(stderr);
         }
-        rc = launch_reuse_frame(rt, segs, launch_total);
+        if (gopts.reuse_stream)
+            rc = stream_reuse_frame(rt, nodes, edges, gopts, segs, k, launch_total, stream_tot);
+        else
+            rc = launch_reuse_frame(rt, segs, launch_total);
         if (g_reuse_progress) {
-            fprintf(stderr, "R1P frame=%d launch done rc=%d\n", k, rc);
+            fprintf(stderr, "%s frame=%d launch done rc=%d\n", reuse_progress_prefix(), k, rc);
             fflush(stderr);
         }
         if (rc == 0) {
@@ -2508,15 +3009,20 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
         }
         if (rc) break;
     }
+    uint64_t inst_total = gopts.reuse_stream ? stream_tot.inst : (uint64_t)nsegments;
+    if (gopts.reuse_stream && g_timing_on) {
+        graph_nodes += stream_tot.nodes;
+        graph_deps += stream_tot.deps;
+    }
     double td0 = g_timing_on ? now_ms() : 0.0;
     timing_begin(plan_path + "#teardown");
     cleanup_reuse_all(segs);
     double teardown_ms = g_timing_on ? now_ms() - td0 : 0.0;
     double total_ms = g_timing_on ? now_ms() - run_start : 0.0;
     if (g_timing_on)
-        emit_reuse_timing(plan_path, frames, nsegments, rc, total_ms, setup_ms, teardown_ms,
-                          frame_totals, launch_total, mod_loads, alloc_calls, graph_nodes,
-                          graph_deps);
+        emit_reuse_timing(plan_path, frames, nsegments, inst_total, rc, total_ms, setup_ms,
+                          teardown_ms, frame_totals, launch_total, mod_loads, alloc_calls,
+                          graph_nodes, graph_deps);
     return rc;
 }
 
@@ -2631,6 +3137,13 @@ static void usage() {
            "                 out paths with {frame} expand, else frame>=1 gets .frame<k>)\n"
            "  --reuse-progress  (R1 diagnostics: stderr progress markers, unbuffered)\n"
            "  --reuse-preload   (R1: load in-files before graph creation; frame 0 skips reset/load)\n"
+           "  --reuse-subgraph  (R1c: one midaSubgraph per segment, add-order execution, O(1)\n"
+           "                 driver buffers per segment; requires --reuse/--serve)\n"
+           "  --reuse-stream   (R2: buffers/modules/parsed plan resident; inside every frame\n"
+           "                 rebuild each segment graph, instantiate, launch+sync, destroy;\n"
+           "                 peak driver buffers ~4*split_nodes; requires --reuse/--serve)\n"
+           "  --reuse-fd-budget N  (R1c: override auto handle-budget preflight; default\n"
+           "                 min(RLIMIT_NOFILE,32768)-64; graph mode refuses cleanly with exit 12)\n"
            "  --batch FILE  (one job per line: plan=... in_list=... out_list=... elf_dir=...\n"
            "                 [split_nodes=N] [no_inspect=0|1] [iters=N]; single Rt, modules resident)\n");
 }
@@ -2723,12 +3236,34 @@ int main(int argc, char **argv) {
             gopts.reuse_progress = true;
         else if (a == "--reuse-preload")
             gopts.reuse_preload = true;
+        else if (a == "--reuse-subgraph")
+            gopts.reuse_subgraph = true;
+        else if (a == "--reuse-stream")
+            gopts.reuse_stream = true;
+        else if (a == "--reuse-fd-budget")
+            gopts.reuse_fd_budget = parse_u64(next());
         else if (a == "--help" || a == "-h") {
             usage();
             return 0;
         } else {
             die("unknown option", a);
         }
+    }
+    if (gopts.reuse_subgraph && reuse_frames <= 0) {
+        fprintf(stderr, "error: --reuse-subgraph requires --reuse/--serve N\n");
+        return 2;
+    }
+    if (gopts.reuse_stream && reuse_frames <= 0) {
+        fprintf(stderr, "error: --reuse-stream requires --reuse/--serve N\n");
+        return 2;
+    }
+    if (gopts.reuse_subgraph && gopts.reuse_stream) {
+        fprintf(stderr, "error: --reuse-subgraph and --reuse-stream are mutually exclusive\n");
+        return 2;
+    }
+    if (gopts.reuse_stream && gopts.clobber) {
+        fprintf(stderr, "error: --reuse-stream and --clobber-after-add are mutually exclusive\n");
+        return 2;
     }
     load_lib(lib.c_str());
     bind_api();
@@ -2756,6 +3291,15 @@ int main(int argc, char **argv) {
     if (reuse_frames > 0) {
         if (gopts.iters != 1) {
             fprintf(stderr, "error: --reuse/--serve requires --iters 1 (default)\n");
+            return 2;
+        }
+        if (gopts.reuse_subgraph &&
+            (!A->sub_create || !A->sub_add || !A->sub_inst || !A->sub_destroy ||
+             !A->sub_exec_destroy || !A->sub_launch)) {
+            fprintf(stderr,
+                    "error: --reuse-subgraph requires midaSubgraphCreate/"
+                    "AddKernelNode/Instantiate/Destroy, midaSubgraphExecDestroy and "
+                    "midaStreamLaunchSubgraphAsync\n");
             return 2;
         }
         return run_reuse(plan, gopts, out_files, dumps, reuse_frames);
