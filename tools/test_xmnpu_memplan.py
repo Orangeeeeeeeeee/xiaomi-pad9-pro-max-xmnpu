@@ -300,6 +300,40 @@ def test_readonly_and_zero_sharing() -> None:
     assert res2.stats["plan_sha256_before"] == _sha(before["plan"])
 
 
+def test_written_all_zero_const_pinned_not_shared() -> None:
+    bufs = {
+        "in0": {"size": 64, "init": "in"},
+        "cZ": {"size": 128, "init": _hex_init(b"\x00" * 128)},
+        "z0": {"size": 64, "init": "zero"},
+        "z1": {"size": 64, "init": "zero"},
+        "out0": {"size": 64, "init": "out"},
+    }
+    lines = [
+        "buf in0 64 in",
+        "buf cZ 128 in",
+        "buf z0 64 zero",
+        "buf z1 64 zero",
+        "buf out0 64 out",
+        _node_line("n0", "in0", "z0"),
+        _node_line("n1", "cZ", "z1"),
+    ]
+    nodes = [{"id": "n0", "out": "cZ"}, {"id": "n1", "out": "out0"}]
+    comp = _make_comp(lines, bufs, nodes, outputs=["out0"])
+    live = MP.analyze_liveness(comp)
+    assert live["cZ"]["kind"] == MP.KIND_CONST
+    assert live["cZ"]["written"] is True
+    assert live["cZ"]["pinned"] and "written_const" in live["cZ"]["pin_reasons"]
+    res = MP.plan_memory(comp, align=64, apply=False)
+    new = MP.parse_plan_text(res.plan_text)
+    assert "cZ" in new.bufs, "written all-zero const must stay top-level"
+    assert new.bufs["cZ"]["init"] == "in"
+    assert not any(s.get("parent") == "__zero0" and s.get("name") == "cZ"
+                   for s in new.subs.values())
+    # Read-only zeros still share the zero pool.
+    assert res.stats["zero"]["shared"] == 2
+    assert res.stats["zero"]["size"] == 64
+
+
 def test_zero_single_buffer_not_shared() -> None:
     bufs = {
         "in0": {"size": 64, "init": "in"},
@@ -1609,6 +1643,7 @@ TESTS: List[Callable[[], Any]] = [
     test_parse_plan_errors,
     test_liveness_classification,
     test_readonly_and_zero_sharing,
+    test_written_all_zero_const_pinned_not_shared,
     test_zero_single_buffer_not_shared,
     test_readonly_disabled_and_zero_disabled,
     test_arena_reuse_and_strong_edges,

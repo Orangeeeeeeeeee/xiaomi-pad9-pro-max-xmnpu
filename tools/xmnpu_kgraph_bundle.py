@@ -184,6 +184,9 @@ def _static_elf_candidates(base: str, artifacts_dir: str,
     aliases = {
         "convSplitHW.elf": os.path.join(artifacts_dir, "conv_raw",
                                         "conv_16x16_c16_oc16_3x3_f16.elf"),
+        # task-127: int8 plan token split; stock Quant_* ELF (quantraw/quant.elf)
+        # is pushed under a distinct basename from kernels/quant.elf.
+        "quant_stock.elf": os.path.join(artifacts_dir, "quantraw", "quant.elf"),
     }
     cands: List[str] = []
     if base in aliases:

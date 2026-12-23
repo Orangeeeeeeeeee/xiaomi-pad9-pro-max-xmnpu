@@ -201,13 +201,15 @@ class CheckTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def test_check_refuses_frozen_variants_no_adb(self):
-        # S1/K2/K4 (13:26, §9.49) and S1b (14:30, §9.51) are frozen.
+        # S1/K2/K4 (§9.49), S1b (§9.51), S1c_b (§9.54), S1c_c (§9.55) are frozen.
         with patch_guard(True), no_adb():
             rc, out, err = quiet_main(["--check"])
         self.assertEqual(rc, 1, err)
         self.assertIn("LOCAL CHECK FAIL", out)
         self.assertIn("frozen by guard §9.49 DEVICE_FAILED", out)
         self.assertIn("frozen by guard §9.51 DEVICE_FAILED", out)
+        self.assertIn("frozen by guard §9.54 DEVICE_FAILED", out)
+        self.assertIn("frozen by guard §9.55 DEVICE_FAILED", out)
         self.assertIn("PIN s1", out)
         self.assertIn("PIN k2", out)
         self.assertIn("PIN k4", out)
@@ -346,24 +348,33 @@ class CheckTests(unittest.TestCase):
         self.assertIn("s1b ELF sha256 mismatch", out)
 
     def test_check_s1c_pending_guard_until_registered(self):
-        for variant in ("s1c_a", "s1c_b", "s1c_c"):
-            with patch_guard(False), no_adb():
+        with patch_guard(False), no_adb():
+            rc, out, err = quiet_main(["--check", "--variant", "s1c_a"])
+        self.assertEqual(rc, 1, err)
+        self.assertIn("PIN s1c_a", out)
+        self.assertIn("GUARD STRICT s1c_a", out)
+        self.assertIn("guard strict not PASS", out)
+        self.assertIn("LOCAL CHECK FAIL", out)
+        self.assertNotIn("frozen by", out)
+
+    def test_check_s1c_bc_frozen_even_with_guard_pass(self):
+        for variant, section in (("s1c_b", "§9.54"), ("s1c_c", "§9.55")):
+            with patch_guard(True), no_adb():
                 rc, out, err = quiet_main(["--check", "--variant", variant])
             self.assertEqual(rc, 1, err)
             self.assertIn("PIN " + variant, out)
             self.assertIn("GUARD STRICT " + variant, out)
-            self.assertIn("guard strict not PASS", out)
             self.assertIn("LOCAL CHECK FAIL", out)
-            self.assertNotIn("frozen by", out)
+            self.assertIn("frozen by guard %s DEVICE_FAILED" % section, out)
+            self.assertNotIn("guard strict not PASS", out)
 
     def test_check_s1c_passes_when_guard_pass(self):
-        for variant in ("s1c_a", "s1c_b", "s1c_c"):
-            with patch_guard(True), no_adb():
-                rc, out, err = quiet_main(["--check", "--variant", variant])
-            self.assertEqual(rc, 0, out + err)
-            self.assertIn("LOCAL CHECK PASS", out)
-            self.assertIn(D.VARIANTS[variant]["elf_sha"], out)
-            self.assertIn(D.VARIANTS[variant]["plan_sha"], out)
+        with patch_guard(True), no_adb():
+            rc, out, err = quiet_main(["--check", "--variant", "s1c_a"])
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("LOCAL CHECK PASS", out)
+        self.assertIn(D.VARIANTS["s1c_a"]["elf_sha"], out)
+        self.assertIn(D.VARIANTS["s1c_a"]["plan_sha"], out)
 
     def test_check_s1c_pin_mismatch(self):
         with patch_guard(True), no_adb(), \
@@ -543,35 +554,47 @@ class RunGateTests(unittest.TestCase):
             os.path.join(self.tmp, "evidence_s1b_" + TS)))
 
     def test_s1c_run_refused_while_pending_guard(self):
-        for variant in ("s1c_a", "s1c_b", "s1c_c"):
-            with patch_guard(False), no_adb():
+        with patch_guard(False), no_adb():
+            rc, out, _ = quiet_main(
+                ["--run", "--confirm-window", "--variant", "s1c_a",
+                 "--evidence-parent", self.tmp], timestamp=TS)
+        self.assertEqual(rc, 1)
+        self.assertIn("REFUSED: --run not executed", out)
+        self.assertIn("guard strict not PASS", out)
+        self.assertNotIn("frozen by", out)
+        self.assertFalse(os.path.exists(
+            os.path.join(self.tmp, "evidence_s1c_a_" + TS)))
+
+    def test_s1c_bc_run_refused_frozen_even_if_guard_pass(self):
+        for variant, section in (("s1c_b", "§9.54"), ("s1c_c", "§9.55")):
+            with patch_guard(True), no_adb():
                 rc, out, _ = quiet_main(
                     ["--run", "--confirm-window", "--variant", variant,
                      "--evidence-parent", self.tmp], timestamp=TS)
             self.assertEqual(rc, 1, variant)
             self.assertIn("REFUSED: --run not executed", out)
-            self.assertIn("guard strict not PASS", out)
-            self.assertNotIn("frozen by", out)
+            self.assertIn("frozen by guard %s DEVICE_FAILED" % section, out)
             self.assertFalse(os.path.exists(
                 os.path.join(self.tmp, "evidence_%s_%s" % (variant, TS))))
 
-    def test_frozen_table_has_s1_k2_k4_s1b_not_s1c(self):
-        for variant in ("s1", "k2", "k4", "s1b"):
+    def test_frozen_table_has_s1_k2_k4_s1b_s1c_bc_not_s1c_a(self):
+        for variant in ("s1", "k2", "k4", "s1b", "s1c_b", "s1c_c"):
             spec = D.VARIANTS[variant]
             self.assertIn(spec["elf_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
             self.assertIn(spec["plan_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
-        for variant in ("s1c_a", "s1c_b", "s1c_c"):
+        for variant in ("s1c_a",):
             spec = D.VARIANTS[variant]
             self.assertNotIn(spec["elf_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
             self.assertNotIn(spec["plan_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
-        for variant in ("s1", "k2", "k4", "s1b"):
+        for variant in ("s1", "k2", "k4", "s1b", "s1c_b", "s1c_c"):
             spec = D.VARIANTS[variant]
             with patch_guard(True), no_adb():
                 rc, out, _ = quiet_main(
                     ["--run", "--confirm-window", "--variant", variant,
                      "--evidence-parent", self.tmp], timestamp=TS)
             self.assertEqual(rc, 1, variant)
-            want = "§9.51" if variant == "s1b" else "§9.49"
+            want = {"s1b": "§9.51", "s1c_b": "§9.54",
+                    "s1c_c": "§9.55"}.get(variant, "§9.49")
             self.assertIn("frozen by guard %s DEVICE_FAILED" % want, out)
 
 
@@ -986,6 +1009,228 @@ class RunTests(unittest.TestCase):
         with patch_guard(True), no_frozen(), no_adb():
             with self.assertRaises(RuntimeError):
                 D.run_once("s1", timestamp=TS, evidence_parent=self.tmp)
+
+
+class S1xDeviceTests(unittest.TestCase):
+    """S1d-h are unregistered/fail-closed by default, and must stay that way."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="p2gemm_static_dev_")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_check_pending_guard_fails_closed_for_s1x(self):
+        for variant in ("s1d", "s1e", "s1g", "s1h"):
+            with patch_guard(False), no_adb():
+                rc, out, err = quiet_main(["--check", "--variant", variant])
+            self.assertEqual(rc, 1, variant + out + err)
+            self.assertIn("PIN " + variant, out)
+            self.assertIn("GUARD STRICT " + variant, out)
+            self.assertIn("guard strict not PASS", out)
+            self.assertIn("LOCAL CHECK FAIL", out)
+            self.assertNotIn("frozen by", out)
+        # s1f is device-FAILED and frozen (guard §9.57): fail closed even if
+        # the guard module is mocked to pending.
+        with patch_guard(False), no_adb():
+            rc, out, err = quiet_main(["--check", "--variant", "s1f"])
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn("frozen by guard §9.57", out)
+
+    def test_check_passes_when_guard_pass(self):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+            with patch_guard(True), no_frozen(), no_adb():
+                rc, out, err = quiet_main(["--check", "--variant", variant])
+            self.assertEqual(rc, 0, variant + out + err)
+            self.assertIn("PIN " + variant, out)
+            self.assertIn("LOCAL CHECK PASS", out)
+            self.assertIn(D.VARIANTS[variant]["elf_sha"], out)
+            self.assertIn(D.VARIANTS[variant]["plan_sha"], out)
+
+    def test_check_default_includes_s1x(self):
+        with patch_guard(True), no_frozen(), no_adb():
+            rc, out, err = quiet_main(["--check"])
+        self.assertEqual(rc, 0, out + err)
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+            self.assertIn("PIN " + variant, out)
+            self.assertIn("GUARD STRICT " + variant, out)
+        self.assertIn("LOCAL CHECK PASS", out)
+
+    def test_check_pin_mismatch_for_s1x(self):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+            with patch_guard(True), no_frozen(), no_adb(), \
+                    mock.patch.dict(D.VARIANTS[variant],
+                                    {"elf_sha": "0" * 64}):
+                rc, out, _ = quiet_main(["--check", "--variant", variant])
+            self.assertEqual(rc, 1, variant)
+            self.assertIn("%s ELF sha256 mismatch" % variant, out)
+
+    def test_check_detects_meta_template_tamper_s1f(self):
+        shutil.copytree(os.path.join(D.ART, "s1f"),
+                        os.path.join(self.tmp, "s1f"))
+        meta_path = os.path.join(self.tmp, "s1f", "meta.json")
+        meta = read_json(meta_path)
+        meta["template"] = "evil"
+        with open(meta_path, "w") as fh:
+            json.dump(meta, fh, ensure_ascii=False, indent=2)
+        with patch_guard(True), no_frozen(), no_adb(), \
+                mock.patch.object(D, "ART", self.tmp):
+            rc, out, _ = quiet_main(["--check", "--variant", "s1f"])
+        self.assertEqual(rc, 1)
+        self.assertIn("meta template", out)
+
+    def test_s1x_plan_binding_accepts_and_rejects(self):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+            spec = D.VARIANTS[variant]
+            plan_path = os.path.join(D.ART, spec["dir"], spec["plan"])
+            self.assertEqual(
+                D._plan_problems(None, read_bytes(plan_path), spec), [], variant)
+            text = read_text(plan_path)
+            self.assertIn("arg=u32:0 arg=u32:0", text)
+            bad = text.replace("arg=u32:0 arg=u32:0", "arg=u64:1")
+            bad = bad.replace("arg=tma:a:3:0:512,8,1",
+                              "arg=tma:a:3:0:512,4,1")
+            issues = D._plan_problems(None, bad.encode(), spec)
+            self.assertTrue(any("plan text" in p for p in issues), issues)
+            self.assertTrue(any("plan missing" in p for p in issues), issues)
+
+    def test_s1x_meta_binding_and_tamper(self):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+            spec = D.VARIANTS[variant]
+            meta = read_json(os.path.join(D.ART, spec["dir"], "meta.json"))
+            self.assertEqual(D._meta_problems(meta, spec), [], variant)
+            tampered = json.loads(json.dumps(meta))
+            tampered["semantics"] = "scalar broadcast"
+            tampered["geometry"]["compared_output_rows"] = [0, 1, 2]
+            tampered["compare"]["bytes"] = (
+                2048 if variant in ("s1f", "s1g", "s1h") else 16384)
+            tampered["plan"]["buffers"][0] = "inp 16384 zero"
+            tampered["plan"]["args"][2] = "u64:1"
+            tampered["abi"]["arg_bytes"] = "000302030403"
+            issues = D._meta_problems(tampered, spec)
+            joined = "\n".join(issues)
+            self.assertIn("semantics", joined)
+            self.assertIn("geometry.compared_output_rows", joined)
+            self.assertIn("compare.bytes", joined)
+            self.assertIn("plan.buffers", joined)
+            self.assertIn("plan.args", joined)
+            self.assertIn("abi.arg_bytes", joined)
+
+    def test_s1x_run_requires_confirm(self):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+            with no_adb():
+                rc, out, err = quiet_main(
+                    ["--run", "--variant", variant,
+                     "--evidence-parent", self.tmp], timestamp=TS)
+            self.assertEqual(rc, 3, variant + out + err)
+            self.assertIn("--run requires --confirm-window", err)
+
+    def test_s1x_run_refused_unregistered_guard_fail_no_adb(self):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+            with patch_guard(False), no_adb():
+                rc, out, err = quiet_main(
+                    ["--run", "--confirm-window", "--variant", variant,
+                     "--evidence-parent", self.tmp], timestamp=TS)
+            self.assertEqual(rc, 1, variant + out + err)
+            self.assertIn("REFUSED: --run not executed", out)
+            self.assertIn("guard strict not PASS", out)
+            self.assertFalse(os.path.exists(
+                os.path.join(self.tmp, "evidence_%s_%s" % (variant, TS))))
+
+    def test_s1x_frozen_table_not_extended(self):
+        for variant in ("s1d", "s1e", "s1g", "s1h"):
+            spec = D.VARIANTS[variant]
+            self.assertNotIn(spec["elf_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
+            self.assertNotIn(spec["plan_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
+        # S1f failed on device 2026-12-23 17:58 and is frozen (guard §9.57).
+        self.assertIn(D.VARIANTS["s1f"]["elf_sha"],
+                      D.FROZEN_DEVICE_FAILED_SHA256)
+        self.assertIn(D.VARIANTS["s1f"]["plan_sha"],
+                      D.FROZEN_DEVICE_FAILED_SHA256)
+        for variant in ("s1", "k2", "k4", "s1b", "s1c_b", "s1c_c"):
+            spec = D.VARIANTS[variant]
+            self.assertIn(spec["elf_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
+            self.assertIn(spec["plan_sha"], D.FROZEN_DEVICE_FAILED_SHA256)
+
+    def test_s1d_run_success_row0_compare(self):
+        row0 = expected_bytes("s1d")
+        self.assertEqual(len(row0), 2048)
+        fake = FakeAdb(pull_bytes=row0 + b"\x5a" * (16384 - len(row0)))
+        with patch_guard(True), no_frozen(), \
+                mock.patch.object(D, "adb", fake):
+            rc, out, err = quiet_main(
+                ["--run", "--confirm-window", "--variant", "s1d",
+                 "--evidence-parent", self.tmp], timestamp=TS)
+        self.assertEqual(rc, 0, out + err)
+        ev = os.path.join(self.tmp, "evidence_s1d_%s" % TS)
+        self.assertEqual(fake.runner_calls, 1)
+        self.assertEqual(fake.cleanup_calls, 1)
+        self.assertEqual(len(fake.pushes), 4)
+        spec = D.VARIANTS["s1d"]
+        result = read_json(os.path.join(ev, "result.json"))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["match"])
+        self.assertEqual(result["compare_bytes"], 2048)
+        self.assertEqual(result["output_bytes"], 16384)
+        self.assertEqual(result["out_bytes"], 16384)
+        self.assertEqual(result["out_sha256"], spec["expected_sha"])
+        self.assertNotEqual(result["out_full_sha256"], spec["expected_sha"])
+        script = read_text(os.path.join(ev, "run_s1d.sh"))
+        self.assertIn("--in-file a:gemm_static_s1d.input.bin", script)
+        self.assertIn("--out-file c:out_s1d.bin", script)
+        self.assertIn("--plan gemm_static_s1d.xkg", script)
+
+    def test_s1g_run_success_full_compare(self):
+        full = expected_bytes("s1g")
+        self.assertEqual(len(full), 16384)
+        fake = FakeAdb(pull_bytes=full)
+        with patch_guard(True), no_frozen(), \
+                mock.patch.object(D, "adb", fake):
+            rc, out, err = quiet_main(
+                ["--run", "--confirm-window", "--variant", "s1g",
+                 "--evidence-parent", self.tmp], timestamp=TS)
+        self.assertEqual(rc, 0, out + err)
+        ev = os.path.join(self.tmp, "evidence_s1g_%s" % TS)
+        result = read_json(os.path.join(ev, "result.json"))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["match"])
+        self.assertEqual(result["compare_bytes"], 16384)
+        self.assertEqual(result["out_sha256"], D.VARIANTS["s1g"]["expected_sha"])
+        self.assertEqual(result["out_full_sha256"], D.VARIANTS["s1g"]["expected_sha"])
+
+    def test_s1x_run_once_preflight_failure_raises(self):
+        for variant in ("s1d", "s1e", "s1f", "s1g", "s1h"):
+            with patch_guard(False), no_adb():
+                with self.assertRaises(RuntimeError):
+                    D.run_once(variant, timestamp=TS,
+                               evidence_parent=self.tmp)
+            self.assertFalse(os.path.exists(
+                os.path.join(self.tmp, "evidence_%s_%s" % (variant, TS))))
+
+    def test_s1h_run_success_full_compare(self):
+        full = expected_bytes("s1h")
+        self.assertEqual(len(full), 16384)
+        fake = FakeAdb(pull_bytes=full)
+        with patch_guard(True), no_frozen(), \
+                mock.patch.object(D, "adb", fake):
+            rc, out, err = quiet_main(
+                ["--run", "--confirm-window", "--variant", "s1h",
+                 "--evidence-parent", self.tmp], timestamp=TS)
+        self.assertEqual(rc, 0, out + err)
+        ev = os.path.join(self.tmp, "evidence_s1h_%s" % TS)
+        self.assertEqual(fake.runner_calls, 1)
+        self.assertEqual(fake.cleanup_calls, 1)
+        self.assertEqual(len(fake.pushes), 4)
+        result = read_json(os.path.join(ev, "result.json"))
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["match"])
+        self.assertEqual(result["compare_bytes"], 16384)
+        self.assertEqual(result["output_bytes"], 16384)
+        self.assertEqual(result["out_sha256"], D.VARIANTS["s1h"]["expected_sha"])
+        self.assertEqual(result["out_full_sha256"],
+                         D.VARIANTS["s1h"]["expected_sha"])
+        script = read_text(os.path.join(ev, "run_s1h.sh"))
+        self.assertIn("--in-file a:gemm_static_s1h.input.bin", script)
+        self.assertIn("--out-file c:out_s1h.bin", script)
+        self.assertIn("--plan gemm_static_s1h.xkg", script)
 
 
 if __name__ == "__main__":

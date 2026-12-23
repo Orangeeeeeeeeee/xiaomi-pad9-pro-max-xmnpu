@@ -45,7 +45,7 @@ static int g_mod_loads = 0, g_mod_unloads = 0;
 static int g_g_create = 0, g_g_add = 0, g_g_inst = 0, g_g_launch = 0;
 static int g_g_destroy = 0, g_exec_destroy = 0, g_mem_alloc = 0, g_mem_free = 0;
 static int g_s_create = 0, g_s_add = 0, g_s_inst = 0, g_s_launch = 0;
-static int g_s_destroy = 0, g_s_exec_destroy = 0;
+static int g_s_destroy = 0, g_s_exec_destroy = 0, g_s_barrier = 0;
 
 typedef struct {
     int kind;  /* 0=none, 1=k0(copy p0->p1), 2=k1(xor p0 with u32), 3=k2(xor p0 with 1) */
@@ -63,6 +63,7 @@ typedef struct {
 typedef struct {
     MockNode nodes[256];
     int n;
+    int barrier_after[256];  /* 1 = barrier follows nodes[i] */
 } MockSub;
 typedef struct {
     MockSub *s;
@@ -71,6 +72,10 @@ typedef struct {
 static int env_on(const char *k) {
     const char *v = getenv(k);
     return v && *v && strcmp(v, "0") != 0;
+}
+static int env_int(const char *k) {
+    const char *v = getenv(k);
+    return v && *v ? atoi(v) : 0;
 }
 static void *ptr_from_blob(xparam *xp) {
     if (!xp || !xp->data || xp->size < 8) return 0;
@@ -153,8 +158,11 @@ int midaGraphGetRootNodes(void *g, void **roots, uint32_t *n) { *n = 0; return 0
 int midaGraphGetEdges(void *g, void **from, void **to, uint32_t *n) { *n = 0; return 0; }
 int midaGraphNodeGetType(void *h, uint32_t *t) { *t = 1; return 0; }
 int midaGraphInstantiate(void **e, void *g) {
+    static int attempts = 0;
+    attempts++;
     g_g_inst++;
     if (env_on("MOCK_FAIL_INSTANTIATE")) return -1;
+    if (env_int("MOCK_FAIL_INSTANTIATE_AT") == attempts) return -1;
     MockExec *me = (MockExec *)calloc(1, sizeof(MockExec));
     if (!me) return -1;
     me->g = (MockGraph *)g;
@@ -162,8 +170,11 @@ int midaGraphInstantiate(void **e, void *g) {
     return 0;
 }
 int midaStreamLaunchGraphAsync(void *e, void *a, void *s) {
+    static int attempts = 0;
+    attempts++;
     g_g_launch++;
     if (env_on("MOCK_FAIL_LAUNCH")) return -1;
+    if (env_int("MOCK_FAIL_LAUNCH_AT") == attempts) return -1;
     if (env_on("MOCK_EMULATE") && e) {
         MockExec *me = (MockExec *)e;
         if (me->g) {
@@ -203,18 +214,36 @@ static void mock_capture_nodes(MockNode *nodes, int *n, void *xn) {
         mn->p0 = ptr_from_blob(&x->params[0]);
     }
 }
+static void mock_run_one(MockNode *mn) {
+    if (mn->kind == 1 && mn->p0 && mn->p1) {
+        memcpy(mn->p1, mn->p0, 16);
+    } else if (mn->kind == 2 && mn->p0) {
+        unsigned char *p = (unsigned char *)mn->p0;
+        uint32_t v = mn->u32;
+        for (int k = 0; k < 4; k++) p[k] ^= (unsigned char)((v >> (8 * k)) & 0xff);
+    } else if (mn->kind == 3 && mn->p0) {
+        ((unsigned char *)mn->p0)[0] ^= 1;
+    }
+}
 static void mock_run_nodes(MockNode *nodes, int n) {
-    for (int i = 0; i < n; i++) {
-        MockNode *mn = &nodes[i];
-        if (mn->kind == 1 && mn->p0 && mn->p1) {
-            memcpy(mn->p1, mn->p0, 16);
-        } else if (mn->kind == 2 && mn->p0) {
-            unsigned char *p = (unsigned char *)mn->p0;
-            uint32_t v = mn->u32;
-            for (int k = 0; k < 4; k++) p[k] ^= (unsigned char)((v >> (8 * k)) & 0xff);
-        } else if (mn->kind == 3 && mn->p0) {
-            ((unsigned char *)mn->p0)[0] ^= 1;
-        }
+    for (int i = 0; i < n; i++) mock_run_one(&nodes[i]);
+}
+/* Hazard model (MOCK_SUB_HAZARD_MODEL=1): kernel nodes in one barrier-free
+   group have no store->load ordering; run the group backwards so each node
+   observes its predecessor's stale buffer, like the pre-fix R1c chain. */
+static void mock_run_sub(MockSub *ms) {
+    if (!ms) return;
+    if (!env_on("MOCK_SUB_HAZARD_MODEL")) {
+        mock_run_nodes(ms->nodes, ms->n);
+        return;
+    }
+    int i = 0;
+    while (i < ms->n) {
+        int end = i;
+        while (end < ms->n && !ms->barrier_after[end]) end++;
+        if (end < ms->n) end++;  /* include the node carrying the barrier */
+        for (int j = end - 1; j >= i; j--) mock_run_one(&ms->nodes[j]);
+        i = end;
     }
 }
 int midaSubgraphCreate(void **s, void *dev, void *cfg) {
@@ -232,6 +261,21 @@ int midaSubgraphAddKernelNode(void **n, void *s, uint32_t w2, void *xn) {
     *n = (void *)0x5000;
     return 0;
 }
+int midaSubgraphAddBarrierNode(void **n, void *s, uint32_t q, void *params) {
+    (void)q;
+    g_s_barrier++;
+    if (env_on("MOCK_FAIL_SUB_BARRIER")) return -1;
+    if (!params) return -1;
+    uint32_t mode = 0;
+    memcpy(&mode, params, 4);
+    if (mode >= 2) return -1;
+    if (s) {
+        MockSub *ms = (MockSub *)s;
+        if (ms->n > 0 && ms->n <= 256) ms->barrier_after[ms->n - 1] = 1;
+    }
+    *n = (void *)0x6000;
+    return 0;
+}
 int midaSubgraphInstantiate(void **e, void *s, void *params) {
     g_s_inst++;
     if (env_on("MOCK_FAIL_SUB_INSTANTIATE")) return -1;
@@ -244,8 +288,7 @@ int midaSubgraphInstantiate(void **e, void *s, void *params) {
 int midaStreamLaunchSubgraphAsync(void *e, void *cfg, void *stream) {
     g_s_launch++;
     if (env_on("MOCK_FAIL_SUB_LAUNCH")) return -1;
-    if (env_on("MOCK_EMULATE") && e) mock_run_nodes(((MockSubExec *)e)->s->nodes,
-                                                    ((MockSubExec *)e)->s->n);
+    if (env_on("MOCK_EMULATE") && e) mock_run_sub(((MockSubExec *)e)->s);
     return 0;
 }
 int midaSubgraphExecDestroy(void *e) { g_s_exec_destroy++; free(e); return 0; }
@@ -259,10 +302,11 @@ __attribute__((destructor)) static void mock_stats_dump(void) {
     fprintf(f, "{\"mod_loads\":%d,\"mod_unloads\":%d,\"g_create\":%d,\"g_add\":%d,"
                "\"g_inst\":%d,\"g_launch\":%d,\"g_destroy\":%d,\"exec_destroy\":%d,"
                "\"mem_alloc\":%d,\"mem_free\":%d,\"s_create\":%d,\"s_add\":%d,"
-               "\"s_inst\":%d,\"s_launch\":%d,\"s_destroy\":%d,\"s_exec_destroy\":%d}\n",
+               "\"s_barrier\":%d,\"s_inst\":%d,\"s_launch\":%d,\"s_destroy\":%d,"
+               "\"s_exec_destroy\":%d}\n",
             g_mod_loads, g_mod_unloads, g_g_create, g_g_add, g_g_inst, g_g_launch,
             g_g_destroy, g_exec_destroy, g_mem_alloc, g_mem_free, g_s_create, g_s_add,
-            g_s_inst, g_s_launch, g_s_destroy, g_s_exec_destroy);
+            g_s_barrier, g_s_inst, g_s_launch, g_s_destroy, g_s_exec_destroy);
     fclose(f);
 }
 }
@@ -303,6 +347,29 @@ def json_lines(out, prefix):
 
 def read_mock_stats(path):
     return json.loads(Path(path).read_text())
+
+
+MASK64 = (1 << 64) - 1
+
+
+def fnv64_bytes(data):
+    h = 1469598103934665603
+    for x in data:
+        h = ((h ^ x) * 1099511628211) & MASK64
+    return h
+
+
+def seeded_in_bytes(seed, path, n):
+    state = ((seed * 0x9E3779B97F4A7C15) & MASK64) ^ fnv64_bytes(path.encode())
+    state ^= 0xD1B54A32D192ED03
+    out = bytearray()
+    while len(out) < n:
+        state = (state + 0x9E3779B97F4A7C15) & MASK64
+        z = state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK64
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK64
+        out.extend(((z ^ (z >> 31)) & MASK64).to_bytes(8, "little"))
+    return bytes(out[:n])
 
 
 def main():
@@ -888,7 +955,224 @@ def main():
         ph4 = run([str(runner), "--help"])
         assert "--reuse-stream" in ph4.stdout
 
-        print("test_xmnpu_kgraph_runner_cli: 17/17 PASS")
+        # 18) R2 multi-frame: --frames N (default 1, must agree with --reuse), per-frame
+        #     seeded input rewrite (--frame-seed BASE -> BASE+k), frame output directories,
+        #     success/end markers, module/buffer allocation only during setup, per-segment
+        #     graph/exec release each frame, and failure cleanup mid-frame.
+        seed_plan = tmp / "r2m_plan.xkg"
+        seed_plan.write_text(
+            "buf in 16 in\n"
+            "buf out 16 out\n"
+            "buf tmp 16 zero\n"
+            "node n0 dummy.elf k0 arg=ptr:in arg=ptr:out\n"
+            "node n1 dummy.elf k2 arg=ptr:tmp\n")
+        seed_base = [str(runner), "--lib", str(mock_so), "--elf-dir", str(tmp),
+                     "--plan", str(seed_plan), "--in-file", "in:" + str(inp)]
+        seed_out_list = tmp / "r2m_out_list.txt"
+        seed_out_list.write_text(
+            "out %s\n" % (tmp / "r2m18" / "frame{frame}" / "frame{frame}_out.bin"))
+        stats18 = tmp / "stats_r2m18.json"
+        env18 = dict(env)
+        env18["MOCK_STATS_PATH"] = str(stats18)
+        p18 = run(seed_base + ["--out-list", str(seed_out_list), "--frames", "3",
+                               "--reuse-stream", "--reuse-progress", "--timing",
+                               "--quiet", "--split-nodes", "1", "--frame-seed", "100"],
+                  env=env18)
+        for k in range(3):
+            got = (tmp / "r2m18" / ("frame%d" % k) / ("frame%d_out.bin" % k)).read_bytes()
+            assert got == seeded_in_bytes(100 + k, str(inp), 16), (k, got.hex())
+        assert "R2P frame=0 input seed=100 mode=seeded preloaded=0" in p18.stderr
+        assert "R2P frame=1 input seed=101 mode=seeded preloaded=0" in p18.stderr
+        assert "R2P frame=2 input seed=102 mode=seeded preloaded=0" in p18.stderr
+        for k in range(3):
+            assert ("R2P frame=%d done rc=0" % k) in p18.stderr
+        assert "R2P frames done ok=3 requested=3 rc=0" in p18.stderr
+        r2p18 = [ln for ln in p18.stderr.splitlines() if ln.startswith("R2P ")]
+        assert r2p18[-1] == "R2P end frames_ok=3 requested=3 rc=0", r2p18[-3:]
+        f18 = json_lines(p18.stdout, "FRAME_TIMING ")
+        r18 = json_lines(p18.stdout, "REUSE_TIMING ")[0]
+        assert len(f18) == 3 and r18["frames"] == 3 and r18["segments"] == 2
+        for fi, f in enumerate(f18):
+            assert f["rc"] == 0 and f["counters"]["segments"] == 2
+            assert f["phases"]["instantiate"]["calls"] == 2
+            assert f["phases"]["launch"]["calls"] == 2
+            assert f["phases"]["graph_destroy"]["calls"] == 2
+            assert f["counters"]["inst_calls"] == 2 and f["counters"]["launch_calls"] == 2
+            assert f["counters"]["graph_nodes"] == 2 and f["counters"]["input_files"] == 1
+            assert f["counters"]["input_write_bytes"] == 16
+            if fi > 0:
+                assert f["counters"]["mod_loads"] == 0
+                assert f["counters"]["alloc_calls"] == 0
+        assert f18[0]["counters"]["mod_loads"] == 1
+        assert f18[0]["counters"]["alloc_calls"] == 3
+        assert r18["counters"]["inst_calls"] == 6
+        assert r18["counters"]["launch_calls"] == 6
+        assert r18["counters"]["graph_nodes"] == 6
+        assert r18["counters"]["mod_loads"] == 1 and r18["counters"]["alloc_calls"] == 3
+        st18 = read_mock_stats(stats18)
+        assert st18["g_create"] == 6 and st18["g_add"] == 6 and st18["g_inst"] == 6
+        assert st18["g_launch"] == 6 and st18["g_destroy"] == 6 and st18["exec_destroy"] == 6
+        assert st18["mod_loads"] == 1 and st18["mod_unloads"] == 1
+        assert st18["mem_alloc"] == 3 and st18["mem_free"] == 3
+        # N=2 with --frames and --reuse that agree (both reference the same 2 frames).
+        out_list18b = tmp / "r2m_out_list_b.txt"
+        out_list18b.write_text(
+            "out %s\n" % (tmp / "r2m18b" / "frame{frame}" / "frame{frame}_out.bin"))
+        stats18b = tmp / "stats_r2m18b.json"
+        env18b = dict(env)
+        env18b["MOCK_STATS_PATH"] = str(stats18b)
+        p18b = run(seed_base + ["--out-list", str(out_list18b), "--frames", "2",
+                                "--reuse", "2", "--reuse-stream", "--reuse-progress",
+                                "--timing", "--split-nodes", "1", "--frame-seed", "7"],
+                   env=env18b)
+        for k in range(2):
+            got = (tmp / "r2m18b" / ("frame%d" % k) / ("frame%d_out.bin" % k)).read_bytes()
+            assert got == seeded_in_bytes(7 + k, str(inp), 16), (k, got.hex())
+        assert "R2P frames done ok=2 requested=2 rc=0" in p18b.stderr
+        st18b = read_mock_stats(stats18b)
+        assert st18b["g_create"] == 4 and st18b["g_destroy"] == 4
+        assert st18b["exec_destroy"] == 4 and st18b["mod_loads"] == 1
+        assert st18b["mem_alloc"] == 3 and st18b["mem_free"] == 3
+        # Option validation.
+        p18_help = run([str(runner), "--help"])
+        assert "--frames" in p18_help.stdout and "--frame-seed" in p18_help.stdout
+        p18_bad = run(seed_base + ["--frames", "3", "--reuse", "2", "--reuse-stream"],
+                      check=False)
+        assert p18_bad.returncode == 2 and "disagrees" in p18_bad.stderr
+        p18_bad2 = run(seed_base + ["--frame-seed", "1"], check=False)
+        assert p18_bad2.returncode == 2 and "requires --frames" in p18_bad2.stderr
+        # Failure at launch of frame 1 (third launch: two segments in frame 0): frame 0
+        # output exists, frame 1 was not written, all created graphs/execs are destroyed.
+        out_list18c = tmp / "r2m_out_list_c.txt"
+        out_list18c.write_text(
+            "out %s\n" % (tmp / "r2m18c" / "frame{frame}" / "frame{frame}_out.bin"))
+        stats18c = tmp / "stats_r2m18c.json"
+        env18c = dict(env)
+        env18c["MOCK_STATS_PATH"] = str(stats18c)
+        env18c["MOCK_FAIL_LAUNCH_AT"] = "3"
+        p18c = run(seed_base + ["--out-list", str(out_list18c), "--frames", "2",
+                                "--reuse-stream", "--reuse-progress", "--timing",
+                                "--split-nodes", "1", "--frame-seed", "5"],
+                   check=False, env=env18c)
+        assert p18c.returncode == 8, (p18c.returncode, p18c.stdout, p18c.stderr)
+        assert (tmp / "r2m18c" / "frame0" / "frame0_out.bin").read_bytes() == \
+            seeded_in_bytes(5, str(inp), 16)
+        assert not (tmp / "r2m18c" / "frame1").exists()
+        assert "R2P frame=0 done rc=0" in p18c.stderr
+        assert "R2P frame=1 launch done rc=8" in p18c.stderr
+        assert "R2P frames done ok=1 requested=2 rc=8" in p18c.stderr
+        r2p18c = [ln for ln in p18c.stderr.splitlines() if ln.startswith("R2P ")]
+        assert r2p18c[-1] == "R2P end frames_ok=1 requested=2 rc=8"
+        st18c = read_mock_stats(stats18c)
+        assert st18c["g_create"] == 3 and st18c["g_add"] == 3 and st18c["g_inst"] == 3
+        assert st18c["g_launch"] == 3 and st18c["g_destroy"] == 3
+        assert st18c["exec_destroy"] == 3
+        assert st18c["mem_alloc"] == 3 and st18c["mem_free"] == 3
+        assert st18c["mod_loads"] == 1 and st18c["mod_unloads"] == 1
+        # Failure at instantiate of frame 1 (third instantiate): no leak, exit 7.
+        stats18d = tmp / "stats_r2m18d.json"
+        env18d = dict(env)
+        env18d["MOCK_STATS_PATH"] = str(stats18d)
+        env18d["MOCK_FAIL_INSTANTIATE_AT"] = "3"
+        p18d = run(seed_base + ["--frames", "2", "--reuse-stream", "--reuse-progress",
+                                "--timing", "--split-nodes", "1", "--frame-seed", "5"],
+                   check=False, env=env18d)
+        assert p18d.returncode == 7, (p18d.returncode, p18d.stdout, p18d.stderr)
+        assert "R2P frame=1 launch done rc=7" in p18d.stderr
+        assert "R2P frames done ok=1 requested=2 rc=7" in p18d.stderr
+        st18d = read_mock_stats(stats18d)
+        assert st18d["g_create"] == 3 and st18d["g_add"] == 3 and st18d["g_inst"] == 3
+        assert st18d["g_launch"] == 2 and st18d["g_destroy"] == 3
+        assert st18d["exec_destroy"] == 2
+        assert st18d["mem_alloc"] == 3 and st18d["mem_free"] == 3
+        assert st18d["mod_loads"] == 1 and st18d["mod_unloads"] == 1
+
+        # 19) R1c subgraph barrier fix A/B: a 4-node copy chain split into 2-node
+        #     segments with the mock hazard model (barrier-free node groups execute
+        #     in reverse, reading stale inputs).  With the default barrier per kernel
+        #     node both frames are exact; the pre-fix behavior is reproduced with
+        #     --reuse-subgraph-no-barrier (outputs stay at reset zeros), and a barrier
+        #     add failure tears down the subgraph/buffers/modules cleanly.
+        chain_plan = tmp / "r1c_barrier_chain.xkg"
+        chain_plan.write_text(
+            "buf a0 16 in\n"
+            "buf a1 16 zero\n"
+            "buf a2 16 zero\n"
+            "buf a3 16 zero\n"
+            "buf a4 16 out\n"
+            "node n0 dummy.elf k0 arg=ptr:a0 arg=ptr:a1\n"
+            "node n1 dummy.elf k0 arg=ptr:a1 arg=ptr:a2\n"
+            "node n2 dummy.elf k0 arg=ptr:a2 arg=ptr:a3\n"
+            "node n3 dummy.elf k0 arg=ptr:a3 arg=ptr:a4\n")
+        chain_in = tmp / "r1c_barrier_in.bin"
+        chain_in.write_bytes(bytes((i * 13 + 5) & 0xff for i in range(16)))
+        chain_base = [str(runner), "--lib", str(mock_so), "--elf-dir", str(tmp),
+                      "--plan", str(chain_plan), "--in-file", "a0:" + str(chain_in)]
+        stats19 = tmp / "stats_r1c_barrier.json"
+        env19 = dict(env)
+        env19["MOCK_STATS_PATH"] = str(stats19)
+        env19["MOCK_SUB_HAZARD_MODEL"] = "1"
+        p19 = run(chain_base + ["--out-file", "a4:" + str(tmp / "r1c_barrier_{frame}.bin"),
+                                "--reuse", "2", "--split-nodes", "2", "--reuse-subgraph",
+                                "--reuse-progress", "--timing"], env=env19)
+        for k in range(2):
+            assert (tmp / ("r1c_barrier_%d.bin" % k)).read_bytes() == chain_in.read_bytes()
+        assert p19.stdout.count("midaSubgraphAddKernelNode") == 4
+        assert p19.stdout.count("midaSubgraphAddBarrierNode") == 4
+        assert p19.stdout.count("midaSubgraphCreate ->") == 2
+        for marker in ["R1P seg=0 nodes_added=2 barriers_added=2",
+                       "R1P seg=1 nodes_added=2 barriers_added=2",
+                       "R1P create done segments=2"]:
+            assert marker in p19.stderr, (marker, p19.stderr)
+        st19 = read_mock_stats(stats19)
+        assert st19["s_create"] == 2 and st19["s_add"] == 4 and st19["s_barrier"] == 4
+        assert st19["s_inst"] == 2 and st19["s_launch"] == 4
+        assert st19["s_destroy"] == 2 and st19["s_exec_destroy"] == 2
+        assert st19["g_create"] == 0 and st19["g_add"] == 0 and st19["g_inst"] == 0
+        assert st19["g_launch"] == 0 and st19["g_destroy"] == 0
+        assert st19["mem_alloc"] == 5 and st19["mem_free"] == 5
+        assert st19["mod_loads"] == 1 and st19["mod_unloads"] == 1
+        # Pre-fix A/B: no barriers => hazard model leaves the final buffer at its
+        # reset value (zeros), exactly the chain1500 stale-read failure mode.
+        stats19b = tmp / "stats_r1c_nobarrier.json"
+        env19b = dict(env)
+        env19b["MOCK_STATS_PATH"] = str(stats19b)
+        env19b["MOCK_SUB_HAZARD_MODEL"] = "1"
+        p19b = run(chain_base + ["--out-file", "a4:" + str(tmp / "r1c_nobarrier_{frame}.bin"),
+                                 "--reuse", "2", "--split-nodes", "2", "--reuse-subgraph",
+                                 "--reuse-progress", "--reuse-subgraph-no-barrier"],
+                   env=env19b)
+        for k in range(2):
+            assert (tmp / ("r1c_nobarrier_%d.bin" % k)).read_bytes() == b"\x00" * 16
+        assert "midaSubgraphAddBarrierNode" not in p19b.stdout
+        assert "R1P seg=0 nodes_added=2 barriers_added=0" in p19b.stderr
+        st19b = read_mock_stats(stats19b)
+        assert st19b["s_create"] == 2 and st19b["s_add"] == 4 and st19b["s_barrier"] == 0
+        assert st19b["s_inst"] == 2 and st19b["s_launch"] == 4
+        # Barrier add failure: subgraph destroyed, no exec/launch, buffers/modules freed.
+        stats19f = tmp / "stats_r1c_barrier_fail.json"
+        env19f = dict(env)
+        env19f["MOCK_STATS_PATH"] = str(stats19f)
+        env19f["MOCK_SUB_HAZARD_MODEL"] = "1"
+        env19f["MOCK_FAIL_SUB_BARRIER"] = "1"
+        p19f = run(chain_base + ["--out-file", "a4:" + str(tmp / "r1c_bfail_{frame}.bin"),
+                                 "--reuse", "1", "--split-nodes", "2", "--reuse-subgraph",
+                                 "--reuse-progress"], check=False, env=env19f)
+        assert p19f.returncode == 7, (p19f.returncode, p19f.stdout, p19f.stderr)
+        st19f = read_mock_stats(stats19f)
+        assert st19f["s_create"] == 1 and st19f["s_add"] == 1 and st19f["s_barrier"] == 1
+        assert st19f["s_inst"] == 0 and st19f["s_launch"] == 0
+        assert st19f["s_destroy"] == 1 and st19f["s_exec_destroy"] == 0
+        assert st19f["mem_alloc"] == 5 and st19f["mem_free"] == 5
+        assert st19f["mod_loads"] == 1 and st19f["mod_unloads"] == 1
+        assert not list(tmp.glob("r1c_bfail_*_0.bin"))
+        ph19 = run([str(runner), "--help"])
+        assert "--reuse-subgraph-no-barrier" in ph19.stdout
+        p19g = run(chain_base + ["--reuse", "1", "--reuse-subgraph-no-barrier"],
+                   check=False, env=env19)
+        assert p19g.returncode == 2 and "requires --reuse-subgraph" in p19g.stderr
+
+        print("test_xmnpu_kgraph_runner_cli: 19/19 PASS")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

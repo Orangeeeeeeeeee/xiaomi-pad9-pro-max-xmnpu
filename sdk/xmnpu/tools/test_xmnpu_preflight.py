@@ -1041,6 +1041,291 @@ class TestTmaLoopV2APolicy(PreflightTestBase):
         self.assertIn("PLAN_TMA_LOOP_V2A_TMA", out)
 
 
+class TestTmaLoopV3APolicy(PreflightTestBase):
+    """task-105 P-L2a v3a probe: device-FAILED and frozen in preflight.
+
+    ELF 7d922e37… and plan 1355c70c… ran once on 2026-12-22 21:50; control
+    stock unary PASS, candidate FAILED (runner rc=8, StreamSync=14 /
+    DeviceSync=14, no output; device healthy).  Neither allow_waiver nor
+    template_policy releases either digest; structural plan errors remain
+    hard alongside the device-failure rejection (notes §9.44).
+    """
+
+    DIR = os.path.join(ROOT, "artifacts/xmnpu/p2tmaloop_v3")
+    ELF = os.path.join(DIR, "probe_ProbeTmaLoopV3F32_7d922e373c.elf")
+    PLAN = os.path.join(DIR, "pl2a_tmaloop_v3.xkg")
+    SHA = "7d922e373c318bdf05399d9911188f26605c76cfd63dd5acd846740b8e7b14ff"
+    PLAN_SHA = (
+        "1355c70ce0bf8815dab7cd6f1e6f3d9bfa72efc6c5fd87bd933a1a1b0ba4f3ad")
+
+    def _plan(self, count: int = 2, name: str = "v3a_bad.plan") -> str:
+        args = (
+            "arg=tma:a:3:0:512,2,1:512,2,1,1:512,2,1,1 "
+            "arg=tma:c:3:1:512,2,1:512,2,1,1:512,2,1,1 "
+            "arg=u64:%d" % count)
+        return self._write(
+            name,
+            "buf a 4096 zero\nbuf c 4096 zero\n"
+            "node n0 %s ProbeTmaLoopV3F32 %s "
+            "block=512 dispatch=1 traversal=0 shared=0x20000\n"
+            % (os.path.basename(self.ELF), args))
+
+    def test_artifacts_and_frozen_state(self):
+        self.assertEqual(G._sha256_file(self.ELF), self.SHA)
+        self.assertEqual(G._sha256_file(self.PLAN), self.PLAN_SHA)
+        self.assertIn(self.SHA, G.DEVICE_FAILED_ELF_SHA256)
+        self.assertIn(self.PLAN_SHA, G.DEVICE_FAILED_PLAN_SHA256)
+        self.assertNotIn(self.SHA, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn("tma_loop_v3a", G.TEMPLATE_CONTRACTS)
+
+    def test_all_modes_fail_closed(self):
+        for aw, tp in ((False, False), (True, False), (False, True),
+                       (True, True)):
+            for target in (self.PLAN, self.ELF):
+                r = P.preflight([target], allow_waiver=aw,
+                                template_policy=tp, strict=True,
+                                elf_root=self.DIR)
+                self.assertFalse(
+                    r.ok, "preflight released device-FAILED v3a target %s "
+                    "(aw=%r tp=%r)\n%s" % (target, aw, tp, r.text()))
+                self.assertIn("ELF_DEVICE_FAIL_RECORDED",
+                              r.codes("ERROR"))
+                self.assertEqual(r.counts()["waived"], 0)
+                if target == self.PLAN:
+                    self.assertIn("PLAN_PL1_DEVICE_FAILED",
+                                  r.codes("ERROR"))
+
+    def test_structural_plan_errors_unwaived(self):
+        bad = self._plan(count=3, name="bad_count.plan")
+        r = P.preflight([bad], allow_waiver=True, template_policy=True,
+                        strict=True, elf_root=self.DIR)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("PLAN_TMA_LOOP_V3A_COUNT", r.codes("ERROR"))
+        self.assertIn("PLAN_TMA_LOOP_V3A_SHA", r.codes("ERROR"))
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", r.codes("ERROR"))
+        self.assertNotIn("PLAN_TMA_LOOP_V3A_COUNT", r.codes("WARN"))
+        self.assertEqual(r.counts()["waived"], 0)
+        # Synthetic geometry-valid plan still never matches the pinned SHA
+        # and references a device-FAILED ELF; it fails both ways.
+        ok_shape = self._plan(count=2, name="ok_shape.plan")
+        r2 = P.preflight([ok_shape], allow_waiver=True, template_policy=True,
+                         strict=True, elf_root=self.DIR)
+        self.assertFalse(r2.ok, r2.text())
+        self.assertIn("PLAN_TMA_LOOP_V3A_SHA", r2.codes("ERROR"))
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", r2.codes("ERROR"))
+        self.assertNotIn("PLAN_TMA_LOOP_V3A_TMA", r2.codes("ERROR"))
+        self.assertNotIn("PLAN_TMA_LOOP_V3A_COUNT", r2.codes("ERROR"))
+        self.assertEqual(r2.counts()["waived"], 0)
+
+    def test_cli_exit_codes(self):
+        # Control stock unary ELF/plan remain usable (device-PASSed control).
+        ctrl_plan = os.path.join(self.DIR, "pl2a_control_unary.xkg")
+        if os.path.isfile(ctrl_plan):
+            rc, out = _run_cli([ctrl_plan, "--allow-waiver", "--summary",
+                                "--elf-root", self.DIR])
+            self.assertEqual(rc, 0, out)
+        for argv in ([self.PLAN, "--allow-waiver", "--template-policy",
+                      "--summary", "--elf-root", self.DIR],
+                     [self.ELF, "--allow-waiver", "--template-policy",
+                      "--summary"],
+                     [self.PLAN, "--summary", "--elf-root", self.DIR],
+                     [self.ELF, "--summary"]):
+            rc, out = _run_cli(argv)
+            self.assertEqual(rc, 1, "%s\n%s" % (argv, out))
+        bad = self._plan(count=3, name="cli_bad.plan")
+        rc, out = _run_cli([bad, "--allow-waiver", "--template-policy",
+                            "--summary", "--elf-root", self.DIR])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("PLAN_TMA_LOOP_V3A_COUNT", out)
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", out)
+
+
+class TestGemmProbePolicy(PreflightTestBase):
+    """task-105 item3: P-G1 gemm_probe_f32 (kc-elem task-103) — device-FAILED.
+
+    The approved single count=1 window FAILED on 2026-12-23 08:14 (runner
+    rc=8, no output; StreamSync=10/DeviceSync=10 3806.604 ms; device healthy;
+    K=2/3 never run but frozen with the same ELF).  ELF + K=1/2/3 plans are
+    hard device-failure rejections; preflight releases none of them under any
+    allow_waiver / template_policy combination (notes §9.45).
+    """
+
+    DIR = os.path.join(ROOT, "artifacts/xmnpu/p2gemm")
+    ELF = os.path.join(DIR, "probe_ProbeGemmOuterF32_9b1b771b76.elf")
+    PLANS = {
+        1: os.path.join(DIR, "gemm_probe_count1.xkg"),
+        2: os.path.join(DIR, "gemm_probe_count2.xkg"),
+        3: os.path.join(DIR, "gemm_probe_count3.xkg"),
+    }
+    SHA = "9b1b771b765ea42900939fb2643bb5b137de45b1f75827343ae8946af7f35e66"
+    PLAN_SHAS = {
+        1: "463ccf1e0cc8551f903a34517395b21604acb68c717266bd8bc5fd49af63957e",
+        2: "7749646ab110916ba49db4c3dc8deb1a53119e464022c2dfb048bd1e26ca6bb0",
+        3: "29fbb9aea52ea4c7ec17b4898907000740a6091f7821e5c20e116c3a2ea5f51a",
+    }
+    TMA_A = "512,4,1:512,4,1,1:512,4,1,1"
+    TMA_C = "512,1,1:512,1,1,1:512,1,1,1"
+
+    def _plan(self, count: int = 2, name: str = "gemm_bad.plan",
+              *, args: str = "", extra: str = "",
+              elf: str = "") -> str:
+        if not args:
+            args = ("arg=tma:inp:3:0:%s arg=tma:out:3:1:%s arg=u64:%d"
+                    % (self.TMA_A, self.TMA_C, count))
+        if not extra:
+            extra = "block=512 dispatch=1 traversal=0 shared=0x20000"
+        if not elf:
+            elf = os.path.basename(self.ELF)
+        return self._write(
+            name,
+            "buf inp 8192 zero\nbuf out 2048 zero\n"
+            "node n0 %s ProbeGemmOuterF32 %s %s\n" % (elf, args, extra))
+
+    def test_artifacts_and_registration(self):
+        self.assertEqual(G._sha256_file(self.ELF), self.SHA)
+        self.assertEqual(G.GEMM_PROBE_SHA256, self.SHA)
+        self.assertEqual(G.GEMM_PROBE_PLAN_SHA256_BY_COUNT, self.PLAN_SHAS)
+        self.assertEqual(G.GEMM_PROBE_PLAN_COUNT_BY_SHA256,
+                         {v: k for k, v in self.PLAN_SHAS.items()})
+        self.assertIn(self.SHA, G.DEVICE_FAILED_ELF_SHA256)
+        self.assertNotIn(self.SHA, G.REVIEWED_P1_ELF_SHA256)
+        self.assertNotIn(self.SHA, G.TEMPLATE_ELF_CONTRACTS)
+        self.assertNotIn("gemm_probe_f32", G.TEMPLATE_CONTRACTS)
+        for k, plan in self.PLANS.items():
+            self.assertEqual(G._sha256_file(plan), self.PLAN_SHAS[k])
+            self.assertIn(self.PLAN_SHAS[k], G.DEVICE_FAILED_PLAN_SHA256)
+            self.assertNotIn(self.PLAN_SHAS[k], G.WITHDRAWN_PLAN_SHA256)
+
+    def test_fail_closed_all_modes(self):
+        for k in (1, 2, 3):
+            for aw, tp in ((False, False), (True, False), (False, True),
+                           (True, True)):
+                for target in (self.PLANS[k], self.ELF):
+                    r = P.preflight([target], allow_waiver=aw,
+                                    template_policy=tp, strict=True,
+                                    elf_root=self.DIR)
+                    self.assertFalse(
+                        r.ok, "preflight released device-FAILED gemm "
+                        "K=%d target=%s (aw=%r tp=%r)\n%s"
+                        % (k, os.path.basename(target), aw, tp, r.text()))
+                    self.assertIn("ELF_DEVICE_FAIL_RECORDED",
+                                  r.codes("ERROR"), r.text())
+                    self.assertIn("ISA_SYNC_UNVERIFIED", r.codes("ERROR"),
+                                  r.text())
+                    self.assertIn("ISA_CTRL_UNVERIFIED", r.codes("ERROR"),
+                                  r.text())
+                    if target == self.PLANS[k]:
+                        self.assertIn("PLAN_PL1_DEVICE_FAILED",
+                                      r.codes("ERROR"), r.text())
+                    self.assertEqual(r.counts()["waived"], 0, r.text())
+                    self.assertEqual(r.codes("WARN"), {}, r.text())
+
+    def test_negative_plan_unwaived(self):
+        # Synthetic geometry-valid plan: not pinned, cannot borrow waiver.
+        r = P.preflight([self._plan(count=2)], allow_waiver=True,
+                        template_policy=True, strict=True,
+                        elf_root=self.DIR)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("PLAN_GEMM_PROBE_SHA", r.codes("ERROR"))
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", r.codes("ERROR"))
+        self.assertIn("ELF_DEVICE_FAIL_RECORDED", r.codes("ERROR"))
+        self.assertNotIn("PLAN_GEMM_PROBE_TMA", r.codes("ERROR"))
+        # Neither allow_waiver nor template_policy waives anything now that
+        # the ELF is a recorded device failure.
+        self.assertEqual(r.codes("ERROR")["PLAN_GEMM_PROBE_SHA"], 1)
+        self.assertEqual(r.counts()["waived"], 0)
+        self.assertEqual(r.codes("WARN"), {})
+        cases = [
+            ("bad_count4", "PLAN_GEMM_PROBE_COUNT",
+             dict(count=4)),
+            ("bad_tma_rows", "PLAN_GEMM_PROBE_TMA",
+             dict(args="arg=tma:inp:3:0:512,2,1:512,2,1,1:512,2,1,1 "
+                       "arg=tma:out:3:1:%s arg=u64:2" % self.TMA_C)),
+            ("bad_block", "PLAN_GEMM_PROBE_LAUNCH",
+             dict(extra="block=256 dispatch=1 traversal=0 shared=0x20000")),
+            ("bad_buffer", "PLAN_GEMM_PROBE_BUFFER",
+             dict(extra="block=512 dispatch=1 traversal=0 shared=0x20000")),
+        ]
+        for name, code, kw in cases:
+            plan = self._plan(name=name + ".plan", **kw)
+            if name == "bad_buffer":
+                plan = self._write(
+                    name + ".plan",
+                    "buf inp 4096 zero\nbuf out 2048 zero\n"
+                    "node n0 %s ProbeGemmOuterF32 "
+                    "arg=tma:inp:3:0:%s arg=tma:out:3:1:%s arg=u64:2 "
+                    "block=512 dispatch=1 traversal=0 shared=0x20000\n"
+                    % (os.path.basename(self.ELF), self.TMA_A, self.TMA_C))
+            r = P.preflight([plan], allow_waiver=True, template_policy=True,
+                            strict=True, elf_root=self.DIR)
+            self.assertFalse(r.ok, "%s unexpectedly passed\n%s"
+                             % (name, r.text()))
+            self.assertIn(code, r.codes("ERROR"), r.text())
+            self.assertIn("PLAN_GEMM_PROBE_SHA", r.codes("ERROR"), r.text())
+            self.assertIn("PLAN_PL1_DEVICE_FAILED", r.codes("ERROR"),
+                          r.text())
+            self.assertEqual(r.counts()["waived"], 0)
+            self.assertEqual(r.codes("WARN"), {})
+        # Any changed byte in a pinned plan breaks the plan SHA pin.
+        with open(self.PLANS[2], "rb") as fh:
+            pdata = fh.read()
+        mut = self._write("mutated_count2.plan", pdata + b"# mutated\n")
+        r = P.preflight([mut], allow_waiver=True, template_policy=True,
+                        strict=True, elf_root=self.DIR)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("PLAN_GEMM_PROBE_SHA", r.codes("ERROR"))
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", r.codes("ERROR"))
+        self.assertEqual(r.counts()["waived"], 0)
+        self.assertEqual(r.codes("WARN"), {})
+
+    def test_tampered_elf_tampered_plan_rejected(self):
+        with open(self.ELF, "rb") as fh:
+            data = fh.read()
+        raw = G._extract_kernel_raws(os.path.abspath(self.ELF))[
+            G.GEMM_PROBE_KERNEL]
+        pos = data.find(raw["text"])
+        self.assertGreater(pos, 0)
+        tampered = bytearray(data)
+        tampered[pos + len(raw["text"]) - 1] ^= 1
+        tmp_elf = self._write("probe_gemm_tampered.elf", bytes(tampered))
+        self.assertNotEqual(G._sha256_file(tmp_elf), self.SHA)
+        r = P.preflight([tmp_elf], allow_waiver=True, template_policy=True,
+                        strict=True, elf_root=self.tmp)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.codes("ERROR"), r.text())
+        self.assertEqual(r.counts()["waived"], 0)
+        plan = self._plan(count=2, elf=os.path.basename(tmp_elf),
+                          name="tampered_gemm_plan.plan")
+        r = P.preflight([plan], allow_waiver=True, template_policy=True,
+                        strict=True, elf_root=self.tmp)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.codes("ERROR"), r.text())
+        self.assertNotIn("PLAN_GEMM_PROBE_SHA", r.codes("ERROR"))
+        self.assertEqual(r.counts()["waived"], 0)
+
+    def test_cli_exit_codes(self):
+        for argv, want in (
+                ([self.PLANS[1], "--allow-waiver", "--template-policy",
+                  "--summary", "--elf-root", self.DIR], 1),
+                ([self.PLANS[1], "--allow-waiver", "--summary",
+                  "--elf-root", self.DIR], 1),
+                ([self.PLANS[1], "--template-policy", "--summary",
+                  "--elf-root", self.DIR], 1),
+                ([self.ELF, "--allow-waiver", "--template-policy",
+                  "--summary"], 1),
+                ([self.PLANS[2], "--summary", "--elf-root", self.DIR], 1),
+                ([self.ELF, "--summary"], 1)):
+            rc, out = _run_cli(argv)
+            self.assertEqual(rc, want, "%s\n%s" % (argv, out))
+        bad = self._plan(count=4, name="cli_bad_gemm.plan")
+        rc, out = _run_cli([bad, "--allow-waiver", "--template-policy",
+                            "--summary", "--elf-root", self.DIR])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("PLAN_GEMM_PROBE_COUNT", out)
+        self.assertIn("PLAN_GEMM_PROBE_SHA", out)
+        self.assertIn("PLAN_PL1_DEVICE_FAILED", out)
+
+
 class TestInt8KernelsProvenance(PreflightTestBase):
     """task-95: v480-style plan with exactconv_int8.elf + int8_kernels.elf.
 
@@ -1146,6 +1431,72 @@ class TestInt8KernelsProvenance(PreflightTestBase):
                             "--elf-root", self.ELF_ROOT])
         self.assertEqual(rc, 0, out)
         rc, out = _run_cli([plan, "--summary",
+                            "--elf-root", self.ELF_ROOT])
+        self.assertEqual(rc, 1, out)
+
+
+class TestInt8QuantDdProvenance(PreflightTestBase):
+    """task-105: strict DD quant slice plans with int8_quant_dd.elf.
+
+    Builder provenance accepts the reviewed single-kernel ELF (notes §9.42);
+    without --allow-waiver the stock policy findings still fail.  Offline /
+    device NOT RUN (local plan/preflight only; not counted as acceptance).
+    """
+
+    ELF_ROOT = os.path.join(ROOT, "artifacts/xmnpu/kernels")
+    ELF = os.path.join(ELF_ROOT, "int8_quant_dd.elf")
+    SLICE = os.path.join(ROOT, "artifacts/xmnpu/int8/quant_dd_slice")
+    MOBILE = os.path.join(SLICE, "mobile/plan.xkg")
+    SHUFFLE = os.path.join(SLICE, "shuffle/plan.xkg")
+    ELF_SHA = (
+        "35ad9ba5e9e0eb0cdef65abdf7e92e1b1ae4db64b2d3f6bac4d5bb0622fc9073")
+    MOBILE_SHA = (
+        "59ba17613d49a9628d71826ac2e956526d9efa71bddf6efbae6e7826adaff370")
+    SHUFFLE_SHA = (
+        "c4c83c7e8c2f02a06b5a32d03ea6b540b63485160712d9a742e54e01e73c6999")
+
+    def test_plan_acceptance_and_default_rejection(self):
+        self.assertEqual(G._sha256_file(self.ELF), self.ELF_SHA)
+        self.assertEqual(G._sha256_file(self.MOBILE), self.MOBILE_SHA)
+        self.assertEqual(G._sha256_file(self.SHUFFLE), self.SHUFFLE_SHA)
+        for flags in ({"template_policy": True}, {"template_policy": False}):
+            r = P.preflight([self.MOBILE, self.SHUFFLE], allow_waiver=True,
+                            strict=True, elf_root=self.ELF_ROOT, **flags)
+            self.assertTrue(r.ok, r.text())
+            self.assertEqual(r.errors, [])
+            self.assertEqual(r.codes("ERROR"), {})
+            self.assertEqual(r.counts()["waived"], 22)
+            self.assertEqual(len(r.elfs), 1)
+            e = r.elfs[0]
+            self.assertTrue(e["ok"], e)
+            self.assertEqual(e["waived"], 11, e)
+        r2 = P.preflight([self.MOBILE], allow_waiver=False, strict=True,
+                         elf_root=self.ELF_ROOT, template_policy=True)
+        self.assertFalse(r2.ok, r2.text())
+        self.assertIn("ISA_SYNC_UNVERIFIED", r2.codes("ERROR"))
+        self.assertIn("ISA_CTRL_UNVERIFIED", r2.codes("ERROR"))
+        self.assertEqual(r2.counts()["waived"], 0)
+
+    def test_tampered_elf_fails_even_with_waiver(self):
+        shutil.copyfile(self.MOBILE, os.path.join(self.tmp, "plan.xkg"))
+        data = bytearray(open(self.ELF, "rb").read())
+        data[-8] ^= 0x01
+        self._write("int8_quant_dd.elf", bytes(data))
+        r = P.preflight([os.path.join(self.tmp, "plan.xkg")],
+                        allow_waiver=True, strict=True, elf_root=self.tmp,
+                        template_policy=True)
+        self.assertFalse(r.ok, r.text())
+        self.assertIn("ELF_QUANT_DD_PROVENANCE_MISMATCH",
+                      r.codes("ERROR"))
+        self.assertEqual(r.counts()["waived"], 0)
+        self.assertEqual(len(r.elfs), 1)
+        self.assertFalse(r.elfs[0]["ok"], r.elfs[0])
+
+    def test_cli_exit_codes(self):
+        rc, out = _run_cli([self.MOBILE, "--allow-waiver", "--template-policy",
+                            "--summary", "--elf-root", self.ELF_ROOT])
+        self.assertEqual(rc, 0, out)
+        rc, out = _run_cli([self.MOBILE, "--summary",
                             "--elf-root", self.ELF_ROOT])
         self.assertEqual(rc, 1, out)
 

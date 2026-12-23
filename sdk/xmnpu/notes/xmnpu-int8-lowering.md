@@ -755,3 +755,630 @@ tie 风险；DD 除法作为严格模式后置/可选项，不进本轮交付。
     清单 `artifacts/xmnpu/int8/quant_dd_slice/manifest.json`（含 n/n_blocks/golden sha/
     input sha）。preflight 以 `--elf-root artifacts/xmnpu/kernels` 解析 ELF，仅剩既有
     policy 错误（待 kc-guard2 立项登记；本轮未写 guard）。
+
+## 13. Shuffle / ReduceMean / MaxPool plan 原型（task-106，离线，2026-12-22 19:30）
+
+- 文件：`tools/xmnpu_int8_ops_proto.py` + `tools/test_xmnpu_int8_ops_proto.py`；
+  只使用现有已验证 ELF（`demo_add_f32_copy/add/mul/sub.elf`、
+  `demo_add_u8_max.elf`、`elf30_gatherFloat.elf`），不新增内核、不改 GC/lowering；
+  `GC.compile_graph` 生成 plan 文本，`GC.interpret` 与 golden 逐字节比较。
+  计划与输入写 `/tmp/kc_conv2_int8/ops_proto/{shuffle_layout,reduce_mean_f32,maxpool_u8}/`。
+- **Shuffle 布局**（13 块，f32，物理 NHWC flat）：concat 2 copy2d + interleave
+  2B copy2d + split 2 copy2d = 2B+4 节点/块。块分布：B=58/H=W=28 ×3（120 节点/块）、
+  B=116/H=W=14 ×7（236）、B=232/H=W=7 ×3（468），合计 **3,416 节点**。
+  结果：`sh` 与 golden reshape2 f32 物理缓冲 0 mismatch；split 两半与 sh 的
+  前/后半通道 0 mismatch（共 13 块）。注意 split 输出基于交织后通道的半切，
+  **不等于** concat 的两个输入；且模型里 split 输入是 quantized u8（本原型只做到
+  f32 reshape2/split，quant 节点未入）。
+- **ReduceMean**（shuffle `v_610` `[1,7,7,1024]` NHWC f32 → `v_611` `[1,1024]`）：
+  49 平面 copy2d（copy=1024 由 GC 拆 2 段 = 98 节点）+ 48 个 `tile_add_f32` 顺序
+  累加（与 numpy f32 顺序一致）+ 14 个 `tile_{mul,sub,add}_f32` 精确 `/49`
+  （simple2：`q0=x*ih; (p,e)=two_prod(q0,n); r=(x-p)-e; q=q0+r*ih`，
+  `ih=f32(1/49)`；two_prod 的 split 用 `SPLIT=4097.0`，`split(49)=(49,0)` 化简；
+  已验证实际 0/1024、随机 1.4M 0、构造 ties 0；f32 逐 op 舍入，无 FMA 依赖）。
+  合计 **160 节点**（原 147 是“1 个新 kernel”估算口径；现改用现有 tile 原语
+  14 节点替代 1 个除法 op）。结果 **0/1024 mismatch**，输出 sha 与 golden 一致。
+  注：输入/常量均为 plan `in` 文件（原型；生产需常量固化/GC 集成）；1D tile 节点
+  R=2（len=1024）走 TMA `p1=(512,2,1)`。
+- **MaxPool u8**（shuffle `v_341_quantized` `[1,112,112,24]` → `v_342_quantized`
+  `[1,56,56,24]`，3×3 pad1 stride2）：**17 节点 = 9 gather + 8 tile_max_u8**，
+  0/75,264 mismatch。实现要点：
+  * 无 pad buffer / 无 copy2d / 无新 ELF；gather 直接从未 pad 输入 NHWC 物理
+    flat 取窗口：`inner=24`、`D=224`（2 行像素，使 outer 组步长 = 2 行）、
+    `K=OW=56`、`outer=OH`（di=0 时 55，输出行 1..55，`dst_off=56*24=1344` 元素，
+    输出 row0 由零初始化 input buffer 保持 0；`src_off=2688` 即 1 行）。
+    di=1: outer=56, src_off=0；di=2: outer=56, src_off=2688。
+  * padding 幂等技巧（仅 u8 非负 max 有效）：左 pad（dj=0,ow=0）索引用 0 代替
+    -1，读取的 col0 值也由相邻 dj=1 tap 包含（同输出位置）；上 pad（di=0,oh=0）
+    整行输出保持 0；因此 max 结果与真零 pad 一致。索引向量：dj=0 →
+    `[0,1,3,...,109]`（2*ow-1, ow≥1），dj=1 → `2*ow`，dj=2 → `2*ow+1`。
+  * gather guard 约束满足：K=56≤64（32*K=1792≤2048）；subbuf offsets
+    1344B/2688B 均 16B 对齐；di=2 时 GC 会扩展输入 buffer 到
+    2688+56*224*24+4096（尾部补零，不 OOB 读）。输出 `out` 由 gather 描述符写入，
+    `dst_off` 用 subbuf 别名。
+  * 9 tap buffer 用 `tile_max_u8` 链（len=75,264, R=147）归约到 golden。
+- 测试：`tools/mlvenv/bin/python tools/test_xmnpu_int8_ops_proto.py` PASS
+  （shuffle 3,416/13、reduce 160、maxpool 17；全部 0 mismatch）。
+  本轮**未跑 guard/preflight/真机**（原型 plan 输入为 in 文件，生产集成时由
+  GC/lowering 生成常量与 buffer；需 kc-guard2 审核新 plan 形态后才有设备资格）。
+- kc-ir（task-107）接口：可直接调用 `build_shuffle_ir/build_reduce_ir/build_maxpool_ir`
+  得到 GC 原语 IR（或复制节点构造）；`shuffle_blocks` 元数据与 bytes 见返回的
+  `blocks_meta`。我没有修改任何 GC/lowering/compile/ir 文件。
+
+## 14. task-114：语义层健壮性、负例诊断与传入约束（kc-conv2，2026-12-23 08:57）
+
+- 范围：不改 `xmnpu_lowering/compile/ir/gc/guard`；仅 `tools/xmnpu_onnx_int8.py` 与
+  `tools/test_xmnpu_onnx_int8.py`。补充算子清单/原型此前已在 task-89/106/109 完成
+  （mobile 69 节点：52 qconv、11 qadd、1 qgap、1 qmm、1 quant、2 dequant、1 reshape；
+  shuffle 189 节点：56 qconv、18 quant、34 dequant、16 concat、32 reshape、16 transpose、
+  13 split、1 reduce_mean、1 maxpool、1 qadd、1 qmm；全部语义 interpret 逐位 0 mismatch）。
+- 语义层改动：
+  * 别名规范化 `_OP_ALIASES`（quant/dequant/reshape/transpose/concat/split/reduce_mean/maxpool
+    的 dtype 中性名 → 历史 `*_f32`/`*_u8` 名），解释器通过 `_canonical_op` 接受两种命名，
+    不改变 lowering 产物与 golden。
+  * `quantize_linear_ref/dequantize_linear_ref`：输出/输入 dtype 限 u8/i8，scale>0，
+    0-D 标量/1-D per-axis（含负 axis 规范化）严格校验；`_axis_param` 即使标量参数也校验
+    axis 范围（rank>0）。
+  * `lower_int8_graph(..., strict=True)` 提前 fail-closed（`E_INT8_*`）：
+    - QuantizeLinear/DequantizeLinear：输出/输入 dtype、const scale/zp、per-axis scale
+      形状与 axis（按常量字节 + dtype 解析）；
+    - MaxPool：dilations=1、auto_pad=NOTSET、storage_order=0、2-D kernel_shape、
+      pads 4 个非负、u8/i8 输入；
+    - ReduceMean：仅 f32 输出；Reshape：allowzero=0 + 元素数一致；Transpose：perm 为排列；
+      Concat：axis 合法 + rank/非 axis 维一致；Split：axis 合法、split 长度/总和或等分整除。
+  * `_exec_node` 运行时同样执行上述校验并抛 `E_INT8_RUNTIME`（负例与直接解释器调用也受保护）；
+    可处理 Reshape/Transpose/Concat/Split/ReduceMean/MaxPool 的 u8/u8/i8 激活（语义保持）。
+- 测试：`tools/test_xmnpu_onnx_int8.py` 现 3/3 PASS（2 模型 golden bitwise + 负例/边界块：
+  quant tie/clip、u8 maxpool pad、别名布局链、量化/布局非法输入错误码）；`tools/test_xmnpu_int8_*.py`
+  全 PASS（device/qadd/qmm/qgap/qdq/quant_dd/survey/ops_proto）；QA 26/26 PASS（38.7s）。
+- 未做/剩余（整图 compile 阻塞）：`xmnpu_int8_ops.compile_node` 仍 `E_INT8_COMPILE_NOTIMPL`
+  （需 kc-ir task-107 接线 + GC 原语/新内核评审）；Shuffle 3,416 节点/ReduceMean 160/MaxPool 17
+  已 plan 原型验证但未生产化；TMA broadcast 未真机验证（切片用 replicated）；严格 DD quant
+  未真机/未入整图；所有真机窗口须 lead 批准。写范围未触 guard/lowering/GC/设备。
+
+## 15. task-107：int8 编译接入（QDQ 原生切片，kc-ir，2026-12-23）
+
+> 状态注（2026-12-23 13:30，§16 之后）：§15 记录第一阶段 QDQ-only 切片；§16 把
+> compile 期展开扩展到 qconv/qadd/qmm/qgap/reshape，mobile 整图现已可编译。
+> §15 中“整图仍不能编译”和“7 用例”是当时状态；当前覆盖边界与 9 用例测试结果
+> 以 §16 为准。QDQ 切片 plan 因 `lower_graph` 丢弃未被引用的旧常量输入，由
+> 4298 B / `f03565a5…` 变为 4261 B / `044caf56…`。
+
+### 15.1 设计盘点：语义节点 → 现有可编译原语
+
+`lower_int8_graph` 继续只产出语义 IR（`schema=xmnpu_int8_semantic_v1`，
+`I8OPS.interpret_gc`/`interpret_ir` 与 ONNX 参考对齐），不在 lowering 内改语义；
+编译期在 `xmnpu_compile.compile_model` 的量化路由（precision=f32/auto）里调用
+`xmnpu_onnx_int8.lower_native_qdq(ir)` 做逐节点替换，再交给
+`xmnpu_graph_compiler.compile_graph`。选择这条“语义 IR + 编译期原生 pass”路线的原因：
+保留既有语义测试/解释器契约（survey/qdq 测试无需改期望），不新增 ELF/不改 GC/guard/
+lowering 接口，能先让真实参数 QDQ 生成真 plan；后续算子切片可复用同一 pass 或后续
+在 GC 接原型 IR。
+
+| 语义节点（lower_int8_graph 产物） | 现有可编译原语 / 原型 | 本轮状态 |
+|---|---|---|
+| `quant_u8_f32` / `dequant_u8_f32`（per-tensor scalar f32 scale、整型 zp、f32/u8/i8） | `elem_affine_f32`（hi/lo 倒数拆分）+ `quant_u8`/`quant_i8` + `dense_u8_f32`/`dense_i8_f32` + `copy2d` 分带 trim；仅用已有 GC 节点/已有 ELF | **已实现并验证**（mobile 真实 Q 参数切片） |
+| per-axis / 非 f32 scale / 动态 scale-zp 的 QDQ | 需 per-channel elem 配置或新内核；当前无验证路径 | 保留语义节点，编译给 `E_INT8_COMPILE_NOTIMPL`（明确提示仅 per-tensor QDQ 可编） |
+| `reshape_f32` / `transpose_f32` / `concat_f32` / `split_f32` | GC 已有 `layout_*` + `copy2d`/gather 展开（kc-conv2 Shuffle 原型 3,416 节点/13 块）；但 int8 lowering 产出的是 `*_f32` 语义名，当前不在 `lower_native_qdq` 映射范围 | 未接（保留语义拒绝）；需逐类验证形状/padding 后引入 |
+| `maxpool_u8` | 9 gather + 8 `tile_max_u8`（17 节点原型，0/75,264 mismatch） | 未接（原型只到 plan 原型，需生产化） |
+| `reduce_mean_f32` | 49 copy2d + 48 `tile_add_f32` + 14 个 `tile_*` 精确除法（160 节点原型，0/1024） | 未接 |
+| `qlinear_add_u8` | kc-conv2 QAdd 原型（DD 拆分，0 mismatch；见 ops-proto 笔记） | 未接 |
+| `qlinear_matmul_u8` | QMM 原型（r32/p_f32/bias 等，0 mismatch） | 未接 |
+| `qgap_u8` | QGAP 原型（4 节点，0 mismatch） | 未接 |
+| `qconv_i8` | kc-conv2 QConv 原型（exactconv/int8_kernels ELF，两模型全部 52/56 层 0 mismatch） | 未接；需 GC 接入/guard 审核后才能进入 compile |
+
+结论：**QDQ → 原生 elem/dense/quant/copy2d** 是当前改动范围内唯一能端到端产出真 plan
+的切片；layout/池化/归约/量化算术算子需后续按原型逐个接入（或扩展本 pass）。
+
+### 15.2 实现
+
+* `tools/xmnpu_onnx_int8.py`：新增 `_ir_scalar_param(meta, kind)` 与
+  `lower_native_qdq(ir) -> int`。仅当节点为 `quant_u8_f32`/`dequant_u8_f32`、
+  scale 为 const f32 标量且有限>0、zp 为 const 且 dtype 匹配 u8/i8、输入/输出
+  元素数相同（n>0）、scale/zp 均为标量时替换；否则原样保留。n 补到 512 倍数 N，
+  输出按 60,000 行一段用 `copy2d` 精确 trim 回 n 元素（避免越界）。
+  quant：`elem_affine_f32(ka=hi(1/s), kb=lo(1/s), bias=zp, clamp 0..255/-128..127)`
+  → `quant_u8|quant_i8`（sparse stride4）→ `copy2d(u8, src_row=4,dst_row=1)`。
+  dequant：`dense_u8_f32|dense_i8_f32` → 可选 `elem_affine_f32(bias=-zp)` →
+  `elem_affine_f32(ka=scale)` → `copy2d(f32)`。所有新增 buffer 为 flat 1-D，
+  命名确定性去重（`q_<out>_f32`、`q_<out>_q`、`dq_<out>_dense` 等）。
+* `tools/xmnpu_compile.py`：量化路由拿到 `lres.legacy_ir` 后调用
+  `lower_native_qdq`，记录 `lowering_stats["native_qdq_converted"]` 和
+  `lowering_notes`；`_print_human` 对 analyze-only 的 `lowering` 报告不含
+  `plan_bytes` 时打印 `lowering: ok (analyze-only: no plan compiled)`（修复
+  `--analyze-only` KeyError）。
+* `tools/xmnpu_int8_ops.py`：`compile_node` 仍拒绝未接管的语义算子，诊断消息
+  明确“only per-tensor QDQ (elem/dense/quant/copy2d) compiles offline today.
+  No fake plan is emitted”。`xmnpu_lowering/GC/IR/guard` 未改。
+* 覆盖计数（`lower_native_qdq` 后的 IR）：mobile 69 语义节点中 **3** 个 QDQ
+  转为原生（52 qconv、11 qadd、1 qgap、1 qmm、1 reshape_f32 仍为语义 → 整图编译
+  `E_INT8_COMPILE_NOTIMPL`）；shuffle 189 节点中 **52** 个 QDQ 转为原生（其余含
+  56 qconv、32 reshape、16 concat、16 transpose、13 split、1 maxpool、1 reduce、
+  1 qadd、1 qmm 等仍为语义）。
+
+### 15.3 离线证据（无设备）
+
+* 真实参数来源：`models/prepared/mobilenetv2_int8.onnx` 的 `input_scale`
+  = 0.018658448（f32，bytes `9ad9983c`）、`input_zero_point` = 114。该图没有
+  直接 Q→DQ 相邻对（input Quantize 后即 QLinearConv），因此构造
+  `input[f32 NCHW] → QuantizeLinear(真实 input 参数) → DequantizeLinear(同参数) → out`
+  的最小 QDQ 切片验证往返（不是伪造 plan：走同一 lowering/compile 管线）。
+* 种子 20261223，输入 `np.random.default_rng(20261223).standard_normal((1,3,224,224)).astype(np.float32)`；
+  输入 sha256 `ec1dd121ec12b8e3250360466fc3b2e30486de0176ed474cf914a820241cf76d`；
+  ONNX Runtime 1.32.0 CPU golden sha256
+  `224db80bc8d2036a455900e0230d14ac1cf1e44a7fc286a05a44f6abc0727410`。
+  `compile_model(precision="f32")` → plan.xkg 4298 B，
+  sha256 `f03565a5dcc171aaea58ab4e3e4ccd4e35fc70aa4572c8edcba3e9a7d7a029c5`；
+  用 legacy_ir + `GC.interpret` 读物理 NHWC 输入（`io_layout` 契约）输出与 ORT
+  golden **0 mismatch、max diff 0、输出 sha 相同**。
+* `--opt`：plan 不变（4298 B）；`--memplan`：4411 B，输出仍逐位一致；bundle dir
+  产物含 `elfs/{demo_add_f32_copy.elf, demo_add_u8_copy.elf, dense_cvt.elf,
+  elem_91b30d7b.elf, quant.elf}`，`preflight.json` `ok=true, errors=[]`。
+* CLI：`tools/xmnpu_compile.py <slice.onnx> --precision f32 --default-batch 1
+  --json --out <dir>` 返回 0 并写 plan.xkg（sha 同上）；`--analyze-only` 人类输出
+  返回 0 且打印 analyze-only 提示（不再 KeyError）。整图 mobile CLI 返回 2、
+  stdout 含 `E_INT8_COMPILE_NOTIMPL`、无 Traceback、无 plan.xkg。
+* 负例：per-axis QDQ（scale [3] axis=1）保留语义 → `E_INT8_COMPILE_NOTIMPL`
+  并提示仅 per-tensor QDQ 可编；zp dtype 错误 → `E_DTYPE`（node/op 诊断）；
+  scale 与 axis 尺寸不一致 → `E_SHAPE_INFER`（node/op 诊断）。
+* i8 输出切片（scale=0.05、zp=-5、16×16）同样编译成功（2 个 QDQ 转原生），
+  GC.interpret 与 ORT golden 逐位 0 mismatch（quant_i8/dense_i8_f32 路径）。
+* 新测试：`tools/test_xmnpu_int8_graph_compile.py`（§15 当时 7 用例，后续扩展见 §16）。
+
+复现命令：
+
+```bash
+tools/mlvenv/bin/python tools/test_xmnpu_int8_graph_compile.py
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_int8.py
+tools/mlvenv/bin/python tools/test_xmnpu_p3_compat.py
+```
+
+### 15.4 边界、guard 与真机前置
+
+* 本轮只支持 per-tensor scalar f32 QDQ（u8/i8 输出或输入、f32 对端）；per-axis、
+  非 f32 scale、动态参数、空张量、元素数不一致均不转换，走
+  `E_INT8_COMPILE_NOTIMPL`/导入诊断。
+* 整图 mobile/shuffle 仍不能编译（qconv/qadd/qmm/qgap/reduce/maxpool/layout
+  语义节点未接），因此没有任何真机执行；不改 `xmnpu_guard.py`，不触设备/adb。
+  现有动态 elem / dense_cvt / quant ELF 的 guard provenance 已覆盖，QDQ 切片
+  bundle preflight 本地通过；若后续接入 QConv/QAdd/QMM/QGAP 原型，需先把新
+  plan 形态与 ELF 引用提交 kc-guard2 审核再谈真机。
+* 后续建议顺序：布局（reshape/transpose/concat/split）→ maxpool/reduce →
+  qadd/qmm/qgap → qconv；每步保持 `lower_int8_graph` 语义契约和逐位 golden。
+
+## 16. task-107 续：int8 语义算子展开与 mobile 整图离线编译（kc-ir，2026-12-23）
+
+### 16.1 设计决策与实现
+
+继续采用“语义 IR 不变 + 编译期展开”的路线：`lower_int8_graph` 仍只产出
+`xmnpu_int8_semantic_v1` 语义节点（`interpret_ir`/`interpret_gc` 仍是精确参考），
+`xmnpu_onnx_int8.lower_native_qdq` 仍负责 per-tensor scalar QDQ。新增
+`tools/xmnpu_int8_ops.py:lower_graph(ir) -> int` 作为编译期唯一展开入口：
+
+1. 先调用 `lower_native_qdq(ir)`（幂等）把可覆盖的 QDQ 转原生；
+2. 按原图节点顺序遍历，用 `xmnpu_int8_ops_proto` 的已存在构造器/分解把覆
+   盖语义算子展开为 GC 原语（`elem_affine_f32`、`dense_*`、`copy2d`、`tile_*`、
+   `stock_quant_f32_u8`、`quant_*` 等），不新增/不改 ELF，不修改
+   `xmnpu_graph_compiler.py`、`xmnpu_ir.py`、`xmnpu_lowering.py` 或 guard；
+3. 子 IR 合并时把局部名重命名为全局唯一 `g_*` 缓冲，输入/输出映射回语义
+   缓冲名；保留 `ir["buffers"]` 语义元数据表，只重写 `nodes`/`inputs`；未被
+   最终节点引用的旧常量输入被丢弃（真实图输入按 `role=input` 保留）；
+4. 任一节点不能展开时立即抛结构化 `XmnpuError`（`E_INT8_OP_UNSUPPORTED`/
+   `E_INT8_QDQ_UNSUPPORTED`/`E_DTYPE`/`E_SHAPE_INFER` 等，带节点/算子/hint），
+   由 `compile_model` 原样上抛，不生成 plan.xkg、不产生 Fake plan。
+
+`tools/xmnpu_compile.py` 的量化路由（precision=f32/auto）在
+`lowering_stats` 前调用 `xmnpu_int8_ops.lower_graph(ir)`（本任务前仅调
+`lower_native_qdq`），记录 `native_qdq_converted`（来自
+`ir["lowering_stats"]["native_qdq"]`）和 `int8_native_expanded`；非 XmnpuError
+异常包装为 `E_INT8_NATIVE_LOWERING`。`tools/xmnpu_int8_ops.py:compile_node`
+仍是 per-node hook，保持 `E_INT8_COMPILE_NOTIMPL` 拒绝语义节点（整图不经它）。
+
+| 语义算子 | 展开路径 | 约束/边界 |
+|---|---|---|
+| `quant_u8_f32` / `dequant_u8_f32` | §15 的 `lower_native_qdq`（elem affine hi/lo + quant/dense + copy2d trim） | per-tensor scalar f32 scale、常数 zp、u8/i8；否则 `E_INT8_QDQ_UNSUPPORTED` |
+| `qconv_i8` | `xmnpu_int8_ops_proto.build_qconv_ir(..., w_mode="replicated")`（exactconv 分解） | proto 构造器自检权重/偏移/通道；u8 输入输出、常数 i8 权重 |
+| `qlinear_add_u8` | `build_qadd_ir` 的 DD 精度拆分 + 尾部 copy2d | u8 输入/输出；输出 shape/元素数必须与 a/b 一致 |
+| `qlinear_matmul_u8` | 当作 1×1 `qconv_i8` 调 `build_qconv_ir`；u8 [M,K]×i8 常数权重 [K,N]，转置/reshape 为 1×1 权重 | 仅 u8 rank2 输入、i8 常数权重、权重 zero_point 为 0、N>0、per-channel/scalar w_scale 尺寸匹配 |
+| `qgap_u8` | DD 全局平均：逐行 `copy2d` + `dense_u8_f32` → `tile_add` 求和 → affine 减 `n_sp*xzp` → DD 乘 `xs/n_sp/ys`、加 `yzp`、rint → `stock_quant_f32_u8` → 对齐 trimming copy2d | `channels_last=0`、rank4 NHWC 物理输入、batch=1、输出 `[1,1,1,C]`、u8；通道补到 512 倍数 |
+| `reshape_f32` | 字节保持的 `copy2d`（u8/i8/f32，N=总元素数） | dtype 不变、输入输出字节数相等；不支持的 dtype/长度给 `E_INT8_OP_UNSUPPORTED` |
+| `transpose_f32` / `concat_f32` / `split_f32` / `maxpool_u8` / `reduce_mean_f32` / 其它 | 无生产化路径 | `E_INT8_OP_UNSUPPORTED`（node/op 与 `supported today: ...` hint） |
+
+设计盘点的结论：QConv/QAdd/QMM/QGAP/Reshape 已有可复用的 proto 分解且不需要
+新 ELF 或新内核；因此先接通这些、保留 layout（transpose/concat/split）、
+maxpool、reduce_mean 的拒绝路径，是当前写范围内能达成“真实量化图整图
+compile→plan→interpret 0 mismatch”的最小可行路线。
+
+### 16.2 整图与切片离线证据（host-only，无设备/adb）
+
+* **mobile 整图**：`models/prepared/mobilenetv2_int8.onnx`（69 ONNX 节点）。
+  API：`XC.compile_model(MOBILE, precision="f32", default_batch=1)` 返回
+  `status=ok`，`lowering_stats.native_qdq_converted=3`、
+  `int8_native_expanded=69`，展开后 **190,564** 个原生 GC 节点，plan.xkg
+  **102,254,277 B**，sha256
+  `54303e13822c87dd0b6e1fa557f1c5099a326f37a3cc90585076530b67c8cdca`。
+  CLI：`tools/xmnpu_compile.py models/prepared/mobilenetv2_int8.onnx
+  --precision f32 --default-batch 1 --json --out <dir>` 返回 0，plan 大小/sha
+  同上，报告 `lowering` 带 `quant_route=true`、`native_qdq_converted=3`、
+  `int8_native_expanded=69`；产出 `compile_report.json`、`ir_v2.json`、
+  `plan.xkg`、`segmentation.json`。
+* **mobile golden / 输入来源**：测试用
+  `tools/xmnpu_int8_device.py:load_model_ir("mobile")` 读取
+  `models/golden/mobilenetv2_int8.ref.npz`（keys `in::input` / `out::output`）；
+  其 `__meta__` 记录 `seed=0`、`input rule=uniform[-1,1]`、
+  `provider=onnx.reference.ReferenceEvaluator/int32`（opset 13→19）、
+  prepared model sha256 `6c0cb71feaad6129aa9d29bbada7521057679b20faec00959cba4f1c987316cd`。
+  输入 `in::input` sha256
+  `ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408`；
+  golden 输出 sha256
+  `08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981`。
+  把该输入按 `io_layout` 转成物理 NHWC 注入 `res.legacy_ir`，
+  `GC.interpret(ir, res.compiled)` 读 `io_layout.outputs.output` 后反变换，
+  与 golden 逐位 **0 mismatch**（`np.array_equal(got.view(uint32),
+  golden.view(uint32))`，输出 sha 与 golden 相同）。
+* **QDQ 切片**（§15 真实 input 参数 scale=0.018658448、zp=114，种子 20261223）：
+  plan 4261 B，sha256
+  `044caf56494e1e0f947d0716d5b85c908488eb5635cc86953859e18682905596`；
+  输入 sha `ec1dd121…`，ONNX Runtime golden sha `224db80b…`，interpret
+  逐位 0 mismatch；`--opt` 不改 plan，`--memplan` 仍逐位一致，bundle
+  preflight `ok=true, errors=[]`。
+* **负例/诊断**：shuffle 整图 `lower_graph` 展开到 `maxpool_u8`（node
+  `v_342_quantized`）时抛 `E_INT8_OP_UNSUPPORTED`，message 含
+  `semantic int8 op` 与 `supported today`，CLI exit 2、JSON
+  `error.code=E_INT8_OP_UNSUPPORTED`、无 Traceback、无 plan.xkg；
+  per-axis QDQ → `E_INT8_QDQ_UNSUPPORTED`；zp dtype → `E_DTYPE`；
+  scale/axis 尺寸不一致 → `E_SHAPE_INFER`（均带 node/op 诊断）。
+* 测试：`tools/test_xmnpu_int8_graph_compile.py` **9 用例全绿**
+  （23.6 s）：mobile 整图 API+CLI plan/sha、interpret 0 mismatch、
+  QDQ 切片 opt/memplan bitwise、i8 切片、语义契约保留、shuffle/per-axis
+  受控诊断；`tools/test_xmnpu_p3_compat.py` 的 int8 断言已改为 QDQ 切片
+  成功 + shuffle `E_INT8_OP_UNSUPPORTED` 守卫（保留 --opt/--memplan 无假 plan）。
+
+复现命令：
+
+```bash
+tools/mlvenv/bin/python tools/test_xmnpu_int8_graph_compile.py
+tools/mlvenv/bin/python tools/xmnpu_compile.py \
+  models/prepared/mobilenetv2_int8.onnx --precision f32 --default-batch 1 \
+  --json --out /tmp/xmnpu_i8_mobile
+tools/mlvenv/bin/python tools/xmnpu_compile.py \
+  models/prepared/shufflenetv2_int8.onnx --precision f32 --default-batch 1 --json
+```
+
+### 16.3 覆盖边界、guard 与真机前置
+
+* 已覆盖整图：`mobilenetv2_int8.onnx`（QDQ + QLinearConv + QLinearAdd +
+  QLinearGlobalAveragePool + QLinearMatMul + Reshape）离线编译计划与精确
+  interpret；**未覆盖**：shufflenetv2_int8 的 transpose/concat/split/maxpool/
+  reduce_mean（以及任何非 per-tensor QDQ、非 0 权重 zero_point、非 batch=1
+  QGAP、`channels_last=1` QGAP、非 1×1 QMM 之外形状等，均有明确
+  `E_INT8_*` 诊断）。未接入 layout/maxpool/reduce 的原型，不声称这些可用。
+* 全部产物为 host-only 离线编译/仿真；**未执行任何设备/adb/真机命令**。
+  整图 plan 约 102 MB，含 190,564 节点和动态/固定 elem、dense_cvt、
+  quant、exactconv 等 ELF 引用；本轮未新增或修改 ELF，也未改 guard
+  (`tools/xmnpu_guard.py`) 的 provenance 清单。真机前必须由 guard/lead
+  审核整图 plan 形态、bundle ELF 清单与执行时间/内存预算，并持锁做最小
+  单次 `timeout` 冒烟；当前只算本地编译与仿真验证通过。
+* 文件名/写范围：`tools/xmnpu_onnx_int8.py`、`tools/xmnpu_int8_ops.py`、
+  `tools/xmnpu_compile.py`、`tools/test_xmnpu_onnx_int8.py`、
+  `tools/test_xmnpu_p3_compat.py`、新增 `tools/test_xmnpu_int8_graph_compile.py`、
+  `notes/xmnpu-int8-lowering.md`、`notes/xmnpu-int8-p1d-status.md`；未改
+  GC/IR/guard/lowering/proto 文件。
+
+## 17. task-int8-shuffle：shufflenetv2_int8 整图离线编译（kc-ir，2026-12-23 15:50）
+
+> 本节补齐 §16.3 列出的 shuffle 未覆盖项；语义 IR 与 `xmnpu_onnx_int8.interpret_ir`
+> 精确参考保持不变，全部展开在 `tools/xmnpu_int8_ops.py:lower_graph` 内完成，
+> 复用现有 GC/LO/PL 原语，不新增/修改 ELF、guard、GC、lowering、IR、proto。
+
+### 17.1 语义节点 → 现有原语映射（shuffle 189 节点）
+
+* `reshape_f32`（32）：先用语义布局的 LO 高层节点
+  `layout_transpose_nhwc_nchw` / `layout_transpose_nchw_nhwc`（4D）或 5D 时
+  走 `layout_transpose`，中间字节保持的 reshape 用 copy2d；纯字节相同的
+  fast path 仍发出旧的单 `copy2d(rows=1, copy=n, src_row=n, dst_row=n)`，
+  保证 mobile 冻结 plan 不变。
+* `transpose_f32`（16，5D perm `[0,2,1,3,4]`）：NHWC 输入先转 NCHW
+  logical，调用 `xmnpu_layout_ops` 的 `layout_transpose`（rank≤5，展开为
+  邻接 swap 的 copy2d/gather），输出 NHWC 时再转回。
+* `concat_f32`（16，rank4 NHWC axis=1）→ `layout_channel_concat`；
+  `split_f32`（13，rank4 NHWC axis=1）→ `layout_channel_split`，并在
+  `_merge_sub` 中支持 `outs` 列表重命名。
+* `maxpool_u8`（1，3x3 pad1 stride2，NHWC 24ch 112→56）：u8 值在 f16 中
+  精确可表示，链路 `layout_channel_pad(u8, C→Cp=ceil(C/16)*16)` →
+  `dense_u8_f16`（原 `dense_cvt.elf`）→ `maxpool_f16`（原 pool 原语）→
+  `layout_channel_slice(Cp→C)` → `dense_f16_f32` → `quant_u8`（原
+  `quant.elf`）→ copy2d 按 stride-4 稀疏字节 trim。只覆盖 `u8`、
+  rank4 NHWC、ceil_mode=0、dilation=1 且被 PL.parse_pool 接受的窗口几何；
+  其余 padding/kernel/stride/ceil/dilation/auto_pad 给
+  `E_INT8_OP_UNSUPPORTED`，不近似。
+* `reduce_mean_f32`（1，axes=[2,3], keepdims=0，NHWC f32 [1,1024,7,7]→
+  NC [1,1024]）：复刻 §11/§13 已验证配方——49 个逻辑平面 copy2d、
+  48 次 `tile_add_f32` 顺序累加、再按 simple2 精确 DD 除法除以 N（14 个
+  tile 节点）。仅覆盖 f32、NHWC、N=1、axes=[2,3]、keepdims=0、输出
+  NC/logical；其余给 `E_INT8_OP_UNSUPPORTED`。
+  - 精确性口径：语义解释器 `_to_logical` 对 NHWC 返回 strided view，
+    NumPy 对该 strided view 的 `np.mean` 与顺序求和/49 逐位一致（真实
+    `v_610`/`v_611` 对比 `exact=True, maxdiff=0`；另 50 组随机 7x7 strided
+    视图 0 neq）。注意对 contiguous NCHW 副本 NumPy 会用不同归约顺序
+    （实测 96/1024 通道差，max 4.47e-8），因此本 lowering 只承诺复现语义
+    解释器路径，不声明任意 f32 NCHW `mean` 的通用逐位一致。
+* `qconv_i8`/`qlinear_add_u8`/`qlinear_matmul_u8`/`qgap_u8` 沿用 §16 路径；
+  per-axis QDQ 仍保留语义节点并给 `E_INT8_QDQ_UNSUPPORTED`。
+* `compile_node` 仍是对直接语义节点调用的 typed 拒绝
+  （`E_INT8_COMPILE_NOTIMPL`）；整图编译前必须经 `lower_graph` 展开。
+
+### 17.2 实现与诊断
+
+* `tools/xmnpu_int8_ops.py`：新增 `_build_transpose` / `_build_concat` /
+  `_build_split` / `_build_reduce_mean` / `_build_maxpool`、
+  `_flat_copy_nodes` 60,000 行 TMA 分带、`_dry_expand`（构建期先用
+  LO/PL expander 试展开，失败包成 `E_INT8_OP_UNSUPPORTED`）。所有不支持
+  几何的错误都带 node/op/hint，不产生 plan。
+* `tools/xmnpu_compile.py`：`compile_model` 参考输出解码修复
+  `channel_pad` 显式为 `None` 时 `entry.get("channel_pad") or c`；
+  量化路由注释/覆盖说明同步。未引入新的异常路径，CLI 仍把
+  `XmnpuError` 输出为结构化 `E_INT8_*`（exit 2、无裸 traceback）。
+* `tools/xmnpu_onnx_int8.py` 仅更新 docstring/notes（语义行为不变）。
+
+### 17.3 离线证据（host-only，无设备/adb）
+
+* shuffle 整图：`models/prepared/shufflenetv2_int8.onnx`（prepared sha256
+  `dafdc10d6ed267ddd29b8bd6b5a63f9eac8f81fc52209bbc8d25648cac84b20b`）
+  API `compile_model(precision="f32", default_batch=1)` → status ok；
+  `native_qdq_converted=52`、`int8_native_expanded=189`；展开后 LO 语义
+  节点 73,301、最终编译原生节点 81,907；plan **42,089,151 B**，sha256
+  `40ed7d3d1346ea96a0f2c5817a335c2e0b774c512fda1c2e78a2a093d590dfdb`。
+  编译约 2.1–2.2 s（host），无新 ELF。
+* golden 来源：`models/golden/shufflenetv2_int8.ref.npz`（注意实际文件名
+  是 `shufflenetv2_int8.ref.npz`，不是 `shuffle.ref.npz`）；`__meta__`
+  记录 seed=0、input rule `uniform[-1,1]`、provider
+  `ReferenceEvaluator`、golden_source `onnx.reference.ReferenceEvaluator/int32`、
+  opset 13→19。输入 `in::input` sha256
+  `ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408`；
+  输出 `out::output` sha256
+  `3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb`。
+  注入固定 golden 输入（NHWC 物理布局）后 `GC.interpret(ir, compiled)`
+  与 golden 逐位 **0 mismatch**；中间 `v_611`（reduce f32）与语义
+  `interpret_buffers` 亦 `exact=True`。
+* CLI：`xmnpu_compile.py models/prepared/shufflenetv2_int8.onnx --precision
+  f32 --default-batch 1 --json --out ...` exit 0、status ok、plan 同
+  sha/size、无 Traceback；`--opt`/`--memplan` 组合（含 `run_reference`）
+  仍 status ok 且 `outputs_fnv64` 与基线一致（p3 测试内验证）。
+* 负例：对 shuffle 语义 IR 注入 pool `ceil_mode=1`、reduce `axes=[1,2]`、
+  concat `axis=0`、split `axis=2`，`lower_graph` 均给
+  `E_INT8_OP_UNSUPPORTED`（消息含对应 op 与几何线索）；per-axis QDQ
+  API/CLI 仍给 `E_INT8_QDQ_UNSUPPORTED`、CLI exit 2、无 Traceback、
+  不生成 `plan.xkg`。
+* 测试：`tools/test_xmnpu_int8_graph_compile.py` **11 tests OK**（33.8 s，
+  覆盖 shuffle 整图 API+CLI、mobile、QDQ 切片、i8 切片、负例几何、
+  per-axis、bundle preflight）；`tools/test_xmnpu_onnx_int8.py` 3/3；
+  `tools/test_xmnpu_int8_*.py` 其余全部 rc=0（含 `ops_proto` shuffle
+  3416 节点 0 mismatch、`slice --local-only`）；`tools/test_xmnpu_p3_compat.py`
+  6 tests OK（73.1 s）；guard 184/184；preflight 65/65；QA 26/26（35.0 s）。
+
+### 17.4 覆盖边界、guard 与真机前置
+
+* 已覆盖整图：`mobilenetv2_int8.onnx`（190,564 节点、102,254,277 B）与
+  `shufflenetv2_int8.onnx`（81,907 节点、42,089,151 B）的离线
+  compile→plan→interpret，最终输出与 golden 逐位 0 mismatch。
+* 形状/属性边界：shuffle 覆盖 QDQ（per-tensor scalar）、QLinearConv、
+  QLinearAdd、QLinearMatMul、QGAP、Reshape、Transpose（rank≤5）、Concat/
+  Split（rank4 NHWC channel 轴）、MaxPool u8（NHWC、ceil0、dilation1、
+  PL 可接受窗口）、ReduceMean（f32 NHWC N=1 axes[2,3] keepdims0）；
+  未覆盖项（其他 layout/rank/axis/dtype、非 per-tensor QDQ、ceil_mode=1、
+  dilation≠1、ChannelsLast QGAP 等）均给 `E_INT8_*`，不会静默近似或生成
+  假 plan。
+* 真机/guard：**未触设备、adb、guard、GC/IR/lowering/proto**；没有新增或
+  修改 ELF。shuffle plan 42 MB / 81,907 节点含既有 elem、dense_cvt、
+  exactconv、quant、pool 等 ELF 引用；真机前仍需由 guard/lead 审核完整
+  plan/ELF 清单与执行时间/内存预算，持设备锁并带 `timeout` 做最小单次
+  冒烟；当前结论仅为 host 离线编译与仿真逐位通过。
+
+## 18. task-int8-device-gate-fix：exactconv_int8 引用与动态 elem ELF 落盘（kc-ir，2026-12-23 16:45）
+
+背景：`notes/xmnpu-guard-review-int8-device.md` 的 BLOCKING 项——
+（1）int8 exactconv 节点引用 stock `exactconv.elf`（f16 内核）而应引用
+`exactconv_int8.elf`；（2）`elem_<md5>.elf` 只在 bundle 里物化，`compile_model
+--out` 目录没有 plan 引用的动态 elem ELF。按 lead 任务纯离线修复，不触设备/
+adb/guard，不 commit。
+
+### 18.1 修改
+
+* `tools/xmnpu_int8_ops_proto.py`：`build_qconv_ir` 的 int8 exactconv 节点显式
+  加 `"elf": "exactconv_int8.elf"`（仅此原型 int8 路径；GC 的 f16 默认
+  `KX.ELF_NAME` 不变）。
+* `tools/xmnpu_compile.py`：
+  * `CompileResult` 新增 `elem_elf_path/elem_elf_sha256`、
+    `phase_elf_path/phase_elf_sha256`；
+  * `compile_model(out_dir=...)` 在写 plan 后调用
+    `GC.write_elem_elf(comp, out_dir)`（`comp["elem_configs"]` 非空时）与
+    `PH.write_phase_elf(comp, out_dir)`（phase 配置非空时），返回/记录
+    `report["elem_elf"]/["phase_elf"]`（文件名、路径、字节、sha256）；
+    写失败包成 `E_LOWERING` 带可写目录 hint；两者实现幂等（同内容不重写）。
+  * plan 生成逻辑本身未改；`--bundle-dir` 路径仍经
+    `export_runtime_bundle` → `bundle/elfs/`。
+* `tools/test_xmnpu_int8_graph_compile.py`：
+  * 更新 mobile/shuffle/QDQ 切片 frozen plan 的字节数与 sha256；
+  * 断言 plan 中 `exactconv_int8.elf` 引用数为 665（shuffle）/ 1342（mobile）、
+    不再出现裸 `exactconv.elf`；
+  * 断言 `elem_87a4f668.elf`（shuffle）/ `elem_5085be8a.elf`（mobile）
+    已写到 out_dir，大小与 sha256 固定；CLI 报告含 `elem_elf`；
+  * 新增 `test_out_dir_elem_elf_bundle_and_idempotency`（shuffle 完整图）：
+    同一 out_dir 重复编译结果幂等；bundle 导出不冲突；完整图 bundle 预检
+    因既有 `kgraph_bundle` 扁平 ELF 冲突走 `bundle_preflight=False`（见 §18.3）。
+* `notes/xmnpu-int8-p1d-status.md` §15 同步本记录。
+
+### 18.2 离线证据（host-only，无设备/adb）
+
+先清空输出目录，再分别执行：
+
+```bash
+tools/mlvenv/bin/python tools/xmnpu_compile.py \
+  models/prepared/shufflenetv2_int8.onnx --precision f32 --default-batch 1 \
+  --json --out /tmp/kc_int8_fix/shuffle_out
+tools/mlvenv/bin/python tools/xmnpu_compile.py \
+  models/prepared/mobilenetv2_int8.onnx --precision f32 --default-batch 1 \
+  --json --out /tmp/kc_int8_fix/mobile_out
+```
+
+| 模型 | plan.xkg 字节 | sha256 | 节点数 | `exactconv_int8.elf` 引用 | 裸 `exactconv.elf` | 动态 elem ELF |
+|---|---|---|---|---|---|---|
+| shuffle | 42,092,476 | `bb7f8aa012d4efd2c2d376393d673603dc8b2d490c5ec486409bfbe72077211d` | 81,907 | 665 | 0 | `elem_87a4f668.elf` 92,912 B sha256 `021b58e9cd5000d68bbf937e8ac2dd818be47674330267d6c14965a99b7f3d84` |
+| mobile | 102,260,987 | `466f3ebd0379dacf02ccb4c949558807af0f28e88d0dcfb346c7db709f763c39` | 191,531 | 1342 | 0 | `elem_5085be8a.elf` 275,280 B sha256 `22f970a5df4151d79267ac163e0cd951e1cd7a331a73442829c675a00f075e1e` |
+
+相对 task-107 的旧 plan（shuffle 42,089,151 B / `40ed7d3d…`，mobile
+102,254,277 B / `54303e13…`），大小恰好各增 5×exactconv 节点数
+（+3,325 / +6,710 B），节点数不变；语义还原因无 exactconv 内核变化不变。
+out_dir 还含 `compile_report.json`、`ir_v2.json`、`segmentation.json`。
+
+### 18.3 guard、bundle 与回归
+
+guard 严格静态（临时 `--elf-root /tmp/kc_int8_fix/elfroot`：真实目录树含
+`artifacts/xmnpu/kernels` 静态 ELF 与上述两个动态 elem ELF；guard 的
+`_get_artifact_index` 不跟随目录 symlink）：
+
+```bash
+tools/mlvenv/bin/python tools/xmnpu_guard.py plan /tmp/kc_int8_fix/shuffle_out/plan.xkg \
+  --summary --elf-root /tmp/kc_int8_fix/elfroot
+tools/mlvenv/bin/python tools/xmnpu_guard.py plan /tmp/kc_int8_fix/mobile_out/plan.xkg \
+  --summary --elf-root /tmp/kc_int8_fix/elfroot
+```
+
+* shuffle：`PASS (strict=True errors=0 warnings=1 infos=0 waived=4604)`
+* mobile：`PASS (strict=True errors=0 warnings=1 infos=0 waived=5651)`
+* 唯一 warning 均为 `PLAN_LARGE_INSTANTIATE`（81,907 / 191,531 节点超过单次
+  instantiate 观测上限 4096；真机 runner 需 `--split-nodes 3000 --no-inspect`
+  等分段执行；非阻塞）。
+* `--no-waiver` 预期 FAIL：shuffle `errors=4588`，mobile `errors=5635`
+  （基线 SHA 豁免/provenance 豁免关闭后 stock policy findings；设备门禁使用
+  默认 waived）。
+* bundle：完整图 `--bundle-dir` 在默认 `bundle_preflight=True` 下会报既有
+  `E_BUNDLE`：bundle `elfs/` 采用扁平 basename，`artifacts/xmnpu/kernels/quant.elf`
+  （stock kernel）覆盖了 `artifacts/xmnpu/kernels/quantraw/quant.elf`
+  （含 `Quant_Infloat_Scalefloat_Outuint8_t_Gen`），preflight 找不到后者。
+  这是 `xmnpu_kgraph_bundle` 既有局限，本任务未改 bundle/guard；
+  `--no-bundle-preflight` / `bundle_preflight=False` 导出成功（manifest ok，
+  12 个 ELF 含 elem/exactconv_int8）；QDQ 切片 bundle preflight 仍通过。
+  如要求完整图默认 preflight，需另开任务修 `materialize_elfs` 的同名冲突。
+* 回归（本次全量，host-only）：`test_xmnpu_onnx_int8.py` 3/3 PASS；
+  `test_xmnpu_int8_graph_compile.py` 12 tests OK（41.6 s）；其余
+  `test_xmnpu_int8_*.py` 全部 rc=0（device 19.7 s、ops_proto PASS 23.9 s、
+  qadd/qdq/qgap/qmm/quant_dd/slice/survey 全 PASS）；`test_xmnpu_p3_compat.py`
+  6 tests OK（74.4 s）；`test_xmnpu_guard.py` 184/184 PASS；
+  `test_xmnpu_preflight.py` 65/65 PASS；`test_xmnpu_compile.py` 28/28；
+  `artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS（35.8 s）。
+* 未触设备/adb、未 commit；无新增或修改内核 ELF。真机前仍需 guard/lead 审核
+  完整 plan+ELF 清单与时间/内存预算，持设备锁、带 `timeout` 做最小分段冒烟。
+
+## 19. task-int8-b6-quant-token-split（kc-ir，2026-12-23 17:33）：quant.elf / quant_stock.elf 拆分
+
+背景：kc-guard3 复审（B6）——两个 int8 plan 同时引用 `quant.elf` 下
+`quant_u8`（`artifacts/xmnpu/kernels/quant.elf`，5,536 B，sha256
+`cfe94bbb…`）和 `quant.elf` 下 `Quant_Infloat_Scalefloat_Outuint8_t_Gen`
+（`artifacts/xmnpu/quantraw/quant.elf`，35,024 B，sha256 `72771588…`）；
+flat 设备 ELF 目录一个 basename 只能放一个，两者互斥。
+
+### 19.1 修复（仅 int8 发射路径）
+
+* `tools/xmnpu_int8_ops_proto.py`：`build_qadd_ir` 的 `stock_quant_f32_u8`
+  节点（line 696；任务说明里误写成 QGAP，实际是 QAdd 原型）与
+  `build_qconv_ir` 的 `sq_op` 节点（约 line 829）显式
+  `"elf": "quant_stock.elf"`；`tools/xmnpu_int8_ops.py` 的 `_build_qgap`
+  节点（约 line 440）同样。grep 核对 `tools/` 下只有这 3 个 int8
+  stock_quant 发射点；几何/参数/节点数未改。
+* `quant_u8` / `quant_i8` 继续使用默认 `quant.elf`（kernels/quant.elf）；
+  未改 GC 默认、`STOCK_QUANT_OPS`、guard/bundle/gate。
+* `tools/test_xmnpu_int8_graph_compile.py`：更新 frozen plan SHA/大小；新增
+  `_plan_elf_kernels`（解析 plan 的 `node` elf/kernel 对）与
+  `_assert_quant_tokens`（`quant.elf` 仅 quant_u8、`quant_stock.elf` 仅
+  `Quant_Infloat_Scalefloat_Outuint8_t_Gen`，并校验字符串计数）；新增
+  `test_quant_elf_token_split_no_flat_basename_conflict`：构造 flat 目录
+  （`quant.elf`=kernels/quant.elf sha cfe94bbb…、`quant_stock.elf`=
+  quantraw/quant.elf sha 72771588…），断言 kernel 符号互斥，并重编译两个模型
+  校验每个 plan 节点的 quant kernel 在对应 flat ELF 中可解析。
+  `test_out_dir_elem_elf_and_idempotency` 保留 out_dir/elem 幂等；完整图 bundle
+  导出因下述 bundle alias 暂不纳入本测试（QDQ 切片 bundle/preflight 测试保留）。
+* 两处 notes：本节与 `notes/xmnpu-int8-p1d-status.md` §16。
+
+### 19.2 新 plan 证据（`/tmp/kc_int8_b6/{shuffle_out,mobile_out}`，host-only）
+
+命令同 §18（`xmnpu_compile.py ... --precision f32 --default-batch 1 --json
+--out <clean>`）。新 plan：
+
+| 模型 | plan.xkg 字节 | sha256 | 节点 | `quant.elf` 引用 | `quant_stock.elf` 引用 | `exactconv_int8.elf` | 裸 `exactconv.elf` |
+|---|---:|---|---:|---:|---:|---:|---:|
+| shuffle | 42,095,110 | `384c8fdbb662a2bda80ad7b132740a701cce56fe0fd00528f0e13bd91144722d` | 81,907 | 19（全 `quant_u8`） | 439（全 `Quant_…`） | 665 | 0 |
+| mobile | 102,266,855 | `64cec277d481f07241e83edf8843da26f4374ed8729d4ceb5a5aab35d72e3fa0` | 191,531 | 1（全 `quant_u8`） | 978（全 `Quant_…`） | 1342 | 0 |
+
+相对 §18：shuffle +2,634 B（=439×6）、mobile +5,868 B（=978×6）。
+`quant_stock.elf`（15 B）比 `quant.elf`（9 B）长 6 B，故每个 stock_quant 节点
+实际 +6 B（不是估算的 +7 B）。节点数/几何不变；动态 elem 与 exactconv_int8
+不变（`elem_87a4f668.elf` 92,912 B sha256 `021b58e9…`，`elem_5085be8a.elf`
+275,280 B sha256 `22f970a5…`）。
+
+### 19.3 guard / bundle / 回归
+
+* guard elfroot `/tmp/kc_int8_b6/elfroot`：从 §18 的 elfroot 删掉旧的
+  `kernels/quant.elf` 与 `quantraw/quant.elf` 两份，在 flat 根目录放入真实
+  文件 `quant.elf`（=kernels/quant.elf）与 `quant_stock.elf`
+  （=quantraw/quant.elf），其余 artifact 同 §18。严格：
+  * shuffle：`PASS (strict=True errors=0 warnings=1 infos=0 waived=4604)`；
+  * mobile：`PASS (strict=True errors=0 warnings=1 infos=0 waived=5651)`；
+  * 唯一 warning 仍为 `PLAN_LARGE_INSTANTIATE`（81,907 / 191,531 节点超单次
+    instantiate 上限，真机需分段）；
+  * `--no-waiver`：shuffle FAIL errors=4588，mobile FAIL errors=5635（与 §18
+    相同，预期）。
+  * guard 的 `KNOWN_ELF_ALIASES` **无需修改**：staged elfroot 按 basename 即可
+    解析；若用 artifacts 根目录直接解析则需另加映射（见下）。
+* **bundle 仍需 lead/后续裁决（本任务未改 bundle/guard/gate）**：
+  `xmnpu_kgraph_bundle._static_elf_candidates` 只含 `convSplitHW.elf` 别名，
+  完整 shuffle/mobile 用 `--bundle-dir`（即使 `bundle_preflight=False`）
+  现在会报 `[E_BUNDLE] runtime bundle is not runnable: missing ELF(s):
+  quant_stock.elf`。需在 bundle 加 alias
+  `"quant_stock.elf": artifacts/xmnpu/quantraw/quant.elf`（pack 后 flat
+  `elfs/` 中同时放 `quant.elf`←kernels/quant.elf 和 `quant_stock.elf`←
+  quantraw/quant.elf；后者 SHA 72771588 已在 guard `BASELINE_ELF_SHA256`）。
+  QDQ 切片 bundle preflight 测试仍通过。
+* 回归（2026-12-23 17:40–17:44，host-only）：`test_xmnpu_onnx_int8.py` 3/3；
+  `test_xmnpu_int8_device.py` rc=0；`test_xmnpu_int8_graph_compile.py` 13 tests
+  OK（49.0 s）；其余 `test_xmnpu_int8_*.py` 全 rc=0（ops_proto PASS、qadd 6、
+  qdq 6、qgap 5、qmm 5、quant_dd PASS、slice `--local-only` LOCAL PASS、
+  survey 8）；`test_xmnpu_p3_compat.py` 6 tests OK（73.8 s）；
+  `test_xmnpu_guard.py` 184/184；`test_xmnpu_preflight.py` 65/65；
+  `test_xmnpu_compile.py` 28/28；`artifacts/xmnpu/qa/run_local_tests.py`
+  26/26 PASS（36.4 s）。未触设备/adb，未 commit。
+* 限制/待办：bundle alias 由 lead/kc-guard3 决定是否跟进；gate 脚本 pins 与
+  复审由 lead/kc-guard3 接续。真机前仍需 guard/lead 审核、持锁、`timeout`
+  与分段执行。
+* **lead 跟进（17:43–17:50）**：`quant_stock.elf` 名称别名已加入
+  `tools/xmnpu_guard.py` `KNOWN_ELF_ALIASES`（进而进入 preflight
+  `PINNED_ELF_ALIASES`）、`tools/xmnpu_kgraph_bundle.py` 与
+  `tools/xmnpu_e2e_model.py` 的 `_static_elf_candidates`，映射
+  `artifacts/xmnpu/quantraw/quant.elf`；非 waiver。bundle 导出实测通过
+  （`/tmp/lead_shuffle_bundle`：`elfs/quant.elf` cfe94bbb… +
+  `elfs/quant_stock.elf` 72771588…，只有 217 KB 级 ELF，plan 42,095,110 B）；
+  测试 guard 184/184、preflight 65/65、bundle 53 passed、e2e 27/27、
+  graph_compile 13/13。gate 脚本 pins/复审仍待 kc-guard3。
+
+## 20. 2026-12-23 18:15–18:27 任务 int8-memplan：int8 整图 memplan 接入与候选 plan
+
+* `tools/xmnpu_compile.py::compile_model` 的 `memplan`（`--memplan`）与
+  `memplan_regions` 在 `GC.compile_graph` 之后调用
+  `xmnpu_memplan.plan_memory(comp, apply=True, regions=...)`；int8 整图在
+  `quant_route` 中同样经过该点，因此 CLI/API `--memplan` 已直接适用于
+  shuffle/mobile int8 整图，无需在 `lower_graph` 或 `xmnpu_int8_ops` 增加分支
+  （本任务未改 tools 代码）。
+* 已保留旧候选为同目录 `plan.nomemplan.xkg`，并写入新候选：
+  `artifacts/xmnpu/int8_full/plans/shuffle/plan.xkg`
+  （47,307,663 B，sha `f8888f3903e4d9f2b474a5b8879d737f98487eca37ed94a39b642d3af06daac9`，
+  buf 2,023 / subbuf 130,837 / node 81,907 / edge 257,061）与
+  `artifacts/xmnpu/int8_full/plans/mobile/plan.xkg`
+  （113,167,840 B，sha `57a0437ff5046bb1145899b71aa8d980e7173fdf69fd3199736b10990e8865e0`，
+  buf 4,371 / subbuf 311,505 / node 191,531 / edge 561,085）。生成命令、memplan
+  saved bytes、guard/预算/语义风险与回归见
+  `notes/xmnpu-int8-p1d-status.md` §18。
+* host 验证：`GC.interpret` 对 memplan 编译对象与 golden 输入逐位 0 mismatch（shuffle
+  与 mobile，plan sha 与 `comp["plan"]` 一致）；guard strict errors=0（各 1 条
+  `PLAN_LARGE_INSTANTIATE` advisory）；graph_compile 13/13、onnx_int8 3/3、
+  p3_compat 6/6、QA 26/26 全通过。未触设备/adb、未改 guard/gate pins、未 commit。

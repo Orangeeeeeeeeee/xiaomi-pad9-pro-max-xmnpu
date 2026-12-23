@@ -7,6 +7,8 @@ FSR4 模型/权重/参考实现、host 端运行栈（Arm ML 仿真层 + Lavapip
 
 **2026-12-18 更新**：xmnpu 自研内核/图工具链已可在 O3 NPU 上跑通 **FSR4 4.0.2 全 14 pass 链**（i8 exact 链真机 64x40–960x544 逐位 0 mismatch；fp8_no_scale 严格链真机 64x40/320x240；真实 Mali pre/post + NPU e2e PSNR 最优 54.84dB）；详见 `xmnpu/README.md` 与 `xmnpu/notes/xmnpu-toolchain-status.md` §16。
 
+**2026-12-23 更新**：`xmnpu/` 已完成 v1.0 P0–P4 源文件与笔记两轮主同步（17:51:42、22:34:59）及 R1c 收尾/barrier 补同步（2/5 文件，末次 23:07:32），终版 206 tools / 192 notes（含 `xmnpu-p4-sdk-sync-20261223.md`），记录见 `xmnpu/CHANGELOG.md` 与 `notes/xmnpu-p4-sdk-sync-20261223.md`；`tools/`、`notes/`、`src/` 与工作区一致，`artifacts/` 仍为 12-18 旧快照，`models/` 不随 SDK 同步。当前能力与诚实差距见 `xmnpu/README.md` 顶部「2026-12-23 终版同步」及 `xmnpu/notes/xmnpu-p4-noncnn.md`、`xmnpu/notes/xmnpu-v1-acceptance.md`、根 `README.md`。
+
 ## 1. 目录结构
 
 | 路径 | 内容 |
@@ -19,7 +21,7 @@ FSR4 模型/权重/参考实现、host 端运行栈（Arm ML 仿真层 + Lavapip
 | `out/fsr4_yingtian/` | 1080p / 320×240 的 `fsr4_*.tosa.mlir`、`fsr4_*.vgf`、`manifest_*.json`、`validation_*.json`，以及 `device_run/`（真机输出 `device_out_{320x240,1080p}.npy`、`device_validation_1080p.json`） |
 | `npu/` | 玄戒 NPU 离线 NBG 编译工具链（49 MB）：`README.md`、`bin/`（aarch64 `fsr4_timvx_gen`/探针）、`src/`、`scripts/`（`gen_fsr4_timvx.py`、`make_rootfs.py`）、`lib/`（`libtim-vx.so`+厂商编译期库）、`include/`、`out/`（`fsr4_64x40.nbg`、`fsr4_1080p.nbg`、`manifest_npu.json`）、`notes/npu-fsr4-nbg.md` |
 | `npu/fsr412_lite/` | FSR 4.1.2 Lite 的 O3 NPU + Mali Vulkan 端到端实现（可迁移）：`fsr412_lite_pipeline` 源/二进制（2400 帧 29.0 ms≈34.45 fps）、`fsr412_lite_frameloop`、`fsr412_lite_npu`、`data/*.spv`、`lite_weights.bin`、`lite_in_960x540.rgba16f`、参考实现与对比脚本、`README.md`、`fsr412-lite-frameloop.md`；一键安装脚本见 `device/install_fsr412_lite.sh` |
-| `xmnpu/` | 玄戒 O3 NPU 自研通用内核编译器 / 图工具链（**2026-12-18 14:30 终稿快照，274MB**）：`README.md`（当前状态与全部命令）、`tools/`（ELF/汇编/内核库/图编译器/ONNX 前端/FSR4 链/fp8/e2e）、`src/` 运行器源码、`notes/` 专题笔记（含 `xmnpu-toolchain-status.md` §16 终稿、`xmnpu-fsr402-full-chain.md`、`xmnpu-fp8-model.md`、`xmnpu-integration-qa.md`）、`artifacts/`（ELF/JSON/日志/PNG，不含 tmp） |
+| `xmnpu/` | 玄戒 O3 NPU 自研通用内核编译器 / 图工具链（**2026-12-23 终版增量快照，约 284MB**）：`README.md`（当前状态与全部命令）、`tools/`（ELF/汇编/内核库/图编译器/ONNX 前端/FSR4 链/fp8/e2e/非 CNN 模型库/CI 配套测试）、`src/` 运行器源码、`notes/` 专题笔记（含 `xmnpu-toolchain-status.md` §1–§50、`xmnpu-p4-noncnn.md`、`xmnpu-p4-sdk-sync-20261223.md`）、`artifacts/`（ELF/JSON/日志/PNG，不含 tmp；仍为 12-18 旧快照）、`CHANGELOG.md`（四轮同步差异；`models/` 不随 SDK 同步） |
 | `out/fsr4_yingtian_npu/` | 与 `npu/out/` 相同（NPU NBG 与 manifest 的工作区侧副本） |
 | `device/` | `make_scenario.py`、`make_input.py`、`run_on_device.sh`、设备端步骤说明 |
 | `docs/` | `final-report.md` 与 `notes/*`（模型结构、前端语义、TOSA 验证、GPU/NX 栈、NPU 逆向、ROM 盘点、网络调研等） |
@@ -80,8 +82,8 @@ WGSL 路径未做 Android 端封装，不是主交付路线；真机已实测接
 `fsr4_64x40.nbg`（417,360 B）、`fsr4_1080p.nbg`（6,307,384 B；VPMN 1.33、layer_count=56、product `0x1000002b`）。
 复现与上机说明见 [npu/README.md](npu/README.md) 与 `npu/notes/npu-fsr4-nbg.md`；需要 `tools/fsr4/`、`tools/mlvenv/`、`tools/android-ndk-r27c/`、`tools/qemu-root/` 与 `rom/` 的工作区布局（本 SDK 可提供前二者与 `rom/` 的镜像路径；NDK/qemu 为外部工具）。
 
-### 3.3 xmnpu 自研通用内核编译器 / 图工具链（2026-12-17 快照）
-`xmnpu/` 是 O3 NPU（libxnumd/libxnnl 栈）自研 `.mida` 内核与图编译器的可迁移快照，详见 [xmnpu/README.md](xmnpu/README.md) 与 `xmnpu/notes/xmnpu-compiler-architecture.md`、`xmnpu/notes/xmnpu-toolchain-status.md`。
+### 3.3 xmnpu 自研通用内核编译器 / 图工具链（2026-12-17 快照；最新状态见 `xmnpu/README.md`）
+以下为早期快照摘要；conv/gather/量化/生成式内核/19 模型真机等大量能力（2026-12-18–12-23）已补齐或修正，以 [xmnpu/README.md](xmnpu/README.md)、`xmnpu/CHANGELOG.md` 与 `xmnpu/notes/` 为准。`xmnpu/` 是 O3 NPU（libxnumd/libxnnl 栈）自研 `.mida` 内核与图编译器的可迁移快照，详见 [xmnpu/README.md](xmnpu/README.md) 与 `xmnpu/notes/xmnpu-compiler-architecture.md`、`xmnpu/notes/xmnpu-toolchain-status.md`。
 - **已实现**：ELF/ABI/loader/runner（64/64 模块 round-trip、`--selftest` 6/6）；汇编器与 ISA 字段（11 个基础内核 29/29 真机逐字节 PASS）；
   tile 内核库 f32/f16/u8 × add/sub/mul/min/max/copy（18 个 ELF，18/18 PASS）及 abs/not/relu/clamp 配方；
   多 block 配方（P1={W,R,1}、P2={W,R,1,1}、P3={W,1,1,1}、dispatchDim[0]=R、bit22=0，17/17 PASS，R=16..8192 即 32 KB..16 MB）；

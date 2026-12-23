@@ -4617,3 +4617,129 @@ task-105 item3/kc-guard2，离线、未触设备）：
   DEVICE_FAILED_ELF_SHA256/DEVICE_FAILED_PLAN_SHA256；S1c 序列结束（a PASS 唯一真机成功）；
   S1/S1b/S1c_b/S1c_c/loop8 均 fail-closed；下一步离线分析数据体（T=4/5 语义、a00/a20 参数、
   sync 顺序）并设计新单变量探针，未经审查不触设备。
+
+## 9.56 P-G1-S1d–S1g 审查登记（2026-12-23 17:56，kc-guard3 审查 / lead 登记）
+
+- 审查结论（kc-guard3，`notes/xmnpu-guard-review-gemm-s1x.md`，235 行 sha
+  `1193d1c4…`）：s1d/s1e/s1f/s1g 四组静态探针 **可登记，device NOT RUN**；
+  policy-only findings：s1d/s1e `2×d4c/06 + 10×d60`（errors=12），s1f/s1g
+  `2×d4c/06 + 16×d60`（errors=18）；无 hard finding、无 d4c/02、d54、d02/13 0xC004、
+  d00/06、无循环/越界；ABI/info/k_arg/plan/几何复核通过。
+- 登记（lead 加入 REVIEWED_P1_ELF_SHA256 与 BASELINE_PLAN_SHA256）：
+  - s1d ELF `60fba30d…` / plan `59ce8960…`（word47 low 0x7000→0）
+  - s1e ELF `bfa138b5…` / plan `68400c3b…`（word47 low 0x7000→0x1000，与 s1d 互斥）
+  - s1f ELF `cecfef5a…` / plan `4f45f79f…`（word8 d44→NOP，全 8 行比较）
+  - s1g ELF `517223ed…` / plan `17513d04…`（count read 移到 A_SETUP 后，全 8 行比较）
+- 阻断项已由 lead 修复：`test_xmnpu_p2_gemm_static_device.py` 的
+  `if __name__ == "__main__"` 原在 4 个 S1x 测试之前，导致测试被吞；移至文件末尾后
+  `72/72 PASS`。`--check s1d..s1g` 现均 LOCAL CHECK PASS（guard strict errors=0、
+  waived=12/12/18/18；pins/meta/plan 绑定通过）。窗口顺序 s1d →（仅 s1d FAIL 且 lead
+  批准）s1e → s1f → s1g；每窗失败即冻结、不重试；s1d/e 只比 row0 2048 B、rows1..7
+  未定义，s1f/g 全 8 行 16384 B。
+- 残余风险：plan-SHA waiver 可掩盖未登记 ELF 的 policy findings，box/buf/shared 几何
+  变异 guard 不拒绝；窗口必须依赖设备脚本独立 pin ELF/plan/input/expected 全 SHA。
+
+## 9.57 P-G1-S1d 真机 PASS、S1f 真机 FAIL 并冻结（2026-12-23 17:57–17:58，lead）
+
+- 设备健康预检：boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uptime
+  482816.42、`su -c id` uid=0；单窗均持锁、timeout、清理，无重试。
+- **s1d 单窗 PASS**（17:57:29，evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_s1d_20261223_175729/`）：runner rc=0，
+  instantiate 0.312 ms、launch/sync 1.477 ms（1 node/2 buf），out 16384 B sha
+  `41410b51…`；row0 2048 B sha `6d7cef74…` == expected；health before/after OK
+  （boot_id 不变、uid=0）、cleanup ok、attempts=1、retry=false、无残留。
+  结论：S1c_c（2×a00 T=4/5 + MUL/ADD 数据体）仅把 word47 low 0x7000→0 后
+  row0 即通过，**H1 成立**：`D600040100007000` 的 load-wait low 0x7000 是
+  S1c_c 失败根因；S1e（low=0x1000）按审查规则不再执行（仅 s1d FAIL 才批准）。
+- **s1f 单窗 FAIL**（17:58:01，evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_s1f_20261223_175801/`）：runner rc=0，
+  instantiate 0.292 ms、launch/sync 37.868 ms，out 16384 B sha `3035aac5…`
+  （4096 个 f32 全 1.0）≠ expected `06d97fbc…`；health before/after OK
+  （boot_id 不变、uid=0）、cleanup ok、attempts=1、retry=false、无残留。
+  结论：v5 static8 仅把 word8 `d44`→NOP 即导致 TMA load 未生效（A 窗口全 0，
+  abs(0)+1=1.0），**word8 `d44` 是 TMA load/控制流的必需指令**，与 S1c_b 的
+  word8 count read 同效；H2（d44 可删）被否定。S1f 立即冻结：
+  ELF `cecfef5a…`/plan `4f45f79f…` 已从 REVIEWED/BASELINE 移入
+  DEVICE_FAILED_ELF/PLAN；S1g 登记保留但**暂停不执行**（s1f FAIL 后不换
+  variant 续跑，先离线分析）。S1/S1b/S1c_b/S1c_c/S1f/loop8 均 fail-closed；
+  s1e/s1g device NOT RUN。
+
+## 9.58 P-G1-S1h 全 8 行写回探针审查登记（2026-12-23 18:40，lead）
+
+- 产物：ELF `2197820fd97f47f68450099956bb79bbe4064f7579e8b56f61195235f52a9b42`、
+  plan `4378ad87350f29387e84dfae760317eac8504dcb8dbe0c4e87d672a3bff5047b`、
+  input `a25dab54…`（与 s1d 相同）、expected
+  `37d1f4873e169cea82fb05fbad5ecd155b29ad43fc3c8f243508acc530140a46`、
+  meta `26869868…`、176 词/1408 B text/3216 B ELF；`guard strict` 登记前
+  errors=19（policy-only：`d4c/06`×2 + `d60/01 b5l=1 low=0`×17，infos=1），
+  无 hard finding；`--no-waiver` 仍 FAIL errors=19。
+- 逐词审计：`S1h[0:52] == S1d[0:52]`；在 S1d word51 后插入 7 组
+  `[movi_v v8=0x10000+0x800*r, int_add v8=v8+v0, a20 T=8 reg=1 low=0x04108000,
+  sync4 low=0x7000]`（r=1..7）；`S1h[80:172] == S1d[52:144]`；
+  `S1h[172:176] == NOP`。数据体仍为 S1d 的 2×a00 T=4/T=5 + MUL/ADD +
+  row0 a20 T=8，word8 `d44` 保留、word47 low=0、4 参数
+  `0003020304020502`、A/C box 512×8 不变。
+- expected 独立验证：lead 用 numpy 按 `p=rn(x[1]*x[0,0])` 重算并 tile 8 行，
+  与 expected 逐字节相等（max_abs=0）；row0 sha `6d7cef74…` 与 s1d expected
+  一致；8 行全部等于 row0。**rows1..7 是 row0 的复制，不是独立 GEMM 行**；
+  S1h 只验证 8 行写回/几何与 T=4/5 数据体可推广，不能替代独立行累加。
+- 测试证据：`test_xmnpu_p2_gemm_static.py` 1034/1034 PASS；
+  `test_xmnpu_p2_gemm_static_device.py` 73/73 PASS；`test_xmnpu_guard.py`
+  184/184；`test_xmnpu_preflight.py` 65/65；均无 adb。
+- 登记：lead 将 ELF/plan 加入 `REVIEWED_P1_ELF_SHA256` /
+  `BASELINE_PLAN_SHA256`；`--check --variant s1h` 应 PASS（无 adb）。
+  `notes/xmnpu-guard-review-gemm-s1h.md` 记录审查。**device NOT RUN**；
+  单窗仍需 lead 明确批准，按 `--check` → 健康预检 → 持锁/timeout 30 →
+  全 16384 B 逐字节比较 → 失败立即冻结的流程；不得重试或换 variant 续跑。
+- 残余风险：7 组 `a20 T=8` + `sync4 low=0x7000` 的写回顺序/覆盖为
+  device-only；若 FAIL 需冻结 ELF/plan 并回到 d44/a20 语义分析。S1e/S1g
+  继续暂停。plan-SHA waiver 仍可掩盖未登记 ELF 的 policy findings，窗口脚本
+  必须独立 pin 全部 SHA。
+- **18:42:41 真机单窗 PASS**（evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_s1h_20261223_184241/`）：runner rc=0、
+  1.028 ms、out 16384 B sha
+  `37d1f4873e169cea82fb05fbad5ecd155b29ad43fc3c8f243508acc530140a46` ==
+  expected、health before/after OK、cleanup ok、attempts=1、retry=false。
+  S1h ELF/plan 保持已登记；S1f 等冻结项仍禁止重跑。
+
+## 9.59 int8 shuffle 前缀诊断 ELF 审查（2026-12-23 20:12，lead）
+
+- 背景：int8 shuffle 整图真机输出与 host 语义参考不一致；为定位首个分歧
+  算子，截取前缀并在输出量化张量后追加 DequantizeLinear 得到 f32 输出。
+  p341 只含 QuantizeLinear + QLinearConv（3→24, 3×3, stride 2, 224→112）
+  + DequantizeLinear。
+- 产物：`artifacts/xmnpu/int8_prefix/p341/elem_647b1ed0.elf`，sha256
+  `c6043b4c76fdcea577684dd09332831869f288b7a07479dc9a5c8fcc9a5edde9`；
+  5 kernels，其中 4 个与已 pin `elem_87a4f668.elf` 逐字节相同。
+- 新 kernel `ElemAffineF32Kernel_0d8ff027` 与已 pin
+  `ElemAffineF32Kernel_53d999f2` 仅 word 62 不同：新 word 62 low32
+  `0x3d4e00fe` = f32 `0.05029391497373581` = `341_scale`；旧 word 62
+  low32 `0x3d03f030` = f32 `0.032211482524871826` = `347_scale`。
+  其余 143 words、arg/info 完全一致；无新 ISA 模式或控制流变化。
+- 登记：`REVIEWED_P1_ELF_SHA256` 增加该 ELF sha；审查后 `--check` 应
+  PASS（strict errors=0，waived=4604）。设备 NOT RUN；仅批准一次 p341
+  诊断窗口，失败即冻结。审查记录见
+  `notes/xmnpu-guard-review-int8-prefix.md`。
+
+- 追加 pinput（输入 QuantizeLinear + DequantizeLinear）诊断 ELF
+  `artifacts/xmnpu/int8_prefix/pinput/elem_91b30d7b.elf`，sha256
+  `26cbc0c11319e492bc2db6393de28ad78fb12ee83fc0c44ed71ef25aff29b3cd`；
+  3 kernels，其中 2 个常量变体：word 62 low32 `0x3c98d99a` =
+  `input_scale` 0.018658448，word 64 low32 `0xc2e40000` = `-input_zp`
+  -114.0；其余与已 pin 变体一致。已登记 `REVIEWED_P1_ELF_SHA256` 与
+  gate `ELF_PINS`；设备 NOT RUN，仅一次诊断窗口。
+
+## 9.60 int8 xpad/copy2d 修复后终版守门复核（2026-12-23 22:25，lead）
+
+- xpad/copy2d 修复不新增 ELF，沿用 §9.59 已登记集合（p341 `elem_647b1ed0…` /
+  pinput `elem_91b30d7b…` 未作为生产入口；终版全图仍用 `elem_87a4f668…` 与
+  `elem_22f970a5…`）。`tools/xmnpu_int8_full_device.py --check --variant all`
+  终版两变体均 CHECK PASS、guard strict PASS（errors=0，waived 4604/5651）；
+  no-waiver 仍按预期 FAIL（4588/5635）。
+- 该次修复的语义约束：copy2d 每段 `seg_max=min(512, copy)` 必须满足
+  `src_row>=seg_max` 且 `dst_row>=seg_max`；`src_row<copy` 的 TMA 行广播会被
+  张量宽度截断（实测每行只写 `src_row` 字节），graph compiler 已将其改为硬拒绝，
+  不可再以“零维占位/广播 stride”生成 plan。
+- 真机结果：shuffle/mobile 终版 plan 均单窗 PASS（diff=0；evidence 见
+  `notes/xmnpu-int8-p1d-status.md` §19）；无新设备失败，无新增 frozen plan/ELF。
+  旧 shuffle 失败 evidence 保留其 FROZEN/v2 记录，旧 plan 已由终版替代。

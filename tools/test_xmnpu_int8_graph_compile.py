@@ -23,6 +23,14 @@
 * CLI ``xmnpu_compile.py`` 同模型生成 plan；``--analyze-only``（人类可读输出）
   不触发 ``KeyError 'plan_bytes'``。
 * --opt/--memplan 组合对支持的 QDQ 切片仍逐位一致。
+* out_dir 写 plan 时同时物化动态 elem ELF（report["elem_elf"] /
+  CompileResult.elem_elf_path/elem_elf_sha256）；int8 的 exactconv 节点显式
+  引用 ``exactconv_int8.elf``（不再出现 stock ``exactconv.elf``），out_dir
+  可重复编译且不冲突。
+* B6 token 拆分：int8 路径的 stock_quant 节点显式 ``elf="quant_stock.elf"``
+  （源 ``artifacts/xmnpu/quantraw/quant.elf``，内核 ``Quant_Infloat_...``），
+  ``quant_u8`` 仍用 ``quant.elf``（``artifacts/xmnpu/kernels/quant.elf``）；
+  两个 basename 可同时放在 flat 设备 ELF 目录，不再重名互斥。
 * 负例：对 shuffle 语义 IR 注入未覆盖的 pool/reduce/concat/split 几何给结构化
   ``E_INT8_OP_UNSUPPORTED``（不静默近似、无新 kernel/plan）；per-axis QDQ
   保持语义节点并给 ``E_INT8_QDQ_UNSUPPORTED``（CLI exit 2、无 plan.xkg、无裸
@@ -71,14 +79,29 @@ SEED = 20261223
 INPUT_SHAPE = (1, 3, 224, 224)
 SEED_INPUT_SHA = "ec1dd121ec12b8e3250360466fc3b2e30486de0176ed474cf914a820241cf76d"
 GOLDEN_SHA = "224db80bc8d2036a455900e0230d14ac1cf1e44a7fc286a05a44f6abc0727410"
-FROZEN_PLAN_SHA = "044caf56494e1e0f947d0716d5b85c908488eb5635cc86953859e18682905596"
+FROZEN_PLAN_SHA = "5bc0fce000cd0dc4b02610a4027dafbc04e36497ba482d713c618e22ace7d1bc"
 MOBILE_OUTPUT_SHA = "08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981"
-MOBILE_PLAN_SHA = "54303e13822c87dd0b6e1fa557f1c5099a326f37a3cc90585076530b67c8cdca"
-MOBILE_PLAN_BYTES = 102254277
+MOBILE_PLAN_SHA = "1890ad95043b318152c66b0567dcae51182b54a938da529239ca9719395d7693"
+MOBILE_PLAN_BYTES = 102440036
+MOBILE_ELEM_ELF = "elem_5085be8a.elf"
+MOBILE_ELEM_ELF_BYTES = 275280
+MOBILE_ELEM_ELF_SHA = "22f970a5df4151d79267ac163e0cd951e1cd7a331a73442829c675a00f075e1e"
+MOBILE_EXACTCONV8_REFS = 1342
+MOBILE_QUANT_U8_REFS = 1
+MOBILE_QUANT_STOCK_REFS = 978
 SHUFFLE_FEED_SHA = "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
 SHUFFLE_GOLDEN_SHA = "3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb"
-SHUFFLE_PLAN_SHA = "40ed7d3d1346ea96a0f2c5817a335c2e0b774c512fda1c2e78a2a093d590dfdb"
-SHUFFLE_PLAN_BYTES = 42089151
+SHUFFLE_PLAN_SHA = "7995e6dc4635294fc7b39e1962f6af1ef71f4b63cab7d34aa9ccb7ad9263a43f"
+SHUFFLE_PLAN_BYTES = 42187261
+SHUFFLE_ELEM_ELF = "elem_87a4f668.elf"
+SHUFFLE_ELEM_ELF_BYTES = 92912
+SHUFFLE_ELEM_ELF_SHA = "021b58e9cd5000d68bbf937e8ac2dd818be47674330267d6c14965a99b7f3d84"
+SHUFFLE_EXACTCONV8_REFS = 665
+SHUFFLE_QUANT_U8_REFS = 19
+SHUFFLE_QUANT_STOCK_REFS = 439
+QUANT_STOCK_KERNEL = "Quant_Infloat_Scalefloat_Outuint8_t_Gen"
+QUANT_ELF_SHA = "cfe94bbb4c9d22dc1c2c4658f16116a6ad3f44e4b9c4243f6942b16d494c5ef6"
+QUANT_STOCK_ELF_SHA = "7277158824abe5f1d9ebdf4fa25d6402e0fffc54156ef2425edd95c59707f9ac"
 
 
 def _mobile_qdq_params():
@@ -159,6 +182,33 @@ def _sha_file(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+def _plan_elf_kernels(raw_plan):
+    counts = {}
+    for line in raw_plan.splitlines():
+        if not line.startswith(b"node "):
+            continue
+        parts = line.split()
+        if len(parts) >= 4:
+            key = (parts[2].decode("ascii", "replace"),
+                   parts[3].decode("ascii", "replace"))
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _assert_quant_tokens(test, raw_plan, q_refs, qs_refs):
+    """B6: quant.elf 只绑 quant_u8，quant_stock.elf 只绑 stock quant 内核。"""
+    counts = _plan_elf_kernels(raw_plan)
+    test.assertEqual(counts.get(("quant.elf", "quant_u8")), q_refs)
+    test.assertEqual(counts.get(("quant_stock.elf", QUANT_STOCK_KERNEL)), qs_refs)
+    test.assertEqual(raw_plan.count(b"quant.elf"), q_refs)
+    test.assertEqual(raw_plan.count(b"quant_stock.elf"), qs_refs)
+    for (elf, kern) in counts:
+        if elf == "quant.elf":
+            test.assertEqual(kern, "quant_u8", (elf, kern))
+        if elf == "quant_stock.elf":
+            test.assertEqual(kern, QUANT_STOCK_KERNEL, (elf, kern))
+
+
 def _run_cli(args, timeout=180):
     return subprocess.run([sys.executable, CLI] + args, capture_output=True,
                           text=True, timeout=timeout, cwd=ROOT)
@@ -211,7 +261,7 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         self.assertTrue(os.path.exists(res.plan_path))
         plan_sha = _sha_file(res.plan_path)
         self.assertEqual(plan_sha, FROZEN_PLAN_SHA)
-        self.assertEqual(res.plan_bytes, 4261)
+        self.assertEqual(res.plan_bytes, 6105)
         got = _run_interpret_f32(res, self.x)
         self.assertTrue(np.array_equal(got.view(np.uint32),
                                        self.golden.view(np.uint32)),
@@ -278,12 +328,29 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         import xmnpu_int8_device as D
 
         ir0, feed, golden = D.load_model_ir("mobile")
+        out = os.path.join(self.tmp.name, "mobile_api")
         res = XC.compile_model(MOBILE_INT8, default_batch=1, precision="f32",
-                               run_reference=False)
+                               run_reference=False, out_dir=out)
         self.assertEqual(res.status, "ok")
-        self.assertGreater(res.plan_bytes, 0)
+        self.assertEqual(res.plan_bytes, MOBILE_PLAN_BYTES)
+        self.assertEqual(_sha_file(res.plan_path), MOBILE_PLAN_SHA)
         self.assertEqual(res.lowering_stats.get("native_qdq_converted"), 3)
         self.assertEqual(res.lowering_stats.get("int8_native_expanded"), 69)
+        # 动态 elem ELF 与 plan 一并物化；CLI/API report 含 name/path/bytes/sha256。
+        self.assertEqual(res.elem_elf_path, os.path.join(out, MOBILE_ELEM_ELF))
+        self.assertEqual(res.elem_elf_sha256, MOBILE_ELEM_ELF_SHA)
+        self.assertEqual(_sha_file(res.elem_elf_path), MOBILE_ELEM_ELF_SHA)
+        self.assertEqual(os.path.getsize(res.elem_elf_path), MOBILE_ELEM_ELF_BYTES)
+        ee = res.report.get("elem_elf")
+        self.assertEqual(ee.get("name"), MOBILE_ELEM_ELF)
+        self.assertEqual(ee.get("path"), res.elem_elf_path)
+        self.assertEqual(ee.get("bytes"), MOBILE_ELEM_ELF_BYTES)
+        self.assertEqual(ee.get("sha256"), MOBILE_ELEM_ELF_SHA)
+        raw_plan = open(res.plan_path, "rb").read()
+        self.assertEqual(raw_plan.count(b"exactconv_int8.elf"), MOBILE_EXACTCONV8_REFS)
+        self.assertEqual(raw_plan.count(b"exactconv.elf"), 0)
+        _assert_quant_tokens(self, raw_plan, MOBILE_QUANT_U8_REFS,
+                             MOBILE_QUANT_STOCK_REFS)
         ops = {n.get("op") for n in res.legacy_ir["nodes"]}
         self.assertNotIn("qconv_i8", ops)
         self.assertNotIn("qlinear_add_u8", ops)
@@ -331,6 +398,20 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         self.assertEqual(_sha_file(res.plan_path), SHUFFLE_PLAN_SHA)
         self.assertEqual(res.lowering_stats.get("native_qdq_converted"), 52)
         self.assertEqual(res.lowering_stats.get("int8_native_expanded"), 189)
+        self.assertEqual(res.elem_elf_path, os.path.join(out, SHUFFLE_ELEM_ELF))
+        self.assertEqual(res.elem_elf_sha256, SHUFFLE_ELEM_ELF_SHA)
+        self.assertEqual(_sha_file(res.elem_elf_path), SHUFFLE_ELEM_ELF_SHA)
+        self.assertEqual(os.path.getsize(res.elem_elf_path), SHUFFLE_ELEM_ELF_BYTES)
+        ee = res.report.get("elem_elf")
+        self.assertEqual(ee.get("name"), SHUFFLE_ELEM_ELF)
+        self.assertEqual(ee.get("path"), res.elem_elf_path)
+        self.assertEqual(ee.get("bytes"), SHUFFLE_ELEM_ELF_BYTES)
+        self.assertEqual(ee.get("sha256"), SHUFFLE_ELEM_ELF_SHA)
+        raw_plan = open(res.plan_path, "rb").read()
+        self.assertEqual(raw_plan.count(b"exactconv_int8.elf"), SHUFFLE_EXACTCONV8_REFS)
+        self.assertEqual(raw_plan.count(b"exactconv.elf"), 0)
+        _assert_quant_tokens(self, raw_plan, SHUFFLE_QUANT_U8_REFS,
+                             SHUFFLE_QUANT_STOCK_REFS)
         ops = {n.get("op") for n in res.legacy_ir["nodes"]}
         for op in ("maxpool_u8", "reduce_mean_f32", "reshape_f32",
                    "transpose_f32", "concat_f32", "split_f32",
@@ -373,6 +454,43 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         self.assertTrue(os.path.exists(plan))
         self.assertEqual(os.path.getsize(plan), SHUFFLE_PLAN_BYTES)
         self.assertEqual(_sha_file(plan), SHUFFLE_PLAN_SHA)
+        ee = rep.get("elem_elf", {})
+        self.assertEqual(ee.get("name"), SHUFFLE_ELEM_ELF)
+        self.assertEqual(ee.get("path"), os.path.join(out, SHUFFLE_ELEM_ELF))
+        self.assertEqual(ee.get("bytes"), SHUFFLE_ELEM_ELF_BYTES)
+        self.assertEqual(ee.get("sha256"), SHUFFLE_ELEM_ELF_SHA)
+        self.assertEqual(_sha_file(ee["path"]), SHUFFLE_ELEM_ELF_SHA)
+        raw_plan = open(plan, "rb").read()
+        self.assertEqual(raw_plan.count(b"exactconv_int8.elf"), SHUFFLE_EXACTCONV8_REFS)
+        self.assertEqual(raw_plan.count(b"exactconv.elf"), 0)
+        _assert_quant_tokens(self, raw_plan, SHUFFLE_QUANT_U8_REFS,
+                             SHUFFLE_QUANT_STOCK_REFS)
+
+    def test_out_dir_elem_elf_and_idempotency(self):
+        """out_dir 物化动态 elem ELF；重复编译同一 out_dir 幂等。"""
+        out = os.path.join(self.tmp.name, "elem_out")
+        # 完整图 plan 现在含 quant_stock.elf token；bundle 侧 alias 由 lead 接续
+        # （xmnpu_kgraph_bundle 不在本任务范围），故此处只验证 out_dir/elem 幂等。
+        # QDQ 切片的 bundle 导出/preflight 仍由 test_opt_memplan... 覆盖。
+        r1 = XC.compile_model(SHUFFLE_INT8, default_batch=1, precision="f32",
+                              run_reference=False, out_dir=out)
+        self.assertEqual(r1.status, "ok")
+        self.assertEqual(_sha_file(r1.plan_path), SHUFFLE_PLAN_SHA)
+        self.assertEqual(_sha_file(os.path.join(out, SHUFFLE_ELEM_ELF)),
+                         SHUFFLE_ELEM_ELF_SHA)
+        self.assertEqual(
+            sorted(n for n in os.listdir(out)
+                   if n.startswith("elem_") and n.endswith(".elf")),
+            [SHUFFLE_ELEM_ELF])
+        # 同一 out_dir 重复编译幂等：plan / elem ELF 内容不变，不产生重复项。
+        r2 = XC.compile_model(SHUFFLE_INT8, default_batch=1, precision="f32",
+                              run_reference=False, out_dir=out)
+        self.assertEqual(r2.status, "ok")
+        self.assertEqual(r2.elem_elf_path, r1.elem_elf_path)
+        self.assertEqual(r2.elem_elf_sha256, SHUFFLE_ELEM_ELF_SHA)
+        self.assertEqual(_sha_file(os.path.join(out, "plan.xkg")), SHUFFLE_PLAN_SHA)
+        self.assertEqual(_sha_file(os.path.join(out, SHUFFLE_ELEM_ELF)),
+                         SHUFFLE_ELEM_ELF_SHA)
 
     def test_negative_unsupported_int8_geometry_and_qdq_cli(self):
         """未覆盖几何的语义节点给 E_INT8_OP_UNSUPPORTED；per-axis QDQ CLI 受控失败无假 plan。"""
@@ -425,6 +543,61 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         self.assertTrue(os.path.exists(plan))
         self.assertEqual(os.path.getsize(plan), MOBILE_PLAN_BYTES)
         self.assertEqual(_sha_file(plan), MOBILE_PLAN_SHA)
+        ee = rep.get("elem_elf", {})
+        self.assertEqual(ee.get("name"), MOBILE_ELEM_ELF)
+        self.assertEqual(ee.get("path"), os.path.join(out, MOBILE_ELEM_ELF))
+        self.assertEqual(ee.get("bytes"), MOBILE_ELEM_ELF_BYTES)
+        self.assertEqual(ee.get("sha256"), MOBILE_ELEM_ELF_SHA)
+        self.assertEqual(_sha_file(ee["path"]), MOBILE_ELEM_ELF_SHA)
+        raw_plan = open(plan, "rb").read()
+        self.assertEqual(raw_plan.count(b"exactconv_int8.elf"), MOBILE_EXACTCONV8_REFS)
+        self.assertEqual(raw_plan.count(b"exactconv.elf"), 0)
+        _assert_quant_tokens(self, raw_plan, MOBILE_QUANT_U8_REFS,
+                             MOBILE_QUANT_STOCK_REFS)
+
+    def test_quant_elf_token_split_no_flat_basename_conflict(self):
+        """B6 回归：quant.elf/quant_stock.elf 在 flat 目录并存且内核各自可解析。"""
+        import shutil
+
+        flat = os.path.join(self.tmp.name, "flat_elfs")
+        os.makedirs(flat)
+        q_src = os.path.join(ROOT, "artifacts", "xmnpu", "kernels", "quant.elf")
+        qs_src = os.path.join(ROOT, "artifacts", "xmnpu", "quantraw", "quant.elf")
+        q_dst = os.path.join(flat, "quant.elf")
+        qs_dst = os.path.join(flat, "quant_stock.elf")
+        shutil.copyfile(q_src, q_dst)
+        shutil.copyfile(qs_src, qs_dst)
+        self.assertEqual(_sha_file(q_dst), QUANT_ELF_SHA)
+        self.assertEqual(_sha_file(qs_dst), QUANT_STOCK_ELF_SHA)
+        self.assertNotEqual(_sha_file(q_dst), _sha_file(qs_dst))
+        with open(q_dst, "rb") as f:
+            qb = f.read()
+        with open(qs_dst, "rb") as f:
+            qsb = f.read()
+        # 两个内核符号各自只在一个 ELF 中：flat 目录无法混用。
+        self.assertIn(b"quant_u8", qb)
+        self.assertNotIn(QUANT_STOCK_KERNEL.encode(), qb)
+        self.assertIn(QUANT_STOCK_KERNEL.encode(), qsb)
+        self.assertNotIn(b"quant_u8", qsb)
+        for tag, onnx_path, q_refs, qs_refs in (
+                ("mobile", MOBILE_INT8, MOBILE_QUANT_U8_REFS,
+                 MOBILE_QUANT_STOCK_REFS),
+                ("shuffle", SHUFFLE_INT8, SHUFFLE_QUANT_U8_REFS,
+                 SHUFFLE_QUANT_STOCK_REFS)):
+            out = os.path.join(self.tmp.name, "b6_" + tag)
+            res = XC.compile_model(onnx_path, default_batch=1, precision="f32",
+                                   run_reference=False, out_dir=out)
+            self.assertEqual(res.status, "ok", tag)
+            with open(res.plan_path, "rb") as f:
+                raw = f.read()
+            _assert_quant_tokens(self, raw, q_refs, qs_refs)
+            counts = _plan_elf_kernels(raw)
+            # 每个 plan 节点 kernel 都能在 flat 目录对应 basename 的 ELF 中找到。
+            for (elf, kern) in counts:
+                if elf not in ("quant.elf", "quant_stock.elf"):
+                    continue
+                blob = qb if elf == "quant.elf" else qsb
+                self.assertIn(kern.encode("ascii"), blob, (tag, elf, kern))
 
     def test_negative_qdq_per_axis_dtype_shape_diagnostics(self):
         pa = os.path.join(self.tmp.name, "per_axis.onnx")

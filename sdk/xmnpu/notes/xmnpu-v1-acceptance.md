@@ -8,6 +8,14 @@
 > 状态标记：`PASS` 真机通过（有报告/证据）· `LOCAL` 本地/离线通过（未真机 A/B 或未上机）·
 > `PARTIAL` 部分覆盖/部分达成 · `MISSING` 未落地 · `NONGOAL` v1.0 非目标。
 
+> **2026-12-23 更新注**：本文件正文为 12-22 16:22 的快照；其后变化：guard **184/184**、
+> preflight **65/65**、QA 26/26；int8 严格 DD 量化内核已 3 探针真机 PASS 并登记（仅覆盖该 3 个
+> plan/输入，详见 `notes/xmnpu-toolchain-status.md §28/§31`）；默认 memplan 经写覆盖证明修复达
+> **4.11×**（6093→1482 MB，真机抽验 6/6 PASS）；TMA/计数循环探针 v2a/v3a/P-G1 count=1 均真机 FAIL 并
+> fail-closed 冻结；常驻 runner R1 1080p 真机 SIGSEGV（待离线根因）。§3.1/§3.5/§3.9 中的计数与 int8 DD
+> “离线待真机”等表述为历史状态。最新总览与差距见 `notes/xmnpu-generality-audit.md` 与
+> `notes/xmnpu-toolchain-status.md` §24–§32。
+
 ---
 
 ## 0. 一页结论（TL;DR）

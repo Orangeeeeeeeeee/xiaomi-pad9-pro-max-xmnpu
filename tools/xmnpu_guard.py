@@ -593,6 +593,16 @@ DEVICE_FAILED_ELF_SHA256: Dict[str, str] = {
         "artifacts/xmnpu/p2gemm_static/s1c/c/probe_ProbeGemmStaticS1cCBodyOnlyF32_9a471c35e9.elf: "
         "P-G1-S1c c (S1b data body in stock skeleton) device output FAIL 2026-12-23 16:10 "
         "(rc=0, row0 sha 1bc8b4d8… vs 6d7cef74…). Frozen; notes/xmnpu-guard.md §9.55",
+    # P-G1-S1f (lead single window 2026-12-23 17:58, evidence
+    # artifacts/xmnpu/p2gemm_static/evidence_s1f_20261223_175801/): runner
+    # rc=0, instantiate 0.292 ms, launch/sync 37.868 ms, output WRONG: all
+    # 4096 f32 == 1.0 (sha 3035aac5…), expected 06d97fbc…. Replacing word8
+    # d44 with NOP breaks the load path exactly like S1c_b's count read.
+    # Device healthy, cleanup ok. Frozen fail-closed; notes §9.57.
+    "cecfef5a7fb6e3d8c13322b1f93ef3755cce7e47211558a6b74dfcf31399f777":
+        "artifacts/xmnpu/p2gemm_static/s1f/probe_ProbeGemmStaticS1fNoForwardBranchF32_cecfef5a7f.elf: "
+        "P-G1-S1f (word8 d44->NOP) device output FAIL 2026-12-23 17:58 "
+        "(rc=0, all 1.0, sha 3035aac5… vs 06d97fbc…). Frozen; notes §9.57",
 }
 
 # Exact-SHA device-failure records for graph plans (kc-guard2/task-85,
@@ -697,6 +707,12 @@ DEVICE_FAILED_PLAN_SHA256: Dict[str, str] = {
         "artifacts/xmnpu/p2gemm_static/s1c/c/gemm_static_s1c_c.xkg: P-G1-S1c c "
         "plan, device output FAIL 2026-12-23 16:10 (row0 sha 1bc8b4d8…). "
         "Retired; notes/xmnpu-guard.md §9.55",
+    # P-G1-S1f plan device output FAIL 2026-12-23 17:58 (all 1.0; word8
+    # d44->NOP broke the TMA load path). Frozen; notes/xmnpu-guard.md §9.57.
+    "4f45f79fbd42ad63354e6230875008bd819c155f73a0ac1fffa47670b979104e":
+        "artifacts/xmnpu/p2gemm_static/s1f/gemm_static_s1f.xkg: P-G1-S1f "
+        "plan, device output FAIL 2026-12-23 17:58 (all 1.0, sha 3035aac5…). "
+        "Retired; notes §9.57",
 }
 
 # Plans withdrawn before any device run (never approved, never executed).
@@ -724,6 +740,22 @@ KNOWN_NEGATIVE_PLAN_SHA256: Dict[str, str] = {
 # policy-only waiver as BASELINE_ELF_SHA256; hard hazards are never waived.
 # Do not add wildcards, names or directory rules here.
 REVIEWED_P1_ELF_SHA256: Dict[str, str] = {
+    # 2026-12-23 20:12 (lead review notes/xmnpu-guard-review-int8-prefix.md;
+    # guard §9.59): diagnostic prefix p341 DQ elem ELF.  5 kernels: 4 are
+    # byte-identical to pinned elem_87a4f668.elf; the 5th
+    # (ElemAffineF32Kernel_0d8ff027) is the same 144-word kernel as pinned
+    # ElemAffineF32Kernel_53d999f2 except word 62 low32 = 0x3d4e00fe
+    # (341_scale=0.050293915) instead of 0x3d03f030 (347_scale).  Device
+    # NOT RUN; one diagnostic prefix window only.
+    'c6043b4c76fdcea577684dd09332831869f288b7a07479dc9a5c8fcc9a5edde9':
+        'artifacts/xmnpu/int8_prefix/p341/elem_647b1ed0.elf (diagnostic prefix p341 DQ; 5 kernels, 1 new constant variant; review notes/xmnpu-guard-review-int8-prefix.md; guard §9.59; device NOT RUN)',
+    # 2026-12-23 20:15 (lead review notes/xmnpu-guard-review-int8-prefix.md;
+    # guard §9.59): diagnostic prefix pinput (input QuantizeLinear + DQ)
+    # elem ELF.  3 kernels: 1 pinned + 2 constant variants; word 62 low32 =
+    # input_scale=0.018658448, word 64 low32 = -input_zp=-114.0.  Device
+    # NOT RUN; one diagnostic prefix window only.
+    '26cbc0c11319e492bc2db6393de28ad78fb12ee83fc0c44ed71ef25aff29b3cd':
+        'artifacts/xmnpu/int8_prefix/pinput/elem_91b30d7b.elf (diagnostic prefix pinput quant+DQ; 3 kernels, 2 new constant variants; review notes/xmnpu-guard-review-int8-prefix.md; guard §9.59; device NOT RUN)',
     # task-115 (lead, 2026-12-23): dsmem/.bss fix enrollment for the static
     # gemm probes only.  All three carry .bss=0x20000 and .k_abi dsmem=128
     # units; policy-only ISA_CTRL_UNVERIFIED (d4c/06) + ISA_SYNC_UNVERIFIED
@@ -756,6 +788,23 @@ REVIEWED_P1_ELF_SHA256: Dict[str, str] = {
     # a PASS 16:09, b FAIL 16:09 (frozen §9.54), c FAIL 16:10 (frozen §9.55).
     'bd45184a87ca7bec66501e337d0cd9444342bbc2894e5ac32bb5737adffd0d9a':
         'artifacts/xmnpu/p2gemm_static/s1c/a/probe_ProbeGemmStaticS1cAArgsU64F32_bd45184a87.elf (P-G1-S1c a: static8 144 words, 3 args/u64@slot4; review notes/xmnpu-guard-review-gemm-s1c.md; guard §9.53; device PASS 2026-12-23 16:09 evidence_s1c_a_20261223_160906)',
+    # 2026-12-23 17:56 (kc-guard3 review notes/xmnpu-guard-review-gemm-s1x.md;
+    # guard §9.56): P-G1-S1d–S1g single-variable probes; policy-only
+    # ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED (s1d 10, s1e 10,
+    # s1f 16, s1g 16); device NOT RUN. s1d/s1e are mutually exclusive windows
+    # (only row0 compared); s1f/s1g compare all 8 rows (16384 B).
+    '60fba30d6ee38ece3d16eeb4ec7a859c22f3b34453e3c29b3bb0816e50c0fe66':
+        'artifacts/xmnpu/p2gemm_static/s1d/probe_ProbeGemmStaticS1dLoadWaitLow0F32_60fba30d6e.elf (P-G1-S1d: static8 word47 low 0x7000->0; device NOT RUN; review notes/xmnpu-guard-review-gemm-s1x.md; guard §9.56)',
+    'bfa138b5d28806f4e325a6ec43369d98332972ba6c8e17a3558e5339ab816061':
+        'artifacts/xmnpu/p2gemm_static/s1e/probe_ProbeGemmStaticS1eLoadWaitLow0F32_bfa138b5d2.elf (P-G1-S1e: static8 word47 low 0x7000->0x1000; mutually exclusive with s1d; device NOT RUN; review notes/xmnpu-guard-review-gemm-s1x.md; guard §9.56)',
+    '517223eddb6fefe1f6e847799cbb20a8b023611e0f838a68b7edf53e27695881':
+        'artifacts/xmnpu/p2gemm_static/s1g/probe_ProbeGemmStaticS1gCountReadAfterSetupF32_517223eddb.elf (P-G1-S1g: static8 count read after A_SETUP; all 8 rows compared; device NOT RUN; review notes/xmnpu-guard-review-gemm-s1x.md; guard §9.56)',
+    # 2026-12-23 18:40 (lead review notes/xmnpu-guard-review-gemm-s1h.md;
+    # guard §9.58): P-G1-S1h full 8-row writeback probe on the S1d skeleton;
+    # policy-only ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x17;
+    # device NOT RUN; one window only after lead approval.
+    '2197820fd97f47f68450099956bb79bbe4064f7579e8b56f61195235f52a9b42':
+        'artifacts/xmnpu/p2gemm_static/s1h/probe_ProbeGemmStaticS1hFull8RowF32_2197820fd9.elf (P-G1-S1h: S1d skeleton + 7 extra a20 row stores; 176 words, all 8 C rows compared 16384 B; device NOT RUN; review notes/xmnpu-guard-review-gemm-s1h.md; guard §9.58)',
     "5b6e4d8716639b80f82175ed87b7053b02f7722eed84237cf4ba732136d8fa7f":
         "artifacts/xmnpu/kernels/bcast_f16.elf (tools/xmnpu_kernels_bcast.py "
         "rebuilt: stock DemoAdd template + pre_prologue + s6/s7 restore "
@@ -1322,6 +1371,14 @@ BASELINE_ELF_SHA256 = frozenset({
 # its sha256 must be in BASELINE_ELF_SHA256 to receive policy waivers.
 KNOWN_ELF_ALIASES: Dict[str, str] = {
     "convSplitHW.elf": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
+    # task-127 (lead, 2026-12-23 17:33): int8 plan token split.  The stock
+    # Quant_* kernel lives in quantraw/quant.elf (sha256 72771588…, already in
+    # BASELINE_ELF_SHA256); kernels/quant.elf (sha256 cfe94bbb…) keeps the
+    # quant_u8/quant_i8 kernel under the bare `quant.elf` token.  Two basenames
+    # are required because a flat device ELF dir cannot hold both files under
+    # one name.  This is a name alias, not a waiver: the resolved file still
+    # goes through sha256/kernel validation.
+    "quant_stock.elf": "artifacts/xmnpu/quantraw/quant.elf",
 }
 
 BASELINE_PLAN_SHA256 = frozenset({
@@ -1348,6 +1405,16 @@ BASELINE_PLAN_SHA256 = frozenset({
     '59f44c66fa0b7fae70a511316be643227d38bc1d9d8da395964c268a02790320',  # v5safe chain6
     '40b4f9b4637316bfff68d3a28822cf7ab748809483600f04cca7e2c5d4eda5e0',  # v5safe chain7
     '1155d3ab0c205ce84f30a3d958cc592aed7a55773dc230a6c0a10abba1b8c27a',  # v5safe chain8
+    # 2026-12-23 17:56 (guard §9.56, review notes/xmnpu-guard-review-gemm-s1x.md):
+    # P-G1-S1d–S1g single-variable probes; device NOT RUN.  Window scripts
+    # independently pin ELF/plan/input/expected full SHAs.
+    '59ce896016da9b3475f8ed63b9edf21f2044d07296683d2c180125db935b2c5f',  # s1d
+    '68400c3bf967a5e3faf900709caaacd8b7878bd8d536830ad21926bed1f6c775',  # s1e
+    '17513d04e29046989618e98070a20d24acf6c99cabc784f894c0b7d5f0ba8a74',  # s1g
+    # 2026-12-23 18:40 (guard §9.58, review notes/xmnpu-guard-review-gemm-s1h.md):
+    # P-G1-S1h all-8-row writeback plan; device NOT RUN.  Window script pins
+    # ELF/plan/input/expected/meta full SHAs independently.
+    '4378ad87350f29387e84dfae760317eac8504dcb8dbe0c4e87d672a3bff5047b',  # s1h
     # 2026-12-23 16:10 (guard §9.53, review notes/xmnpu-guard-review-gemm-s1c.md):
     # P-G1-S1c a/b/c single-window contrast plans; a PASS, b/c FAIL (frozen
     # §9.54/§9.55); one window each.  Plan-SHA waiver can mask unregistered

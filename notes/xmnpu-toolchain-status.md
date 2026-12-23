@@ -909,3 +909,115 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   a PASS（3 参数/u64@slot4 无害）、b FAIL（word8 count read 破坏 TMA/控制流）、c FAIL（S1b
   数据体本身错）。S1b 失败由 b 因子 + c 因子共同解释；`a00 T=4/5`/body TMA-sync-MUL 为剩余
   根因；S1/S1b/S1c_b/S1c_c/loop8 全部 fail-closed。
+
+## 46. 2026-12-23 17:57–17:59 S1d 真机 PASS、S1f 真机 FAIL（GEMM 根因收敛）
+
+- 前置：kc-guard3 审查 S1d–S1g（`notes/xmnpu-guard-review-gemm-s1x.md`，235 行
+  sha `1193d1c4…`），结论可登记、无 hard finding；lead 登记 guard §9.56（ELF/plan 四对）；
+  设备脚本 main guard 错位由 lead 修复，test 重跑 72/72；`--check s1d..s1g` 均 PASS。
+- **S1d 单窗 PASS**（17:57:29，evidence `evidence_s1d_20261223_175729/`）：runner rc=0、
+  instantiate 0.312 ms、launch/sync 1.477 ms、1 node/2 buf、out 16384 B sha `41410b51…`、
+  row0 2048 B sha `6d7cef74…` == expected、health before/after OK（boot_id `26dedf3e-…`
+  不变、uid=0）、cleanup ok、attempts=1/retry=false。S1c_c 数据体仅把 word47 load-wait
+  low 0x7000→0 即通过 ⇒ **H1 成立：word47 low 0x7000 是 S1c_c 失败根因**。
+- **S1f 单窗 FAIL**（17:58:01，evidence `evidence_s1f_20261223_175801/`）：runner rc=0、
+  instantiate 0.292 ms、launch/sync 37.868 ms、out 16384 B sha `3035aac5…`（4096 个 f32
+  全 1.0）≠ expected `06d97fbc…`；health/cleanup ok、attempts=1、无重试。
+  v5 static8 仅 word8 d44→NOP 即 TMA load 未生效 ⇒ **word8 d44 是必需指令，H2 被否定**。
+  S1f ELF `cecfef5a…`/plan `4f45f79f…` 已移入 guard DEVICE_FAILED（§9.57）。
+- S1e（low=0x1000）按审查规则不执行（s1d PASS 后跳过）；S1g 登记保留但暂停（s1f FAIL
+  后不换 variant 续跑）；S1/S1b/S1c_b/S1c_c/S1f/loop8 全 fail-closed；S1e/S1g device NOT RUN。
+- 结论：2×a00 `T=4/5` + MUL/ADD 数据体在 stock 4 参数/word8 d44 骨架、word47 low=0
+  下 row0 正确（S1d）；d44 不可删、不可换 count read（S1f/S1c_b）；3 参数/u64@slot4
+  无害（S1c_a）。下一步 kc-elem 离线做完整 8 行 S1h 探针与 d44 语义分析（不触设备）。
+
+## 47. 2026-12-23 18:15–18:21 R2M 多帧（`--frames 3`）真机 PASS（P3）
+
+- 门禁：`r2m_device_ab.py --check --frames 3` PASS（mock suite 18/18），`--preflight-only`
+  PASS；runner 新二进制 `xmnpu_kgraph_run_r2m` sha `69fe00f0…`（245,152 B），旧 R0/R1/R1b/R1c/R2
+  二进制均未覆盖。evidence `artifacts/xmnpu/p3fusion/evidence/r2m_1080p_20261223_1816/`。
+- 真机单窗：64x40 smoke PASS → 1080p 3 帧 runner exit 0；R2P 1523 条，末条
+  `R2P end frames_ok=3 requested=3 rc=0`；host_wall 285.8 s，setup 3.313 s，frame totals
+  92.893/96.077/92.839 s，teardown 0.159 s；frame0 alloc 1469 次/2.174 GB，frame1/2
+  alloc_calls=0、mod_loads=0；每段 `open_fds=1496 need<=12016 budget=32704`。
+- 输出 3 帧 ×14/14 与 R0 baseline 逐位一致（sha256/fnv64），`all_frames_bitwise_equal_baseline=true`；
+  postcheck/cleanup OK（boot_id `26dedf3e-…` 不变、uid=0、无残留 runner、run_dir 已清理）。
+- 结论：R2 `--reuse-stream --frames 3` 多帧复用真机 PASS；每帧仍按 62 段重建 graph+exec。
+  R1c `--reuse-subgraph` 输出错误仍待隔离实验；1080p 默认继续 R2 `--reuse-stream`。
+
+## 48. 2026-12-23 22:21–22:25 int8 整图真机 PASS（shuffle/mobile；xpad copy2d 行广播修复）
+
+- 补记 S1h（P2 GEMM 探针，18:42:41 单窗 PASS，evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_s1h_20261223_184241/`）：expected 8 行均
+  等于 row0（sha `6d7cef74…`），仅验证 row0 探针数据而非完整 8 行 GEMM；详见
+  `notes/xmnpu-p2-gemm-static.md` §17.8 与 guard §9.58。
+- int8 终版 xpad/copy2d 修复：旧 `_make_xpad_recipe` 的 `src_row=1, copy=Wp*C`
+  行广播被 TMA p1/p2 张量宽截断（每行只写 1 字节）；改为等宽 strip 常量 +
+  等宽 copy2d，`xmnpu_graph_compiler.py` 对 `src_row<seg_max` / `dst_row<seg_max`
+  的 copy2d 直接拒绝。前置 memplan written-const pin 与 gate const-bundle
+  `--in-file` 覆盖校验一并生效（详见 `notes/xmnpu-int8-p1d-status.md` §19）。
+- 真机双模型 PASS（attempts=1/retry=false，health OK、boot_id `26dedf3e-…` 不变、
+  cleanup OK）：
+  - shuffle：plan `81787c59…` / 47,400,113 B，manifest `562a700e…`，consts=2,228，
+    tar `922036f4…`；out 4096 B（compare 4000 B）sha `3f13694c…`，diff=0、max_abs=0；
+    22:21:02–22:21:43，`artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102/`。
+  - mobile：plan `1c4e92dd…` / 113,337,583 B，manifest `9a56bed3…`，consts=4,645，
+    tar `1ae894c7…`；out 4096 B（compare 4000 B）sha `08e522ed…`，diff=0、max_abs=0；
+    22:23:42–22:25:31，`artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342/`。
+- 离线门：`xmnpu_int8_full_device.py --check --variant all` 两变体 CHECK PASS，
+  guard strict errors=0（waived 4604/5651）；`test_xmnpu_int8_ops_proto.py` PASS
+  （108 层 QConv host interpret 0 mismatch），`test_xmnpu_int8_graph_compile.py`
+  13/13 PASS，`test_xmnpu_int8_qdq.py` 6/6，本地 QA 26/26 PASS（34.9 s）。
+- 待收尾：最终 SDK 二次同步（kc-p4）、README/路线图口径更新与本地 git commit；
+  artifacts 二进制不提交。R1c 1500 节点链单窗已于 22:36 执行（见 §49），结果否定
+  IB 阈值假设并暴露 subgraph 早期错配，后续先离线查根因。
+
+## 49. 2026-12-23 22:35:57–22:36:00 R1c 1500 节点链真机单窗——split=256 即错配（阈值假设未复现）
+
+- 前置：修正 `artifacts/xmnpu/p3fusion/r1c_chain_isolation_device.py` 门禁健康检查的
+  toybox flock 用法（`flock -n PATH true` 恒报参数错；改 `exec 0<LOCK; flock -n 0`）
+  与 `preflight_issues` 取 `health` 字段的 bug；`--check` 18/18 PASS、preflight PASS。
+- 真机窗口 evidence `artifacts/xmnpu/p3fusion/evidence/r1c_chain1500_20261223_223600/`：
+  baseline R2（split 3000）1 段 exit 0、out_y 4096 B == expected（sha `d1c8a877…`）；
+  R1c split=256（`--reuse-subgraph`）6 段全部 instantiate/launch rc=0、无崩溃/超时，
+  但 out_y sha `3a621276…` 仅后 3584 B 匹配，**前 512 B 错配**。split=256 最大段 IB
+  67,584 B < 114,688 B 阈值，故 IB-chain 假设未被复现（首错即停；512..3000 未跑）。
+  boot_id `26dedf3e…` 未变、health/postcheck OK、无 runner 残留、run 目录清理、栈保留。
+- 结论：R1c subgraph 复用路径在阈值以下已错误，根因转向段间状态/输出回写映射；
+  R2/R2M 结论不变，查清前不再用 R1c 跑大段。详见 `notes/xmnpu-p3-runner-r1.md` §4.13。
+
+## 50. 2026-12-23 23:03 R1c 1500 节点链 barrier 修复真机单窗 PASS（split 256..3000 全逐位一致）
+
+- 离线根因（kc-model，§4.14）：R1c `create_reuse_subgraphs` 连续 `midaSubgraphAddKernelNode`
+  后未追加 `midaSubgraphAddBarrierNode(mode=0)`，libxnumd subgraph 路径不自动推导
+  kernel→kernel TMA store→load RAW 依赖；末节点读到 reset 前驱缓冲（0x5555+c=0x5556）。
+  修复：`tools/npu/src/xmnpu_kgraph_run.cpp` dlsym `midaSubgraphAddBarrierNode`（缺符号
+  `--reuse-subgraph` exit 2）、每 kernel 节点后追加 barrier（queue 同 `subGridId`，当前全 0；
+  失败销毁并 exit 7）、`R1P ... barriers_added=K` 标记、诊断开关
+  `--reuse-subgraph-no-barrier`（默认关闭，仅复现旧行为）。未改 guard/编译器/内核；
+  R0/R1/R1b/R2/R2M 行为不变。
+- 离线验证：`tools/test_xmnpu_kgraph_runner_cli.py` **19/19 PASS**；新增 test 19 mock
+  4 节点/2 段/2 帧：barrier 路径输出==输入（s_barrier=4）、`--reuse-subgraph-no-barrier`
+  输出==reset 零（s_barrier=0）、barrier 失败清理路径 exit7；独立 A/B 日志
+  `/tmp/r1c_barrier_ab.log`（默认 `c5e97a2f…`==输入、无 barrier `374708ff…`）。
+- 新二进制：`artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r1c_barrier`（AArch64 PIE，
+  245,848 B，sha256 `d8d6f1ed162dcf442640a4c48555f96a70b76d4a5cd3519ee42b76e2f1b2dbe7`），
+  NDK r27c 交叉编译 RC=0，仅 4 个既有 unused-function warning；旧二进制均未覆盖。
+  门禁副本 `artifacts/xmnpu/p3fusion/r1c_chain_isolation_barrier_device.py` 更新 runner pin；
+  `--check` PASS（18/18 链单测、pins/plan 校验），`--preflight-only` PASS（boot_id
+  `26dedf3e-…`、root、devlock、MemAvailable 9,072,460 kB、/data 183,118,908 kB）。
+- 真机单窗 23:03:11–23:03:19（evidence
+  `artifacts/xmnpu/p3fusion/evidence/r1c_chain1500_barrier_20261223_230311/`，remote 窗口
+  `.../run_20261223_230312` 已清理、栈保留；attempts=1/retry=false）：
+  - baseline R2 split=3000：exit 0、out_y 4096 B sha `d1c8a877a31d…` == expected，
+    host_wall 0.835 s。
+  - R1c 7 个 split（256/512/768/1024/1500/2048/3000）：全部 exit 0、instantiate/launch
+    rc=0；out_y 4096 B 均 sha `d1c8a877a31d…` == expected（`mismatch_bytes=0`、
+    `first_mismatch_offset=null`）；host_wall 0.335–0.372 s/split。run.log 与 markers.txt
+    含 `barriers_added=节点数`（如 s256 各段 `nodes_added=256 barriers_added=256`）。
+  - health before/after：boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 未变、uid=0、
+    devlock free、无残留 runner；postcheck OK、cleanup OK。gate 的
+    `verdict=not_reproduced` 表示“IB 链阈值错配假说未复现”（全输出一致），非失败。
+- 结论：R1c subgraph 1500 节点链 256..3000 全 split 逐字节 PASS，验证 barrier 修复；
+  R1c 1080p 62 段全图正确性/性能与每节点 +8 B IB 的开销尚未真机复验，默认仍用 R2
+  `--reuse-stream`；旧 r1c 二进制仍禁用。详见 `notes/xmnpu-p3-runner-r1.md` §4.15。

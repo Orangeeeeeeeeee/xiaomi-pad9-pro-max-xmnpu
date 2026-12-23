@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import copy
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -302,6 +303,81 @@ class Int8DeviceTest(unittest.TestCase):
             D.build_plan(nd, c4, metas)
         self.assertEqual(cm.exception.code, "E_INT8_DEVICE_WZP")
         self.assertEqual(cm.exception.node, "v_480_quantized")
+
+
+class TestInt8DeviceProbes(unittest.TestCase):
+    """task-109 probes: manifest/plan/ELF/inputs/golden hashes + local dry-run preflight."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "artifacts", "xmnpu", "int8", "device_probes", "run_probe.py")
+        spec = importlib.util.spec_from_file_location("xmnpu_int8_run_probe", path)
+        cls.RP = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.RP)
+        cls.man = cls.RP._load_manifest()
+
+    def test_manifest_basics(self):
+        probes = self.man["probes"]
+        self.assertEqual(set(probes), {"quant_dd_mobile", "quant_dd_shuffle", "qadd_v339"})
+        self.assertEqual(self.man["runner"]["sha256"],
+                         self.RP._sfile(self.RP.RUNNER))
+        for pid, e in probes.items():
+            self.assertRegex(e["plan_sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(e["sim_bad"], 0)
+            self.assertIn("lead-approved plan sha256", e["gates"][0])
+
+    def test_probe_rebuild_matches_manifest(self):
+        import tempfile
+        for pid, e in self.man["probes"].items():
+            r = self.RP.build_probe(pid)
+            self.assertEqual(self.RP._sha(r["plan"]), e["plan_sha256"], pid)
+            self.assertEqual(len(r["plan"]), e["plan_bytes"], pid)
+            self.assertEqual(self.RP._sha(r["golden"]), e["golden"]["sha256"], pid)
+            self.assertEqual(r["sim_bad"], 0, pid)
+            for en, em in e["elfs"].items():
+                self.assertEqual(self.RP._sha(r["elfs"][en]), em["sha256"], (pid, en))
+                self.assertEqual(len(r["elfs"][en]), em["bytes"], (pid, en))
+            for fn, fm in e["inputs"].items():
+                self.assertEqual(self.RP._sha(r["files"][fn]), fm["sha256"], (pid, fn))
+            with tempfile.TemporaryDirectory() as td:
+                bdir = os.path.join(td, "bundle")
+                edir = os.path.join(td, "dryrun")
+                self.RP.build_bundle(pid, bdir)
+                for n in ("plan.xkg", "golden.bin"):
+                    self.assertTrue(os.path.exists(os.path.join(bdir, n)))
+                dr = self.RP.dry_run(pid, bundle_dir=bdir, evidence_dir=edir,
+                                     write_artifact=False)
+                self.assertTrue(dr["preflight_ok"], (pid, dr["preflight"]))
+                self.assertEqual(dr["preflight"]["unwaived_errors"], 0, pid)
+                self.assertTrue(os.path.exists(os.path.join(edir, "preflight.json")))
+                if pid == "qadd_v339":
+                    self.assertEqual(dr["exhaustive_65536_bad"], 0)
+
+    def test_device_compare_padding(self):
+        r = self.RP.build_quant_dd("shuffle")
+        gold = r["golden"]
+        n = len(gold)
+        pad = 91136 - n
+        self.assertEqual(pad, 192)
+        got = gold + bytes([0]) * pad
+        cmp = self.RP._compare_output(got, gold, 0)
+        self.assertTrue(cmp["ok"], cmp)
+        self.assertEqual(cmp["trim_ndiff"], 0)
+        self.assertEqual(cmp["pad_bytes"], 192)
+        self.assertEqual(cmp["trim_sha256"], self.RP._sha(gold))
+        # padded tail must equal zp; a single wrong pad byte fails
+        bad = bytearray(got)
+        bad[-1] = 1
+        self.assertFalse(self.RP._compare_output(bytes(bad), gold, 0)["ok"])
+        # logical byte mismatch fails
+        bad = bytearray(got)
+        bad[0] ^= 1
+        self.assertFalse(self.RP._compare_output(bytes(bad), gold, 0)["ok"])
+        # qadd has no padding: extra tail must fail
+        self.assertFalse(self.RP._compare_output(gold + b"\x00", gold, None)["ok"])
+        self.assertTrue(self.RP._compare_output(gold, gold, None)["ok"])
 
 
 if __name__ == "__main__":

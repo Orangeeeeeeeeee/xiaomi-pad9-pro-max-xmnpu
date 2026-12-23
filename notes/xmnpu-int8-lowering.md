@@ -1174,3 +1174,211 @@ tools/mlvenv/bin/python tools/xmnpu_compile.py \
   exactconv、quant、pool 等 ELF 引用；真机前仍需由 guard/lead 审核完整
   plan/ELF 清单与执行时间/内存预算，持设备锁并带 `timeout` 做最小单次
   冒烟；当前结论仅为 host 离线编译与仿真逐位通过。
+
+## 18. task-int8-device-gate-fix：exactconv_int8 引用与动态 elem ELF 落盘（kc-ir，2026-12-23 16:45）
+
+背景：`notes/xmnpu-guard-review-int8-device.md` 的 BLOCKING 项——
+（1）int8 exactconv 节点引用 stock `exactconv.elf`（f16 内核）而应引用
+`exactconv_int8.elf`；（2）`elem_<md5>.elf` 只在 bundle 里物化，`compile_model
+--out` 目录没有 plan 引用的动态 elem ELF。按 lead 任务纯离线修复，不触设备/
+adb/guard，不 commit。
+
+### 18.1 修改
+
+* `tools/xmnpu_int8_ops_proto.py`：`build_qconv_ir` 的 int8 exactconv 节点显式
+  加 `"elf": "exactconv_int8.elf"`（仅此原型 int8 路径；GC 的 f16 默认
+  `KX.ELF_NAME` 不变）。
+* `tools/xmnpu_compile.py`：
+  * `CompileResult` 新增 `elem_elf_path/elem_elf_sha256`、
+    `phase_elf_path/phase_elf_sha256`；
+  * `compile_model(out_dir=...)` 在写 plan 后调用
+    `GC.write_elem_elf(comp, out_dir)`（`comp["elem_configs"]` 非空时）与
+    `PH.write_phase_elf(comp, out_dir)`（phase 配置非空时），返回/记录
+    `report["elem_elf"]/["phase_elf"]`（文件名、路径、字节、sha256）；
+    写失败包成 `E_LOWERING` 带可写目录 hint；两者实现幂等（同内容不重写）。
+  * plan 生成逻辑本身未改；`--bundle-dir` 路径仍经
+    `export_runtime_bundle` → `bundle/elfs/`。
+* `tools/test_xmnpu_int8_graph_compile.py`：
+  * 更新 mobile/shuffle/QDQ 切片 frozen plan 的字节数与 sha256；
+  * 断言 plan 中 `exactconv_int8.elf` 引用数为 665（shuffle）/ 1342（mobile）、
+    不再出现裸 `exactconv.elf`；
+  * 断言 `elem_87a4f668.elf`（shuffle）/ `elem_5085be8a.elf`（mobile）
+    已写到 out_dir，大小与 sha256 固定；CLI 报告含 `elem_elf`；
+  * 新增 `test_out_dir_elem_elf_bundle_and_idempotency`（shuffle 完整图）：
+    同一 out_dir 重复编译结果幂等；bundle 导出不冲突；完整图 bundle 预检
+    因既有 `kgraph_bundle` 扁平 ELF 冲突走 `bundle_preflight=False`（见 §18.3）。
+* `notes/xmnpu-int8-p1d-status.md` §15 同步本记录。
+
+### 18.2 离线证据（host-only，无设备/adb）
+
+先清空输出目录，再分别执行：
+
+```bash
+tools/mlvenv/bin/python tools/xmnpu_compile.py \
+  models/prepared/shufflenetv2_int8.onnx --precision f32 --default-batch 1 \
+  --json --out /tmp/kc_int8_fix/shuffle_out
+tools/mlvenv/bin/python tools/xmnpu_compile.py \
+  models/prepared/mobilenetv2_int8.onnx --precision f32 --default-batch 1 \
+  --json --out /tmp/kc_int8_fix/mobile_out
+```
+
+| 模型 | plan.xkg 字节 | sha256 | 节点数 | `exactconv_int8.elf` 引用 | 裸 `exactconv.elf` | 动态 elem ELF |
+|---|---|---|---|---|---|---|
+| shuffle | 42,092,476 | `bb7f8aa012d4efd2c2d376393d673603dc8b2d490c5ec486409bfbe72077211d` | 81,907 | 665 | 0 | `elem_87a4f668.elf` 92,912 B sha256 `021b58e9cd5000d68bbf937e8ac2dd818be47674330267d6c14965a99b7f3d84` |
+| mobile | 102,260,987 | `466f3ebd0379dacf02ccb4c949558807af0f28e88d0dcfb346c7db709f763c39` | 191,531 | 1342 | 0 | `elem_5085be8a.elf` 275,280 B sha256 `22f970a5df4151d79267ac163e0cd951e1cd7a331a73442829c675a00f075e1e` |
+
+相对 task-107 的旧 plan（shuffle 42,089,151 B / `40ed7d3d…`，mobile
+102,254,277 B / `54303e13…`），大小恰好各增 5×exactconv 节点数
+（+3,325 / +6,710 B），节点数不变；语义还原因无 exactconv 内核变化不变。
+out_dir 还含 `compile_report.json`、`ir_v2.json`、`segmentation.json`。
+
+### 18.3 guard、bundle 与回归
+
+guard 严格静态（临时 `--elf-root /tmp/kc_int8_fix/elfroot`：真实目录树含
+`artifacts/xmnpu/kernels` 静态 ELF 与上述两个动态 elem ELF；guard 的
+`_get_artifact_index` 不跟随目录 symlink）：
+
+```bash
+tools/mlvenv/bin/python tools/xmnpu_guard.py plan /tmp/kc_int8_fix/shuffle_out/plan.xkg \
+  --summary --elf-root /tmp/kc_int8_fix/elfroot
+tools/mlvenv/bin/python tools/xmnpu_guard.py plan /tmp/kc_int8_fix/mobile_out/plan.xkg \
+  --summary --elf-root /tmp/kc_int8_fix/elfroot
+```
+
+* shuffle：`PASS (strict=True errors=0 warnings=1 infos=0 waived=4604)`
+* mobile：`PASS (strict=True errors=0 warnings=1 infos=0 waived=5651)`
+* 唯一 warning 均为 `PLAN_LARGE_INSTANTIATE`（81,907 / 191,531 节点超过单次
+  instantiate 观测上限 4096；真机 runner 需 `--split-nodes 3000 --no-inspect`
+  等分段执行；非阻塞）。
+* `--no-waiver` 预期 FAIL：shuffle `errors=4588`，mobile `errors=5635`
+  （基线 SHA 豁免/provenance 豁免关闭后 stock policy findings；设备门禁使用
+  默认 waived）。
+* bundle：完整图 `--bundle-dir` 在默认 `bundle_preflight=True` 下会报既有
+  `E_BUNDLE`：bundle `elfs/` 采用扁平 basename，`artifacts/xmnpu/kernels/quant.elf`
+  （stock kernel）覆盖了 `artifacts/xmnpu/kernels/quantraw/quant.elf`
+  （含 `Quant_Infloat_Scalefloat_Outuint8_t_Gen`），preflight 找不到后者。
+  这是 `xmnpu_kgraph_bundle` 既有局限，本任务未改 bundle/guard；
+  `--no-bundle-preflight` / `bundle_preflight=False` 导出成功（manifest ok，
+  12 个 ELF 含 elem/exactconv_int8）；QDQ 切片 bundle preflight 仍通过。
+  如要求完整图默认 preflight，需另开任务修 `materialize_elfs` 的同名冲突。
+* 回归（本次全量，host-only）：`test_xmnpu_onnx_int8.py` 3/3 PASS；
+  `test_xmnpu_int8_graph_compile.py` 12 tests OK（41.6 s）；其余
+  `test_xmnpu_int8_*.py` 全部 rc=0（device 19.7 s、ops_proto PASS 23.9 s、
+  qadd/qdq/qgap/qmm/quant_dd/slice/survey 全 PASS）；`test_xmnpu_p3_compat.py`
+  6 tests OK（74.4 s）；`test_xmnpu_guard.py` 184/184 PASS；
+  `test_xmnpu_preflight.py` 65/65 PASS；`test_xmnpu_compile.py` 28/28；
+  `artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS（35.8 s）。
+* 未触设备/adb、未 commit；无新增或修改内核 ELF。真机前仍需 guard/lead 审核
+  完整 plan+ELF 清单与时间/内存预算，持设备锁、带 `timeout` 做最小分段冒烟。
+
+## 19. task-int8-b6-quant-token-split（kc-ir，2026-12-23 17:33）：quant.elf / quant_stock.elf 拆分
+
+背景：kc-guard3 复审（B6）——两个 int8 plan 同时引用 `quant.elf` 下
+`quant_u8`（`artifacts/xmnpu/kernels/quant.elf`，5,536 B，sha256
+`cfe94bbb…`）和 `quant.elf` 下 `Quant_Infloat_Scalefloat_Outuint8_t_Gen`
+（`artifacts/xmnpu/quantraw/quant.elf`，35,024 B，sha256 `72771588…`）；
+flat 设备 ELF 目录一个 basename 只能放一个，两者互斥。
+
+### 19.1 修复（仅 int8 发射路径）
+
+* `tools/xmnpu_int8_ops_proto.py`：`build_qadd_ir` 的 `stock_quant_f32_u8`
+  节点（line 696；任务说明里误写成 QGAP，实际是 QAdd 原型）与
+  `build_qconv_ir` 的 `sq_op` 节点（约 line 829）显式
+  `"elf": "quant_stock.elf"`；`tools/xmnpu_int8_ops.py` 的 `_build_qgap`
+  节点（约 line 440）同样。grep 核对 `tools/` 下只有这 3 个 int8
+  stock_quant 发射点；几何/参数/节点数未改。
+* `quant_u8` / `quant_i8` 继续使用默认 `quant.elf`（kernels/quant.elf）；
+  未改 GC 默认、`STOCK_QUANT_OPS`、guard/bundle/gate。
+* `tools/test_xmnpu_int8_graph_compile.py`：更新 frozen plan SHA/大小；新增
+  `_plan_elf_kernels`（解析 plan 的 `node` elf/kernel 对）与
+  `_assert_quant_tokens`（`quant.elf` 仅 quant_u8、`quant_stock.elf` 仅
+  `Quant_Infloat_Scalefloat_Outuint8_t_Gen`，并校验字符串计数）；新增
+  `test_quant_elf_token_split_no_flat_basename_conflict`：构造 flat 目录
+  （`quant.elf`=kernels/quant.elf sha cfe94bbb…、`quant_stock.elf`=
+  quantraw/quant.elf sha 72771588…），断言 kernel 符号互斥，并重编译两个模型
+  校验每个 plan 节点的 quant kernel 在对应 flat ELF 中可解析。
+  `test_out_dir_elem_elf_and_idempotency` 保留 out_dir/elem 幂等；完整图 bundle
+  导出因下述 bundle alias 暂不纳入本测试（QDQ 切片 bundle/preflight 测试保留）。
+* 两处 notes：本节与 `notes/xmnpu-int8-p1d-status.md` §16。
+
+### 19.2 新 plan 证据（`/tmp/kc_int8_b6/{shuffle_out,mobile_out}`，host-only）
+
+命令同 §18（`xmnpu_compile.py ... --precision f32 --default-batch 1 --json
+--out <clean>`）。新 plan：
+
+| 模型 | plan.xkg 字节 | sha256 | 节点 | `quant.elf` 引用 | `quant_stock.elf` 引用 | `exactconv_int8.elf` | 裸 `exactconv.elf` |
+|---|---:|---|---:|---:|---:|---:|---:|
+| shuffle | 42,095,110 | `384c8fdbb662a2bda80ad7b132740a701cce56fe0fd00528f0e13bd91144722d` | 81,907 | 19（全 `quant_u8`） | 439（全 `Quant_…`） | 665 | 0 |
+| mobile | 102,266,855 | `64cec277d481f07241e83edf8843da26f4374ed8729d4ceb5a5aab35d72e3fa0` | 191,531 | 1（全 `quant_u8`） | 978（全 `Quant_…`） | 1342 | 0 |
+
+相对 §18：shuffle +2,634 B（=439×6）、mobile +5,868 B（=978×6）。
+`quant_stock.elf`（15 B）比 `quant.elf`（9 B）长 6 B，故每个 stock_quant 节点
+实际 +6 B（不是估算的 +7 B）。节点数/几何不变；动态 elem 与 exactconv_int8
+不变（`elem_87a4f668.elf` 92,912 B sha256 `021b58e9…`，`elem_5085be8a.elf`
+275,280 B sha256 `22f970a5…`）。
+
+### 19.3 guard / bundle / 回归
+
+* guard elfroot `/tmp/kc_int8_b6/elfroot`：从 §18 的 elfroot 删掉旧的
+  `kernels/quant.elf` 与 `quantraw/quant.elf` 两份，在 flat 根目录放入真实
+  文件 `quant.elf`（=kernels/quant.elf）与 `quant_stock.elf`
+  （=quantraw/quant.elf），其余 artifact 同 §18。严格：
+  * shuffle：`PASS (strict=True errors=0 warnings=1 infos=0 waived=4604)`；
+  * mobile：`PASS (strict=True errors=0 warnings=1 infos=0 waived=5651)`；
+  * 唯一 warning 仍为 `PLAN_LARGE_INSTANTIATE`（81,907 / 191,531 节点超单次
+    instantiate 上限，真机需分段）；
+  * `--no-waiver`：shuffle FAIL errors=4588，mobile FAIL errors=5635（与 §18
+    相同，预期）。
+  * guard 的 `KNOWN_ELF_ALIASES` **无需修改**：staged elfroot 按 basename 即可
+    解析；若用 artifacts 根目录直接解析则需另加映射（见下）。
+* **bundle 仍需 lead/后续裁决（本任务未改 bundle/guard/gate）**：
+  `xmnpu_kgraph_bundle._static_elf_candidates` 只含 `convSplitHW.elf` 别名，
+  完整 shuffle/mobile 用 `--bundle-dir`（即使 `bundle_preflight=False`）
+  现在会报 `[E_BUNDLE] runtime bundle is not runnable: missing ELF(s):
+  quant_stock.elf`。需在 bundle 加 alias
+  `"quant_stock.elf": artifacts/xmnpu/quantraw/quant.elf`（pack 后 flat
+  `elfs/` 中同时放 `quant.elf`←kernels/quant.elf 和 `quant_stock.elf`←
+  quantraw/quant.elf；后者 SHA 72771588 已在 guard `BASELINE_ELF_SHA256`）。
+  QDQ 切片 bundle preflight 测试仍通过。
+* 回归（2026-12-23 17:40–17:44，host-only）：`test_xmnpu_onnx_int8.py` 3/3；
+  `test_xmnpu_int8_device.py` rc=0；`test_xmnpu_int8_graph_compile.py` 13 tests
+  OK（49.0 s）；其余 `test_xmnpu_int8_*.py` 全 rc=0（ops_proto PASS、qadd 6、
+  qdq 6、qgap 5、qmm 5、quant_dd PASS、slice `--local-only` LOCAL PASS、
+  survey 8）；`test_xmnpu_p3_compat.py` 6 tests OK（73.8 s）；
+  `test_xmnpu_guard.py` 184/184；`test_xmnpu_preflight.py` 65/65；
+  `test_xmnpu_compile.py` 28/28；`artifacts/xmnpu/qa/run_local_tests.py`
+  26/26 PASS（36.4 s）。未触设备/adb，未 commit。
+* 限制/待办：bundle alias 由 lead/kc-guard3 决定是否跟进；gate 脚本 pins 与
+  复审由 lead/kc-guard3 接续。真机前仍需 guard/lead 审核、持锁、`timeout`
+  与分段执行。
+* **lead 跟进（17:43–17:50）**：`quant_stock.elf` 名称别名已加入
+  `tools/xmnpu_guard.py` `KNOWN_ELF_ALIASES`（进而进入 preflight
+  `PINNED_ELF_ALIASES`）、`tools/xmnpu_kgraph_bundle.py` 与
+  `tools/xmnpu_e2e_model.py` 的 `_static_elf_candidates`，映射
+  `artifacts/xmnpu/quantraw/quant.elf`；非 waiver。bundle 导出实测通过
+  （`/tmp/lead_shuffle_bundle`：`elfs/quant.elf` cfe94bbb… +
+  `elfs/quant_stock.elf` 72771588…，只有 217 KB 级 ELF，plan 42,095,110 B）；
+  测试 guard 184/184、preflight 65/65、bundle 53 passed、e2e 27/27、
+  graph_compile 13/13。gate 脚本 pins/复审仍待 kc-guard3。
+
+## 20. 2026-12-23 18:15–18:27 任务 int8-memplan：int8 整图 memplan 接入与候选 plan
+
+* `tools/xmnpu_compile.py::compile_model` 的 `memplan`（`--memplan`）与
+  `memplan_regions` 在 `GC.compile_graph` 之后调用
+  `xmnpu_memplan.plan_memory(comp, apply=True, regions=...)`；int8 整图在
+  `quant_route` 中同样经过该点，因此 CLI/API `--memplan` 已直接适用于
+  shuffle/mobile int8 整图，无需在 `lower_graph` 或 `xmnpu_int8_ops` 增加分支
+  （本任务未改 tools 代码）。
+* 已保留旧候选为同目录 `plan.nomemplan.xkg`，并写入新候选：
+  `artifacts/xmnpu/int8_full/plans/shuffle/plan.xkg`
+  （47,307,663 B，sha `f8888f3903e4d9f2b474a5b8879d737f98487eca37ed94a39b642d3af06daac9`，
+  buf 2,023 / subbuf 130,837 / node 81,907 / edge 257,061）与
+  `artifacts/xmnpu/int8_full/plans/mobile/plan.xkg`
+  （113,167,840 B，sha `57a0437ff5046bb1145899b71aa8d980e7173fdf69fd3199736b10990e8865e0`，
+  buf 4,371 / subbuf 311,505 / node 191,531 / edge 561,085）。生成命令、memplan
+  saved bytes、guard/预算/语义风险与回归见
+  `notes/xmnpu-int8-p1d-status.md` §18。
+* host 验证：`GC.interpret` 对 memplan 编译对象与 golden 输入逐位 0 mismatch（shuffle
+  与 mobile，plan sha 与 `comp["plan"]` 一致）；guard strict errors=0（各 1 条
+  `PLAN_LARGE_INSTANTIATE` advisory）；graph_compile 13/13、onnx_int8 3/3、
+  p3_compat 6/6、QA 26/26 全通过。未触设备/adb、未改 guard/gate pins、未 commit。

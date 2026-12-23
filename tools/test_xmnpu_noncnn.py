@@ -36,10 +36,12 @@ MODELS = [
     "seq_tagging_mlp",
     "embedding_lookup",
 ]
-# seq_tagging_mlp became passable with P1 rank-3 [N,L,C] graph inputs
-# (Flatten/Gemm/Reshape); embedding_lookup remains a gap only because the
-# model feeds runtime int64 Gather indices, not because Gather itself is absent.
-EXPECTED_PASS = ["mlp_tabular", "attn_pool", "wide_deep_rec", "seq_tagging_mlp"]
+# seq_tagging_mlp passes with P1 rank-3 [N,L,C] graph inputs
+# (Flatten/Gemm/Reshape); embedding_lookup passes with P1 Gather runtime int64
+# indices lowered by a u8 copy2d low-word -> int32 conversion into the stock
+# gather node (see notes/xmnpu-p1-lowering-gaps.md).
+EXPECTED_PASS = ["mlp_tabular", "attn_pool", "wide_deep_rec", "seq_tagging_mlp",
+                 "embedding_lookup"]
 EXPORTER = os.path.join(ROOT, "models", "export_noncnn_models.py")
 MATRIX_PATH = os.path.join(ROOT, "models", "reports", "p4_noncnn_matrix.json")
 
@@ -262,11 +264,11 @@ def main(argv=None):
         ck.check("%s: expected compile+interpret pass" % mid, mid in passed, rows[mid])
     ck.check("at least 3 non-CNN models compile+interpret",
              len(passed) >= 3, passed)
-    emb = rows["embedding_lookup"]["compile"]
-    ck.check("embedding_lookup: expected gap (runtime int64 Gather indices) "
-             "is an explicit lowering diagnostic",
-             emb.get("status") == "lowering_unsupported"
-             and "int64" in str(emb.get("error") or ""), emb)
+    emb = rows["embedding_lookup"]
+    ck.check("embedding_lookup: runtime int64 Gather indices lower to "
+             "copy2d+gather and interpret passes",
+             emb["compile"].get("ok") and emb["interpret"].get("ok")
+             and emb["compile"].get("legacy_ops") == ["copy2d", "gather"], emb)
 
     matrix = {
         "schema": "xmnpu.p4.noncnn_matrix.v1",

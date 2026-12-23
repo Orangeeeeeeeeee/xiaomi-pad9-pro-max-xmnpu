@@ -694,7 +694,9 @@ def build_qadd_ir(layer: "QA.QAddLayer", a_raw: bytes, b_raw: bytes,
     rh, rl = dd.dd_add_qadd(qh, ql, czp_buf, "qa_zero")
     r = dd.rint(rh, rl)
     nodes.append({"op": "stock_quant_f32_u8", "in": [r], "out": "qa_y",
-                  "len": N, "W": TILE, "R": R, "scale": 1.0, "zp": 0})
+                  "len": N, "W": TILE, "R": R, "scale": 1.0, "zp": 0,
+                  # int8 路径绑定 stock_quant 内核所在 ELF（见 quant_stock.elf）。
+                  "elf": "quant_stock.elf"})
     return {"inputs": inputs, "nodes": nodes, "outputs": ["qa_y"]}
 
 
@@ -782,9 +784,10 @@ def build_qconv_ir(m: Dict[str, Any], nd: Dict[str, Any],
     """Build GC IR for one qconv_i8 node using the D-plan decomposition.
 
     Inputs (IR-level): ``x`` (physical NHWC u8 activation), optional
-    ``<out>_xpad`` zero buffer + ``<out>_padbyte`` const, non-alias A buffers
-    (zero), packed B buffers (hex), per-span ``r32``/``bh``/``bl`` vectors and
-    shared ``qzero``/``qyzp``.  Output: buffer named ``nd["out"]``
+    ``<out>_xpad`` zero buffer + small ``<out>_pad_{tb,l,r}`` const strips,
+    non-alias A buffers (zero), packed B buffers (hex), per-span
+    ``r32``/``bh``/``bl`` vectors and shared ``qzero``/``qyzp``.  Output:
+    buffer named ``nd["out"]``
     (NHWC u8, ``n_pix * OC`` bytes).
     """
     out = nd["out"]
@@ -796,8 +799,9 @@ def build_qconv_ir(m: Dict[str, Any], nd: Dict[str, Any],
     nodes: List[Dict[str, Any]] = []
     if plan.xpad is not None:
         xp = plan.xpad
-        pad_raw = bytes([int(xp["pad_byte"])]) * int(xp["pad_const_len"])
-        inputs.append(_hex_input(xp["pad_buf"], pad_raw, int(xp["pad_const_len"])))
+        for pc in xp["pad_consts"]:
+            pad_raw = bytes([int(xp["pad_byte"])]) * int(pc["len"])
+            inputs.append(_hex_input(pc["buf"], pad_raw, int(pc["len"])))
         inputs.append(_zero_input(xp["buf"], int(xp["bytes"])))
         for r in xp["nodes"]:
             nodes.append(_gc_copy(r))
@@ -816,7 +820,10 @@ def build_qconv_ir(m: Dict[str, Any], nd: Dict[str, Any],
         inputs.append(_hex_input(ch.b_buf, braw, len(braw)))
         nodes.append({"op": "exactconv", "in": [ch.a_buf, ch.b_buf],
                       "out": ch.c_buf, "spec": dataclasses.asdict(ch.spec),
-                      "n_pix": int(ch.n_pad)})
+                      "n_pix": int(ch.n_pad),
+                      # int8 规格必须显式指向 exactconv_int8.elf；GC 对未设置
+                      # elf 的节点默认用 stock exactconv.elf（仅 f16 内核）。
+                      "elf": "exactconv_int8.elf"})
     max_n = max(int(sp.n_pad) * int(sp.oc) for sp in plan.spans)
     inputs.append(_zero_input("qzero", max_n * 4))
     yzp_vec = np.full(max_n, F(plan.yzp), dtype=F)
@@ -852,7 +859,9 @@ def build_qconv_ir(m: Dict[str, Any], nd: Dict[str, Any],
         yh, yl = dd.dd_add_d(mh, ml, yzp_name, "qzero")
         r = dd.rint(yh, yl)
         nodes.append({"op": sq_op, "in": [r], "out": p + "_y", "len": L,
-                      "W": TILE, "R": L // TILE, "scale": 1.0, "zp": 0})
+                      "W": TILE, "R": L // TILE, "scale": 1.0, "zp": 0,
+                      # int8 路径绑定 stock_quant 内核所在 ELF（见 quant_stock.elf）。
+                      "elf": "quant_stock.elf"})
         nodes.append(_copy2d(p + "_y", out, "u8", int(sp.n_pix), int(sp.out_copy),
                              ocs, int(g.OC), 0, int(sp.out_dst_off)))
     ir = {"inputs": inputs, "nodes": nodes, "outputs": [out]}

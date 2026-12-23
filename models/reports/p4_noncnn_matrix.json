@@ -386,37 +386,56 @@
       "dry_run": {
         "status": "analyze_only",
         "analysis_ok": true,
-        "lowering_supported": false,
-        "error": "Gather 'gather_embedding': runtime int64 indices 'token_ids' are not supported by P1 lowering: the stock gather kernel reads int32 indices and P1 lowering has no i64->i32 conversion kernel",
-        "unsupported_ops": [
-          "Gather"
-        ],
-        "unsupported_nodes": [
-          "gather_embedding"
-        ],
+        "lowering_supported": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
         "diagnostics": []
       },
       "compile": {
-        "status": "lowering_unsupported",
-        "ok": false,
-        "error": "Gather 'gather_embedding': runtime int64 indices 'token_ids' are not supported by P1 lowering: the stock gather kernel reads int32 indices and P1 lowering has no i64->i32 conversion kernel",
-        "unsupported_ops": [
-          "Gather"
+        "status": "ok",
+        "ok": true,
+        "error": "",
+        "unsupported_ops": [],
+        "unsupported_nodes": [],
+        "legacy_ops": [
+          "copy2d",
+          "gather"
         ],
-        "unsupported_nodes": [
-          "gather_embedding"
-        ],
-        "legacy_ops": [],
-        "plan_bytes": 0
+        "plan_bytes": 767
       },
       "p0": {
         "status": "exception",
         "error": "XmnpuError: [E_LOWERING] legacy P0 frontend rejected the graph: Gather data 'embedding_table' dtype 'f32' unsupported (i8/f16 only) (hint: the legacy P0 frontend supports fewer shapes/dtypes/attrs than IR v2 (see notes/xmnpu-ir-v2.md))"
       },
       "interpret": {
-        "ran": false,
-        "ok": false,
-        "skipped": "P1 compile did not produce a plan"
+        "ran": true,
+        "ok": true,
+        "max_abs": 5.4389238357543945e-05,
+        "max_ulp": 0.0,
+        "tolerance": {
+          "schema": "xmnpu.m1.tolerance.v1",
+          "precision": "f16",
+          "model": "embedding_lookup",
+          "basis": "atol_rtol",
+          "gate": "atol_rtol",
+          "atol": 0.02,
+          "rtol": 0.02,
+          "close_rule": "|a-b| <= atol + rtol*|ref|",
+          "strict_ulp": false,
+          "ulp_target": 2,
+          "ulp_domain_min_abs": 0.001,
+          "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only",
+          "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+          "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+          "declared": false,
+          "ruling": null,
+          "kc_ir_f16_reference": null,
+          "provisional": false,
+          "quantized": false,
+          "output_overrides": {},
+          "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21"
+        }
       },
       "golden": {
         "path": "models/golden/embedding_lookup.npz",
@@ -454,17 +473,10 @@
       "mlp_tabular",
       "attn_pool",
       "wide_deep_rec",
-      "seq_tagging_mlp"
+      "seq_tagging_mlp",
+      "embedding_lookup"
     ],
     "compile_only": [],
-    "gaps": {
-      "embedding_lookup": {
-        "dry_run": "Gather 'gather_embedding': runtime int64 indices 'token_ids' are not supported by P1 lowering: the stock gather kernel reads int32 indices and P1 lowering has no i64->i32 conversion kernel",
-        "compile": "Gather 'gather_embedding': runtime int64 indices 'token_ids' are not supported by P1 lowering: the stock gather kernel reads int32 indices and P1 lowering has no i64->i32 conversion kernel",
-        "unsupported_ops": [
-          "Gather"
-        ]
-      }
-    }
+    "gaps": {}
   }
 }

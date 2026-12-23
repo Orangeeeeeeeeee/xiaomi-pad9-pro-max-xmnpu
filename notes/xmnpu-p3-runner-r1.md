@@ -357,9 +357,403 @@ test_xmnpu_kgraph_runner_cli: 12/12 PASS
   `sha256sum -c` 13/13 OK；`evidence/r2_preflight_20261223_1318/` 原先只有 `preflight.json`
   （sha256 `7e0d5620…`）缺校验清单，本轮补写 `sha256sums.txt` 并校验通过（见该目录）。
 
+### 4.8 R2 多帧离线路径（`--frames N` / `--frame-seed`）与 mock 证据（2026-12-23 17:46–18:12，未触设备）
+
+- lead 要求（本轮仅离线实现与测试）：给 runner 增加/确认多帧能力（默认 1 保持兼容），每帧重写
+  输入（固定种子）并校验输出，保留 `--reuse-stream --reuse-progress --split-nodes 3000 --no-inspect
+  --timing --quiet` 语义；host mock 覆盖 N=2/3、R2P、graph/exec 生命周期与计数、frame 目录输出、
+  失败清理；提供离线 `--check` 与真机窗口命令（由 lead 执行）。不触 adb、不改 guard/内核/图编译器、
+  不提交，不改 R2 已真机验证的 1 帧行为与旧二进制 SHA 断言。
+- **Runner 实现**（`tools/npu/src/xmnpu_kgraph_run.cpp`，diff +139/-2，sha256
+  `76ed57faf21e1e99cb038f6739d024ff7056a4aee3f95d58de012807c4de9343`）：
+  - `--frames N`（1..1000000，默认 1）等价于 `--reuse N`；若同时给 `--reuse/--serve` 且不一致，
+    rc=2；`--frame-seed BASE` 在无 `--reuse/--serve/--frames` 时 rc=2。未显式给 `--frames` 时，
+    `--reuse N` 的旧 marker/行为逐字节保持不变（tests 1–17 原断言全部通过）。
+  - `--frame-seed BASE`：frame k 以 splitmix64(seed=BASE+k, in-file path) 重写每个 in-file buffer，
+    长度不变、与 `test.seeded_in_bytes` 算法一致；不指定 seed 时每帧仍 reset 后重载同一 in-file。
+  - `--out-list` 路径支持 `{frame}` 展开，缺失父目录自动 mkdir。显式 `--frames` 时新增 R2P 标记：
+    `frame=k input seed=… mode=seeded preloaded=…` / `frame=k input files=… mode=files preloaded=…`、
+    `frame=k done rc=…`、`frames done ok=… requested=… rc=…`、`end frames_ok=… requested=… rc=…`；
+    `frames_ok` 仅统计 rc=0 的帧。
+  - R2 语义保留：setup 只加载模块/分配 buffers 一次；每帧 `stream_reuse_frame` 逐段
+    create→add nodes→add deps→preflight→instantiate→launch+sync→exec destroy→graph destroy；
+    后续帧 frame counters `mod_loads=0 alloc_calls=0`；任一段失败立即停帧并释放本帧已建对象，
+    失败帧不写输出、不留 graph/exec handle（防 R1b 式 handle 泄漏）。
+- **Host mock 测试**：`tools/mlvenv/bin/python tools/test_xmnpu_kgraph_runner_cli.py` → **18/18 PASS**
+  （新增 test 18；测试文件 sha256 `86a85de2c46a76d1fe4da9848de9d7b9a23453e40a94a6d9b3a14b31670f176a`）。
+  - N=3 seeded（`--frames 3 --frame-seed 100 --reuse-stream --reuse-progress --timing --quiet
+    --split-nodes 1`）：3 帧输出分别等于 `seeded_in_bytes(100+k, in_path, 16)`；R2P 74 条；
+    frame0 `mod_loads=1 alloc_calls=3`、frame1/2 `mod_loads=0 alloc_calls=0`；
+    mock stats `g_create=6 g_add=6 g_inst=6 g_launch=6 g_destroy=6 exec_destroy=6 mod_loads=1
+    mod_unloads=1 mem_alloc=3 mem_free=3`；`R2P frames done ok=3 requested=3 rc=0`、
+    `R2P end frames_ok=3 requested=3 rc=0`。
+  - N=3 unseeded：每帧重载同一输入，3 帧输出相同且等于输入文件；`--frames 2 --reuse 2` 兼容；
+    `--frames` 与 `--reuse` 不一致、`--frame-seed` 无帧数均 rc=2。
+  - 失败清理：`MOCK_FAIL_LAUNCH_AT=3`（frames=2、split=1）→ rc=8，frame0 输出存在、frame1 目录不存在，
+    `g_create=3 g_destroy=3 exec_destroy=3 mem_free=3 mod_unloads=1`；`MOCK_FAIL_INSTANTIATE_AT=3`
+    → rc=7，`g_launch=2 g_destroy=3 exec_destroy=2 mem_free=3`。
+  - `evidence/r2m_offline_20261223_1810/mock_timing_r2m.py` 独立复跑 seeded/unseeded 3 帧，输出逐一
+    匹配；mock 计时（约 0.05–0.2 ms/帧）只证明相位与计数路径，不代表设备时间。
+- **构建与门禁**：
+  - 新二进制 `artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r2m`（245,152B，AArch64 ELF64 PIE，
+    新文件名不覆盖 old/r0/r1/r1b/r1c/r2），sha256
+    `69fe00f064962f7de81fb7fa367dcd31a056fa93b550f9970da6c7b8faf83e7e`；旧 R2 二进制
+    `xmnpu_kgraph_run_r2` 仍为 `9c748699…`（未改）。
+  - 新门禁 `artifacts/xmnpu/p3fusion/r2m_device_ab.py`（sha256
+    `f2348df5fb357cbda720b57e8972584221c21e673a0947a8f287e323ec71164d`）：固定 R2M_SHA 与新远端名
+    `xmnpu_kgraph_run_r2m`、校验旧 R2/R1C 二进制未被覆盖、preflight（boot_id `26dedf3e-…`、root uid=0、
+    无残留 runner、内存/空间、`.devlock`、plan sha `c1d51098…`、输入文件 sha、out_list 14 行模板 sha
+    `516c9ff3…`）、同锁内 64x40 smoke 可选先跑、1080p `--frames 3 --timeout 900` 单次不重试、前后
+    健康检查、`run_dir` 清理；结果 schema `xmnpu.p3.r2m_device.v1`。
+  - 离线 `--check --frames 3` PASS（`issues: none`，未触 adb、未创建 evidence 目录）。真机窗口命令
+    （由 lead 持锁执行）：
+    - 预检：`tools/mlvenv/bin/python artifacts/xmnpu/p3fusion/r2m_device_ab.py --preflight-only`
+    - 唯一窗口（首测 3 帧）：`tools/mlvenv/bin/python artifacts/xmnpu/p3fusion/r2m_device_ab.py
+      --run-device --window-approved --frames 3 --timeout 900 --out-dir
+      artifacts/xmnpu/p3fusion/evidence/r2m_1080p_<ts>`
+    - 远端 flags：`--reuse-stream --reuse-progress --frames 3 --timing --quiet --split-nodes 3000
+      --no-inspect`；任何异常冻结并停。
+  - 证据：`evidence/r2m_offline_20261223_1810/`（`runner_cli_tests.txt`、`mock_timing_r2m.py`、
+    `mock_timing_r2m.txt`、`r1c_output_analysis.py`、`r1c_output_analysis.txt`、`r2m_gate_check.txt`、
+    `r2m_source.diff`、`sha256sums.txt`）。
+
+### 4.9 R1c `--reuse-subgraph` 输出错误离线根因分析（2026-12-23 18:00–18:12，无新真机窗口）
+
+- 已有事实（§4.6）：62 段 subgraph instantiate/launch 全 `rc=0`、无崩溃；14 个输出 size 与
+  tail-zero 均正确，但仅 pass0 `p0_out`（8,298,496B，sha256 `02023a0c…`）与 baseline 一致；
+  pass1–13 的 sha256 均不同，且不等于其它输出的期望值、也不是全零——执行已发生但数据错误。
+- 离线写节点映射（`r1c_output_analysis.py`，按 plan 中 TMA 目的子缓冲 `_dst` 或直接输出 buffer）：
+  - `p0_out`：32 个写节点 n185–216，全在 seg0（正确输出）；
+  - `p01_out` n12311–12420（seg4）、`p02_out` n24515–24623（seg8）、`p3_out` n24699–24715（seg8）、
+    `p04_out` n32220–32275（seg10）、`p05_out` n39780–39834（seg13）、`p6_out` n39907–39916（seg13）、
+    `p07_out` n45032–45050（seg15）、`p08_out` n50166–50184（seg16）、`p09_out` n56796–56933（seg18）、
+    `p10_out` n64438–64493（seg21）、`p11_out` n80908–81719（seg26–27）、`p12_out` n93814–93923（seg31）、
+    `p13_out` n125458–128697（seg41–42）；以上 13 项全部错误。
+  - 即**唯一正确的输出其写节点都在 seg0 最前面（n185–216）；其余 13 个输出的写节点起点全在 seg4 及以后**。
+    修正 §4.6 的粗估：`p0_out` 写节点为 n185–216（32 个节点、29 个 `_dst` 子缓冲），不是 185–245。
+  - 注：最大写节点 128697 只说明输出写节点分布到 43 段，plan 总节点为 185,541（62 段）。
+- 反汇编量化（libxnumd，aarch64）：
+  - `GetKernelIBSize` 0x95b80：单节点 IB 最小 136B（17 words×8；带 cache 标志时 21 words=168B）；
+  - `SubgraphExecImpl::PrepareIBCmd` 0x6dccc：累计 IB 达 `0x1c000`=114,688B 触发分链
+    （`cmp w24,#0x1c, lsl#12` @0x6df9c）；3000 节点/段的 IB 下界 408,000B ⇒ **每段至少 4 条 IB 链**；
+    全部按最小节点计，单链至多 843 节点，p0_out 的 n185–216 必然落在 seg0 首链。
+  - xnnl 子图历史验证只到 16 节点（C3，单链内），从未覆盖分链；R2 graph 路径同样 62×3000 节点却
+    14/14 正确（每段独立 graph handle + 显式 edges），与“subgraph 大 IB 链式分段路径缺陷”一致。
+  - 高置信假设（未在设备抓 libxnumd 内部日志，标为假设）：subgraph 模式下多 IB 链的顺序/链间
+    fence 或跨段执行有缺陷，首链之外数据错误；所有后续输出都跨过链阈值。次选假设（launch config
+    `cu_num=1/perf=0`、zero eparams、queue w2）已被反汇编/xnnl 文档基本排除：w2 实为 queue id 且全 0，
+    eparams 全 0 允许且单 NPU_KernelStack 由内部自动分配，launch config memset 0（`stripe_names` 布局
+    写错但未使用）。
+- 最小后续实验建议（本轮不执行，需 lead 另批窗口）：在 64x40 smoke 栈上用
+  `--reuse-subgraph --reuse-progress --reuse 1 --timing --quiet --no-inspect` 扫描 `--split-nodes`
+  （64/256/512/768/1024/1500/3000），单帧、单次、持锁、timeout，比较输出逐位匹配首次失败点，
+  验证“跨 0x1c000 链阈值即错”；或在批准后从 libxnumd 侧抓 `ib chain` 日志/验证分链修复。
+  在此之前 1080p 继续使用已验证的 R2 `--reuse-stream`（14/14 逐位一致）。
+
+### 4.10 R2M 多帧真机窗口（2026-12-23 18:15–18:21）——3 帧 PASS
+
+- 门禁/二进制：`artifacts/xmnpu/p3fusion/r2m_device_ab.py --check --frames 3` PASS（issues none，
+  mock suite 18/18）；runner 为 R2M 新二进制 sha `69fe00f0…`（245,152 B），远端新增
+  `/data/local/tmp/fsr4_npu/xmnpu/fsr402_full/xmnpu_kgraph_run_r2m`，旧 R0/R1/R1b/R1c/R2
+  二进制 sha 全部保持原值；`--preflight-only` PASS（boot_id `26dedf3e-…`、uid=0、
+  mem 8,558,300 kB、data free 183,098,632 kB、无残留 runner、64x40 smoke 栈 sha 可用）。
+- 单窗执行（18:15:53–18:21:13，evidence `artifacts/xmnpu/p3fusion/evidence/r2m_1080p_20261223_1816/`）：
+  `--run-device --window-approved --frames 3 --timeout 900`；先 64x40 smoke PASS（rc=0，R2P
+  `frame=0 launch done rc=0`），随后 1080p 3 帧：runner exit `[0]`，无 parse/sync error；
+  R2P 共 1523 条，末条 `R2P end frames_ok=3 requested=3 rc=0`；host_wall 285.8 s，
+  setup 3.313 s，frame total 92.893 / 96.077 / 92.839 s，teardown 0.159 s；frame0
+  `alloc` 1469 次 / 2.174 GB，frame1/2 `alloc_calls=0`、`mod_loads=0`（跨帧复用生效）；
+  每段预算 marker `open_fds=1496 need<=12016 budget=32704`。
+- 输出验收：每帧 14/14 输出 sha256/fnv64 与 R0 baseline 逐位一致（`outputs_verify` 每帧
+  passes_ok=14/14，`all_frames_bitwise_equal_baseline=true`）；临时输出已按门禁删除，比较
+  JSON 留在 evidence。
+- 健康/清理：postcheck ok、boot_id 不变（`26dedf3e-…`）、uptime 单调、uid=0、mem_available
+  8.95 GB、data free 183.1 GB、runner_pids=[]；远端 run_dir `rm_rc=0`、exists_after=false；
+  无重试、无 variant 切换。
+- 结论：R2 `--reuse-stream --frames 3` 多帧复用真机 PASS，3 帧重复输出逐位一致；每帧仍按
+  62 段重建 graph+exec（R2 语义，不是零重建）。R1c `--reuse-subgraph` 仍未修复（§4.9），
+  1080p 默认继续用 R2 `--reuse-stream`。真机多帧窗口已不再“待执行”；表现稳定后可考虑
+  R3 异步双缓冲/常驻 graph 定义。
+
+### 4.11 R1c 分链假设隔离实验门禁（离线实现与检查，未触 adb/设备，待 lead 批准窗口）
+
+- 目标（对应 §4.9 假设）：固定现有 R2 二进制（sha `9c748699…`，远端
+  `/data/local/tmp/fsr4_npu/xmnpu/fsr402_full/xmnpu_kgraph_run_r2`，不覆盖/不推送），
+  在 64x40 smoke 栈 `/data/local/tmp/fsr4_npu/xmnpu/fsr402_p0e2e/64x40/` 上以
+  `--reuse-subgraph` 跑同一小 plan，按 `--split-nodes` 序列
+  `64,256,512,768,1024,1500,3000` 扫描并与 golden 输出逐字节比较；若首个跨过 IB 链阈值
+  `0x1c000 = 114,688 B` 的 split 开始 mismatch 即支持“大 IB 链式分段”假设。每 split 单次
+  `timeout 120`、cwd window_dir、每条命令 `flock -x` `.devlock`、不重试、首错停止、
+  前后健康检查（boot_id/root/残留 runner）、每 split 清理、失败仍保留 marker 与日志。
+  固定 flags：`--reuse-subgraph --reuse-progress --reuse 1 --timing --quiet --no-inspect
+  --plan ../plan.xkg --elf-dir ../..`（窗口内每次建 `s<N>/` 为输出目录，cmd `--out-file
+  name:s<N>/out_name.bin`）。plan pin sha `5bb7e6f2…`（9,728 B，19 nodes）。
+- 新增/更新文件：
+  - 门禁 `artifacts/xmnpu/p3fusion/r1c_split_scan_device.py`（sha `b3c4c9a8…`）；支持
+    `--check`（纯离线 + 单测）、`--preflight-only`（写
+    `evidence/r1c_split_preflight_<ts>/preflight.json`）、`--run-device --window-approved
+    --out-dir <dir>`（双门禁，拒绝已有 result.json；`--timeout` 仅允许 1..120，默认 120，
+    超过 120 直接报错防止超时外失控）；默认 dry-run。窗口结果写 result.json + 递归
+    sha256sums.txt，含 preflight/health_before/health_after、每 split markers/log/
+    输出比较、remote_cleanup、verdict、hypothesis_reproduced、summary（含
+    `threshold_testable`/`plan_analysis`/caveats）。判定：preflight/hung/失败或 postcheck
+    /cleanup/未跑全 → fail；出现输出 mismatch → mismatch；全匹配 → pass。
+  - 单测 `tools/test_xmnpu_r1c_split_scan.py`（sha `df12c782…`）17 项：pins/plan/IB 门槛
+    推导/args 固定 flags/锁+timeout shell 结构/R1P 标记解析/逐字节比较与缺文件/全匹配/
+    mismatch 首错停止/rc 与 timeout 停止不重试/verdict 规则/preflight 各失败态
+    （boot_id/root/mem/data/devlock/runner sha/残留进程/输入 sha 等）/
+    preflight-fail 不触设备且写 result 与 sha256sums/CLI 参数校验/离线 check/tar 路径穿越
+    安全。
+  - 64x40 golden 基线 pin 到 `artifacts/xmnpu/p3fusion/baselines/fsr402_p0e2e_64x40/`
+    （`provenance.json` sha `25dde134…`）：`out_sum.bin` sha `f4468201…`/fnv
+    `e6f0bf8660256dc2`（20,480 B）、`out_y16.bin` sha `b86fd657…`/fnv
+    `3c580c815bd44bd8`（10,240 B）、`out_y32.bin` sha `56f8b15d…`/fnv
+    `2940781ecb726c3b`（10,240 B）、`device.log`（2026-12-18 设备 e2e 日志）及 18 个输入
+    bin（x,bias16,bias32,xp__idx,row0/1__idx,ph00/01/10/11__idx,c00/c01/c10/c11__w,
+    y16/y32__scale/__zp）。来源：`/tmp/xmnpu_fsr402_p0_e2e/64x40`（易失）与历史
+    `tools/xmnpu_fsr402_p0_e2e.py --verify`；三个输出 fnv64 与 device.log 逐 buf 记录一致
+    （本地 interpret 与设备有 1-LSB 差异，故必须用设备 golden 而非本地重算）。
+- **关键发现 / 必须先告知 lead 的 caveat**：该 64x40 p0e2e plan 只有 **19 nodes**；
+  split 序列全部 > 19 → 每个 split 实际只产生 **1 段（19 节点）**，单节点 IB 下界 136 B
+  （带 cache 168 B），整段下界仅 2,584 B（带 cache 3,192 B）<< 114,688 B；按 min-IB 需
+  ≥844 节点（带 cache ≥683）才可能过阈值。因此该栈**无法检验“IB 链阈值”假设**，7 个
+  split 只会得到 7 次相同的单段 19 节点运行（只能验证 1 段小 subgraph 输出是否逐字节等于
+  golden）。门禁在 `--check`/result 中已硬编码该 caveat 并令 `threshold_testable=false`、
+  `hypothesis_reproduced` 强制为 false；要真正隔离链阈值，需另 pin 一个 ≥844 节点（最好
+  1024+ 节点且多段）的栈/plan（例如本地 `artifacts/xmnpu/fsr402_full/tmp/64x40/plan.xkg`
+  的 1723 节点版本 sha `bf889a…`，但需确认设备端已有/单窗推送与输入/输出 golden，本轮未
+  擅自改 pin），或直接批准 1080p 62 段隔离窗口（按 §4.9 的 IB 链分界预期在段内某节点处
+  失败，但需新的计划与更长预算）。
+- 离线验证结果（`artifacts/xmnpu/p3fusion/evidence/r1c_split_offline_20261223_1830/`：
+  `check.txt`、`unit_tests.txt`、`preflight_only_NOTE.txt`、`sha256sums.txt`）：
+  `--check` rc=0、issues none、local pins OK（runner sha `9c748699…` 239,712 B、plan sha
+  `5bb7e6f2…` 19 nodes）、`test_xmnpu_r1c_split_scan: 17/17 PASS`。`--preflight-only`
+  需 adb，按本轮“不触设备/adb”约束**未在本会话执行**（NOT_RUN note 已落盘），由 lead
+  在持锁/批准后运行并将输出留在 `r1c_split_preflight_<ts>/`。
+- 真机窗口命令（由 lead 统一安排；单窗、无重试）：
+  `tools/mlvenv/bin/python artifacts/xmnpu/p3fusion/r1c_split_scan_device.py --preflight-only`
+  通过后：
+  `tools/mlvenv/bin/python artifacts/xmnpu/p3fusion/r1c_split_scan_device.py --run-device
+  --window-approved --timeout 120 --out-dir artifacts/xmnpu/p3fusion/evidence/r1c_split_64x40_<ts>`
+  （门禁自带每条命令 `flock -x` 锁、`timeout 120`、内层 su 命令、前后健康检查与清理）。
+- 本轮未触设备、未新增真机证据、未改 runner/guard/编译器、未 commit。
+
+### 4.12 R1c IB 链隔离栈（1500 节点 Add 链）与专用门禁（离线实现/检查，2026-12-23 18:37–18:47，未触 adb/设备，待 lead 批准窗口）
+
+- 背景：§4.11 发现 `fsr402_p0e2e/64x40` 的 19 节点 plan 无法跨 114,688 B 的
+  `PrepareIBCmd` 链阈值。本轮不改 §4.11 的门禁/pin，**新建**一个可离线复现的
+  合成栈和独立门禁，用来检验 §4.9 的“大 IB 链式分段”假设。
+- 新增栈 `artifacts/xmnpu/p3fusion/r1c_chain_isolation/`（由 `build_chain_stack.py`
+  sha `806bd8ad11900edf47c2ccbec8f5b2cee55e67bfbfb0432fa38bd9aa1e234a42` 可重建）：
+  - ONNX `addchain1500.onnx` sha `6d0cee42957fd4ac5e6e53e44e1609502c88e554d657d1d9ea18d9cb8faafb58`
+    （47,272 B）：1500 个 Add、ops `f16` [1,512]、单个共享 initializer `c=0.0625`；
+    经既有 P0 lowering 编译为 `plan.xkg`（sha `6d554978a64742a47eb6aff051a9338e2c1003905ed23abc9e9fa905f869877c`，
+    492,861 B，**1500 nodes / 1499 edges / 1502 bufs**）。内核为既有已审计
+    `artifacts/xmnpu/tile/elfs/demo_add_f16_add.elf`（`DemoAddKernel`，sha
+    `1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db`，未改动/未新增
+    kernel）。`compile_report.json` sha `9309f19c…`。
+  - 输入 `input_x.bin` sha `d4ca6b7b…` / `input_c.bin` sha `a6a003b1…`（各 9216 B = 1024 B
+    f16 数据 + 8192 B 零填充），`expected_y.bin` sha `d1c8a877…`（4096 B = 1024 B 顺序
+    累加结果 + 3072 B 0x55，匹配 runner 对 out buffer 的填充）。数值取 1/16 的整数倍，
+    部分和/终值（x+93.75，≤127.75）在 f16 中精确，无舍入歧义；`--check` 用 NumPy 重算
+    并断言等于 f64 精确值→f16。
+  - 单节点 `GetKernelIBSize(DemoAdd)=264 B`（loader 探测；33 words×8），保守下界
+    136 B/节点。单段 1500 节点 IB：264 B 模型 396,000 B（≥4 链），136 B 下界 204,000 B
+    （≥2 链）——单段必然跨 114,688 B 阈值。
+- 分段预测（详表见 `evidence/r1c_chain1500_offline_20261223_1845/ib_calculation.md`）：
+  - split=256 → 6 段（max 256 节点，IB 67,584 B < 阈值）→ 预期 **match**；
+  - split=512 → 3 段（max 512，264B 模型 IB 135,168 B > 阈值；136B 下界 69,632 B < 阈值）
+    → 264B 模型下**首个预期 mismatch**；
+  - split=768（2 段）/1024（2 段）/1500、2048、3000（1 段）→ 264B 模型均 > 阈值；
+    其中 **1024 及以上即使按 136 B 下界也必然越阈值**。
+  - 风险/解释：若运行时实际 per-node IB 低于 264 B，首个 mismatch 可能落在 768 或 1024
+    而非 512；门禁 `hypothesis_reproduced` 目前只在“baseline 匹配、256 匹配、首个 mismatch
+    恰为 512、且之前各 split 均匹配”时为 true，因此窗后要同时看 `first_mismatch_split` /
+    `unexpected_early_mismatch` 判断与链阈值假设是否相容。
+- 新增门禁 `artifacts/xmnpu/p3fusion/r1c_chain_isolation_device.py`（sha
+  `85c2ab2a983f67a29a1c46678edd8d8e4578ad1dadc6731a6061980f806fbac7`）：
+  - 固定远端 R2 二进制 `/data/local/tmp/fsr4_npu/xmnpu/fsr402_full/xmnpu_kgraph_run_r2`
+    sha `9c748699…`（本地 `artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r2`，不推送/不覆盖）；
+    新栈只推送到 `/data/local/tmp/fsr4_npu/xmnpu/fsr402_chain1500/`（plan/ELF/x/c，远端缺失
+    才推送并逐一 sha 校验，同名不同 sha 拒绝；不覆盖旧栈或 runner）。远端栈目录属于
+    `/data/local/tmp`，运行 stage 目录 `run_<ts>/` 结束后清理，不删除 pinned 栈。
+  - 同一窗口先 baseline：R2 `--reuse-stream --reuse-progress --reuse 1 --timing --quiet
+    --no-inspect --split-nodes 3000`（`--out-file y:baseline/out_y.bin`，cwd=`run_<ts>`，
+    `--plan ../plan.xkg --elf-dir ..`），必须 `RUNNER_EXIT=[0]`、1 次 instantiated rc=0 +
+    1 次 launch done rc=0，拉回与 `expected_y.bin` 逐字节比较；baseline 不匹配/失败即停
+    （`baseline_mismatch`/`fail`）。然后按 `256,512,768,1024,1500,2048,3000` 顺序跑 R1c
+    `--reuse-subgraph --reuse-progress --reuse 1 --timing --quiet --no-inspect
+    --split-nodes <S>`（`--out-file y:s<S>/out_y.bin`），每 S：marker 段内 instantiate rc=0
+    数量必须等于预期分段数、恰好 1 个 `launch done rc=0`、`RUNNER_EXIT=[0]`，fail 或输出
+    mismatch 立即停止（首错不重试），其后 split 记 `not_run_splits`。
+  - 安全/清理：`--check` 纯离线（不触 adb）；`--preflight-only` 只读检查；`--run-device`
+    必须带 `--window-approved --out-dir <空目录>`，`--timeout` 仅允许 1..120（默认 120）；
+    每条设备命令经 `su -c` 包裹 `flock -x 0 ... 0< /data/local/tmp/fsr4_npu/.devlock` 并于
+    内层 `timeout <N>`，严格串行；前后健康检查（boot_id `26dedf3e-…`、root uid=0、无残留
+    runner、内存≥3GB、/data 可用≥2GB、devlock 存在且可 flock）；每 stage 拉取输出后清理
+    远端 stage 与 tar；只读取预检不写用户数据；失败保留最后 markers/log/result；不重试。
+  - 门禁输出：result.json（schema `xmnpu.p3.r1c_chain_isolation.v1`，含 plan_analysis、
+    baseline、scans、first_mismatch_split、hypothesis_reproduced、verdict、remote_cleanup、
+    postcheck 等）+ 递归 sha256sums.txt；输出文件位于 out-dir。
+- 离线验证（全部无 adb/设备）：
+  - 新增 `tools/test_xmnpu_r1c_chain_isolation.py`（sha
+    `c31064c0ebdaae55f49bb153a8787ee5b52e8655fa89abc8435a3413e9fe3dad`）**18/18 PASS**
+    （pins/plan/ONNX 结构+确定性/expected 重算/IB 与 split 矩阵/runner args/flock+timeout
+    shell/日志解析/字节比较/分类/verdict/CLI gating/离线 check/无批准不触 adb/tar 安全解包/
+    gate help+compile）。测试中早先 4 个失败已修：padding 检查对 bytes 用 numpy 比较、
+    ONNX I/O dtype 实际为 f16(label 10)、partial scan outcome 应为 `partial`、verdict
+    测试冗余条件。
+  - `r1c_chain_isolation_device.py --check` rc=0，local pins OK，plan 1500/1499/1502，
+    base config PASS，单测 18/18 PASS。
+  - guard plan 严格：`xmnpu_guard.py plan .../plan.xkg --elf-root artifacts/xmnpu/tile/elfs
+    --show-info` → PASS（errors=0 warnings=0 waived=11：DemoAdd 基线 ELF 的
+    `ISA_CTRL_UNVERIFIED x2` + `ISA_SYNC_UNVERIFIED x9`）；`--lax` 同样 PASS。**未注册新
+    guard 条目**，plan/ELF 沿用既有 ELF corpus waiver。
+  - 证据目录 `artifacts/xmnpu/p3fusion/evidence/r1c_chain1500_offline_20261223_1845/`：
+    `stack_sha256sums.txt`、`guard_plan_strict.txt`/`.json`、`guard_plan_lax.txt`、
+    `test_run.log`、`gate_check.log`、`local_check.json`、`ib_calculation.md`、
+    `window_commands.txt`、`preflight_only_NOTE.txt`、`summary.json`、`sha256sums.txt`。
+  - `--preflight-only` **未执行**（需 adb，本轮禁止触设备，见
+    `preflight_only_NOTE.txt`）；`preflight_only`/`run-device` 均待 lead 在持锁窗口内运行。
+- 真机窗口命令（由 lead 统一安排持锁执行；本轮不跑 adb；单窗首测，不重试）：
+  1. `tools/mlvenv/bin/python artifacts/xmnpu/p3fusion/r1c_chain_isolation_device.py
+     --preflight-only`
+  2. preflight 通过后：
+     `tools/mlvenv/bin/python artifacts/xmnpu/p3fusion/r1c_chain_isolation_device.py
+     --run-device --window-approved --timeout 120 --out-dir
+     artifacts/xmnpu/p3fusion/evidence/r1c_chain1500_<ts>`
+  门禁会自动：校验/推送新栈→baseline（R2）逐字节验证→R1c split 扫描→首错停止→清理并写
+  result/sha。窗口建议 900 s 总超时（8 条短命令，每条硬 timeout 120 s；1500 节点/1.5KB
+  输入/4KB 输出规模预期每条数秒，但门禁不假设实测时长）。任何异常（boot_id 变化/root
+  丢失/超时/健康失败）门禁会停在 fail 并保留日志。
+- 未改 guard/内核/编译器/既有 runner/旧门禁/旧 pin；未 commit；未触设备/adb。
+
+### 4.13 R1c 1500 节点链真机单窗（2026-12-23 22:35:57–22:36:00）——split=256 即早期错配
+
+- 门禁前置 bug 修正：真实设备 toybox `flock` 只接受已打开 fd（`flock -n PATH true` 会报
+  “Max 1 argument”，恒判 BUSY）；`r1c_chain_isolation_device.py` 健康检查改用
+  `exec 0<LOCK; flock -n 0`，并修正 `preflight_issues` 取 `checks["health"]` 的
+  `devlock_exists/devlock_free` 字段。`--check` 18/18 PASS，`--preflight-only` PASS
+  （health/devlock free/runner 无残留/stack absent/MemAvailable ~8.8GB/data free ~183GB）。
+- 窗口（`--run-device --window-approved --timeout 120`，evidence
+  `artifacts/xmnpu/p3fusion/evidence/r1c_chain1500_20261223_223600/`）：
+  - baseline（R2，`--reuse-stream --reuse-progress --reuse 1 --split-nodes 3000`）：
+    exit 0，1 段、R2P instantiate/launch rc=0，out_y 4096 B sha `d1c8a877…` == expected；
+    栈推送成功并保留（`fsr402_chain1500`），run 目录已清理。
+  - 首次扫描 split=256（R1c `--reuse-subgraph … --split-nodes 256`）：exit 0，
+    **6 段**全部 instantiate rc=0、launch done rc=0，无崩溃/超时；但 out_y 4096 B
+    sha `3a621276dbdbdcb4723990281521c4ac02c2cd3c71aa739583974d011ee864a6` 与 expected
+    仅后 3584 B 一致，**offset 0 起 512 B 错配**（512/4096），`matched=3584`。
+  - 预测 split=256 时最大段 IB 67,584 B < 114,688 B，应 match；实际误差在阈值以下即出现，
+    **IB-chain 阈值假设未被复现**（`hypothesis_reproduced=false`、
+    `unexpected_early_mismatch=true`）。门禁按首错停止，512/768/1024/1500/2048/3000 未跑。
+  - 结果：boot_id `26dedf3e…` 未变、root/health 前后 OK、postcheck OK、无 runner 残留、
+    run 目录清理、栈保留；无设备异常或重启，无 FROZEN 语义（仅比对失败）。
+- 结论/下一步：R1c subgraph 复用路径在**未跨链阈值**（6 段、256 节点/段）即产生固定前
+  512 B 错配；重点转向 `--reuse-subgraph` 的段间状态/输出回写映射（而不是继续调 IB 阈值）。
+  在找到根因并离线复现前，**不再开 R1c 真机窗口**；R2/R2M 的已通过结论不变。19 节点
+  `r1c_split_scan` 旧门禁不再单独用于阈值实验。
+
+### 4.14 R1c 1500 链错配离线根因：subgraph 缺少 kernel→kernel barrier（2026-12-23 22:38–23:00，未触设备）
+
+- **修复前证据**（窗口 evidence
+  `artifacts/xmnpu/p3fusion/evidence/r1c_chain1500_20261223_223600/`，§4.13）：baseline
+  R2 split=3000 的 out_y 4096 B sha `d1c8a877…` == expected；R1c split=256（6 段，
+  256×5+220）6 段 instantiate/launch 均 rc=0、exit 0、无崩溃；out_y sha
+  `3a621276…`，`mismatch_bytes=512`、`first_offset=0`。逐字节复核：前 1024 B（512 个 f16）
+  全部为 `0x5556`，后 3072 B 为 `0x55`；即已计算的 512 个 f16 全是"末节点读到未提交
+  前驱 buffer"的陈旧值（reset 填充 `0x5555` + 单个 c=0.0625 的 f16 结果），不是段间
+  offset 漂移，也不是 IB 链阈值（段 IB 67,584 B < 114,688 B）。
+- **根因**（pre-fix `tools/npu/src/xmnpu_kgraph_run.cpp` 行号，修复前工作树版本）：
+  - `create_reuse_subgraphs`（pre-fix L2266）对每个节点只调用
+    `rc = A->sub_add(&h, sub, nd.xn.subGridId, &nd.xn);`（pre-fix L2304），没有插入
+    `midaSubgraphAddBarrierNode`；`api_t`（pre-fix L163）也没有 barrier 函数指针。
+  - libxnumd 的 subgraph 路径不自动推导 kernel→kernel 的 TMA store→load RAW 依赖：
+    `SubgraphExecImpl::PrepareIBCmd` 只按序拼接各节点 IB（仅按 `0x1c000` 切 IB 链），
+    `midaSubgraphInstantiate` 也不插入依赖。xnnl 正常 conv 在每个 kernel node 后显式追加
+    `midaSubgraphAddBarrierNode(out, sub, queue=0, &mode=0)`（`notes/o3-npu-perf-apis.md`
+    §4、L92-93；`SubgraphImpl::AddBarrierNode`@0x66b84）。R1c 把 1500 个 Add 连续放进
+    subgraph、每段 256 个节点无 barrier，节点 i 的 TMA load 可在节点 i-1 的 TMA store
+    完成前读到 reset/上一帧旧值；split=256 时末节点 n1499 读到 a1498=0x5555，加 c 后为
+    0x5556 写入 y 前 512 个 f16（后 3584 B 未写保持 0x55）。split=3000 的 baseline 走
+    R2 graph 路径（`midaGraphAddDependencies` 建边），所以逐位正确。
+  - 顺序 graph 路径同样无显式 barrier 但正确，说明 graph 依赖不能外推到 subgraph 顺序；
+    19 节点 64x40 smoke 未与 golden 逐位比对，不能证明旧 R1c 输出正确（§4.13 已注）。
+- **最小修复**（仅 R1c `--reuse-subgraph` 路径；不动 R0/R1/R1b/R2 语义）：
+  - `tools/npu/src/xmnpu_kgraph_run.cpp:164` 增加 `sub_barrier` 指针，L258-259
+    `dlsym("midaSubgraphAddBarrierNode")`；`--reuse-subgraph` 缺该符号时明确 exit 2。
+  - L2320-2339：每个 kernel node `sub_add` 成功后调用
+    `A->sub_barrier(&bh, sub, nd.xn.subGridId, &barrier_mode)`，`barrier_mode=0`，
+    queue 与 kernel node 相同（现有 FSR4 plan 全为 0）；失败时销毁 subgraph 并 return 7；
+    `R1P seg=N nodes_added=K barriers_added=K` 记录每段 barrier 数。
+  - 新增诊断开关 `--reuse-subgraph-no-barrier`（必须与 `--reuse-subgraph` 同用，help 可见），
+    用于离线复现修复前行为；默认修复生效。
+  - 第 3 个参数实际是 subgraph queue id 而非 subGridId（xnnl 传 0）；现有 plan 的
+    `subGridId` 均为 0，所以本轮不改既有参数选择，只加 barrier 且与 kernel 同 queue。
+  - 旧二进制 `xmnpu_kgraph_run_r1`/`r1b`/`r1c` 未覆盖；R2 已真机验证的 1 帧行为与
+    `9c748699…` SHA 断言不变；未改 guard/编译器/内核。
+- **离线验证**（未触 adb/设备）：
+  - `tools/test_xmnpu_kgraph_runner_cli.py` 增加 test 19：4 节点 copy 链、`--split-nodes 2`
+    两段、`MOCK_SUB_HAZARD_MODEL=1` 让 barrier-free 组逆序执行（确定性复现 TMA RAW 竞态）。
+    - 默认（含 barrier）：2 帧输出均 == 输入；`midaSubgraphAddBarrierNode` 4 次、
+      `s_barrier=4`、`s_add=4`、`s_create=2`、`s_inst=2`、`s_launch=4`、`s_destroy=2`、
+      `s_exec_destroy=2`，`mem_alloc=5/mem_free=5`、`mod_loads=1/mod_unloads=1`。
+    - `--reuse-subgraph-no-barrier`：2 帧输出均为 reset 零（`0x00*16`），`s_barrier=0`，
+      复现"末节点读 stale"；标记 `nodes_added=2 barriers_added=0`。
+    - `MOCK_FAIL_SUB_BARRIER=1`：exit 7，`s_create=1/s_add=1/s_barrier=1/s_inst=0/
+      s_launch=0/s_destroy=1/s_exec_destroy=0`，buffers/modules 全部释放、无输出文件。
+    - `--help` 含新开关；单独 `--reuse-subgraph-no-barrier` 报 exit 2。
+  - 命令：`tools/mlvenv/bin/python tools/test_xmnpu_kgraph_runner_cli.py` →
+    `test_xmnpu_kgraph_runner_cli: 19/19 PASS`（host g++ 编译 + 19 项 mock；日志见
+    `/tmp/r1c_barrier_test.log`，未入库）。
+  - 独立 A/B 复核（同 mock 库、4 节点/2 段/2 帧）：默认 barrier 时两帧输出 sha
+    `c5e97a2f…` == 输入（`s_barrier=4`）；加 `--reuse-subgraph-no-barrier` 时输出
+    `374708ff…`（16×0x00，`s_barrier=0`），复现修复前 stale 读；日志
+    `/tmp/r1c_barrier_ab.log`。
+- **残留/下一步**：修复尚未真机验证（本轮不触设备）。下一次窗口建议：用
+  `r1c_chain1500` 现有栈（plan sha `6d554978…`、expected `d1c8a877…`），先 baseline R2
+  split=3000 复核，再 R1c split=256 期望 out_y 与 expected 逐字节一致，然后依次
+  512/768/1024/1500/2048/3000；需重新交叉编译新二进制（新文件名，不能覆盖旧 r1c），
+  更新 gate pin 后方可执行（本任务未做）。风险：每节点多 8 B barrier IB，3000 节点段约
+  多 24 KB IB，可能改变大段的 IB 链切分/性能；barrier mode/queue 已与 xnnl 证据对齐，
+  但真机仍需验证；若未来 plan 的 subGridId 非 0，需先校正 queue 参数语义。
+
+### 4.15 R1c barrier 修复交叉编译与真机验证（2026-12-23 23:01–23:03，单窗 PASS）
+
+- **新二进制**：`artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r1c_barrier`（AArch64 PIE，
+  245,848 B，sha256 `d8d6f1ed162dcf442640a4c48555f96a70b76d4a5cd3519ee42b76e2f1b2dbe7`）；
+  NDK r27c `-std=c++17 -O2 -Wall -Wextra -fPIE -pie -Wl,--dynamic-linker=/system/bin/linker64
+  -Wl,--allow-shlib-undefined -Wl,-rpath,/vendor/lib64:/system/lib64 ... -ldl` 交叉编译
+  RC=0，仅 4 个既有 unused-function warning（`Pptr_new`/`Pu32`/`Praw`/`node_label`）；
+  未覆盖 R0/R1/R1b/R1c/R2/R2M 二进制。
+- **门禁**：`artifacts/xmnpu/p3fusion/r1c_chain_isolation_barrier_device.py`（仅替换
+  runner pin 路径与 sha），`--check` PASS（本地 pins/plan 校验 + 18/18 链单测），
+  `--preflight-only` PASS（boot_id `26dedf3e…`、root、devlock、MemAvailable 9,072,460 kB、
+  /data 183,118,908 kB、无残留 runner）。手工 `su` 写入新 runner 名并核对 sha
+  `d8d6f1ed…`；后续统一用 gate 锁模式推送（toybox `flock` 对 fd9 报 Bad file descriptor，
+  该次为无并发设备任务的单文件写入，未影响设备状态）。
+- **真机单窗**（23:03:11–23:03:19；remote 窗口目录 `.../run_20261223_230312` 已清理，栈保留；
+  evidence `artifacts/xmnpu/p3fusion/evidence/r1c_chain1500_barrier_20261223_230311/`）：
+  - baseline R2 split=3000：exit 0、out_y 4096 B sha `d1c8a877…` == expected，host_wall
+    0.835 s。
+  - R1c 7 个 split（256/512/768/1024/1500/2048/3000）：**全部** exit 0、instantiate/launch
+    rc=0、out_y 4096 B 均 sha `d1c8a877…` == expected（`mismatch_bytes=0`、
+    `first_mismatch_offset=null`）；各 split host_wall 0.335–0.372 s。run.log/markers.txt
+    可见 `seg=0 nodes_added=256 barriers_added=256`（其余各段同样 barriers_added=节点数），
+    确认新二进制实际插入 barrier。
+  - 健康/清理：boot_id `26dedf3e-…` 未变、root OK、devlock free、无残留 runner；
+    postcheck OK、窗口目录/临时文件清理完成。gate 的 `verdict=not_reproduced` 表示
+    “IB 链阈值错配假说未复现”（全部逐位一致），不是输出失败。
+- **结论**：R1c subgraph 1500 节点链在 256..3000 全 split 下与 expected 逐字节一致，
+  验证了 kernel→kernel barrier 最小修复。R1c 1080p 62 段全图的正确性/性能与每节点
+  额外 8 B IB 的开销尚未真机复验；默认继续 R2 `--reuse-stream`，旧 r1c 二进制继续禁用。
+
 ## 5. 局限
 
-- 真机多帧未执行；R1 的内存峰值与 one-shot 相同（1080p 2.17GB buffers + 353,855 alias 映射常驻到进程结束），
+- R2 多帧（R2M `--frames 3`）已 2026-12-23 18:15–18:21 真机 PASS（§4.10，3 帧 ×14/14 输出
+  逐位一致，setup 3.3 s、单帧 ~93 s、host_wall 285.8 s）；R2 每帧按 62 段重建 graph+exec，
+  多帧场景下相对 R1 没有“零重建”收益，只是正确性/handle 安全回退。
+  R1 的内存峰值与 one-shot 相同（1080p 2.17GB buffers + 353,855 alias 映射常驻到进程结束），
   未在设备验证与其他进程/内存压力的共存；未实现异步双缓冲（R3）。
 - `parse_plan_reuse` 与默认 `run_plan_on` 解析逻辑独立维护，后续 plan 语法扩展需同步两处（已有 host
   mock 覆盖基本 buf/subbuf/node/edge/arg；全量 1080p plan 已在真机 R2 窗口验证解析成功，但 host
@@ -367,14 +761,28 @@ test_xmnpu_kgraph_runner_cli: 12/12 PASS
 - `--reuse` 不支持 `--batch` 同用；`--iters` 必须为 1（由帧数控制）；每帧输入文件缓存仅帧内去重
   （跨帧重新读文件，输入 1.84GB/帧的设备读开销仍保留，后续可缓存到常驻 buffer 池）。
 - 未 git 提交；未改其他模块（p3_compare/guard/preflight/QA 仅回归运行）。
-- R1c `--reuse-subgraph` 已真机验证**不崩溃**（62 段全部 instantiate/launch 成功），但 1080p
-  输出仅 1/14 与 baseline 一致；小 19 节点 smoke 输出只验证了文件写出/exit 0，**没有做逐位输出
-  比对**，因此不能据此宣称 subgraph 路径正确。大 IB 链式分段（PrepareIBCmd 0x1c000 阈值）是最可能
-  的原因（§4.6），未做隔离实验；在查清前不要用 subgraph 路径跑大段。
-- R2 `--reuse-stream` 已真机验证 1 帧 1080p：逐位等于 R0 baseline（14/14）、无崩溃、handle 安全
-  （§4.7），现为默认推荐路径；但**尚未做多帧真机验证**。R2 每帧按 62 段重建 graph+exec，多帧
-  场景下相对 R1 没有“零重建”收益，只是正确性/handle 安全回退；跨帧常驻 graph 定义或异步双缓冲
-  留待后续。960 形状仍待输入重建。
+- R1c `--reuse-subgraph` 旧 1080p 62 段输出仅 1/14 与 baseline 一致错误，根因为
+  subgraph 缺 kernel→kernel barrier（§4.14）；最小修复经 19/19 host mock A/B 与 §4.15
+  真机单窗（1500 节点链 baseline + split 256..3000 全部 4096 B 逐字节一致、barriers_added
+  等于节点数）验证；新二进制 `xmnpu_kgraph_run_r1c_barrier` sha `d8d6f1ed…`。R1c
+  1080p 62 段全图正确性/性能与每节点 +8 B barrier IB 的切链影响尚未真机复验，默认仍 R2；
+  旧 r1c 二进制仍勿用于大段。
+- §4.11 的分链隔离门禁 `r1c_split_scan_device.py` 已离线就绪（`--check` PASS、17/17 单测），
+  但固定 pin 的 64x40 p0e2e smoke plan 仅 19 nodes，split 序列 `64..3000` 全 >19 → 每 split
+  只 1 段，IB 下界 2,584 B << 114,688 B，**无法检验 IB 链阈值假设**；要隔离需另 pin
+  ≥844 节点（实际建议 ≥1024 节点、多段）且带可信 golden 的栈（见 §4.11 caveat）。因此本轮
+  未执行真机窗口，也未做 `--preflight-only`（需 adb，由 lead 执行）。
 
-*最后更新：2026-12-23 13:22（R2 真机单窗口 PASS：1 帧 1080p 逐位等于 R0、无崩溃；R2
-`--reuse-stream` 成为默认推荐；R1c 无崩溃但输出 1/14，分块实验另议；R1/R1c 保留非默认）*
+- R2 `--reuse-stream` 已真机验证 1 帧 1080p：逐位等于 R0 baseline（14/14）、无崩溃、handle 安全
+  （§4.7），现为默认推荐路径；多帧能力已离线实现（§4.8）并于 18:15–18:21 真机验证 3 帧
+  PASS（§4.10：`--frames 3`，3 帧 ×14/14 逐位一致，host_wall 285.8 s）。
+  跨帧常驻 graph 定义或异步双缓冲留待后续。960 形状仍待输入重建。
+
+- §4.12 的 1500 节点 Add 链（plan sha `6d554978…`，1500/1499/1502）：22:35:57–22:36:00
+  首次单窗（§4.13）发现 split=256 前 512 B 错配、阈值假设未复现；§4.14 定位缺 barrier，
+  修复后 §4.15 新二进制 23:03 单窗 baseline R2 + R1c 7 splits（256..3000）全部 4096 B
+  逐字节 PASS，旧 r1c 二进制仍禁用。960 形状仍待输入重建。
+
+*最后更新：2026-12-23 23:05（新增 §4.15：交叉编译 barrier 二进制并完成 1500 链真机单窗，
+baseline + 7 splits 全逐字节 PASS；§4.14 的 19/19 host mock A/B 与 §4.15 真机结果一致；
+R1c 1080p 全图仍未复验）*

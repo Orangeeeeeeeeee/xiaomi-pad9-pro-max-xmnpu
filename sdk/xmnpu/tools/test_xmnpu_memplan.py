@@ -37,11 +37,35 @@ MODELS = ROOT / "models" / "prepared"
 # synthetic comp builders
 # ---------------------------------------------------------------------------
 
-def _node_line(nid: str, *refs: str, elf: Optional[str] = None, kernel: Optional[str] = None) -> str:
+def _node_line(nid: str, *refs: str, elf: Optional[str] = None, kernel: Optional[str] = None,
+               bufs: Optional[Dict[str, Dict[str, Any]]] = None,
+               out: Optional[str] = None) -> str:
+    """Build a synthetic node line.
+
+    Without ``bufs``/``out`` this is the legacy toy kernel (``k_<nid>`` with
+    ``ptr`` args: unknown geometry, so the write-coverage proof reads full
+    views and writes nothing).  With ``bufs`` and ``out`` it emits a
+    ``DemoAddKernel`` node with exact full-tensor TMA descriptors: the first
+    two non-output refs are read (gid 0/1) and ``out`` is written (gid 2).
+    """
+    if bufs is None or out is None:
+        e = elf or ("%s.elf" % nid)
+        k = kernel or ("k_%s" % nid)
+        toks = ["node", nid, e, k] + ["arg=ptr:%s:0" % r for r in refs]
+        return " ".join(toks)
+    ins = [r for r in refs if r != out]
+
+    def desc(name: str, gid: int) -> str:
+        n = int(bufs[name]["size"])
+        return "arg=tma:%s:1:%d:%d,1,1:%d,1,1,1:%d,1,1,1" % (name, gid, n, n, n)
+
+    a = ins[0] if ins else out
+    b = ins[1] if len(ins) > 1 else a
     e = elf or ("%s.elf" % nid)
-    k = kernel or ("k_%s" % nid)
-    toks = ["node", nid, e, k] + ["arg=ptr:%s:0" % r for r in refs]
-    return " ".join(toks)
+    k = kernel or "DemoAddKernel"
+    args = [desc(a, 0), desc(b, 1), desc(out, 2),
+            "arg=u32:0", "arg=u32:0", "arg=u32:0"]
+    return " ".join(["node", nid, e, k] + args)
 
 
 def _make_comp(lines: Sequence[str], bufs: Dict[str, Dict[str, Any]],
@@ -147,9 +171,9 @@ def _liveness_comp() -> Dict[str, Any]:
         "buf zw 32 zero",
         "buf t0 128 out",
         "buf out0 64 out",
-        _node_line("n0", "in0", "c0", "z0", "t0"),
-        _node_line("n1", "t0", "z1", "out0"),
-        _node_line("n2", "out0", "zw"),
+        _node_line("n0", "in0", "c0", "z0", "t0", bufs=bufs, out="t0"),
+        _node_line("n1", "t0", "z1", "out0", bufs=bufs, out="out0"),
+        _node_line("n2", "out0", "zw", bufs=bufs, out="zw"),
     ]
     nodes = [
         {"id": "n0", "out": "t0"},
@@ -216,8 +240,8 @@ def _sharing_comp(align: int = 64) -> Dict[str, Any]:
         "buf z1 64 zero",
         "buf t0 256 out",
         "buf out0 64 out",
-        _node_line("n0", "in0", "cA", "cB", "cZ", "z0", "t0"),
-        _node_line("n1", "t0", "cC", "z1", "out0"),
+        _node_line("n0", "in0", "cA", "cB", "cZ", "z0", "t0", bufs=bufs, out="t0"),
+        _node_line("n1", "t0", "cC", "z1", "out0", bufs=bufs, out="out0"),
     ]
     nodes = [{"id": "n0", "out": "t0"}, {"id": "n1", "out": "out0"}]
     return _make_comp(lines, bufs, nodes, outputs=["out0"])
@@ -258,7 +282,8 @@ def test_readonly_and_zero_sharing() -> None:
     assert new.subs["t0"]["size"] == 256
     old = MP.parse_plan_text(comp["plan"])
     assert [n["line"] for n in new.nodes] == [n["line"] for n in old.nodes]
-    assert new.edges == old.edges == []
+    # Proven t0 gets its access-order edge (n0 writes, n1 reads).
+    assert new.edges == [("n0", "n1")] and old.edges == []
     assert "__zero0" not in new.subs and "__arena0" not in new.subs
 
     # apply=True sets memplan metadata and only rewrites plan; logical dicts intact.
@@ -275,6 +300,40 @@ def test_readonly_and_zero_sharing() -> None:
     assert res2.stats["plan_sha256_before"] == _sha(before["plan"])
 
 
+def test_written_all_zero_const_pinned_not_shared() -> None:
+    bufs = {
+        "in0": {"size": 64, "init": "in"},
+        "cZ": {"size": 128, "init": _hex_init(b"\x00" * 128)},
+        "z0": {"size": 64, "init": "zero"},
+        "z1": {"size": 64, "init": "zero"},
+        "out0": {"size": 64, "init": "out"},
+    }
+    lines = [
+        "buf in0 64 in",
+        "buf cZ 128 in",
+        "buf z0 64 zero",
+        "buf z1 64 zero",
+        "buf out0 64 out",
+        _node_line("n0", "in0", "z0"),
+        _node_line("n1", "cZ", "z1"),
+    ]
+    nodes = [{"id": "n0", "out": "cZ"}, {"id": "n1", "out": "out0"}]
+    comp = _make_comp(lines, bufs, nodes, outputs=["out0"])
+    live = MP.analyze_liveness(comp)
+    assert live["cZ"]["kind"] == MP.KIND_CONST
+    assert live["cZ"]["written"] is True
+    assert live["cZ"]["pinned"] and "written_const" in live["cZ"]["pin_reasons"]
+    res = MP.plan_memory(comp, align=64, apply=False)
+    new = MP.parse_plan_text(res.plan_text)
+    assert "cZ" in new.bufs, "written all-zero const must stay top-level"
+    assert new.bufs["cZ"]["init"] == "in"
+    assert not any(s.get("parent") == "__zero0" and s.get("name") == "cZ"
+                   for s in new.subs.values())
+    # Read-only zeros still share the zero pool.
+    assert res.stats["zero"]["shared"] == 2
+    assert res.stats["zero"]["size"] == 64
+
+
 def test_zero_single_buffer_not_shared() -> None:
     bufs = {
         "in0": {"size": 64, "init": "in"},
@@ -287,8 +346,8 @@ def test_zero_single_buffer_not_shared() -> None:
         "buf z0 64 zero",
         "buf t0 64 out",
         "buf out0 64 out",
-        _node_line("n0", "in0", "z0", "t0"),
-        _node_line("n1", "t0", "out0"),
+        _node_line("n0", "in0", "z0", "t0", bufs=bufs, out="t0"),
+        _node_line("n1", "t0", "out0", bufs=bufs, out="out0"),
     ]
     comp = _make_comp(lines, bufs, [{"id": "n0", "out": "t0"}, {"id": "n1", "out": "out0"}],
                       outputs=["out0"])
@@ -337,10 +396,10 @@ def _arena_comp(extra_edges: Sequence[str] = ()) -> Dict[str, Any]:
         "buf t1 64 out",
         "buf t2 128 out",
         "buf out0 64 out",
-        _node_line("n0", "in0", "c0", "t0"),
-        _node_line("n1", "t0", "t1"),
-        _node_line("n2", "t1", "t2"),
-        _node_line("n3", "t2", "out0"),
+        _node_line("n0", "in0", "c0", "t0", bufs=bufs, out="t0"),
+        _node_line("n1", "t0", "t1", bufs=bufs, out="t1"),
+        _node_line("n2", "t1", "t2", bufs=bufs, out="t2"),
+        _node_line("n3", "t2", "out0", bufs=bufs, out="out0"),
     ] + list(extra_edges)
     nodes = [
         {"id": "n0", "out": "t0"},
@@ -359,8 +418,9 @@ def test_arena_reuse_and_strong_edges() -> None:
     assert a["bufs"] == 3 and a["size"] == 192 and a["strong_edges"] is True
     assert a["saved_bytes"] == 128
     assert st["node_lines"] == 4
-    assert st["edge_lines_before"] == 1 and st["edge_lines_after"] == 2
+    assert st["edge_lines_before"] == 1 and st["edge_lines_after"] == 4
     assert st["reuse_edges_added"] == 1
+    assert st["order_edges_added"] == 2
     assign = a["assignments"]
     assert assign["t0"]["off"] == 0 and assign["t1"]["off"] == 128
     assert assign["t2"]["off"] == 0 and assign["t2"]["reused"] is True
@@ -375,7 +435,8 @@ def test_arena_reuse_and_strong_edges() -> None:
     assert res.liveness["t2"]["arena"]["off"] == 0
     assert res.liveness["out0"]["pinned"] is True
     new = MP.parse_plan_text(res.plan_text)
-    assert new.edges == [("n1", "n2"), ("n0", "n2")], new.edges
+    assert new.edges == [("n1", "n2"), ("n0", "n2"),
+                         ("n0", "n1"), ("n2", "n3")], new.edges
     assert "edge n0 n2" in res.plan_text.splitlines()
     assert new.subs["t2"]["parent"] == "__arena0" and new.subs["t2"]["off"] == 0
     assert new.subs["t2"]["size"] == 128
@@ -405,10 +466,10 @@ def test_arena_no_strong_edges() -> None:
     res = MP.plan_memory(comp, align=64, strong_edges=False, apply=False)
     assert res.stats["arena"]["reuse_edges"] == 0
     assert res.stats["reuse_edges_added"] == 0
-    assert res.stats["edge_lines_after"] == 1
+    assert res.stats["edge_lines_after"] == 3
     assert res.stats["arena"]["strong_edges"] is False
     new = MP.parse_plan_text(res.plan_text)
-    assert new.edges == [("n1", "n2")]
+    assert new.edges == [("n1", "n2"), ("n0", "n1"), ("n2", "n3")]
     # packing still reuses
     assert new.subs["t2"]["off"] == 0
 
@@ -580,7 +641,8 @@ def test_verify_rewritten_plan_tamper() -> None:
     # good passes
     MP._verify_rewritten_plan(good, old, comp, ctx, graph_outputs=ctx["graph_outputs"])
     # tampered node line
-    bad_node = good.replace("node n0 n0.elf k_n0", "node n0 n0.elf k_BAD", 1)
+    bad_node = good.replace("node n0 n0.elf DemoAddKernel",
+                            "node n0 n0.elf k_BAD", 1)
     assert bad_node != good
     _expect_error("E_MEM_VERIFY", lambda: MP._verify_rewritten_plan(
         bad_node, old, comp, ctx, graph_outputs=ctx["graph_outputs"]))
@@ -617,9 +679,9 @@ def test_liveness_monotonic_for_single_temp() -> None:
         "buf in0 64 in",
         "buf t0 128 out",
         "buf out0 64 out",
-        _node_line("n0", "in0", "t0"),
+        _node_line("n0", "in0", "t0", bufs=bufs, out="t0"),
         _node_line("n1", "t0"),
-        _node_line("n2", "t0", "out0"),
+        _node_line("n2", "t0", "out0", bufs=bufs, out="out0"),
     ]
     comp = _make_comp(lines, bufs,
                       [{"id": "n0", "out": "t0"}, {"id": "n1"}, {"id": "n2", "out": "out0"}],
@@ -1020,6 +1082,32 @@ def test_pack_in_buffers_real_model_guard_preflight() -> None:
 # tests: region-level write-coverage planning (--memplan-regions, opt-in)
 # ---------------------------------------------------------------------------
 
+def _rnode(nid: str, *refs: str, bufs: Dict[str, Any], elf: Optional[str] = None,
+           kernel: str = "DemoAddKernel", fmt: int = 1) -> str:
+    """DemoAddKernel-ABI node line with exact full-tensor TMA geometry.
+
+    ``refs``: input refs then the output ref (same convention as
+    :func:`_node_line`).  Each ref gets a full-tensor TMA descriptor
+    (P1=P2=(n,1,1[,1]), P3=(n,1,1,1)) for a single-row contiguous view;
+    gid 0/1 read, gid 2 writes the last ref.
+    """
+    es = {1: 1, 2: 2, 3: 4}[fmt]
+
+    def desc(name: str, gid: int) -> str:
+        n = int(bufs[name]["size"]) // es
+        tma = "%d,1,1:%d,1,1,1:%d,1,1,1" % (n, n, n)
+        return "arg=tma:%s:%d:%d:%s" % (name, fmt, gid, tma)
+
+    out = refs[-1]
+    ins = list(refs[:-1]) or [out]
+    a = ins[0]
+    b = ins[1] if len(ins) > 1 else a
+    args = [desc(a, 0), desc(b, 1), desc(out, 2),
+            "arg=u32:0", "arg=u32:0", "arg=u32:0"]
+    return "node %s %s %s %s" % (nid, elf or ("%s.elf" % nid), kernel,
+                                 " ".join(args))
+
+
 def _region_base_comp(extra_lines: Sequence[str] = ()) -> Dict[str, Any]:
     bufs = {
         "in0": {"size": 64, "init": "in"},
@@ -1032,9 +1120,9 @@ def _region_base_comp(extra_lines: Sequence[str] = ()) -> Dict[str, Any]:
         "buf t0 128 out",
         "buf t1 64 out",
         "buf out0 64 out",
-        _node_line("n0", "in0", "t0"),
-        _node_line("n1", "t0", "t1"),
-        _node_line("n2", "t1", "out0"),
+        _rnode("n0", "in0", "t0", bufs=bufs),
+        _rnode("n1", "t0", "t1", bufs=bufs),
+        _rnode("n2", "t1", "out0", bufs=bufs),
     ] + list(extra_lines)
     nodes = [
         {"id": "n0", "out": "t0"},
@@ -1054,16 +1142,22 @@ def test_regions_basic_proof_and_default_unchanged() -> None:
     before = copy.deepcopy(comp)
     d = MP.plan_memory(comp, align=64, apply=False)
     assert comp == before, "plan_memory must be pure with apply=False"
-    assert "regions" not in d.stats
+    assert "regions" in d.stats
     assert d.plan_text == MP.plan_memory(comp, align=64, apply=False,
                                          regions=False).plan_text
     r = MP.plan_memory(comp, align=64, apply=False, regions=True)
     assert comp == before
+    # The write-coverage proof is always on: default and regions are identical.
+    assert r.plan_text == d.plan_text
+    assert d.stats["regions"]["proven"] == r.stats["regions"]["proven"]
+    dg = d.stats["regions"]
+    assert dg["enabled"] is True and dg["disabled_reason"] is None
+    assert set(dg["proven"]) == {"t0", "t1"}
+    assert dg["order_edges_added"] == 2
     rg = r.stats["regions"]
     assert rg["enabled"] is True and rg["disabled_reason"] is None
     assert set(rg["proven"]) == {"t0", "t1"}
     assert rg["order_edges_added"] == 2
-    assert r.plan_text != d.plan_text
     parsed = MP.parse_plan_text(r.plan_text)
     assert "t0" in parsed.subs and parsed.subs["t0"]["parent"] == "__arena0"
     assert "t1" in parsed.subs and parsed.subs["t1"]["parent"] == "__arena0"
@@ -1083,8 +1177,8 @@ def test_regions_partial_write_unproven() -> None:
         "buf p 128 out",
         "subbuf p_lo p 0 64",
         "buf out0 64 out",
-        _node_line("n0", "in0", "p_lo"),
-        _node_line("n1", "p", "out0"),
+        _rnode("n0", "in0", "p_lo", bufs=bufs),
+        _rnode("n1", "p", "out0", bufs=bufs),
     ]
     comp = _make_comp(lines, bufs, [{"id": "n0", "out": "p"},
                                     {"id": "n1", "out": "out0"}],
@@ -1113,9 +1207,9 @@ def test_regions_union_of_writes_covered() -> None:
         "subbuf p_lo p 0 64",
         "subbuf p_hi p 64 64",
         "buf out0 64 out",
-        _node_line("n0", "in0", "p_lo"),
-        _node_line("n1", "in0", "p_hi"),
-        _node_line("n2", "p", "out0"),
+        _rnode("n0", "in0", "p_lo", bufs=bufs),
+        _rnode("n1", "in0", "p_hi", bufs=bufs),
+        _rnode("n2", "p", "out0", bufs=bufs),
     ]
     comp = _make_comp(lines, bufs, [
         {"id": "n0", "out": "p"},
@@ -1150,9 +1244,9 @@ def test_regions_read_before_write_unproven() -> None:
         "buf p 64 out",
         "buf t0 64 out",
         "buf out0 64 out",
-        _node_line("n0", "p", "t0"),
-        _node_line("n1", "in0", "p"),
-        _node_line("n2", "p", "out0"),
+        _rnode("n0", "p", "t0", bufs=bufs),
+        _rnode("n1", "in0", "p", bufs=bufs),
+        _rnode("n2", "p", "out0", bufs=bufs),
     ]
     comp = _make_comp(lines, bufs, [
         {"id": "n0", "out": "t0"},
@@ -1177,7 +1271,7 @@ def test_regions_no_writer_unproven() -> None:
         "buf in0 64 in",
         "buf z 64 zero",
         "buf out0 64 out",
-        _node_line("n0", "in0", "z", "out0"),
+        _rnode("n0", "in0", "z", "out0", bufs=bufs),
     ]
     comp = _make_comp(lines, bufs, [{"id": "n0", "out": "out0"}], outputs=["out0"])
     proof = _region_proof(comp)
@@ -1199,8 +1293,8 @@ def test_regions_zero_written_covered_and_read_before_write() -> None:
         "buf in0 64 in",
         "buf z 64 zero",
         "buf out0 64 out",
-        _node_line("n0", "in0", "z"),
-        _node_line("n1", "z", "out0"),
+        _rnode("n0", "in0", "z", bufs=bufs),
+        _rnode("n1", "z", "out0", bufs=bufs),
     ]
     comp = _make_comp(lines, bufs, [{"id": "n0", "out": "z"},
                                     {"id": "n1", "out": "out0"}],
@@ -1221,8 +1315,8 @@ def test_regions_zero_written_covered_and_read_before_write() -> None:
         "buf in0 64 in",
         "buf z 64 zero",
         "buf out0 64 out",
-        _node_line("n0", "z", "out0"),
-        _node_line("n1", "in0", "z"),
+        _rnode("n0", "z", "out0", bufs=bufs2),
+        _rnode("n1", "in0", "z", bufs=bufs2),
     ]
     comp2 = _make_comp(lines2, bufs2, [{"id": "n0", "out": "out0"},
                                        {"id": "n1", "out": "z"}],
@@ -1246,8 +1340,8 @@ def test_regions_existing_subbuf_parent_nested() -> None:
         "buf p 256 out",
         "subbuf c0 p 0 128",
         "buf out0 64 out",
-        _node_line("n0", "in0", "p"),
-        _node_line("n1", "c0", "out0"),
+        _rnode("n0", "in0", "p", bufs=bufs),
+        _rnode("n1", "c0", "out0", bufs=bufs),
     ]
     comp = _make_comp(lines, bufs, [{"id": "n0", "out": "p"},
                                     {"id": "n1", "out": "out0"}],
@@ -1270,8 +1364,8 @@ def test_regions_existing_subbuf_parent_nested() -> None:
         "subbuf p_lo p 0 64",
         "subbuf c0 p 0 128",
         "buf out0 64 out",
-        _node_line("n0", "in0", "p_lo"),
-        _node_line("n1", "c0", "out0"),
+        _rnode("n0", "in0", "p_lo", bufs=bufs2),
+        _rnode("n1", "c0", "out0", bufs=bufs2),
     ]
     comp2 = _make_comp(lines2, bufs2, [{"id": "n0", "out": "p"},
                                        {"id": "n1", "out": "out0"}],
@@ -1305,7 +1399,7 @@ def test_regions_fail_closed_disabled_reasons() -> None:
     assert r.plan_text == MP.plan_memory(comp, align=64, apply=False).plan_text
     # unknown ref
     comp = _region_base_comp()
-    comp["plan"] = comp["plan"].replace("arg=ptr:in0:0", "arg=ptr:ghost:0")
+    comp["plan"] = comp["plan"].replace("arg=tma:in0:", "arg=tma:ghost:", 1)
     r = MP.plan_memory(comp, align=64, apply=False, regions=True)
     assert r.stats["regions"]["disabled_reason"] == "unknown_refs"
     assert r.plan_text == MP.plan_memory(comp, align=64, apply=False).plan_text
@@ -1336,8 +1430,8 @@ def test_regions_self_rw_unproven() -> None:
         "subbuf c0 t0 0 64",
         "buf out0 64 out",
         # same buffer passed twice (in-place read+write) must not be proven
-        "node n0 n0.elf k_n0 arg=ptr:in0:0 arg=ptr:t0:0 arg=ptr:t0:1",
-        _node_line("n1", "t0", "out0"),
+        _rnode("n0", "in0", "t0", "t0", bufs=bufs),
+        _rnode("n1", "t0", "out0", bufs=bufs),
     ]
     comp = _make_comp(lines, bufs, [{"id": "n0", "out": "t0"},
                                     {"id": "n1", "out": "out0"}],
@@ -1397,8 +1491,10 @@ def test_compile_memplan_regions_optin() -> None:
     c0, c1, c2 = r0.compiled, r1.compiled, r2.compiled
     assert c0["plan"] == _default_plan_of(r0)
     assert "memplan" not in r0.report
+    assert r1.report["memplan"]["stats"]["regions"]["enabled"] is True
     assert r2.report["memplan"]["stats"]["regions"]["enabled"] is True
-    assert c1["plan"] != c2["plan"]
+    assert c1["plan"] == c2["plan"]
+    assert r1.report["memplan"]["stats"]["regions"]["proven_bufs"] > 0
     assert c0["bufs"] == c1["bufs"] == c2["bufs"]
     assert c0["nodes"] == c1["nodes"] == c2["nodes"]
     man1 = MP.plan_memory(copy.deepcopy(c0), apply=True)
@@ -1449,6 +1545,95 @@ def test_local_e2e_mnist_superres_regions_bitwise_same() -> None:
             assert a["close_frac"] == b["close_frac"]
 
 
+def test_partial_payload_writes_pinned_root_cause() -> None:
+    """Root cause (mobilenetv2 regions device FAIL): partial-payload writers.
+
+    * copy2d row-gap writes (``seg_len < row``) leave padding bytes untouched;
+    * gather writes ``outer*K*inner*es`` while the declared buffer is padded.
+
+    A later reader whose TMA box covers the untouched bytes is init-dependent:
+    the proof must fail closed (``needs_fresh:region_uncovered``) and keep the
+    buffer top-level instead of reusing arena memory that may hold stale data.
+    A reader restricted to the written payload is covered and may be packed.
+    """
+    def _tma(name: str, gid: int, p1: str, p2: str, p3: str, fmt: int = 1) -> str:
+        return "arg=tma:%s:%d:%d:%s:%s:%s" % (name, fmt, gid, p1, p2, p3)
+
+    # (a) copy2d row gaps: 4 rows x 64 bytes, only 48 bytes/row written.
+    bufs = {
+        "in0": {"size": 256, "init": "in"},
+        "cw": {"size": 256, "init": "out"},
+        "out0": {"size": 256, "init": "out"},
+    }
+    writer = "node n0 n0.elf DemoAddKernel " + " ".join([
+        _tma("in0", 0, "256,1,1", "256,1,1,1", "256,1,1,1"),
+        _tma("in0", 1, "256,1,1", "256,1,1,1", "256,1,1,1"),
+        _tma("cw", 2, "64,4,1", "64,4,1,1", "48,1,1,1"),
+        "arg=u32:0", "arg=u32:0", "arg=u32:0",
+    ])
+    reader_full = "node n1 n1.elf DemoAddKernel " + " ".join([
+        _tma("cw", 0, "64,4,1", "64,4,1,1", "64,1,1,1"),
+        _tma("cw", 1, "64,4,1", "64,4,1,1", "64,1,1,1"),
+        _tma("out0", 2, "256,1,1", "256,1,1,1", "256,1,1,1"),
+        "arg=u32:0", "arg=u32:0", "arg=u32:0",
+    ])
+    lines = ["buf in0 256 in", "buf cw 256 out", "buf out0 256 out",
+             writer, reader_full]
+    comp = _make_comp(lines, bufs,
+                      [{"id": "n0", "out": "cw"}, {"id": "n1", "out": "out0"}],
+                      outputs=["out0"])
+    res = MP.plan_memory(comp, align=64, apply=False)
+    st = res.stats
+    assert _region_proof(comp, align=64)["unproven"].get("cw") == "region_uncovered"
+    assert st["pinned_by_reason"].get("needs_fresh:region_uncovered", {}).get("count", 0) >= 1
+    new = MP.parse_plan_text(res.plan_text)
+    assert "cw" in new.bufs and "cw" not in new.subs
+    assert "__arena0" not in new.bufs or "out0" not in new.subs
+
+    # Covered variant: reader box == written payload (48 bytes/row).
+    reader_ok = "node n1 n1.elf DemoAddKernel " + " ".join([
+        _tma("cw", 0, "64,4,1", "64,4,1,1", "48,1,1,1"),
+        _tma("cw", 1, "64,4,1", "64,4,1,1", "48,1,1,1"),
+        _tma("out0", 2, "256,1,1", "256,1,1,1", "256,1,1,1"),
+        "arg=u32:0", "arg=u32:0", "arg=u32:0",
+    ])
+    comp2 = _make_comp(["buf in0 256 in", "buf cw 256 out", "buf out0 256 out",
+                        writer, reader_ok], bufs,
+                       [{"id": "n0", "out": "cw"}, {"id": "n1", "out": "out0"}],
+                       outputs=["out0"])
+    res2 = MP.plan_memory(comp2, align=64, apply=False)
+    assert "cw" in res2.stats["regions"]["proven"]
+    assert "cw" in MP.parse_plan_text(res2.plan_text).subs
+
+    # (b) gather padding: gather writes 1*14*224*2 = 6272 into a 7168-byte view.
+    gbufs = {
+        "h0": {"size": 12544, "init": "in"},
+        "idx0": {"size": 56, "init": "in"},
+        "v0": {"size": 7168, "init": "out"},
+        "out0": {"size": 7168, "init": "out"},
+    }
+    gather = ("node n0 n0.elf gatherHalfTmaSt "
+              "arg=tma:v0:2:0:224,14,1:224,14,1,1:224,14,1,1 "
+              "arg=va:h0 arg=va:idx0 "
+              "arg=u32:1 arg=u32:224 arg=u32:14 arg=u32:28 "
+              "arg=u32:224 arg=u32:14 arg=u32:1 arg=u32:1")
+    reader_g = "node n1 n1.elf DemoAddKernel " + " ".join([
+        _tma("v0", 0, "3584,1,1", "3584,1,1,1", "3584,1,1,1", fmt=2),
+        _tma("v0", 1, "3584,1,1", "3584,1,1,1", "3584,1,1,1", fmt=2),
+        _tma("out0", 2, "3584,1,1", "3584,1,1,1", "3584,1,1,1", fmt=2),
+        "arg=u32:0", "arg=u32:0", "arg=u32:0",
+    ])
+    gcomp = _make_comp(
+        ["buf h0 12544 in", "buf idx0 56 in", "buf v0 7168 out",
+         "buf out0 7168 out", gather, reader_g], gbufs,
+        [{"id": "n0", "out": "v0"}, {"id": "n1", "out": "out0"}],
+        outputs=["out0"])
+    gres = MP.plan_memory(gcomp, align=64, apply=False)
+    assert _region_proof(gcomp, align=64)["unproven"].get("v0") == "region_uncovered"
+    gnew = MP.parse_plan_text(gres.plan_text)
+    assert "v0" in gnew.bufs and "v0" not in gnew.subs
+
+
 # ---------------------------------------------------------------------------
 # runner
 # ---------------------------------------------------------------------------
@@ -1458,6 +1643,7 @@ TESTS: List[Callable[[], Any]] = [
     test_parse_plan_errors,
     test_liveness_classification,
     test_readonly_and_zero_sharing,
+    test_written_all_zero_const_pinned_not_shared,
     test_zero_single_buffer_not_shared,
     test_readonly_disabled_and_zero_disabled,
     test_arena_reuse_and_strong_edges,
@@ -1490,6 +1676,7 @@ TESTS: List[Callable[[], Any]] = [
     test_regions_determinism_apply_and_graph_output_pinned,
     test_compile_memplan_regions_optin,
     test_local_e2e_mnist_superres_regions_bitwise_same,
+    test_partial_payload_writes_pinned_root_cause,
 ]
 
 

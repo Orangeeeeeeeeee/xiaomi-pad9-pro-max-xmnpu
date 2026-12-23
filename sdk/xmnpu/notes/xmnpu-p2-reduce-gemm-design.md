@@ -1,5 +1,13 @@
 # P2 下一步设计草稿：任意 D 归约 与 GEMM/MatMul 生成（离线）
 
+> 状态补记（2026-12-23 08:26，kc-elem）：P-G1 单探针（ELF `9b1b771b…` + count1 plan `463ccf1e…`）
+> 经 lead 批准仅 count=1 单次真机窗口，2026-12-23 08:14 实测 **FAIL**（runner rc=8，
+> `LaunchGraphAsync=0 StreamSync=10 DeviceSync=10 (3806.604 ms)`，无输出；设备健康、boot_id 不变；
+> 失败即停未重试，count2/3 未跑）。该 ELF/plan 已交 kc-guard2 冻结不再复用；此前“P-G1 未运行”
+> 的假设作废。结果/离线线索/无回边静态展开对照方案（S1/S2/S3）与 gemm_v1 替代路径（静态展开+row_fallback/
+> stock 1x1 conv 混合）见 `notes/xmnpu-p2-gemm-probe.md §8–§10`。动态 count 循环/共享 stock-unary+TMA 骨架
+> 仍待根因（与 v3a FAIL 同源风险）；新 ELF/plan 须经 guard 登记与新窗口批准，不触设备。
+
 > 状态：**设计草稿（2026-12-22 13:05，kc-elem）**。仅方案/事实核对，未改生产代码、未触设备。
 > 输入：`notes/xmnpu-p2-gen-capability.md`（能力矩阵）、`notes/xmnpu-tileir-reduce.md`、
 > `notes/xmnpu-tileir-v1.md`、`notes/xmnpu-p2-probes.md` §8/§9、`notes/xmnpu-p2-loop-semantics.md`、

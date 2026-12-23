@@ -19,9 +19,13 @@ What is planned
   IO contract.
 * **Existing ``subbuf`` declarations** (e.g. Tile IR column views) and their
   parent buffers are left untouched; the parent is pinned top-level.
-* **Read-only constants** (``hex:`` init): byte-identical contents are shared
-  by turning duplicate buffers into ``subbuf <dup> <canonical> 0 <size>``.  A
-  constant whose padded content is all zero joins the read-only zero buffer.
+* **Read-only constants** (``hex:`` init, never written by a node):
+  byte-identical contents are shared by turning duplicate buffers into
+  ``subbuf <dup> <canonical> 0 <size>``.  A constant whose padded content is
+  all zero joins the read-only zero buffer.  A ``hex:`` input that also has
+  a node producer is *not* read-only: unless the write-coverage proof covers
+  it, it is pinned top-level (``written_const``) so its initial payload is
+  preserved and it cannot alias the shared zero pool.
 * **Read-only zero buffers** (plan init ``zero`` and never written): all such
   buffers become ``subbuf`` aliases of a single top-level
   ``buf __zero0 <max_size> zero``.
@@ -37,6 +41,9 @@ Safety invariants (verified before returning)
 * Only buffers whose contents are always re-initialised before use are put in
   the arena (temp buffers).  A temp read before its producer, without a known
   producer, or with unknown init is pinned top-level instead.
+* A constant (``hex:`` init) with a node producer is never admitted to the
+  read-only/zero sharing groups; when the region proof cannot unlock it, it
+  is pinned top-level.
 * Two arena sub-buffers that share an overlapping byte range have disjoint
   live intervals (diagnostic ``E_MEM_OVERLAP``).
 * Nodes, existing subbuf lines and original edges are byte-for-byte preserved;
@@ -1400,8 +1407,11 @@ def _build_context(comp: Dict[str, Any], *,
             if hex_bad:
                 pin(name, "bad_hex_init")
                 warnings.append("W_MEM_HEX_SIZE: %r compiled hex init unusable; pinned" % name)
-            elif not share_readonly:
-                pin(name, "readonly_disabled")
+            else:
+                if name in producers:
+                    pin(name, "written_const")
+                if not share_readonly:
+                    pin(name, "readonly_disabled")
         elif kind == KIND_ZERO:
             if not any(isinstance(nd, dict) and nd.get("id") for nd in comp_nodes):
                 pin(name, "zero_no_node_info")

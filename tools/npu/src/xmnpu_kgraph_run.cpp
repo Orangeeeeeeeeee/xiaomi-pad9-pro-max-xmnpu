@@ -63,6 +63,15 @@
 //                      before every segment instantiate (default min(RLIMIT_NOFILE,
 //                      32768)-64).  Exceeding it refuses cleanly with exit code 12
 //                      instead of exhausting driver handles mid-instantiate.
+//   --frames N         reuse-path frame count (default 1; requires a reuse mode such as
+//                      --reuse-stream/--reuse-subgraph, or use --reuse/--serve N alone).
+//                      Equivalent to --reuse N when no reuse mode is selected; if both
+//                      --frames and --reuse/--serve are passed they must agree.
+//   --frame-seed BASE  opt-in deterministic per-frame input rewrite: frame k rewrites
+//                      every in-file buffer with splitmix64 bytes seeded by (BASE+k,
+//                      in-file path), keeping the file's length.  Without this flag each
+//                      frame reloads the same in-files (R1/R2 default, unchanged).
+//   --out-list paths may contain {frame} and missing parent directories are created.
 //
 // Kernel ABI notes: see xmnpu_elf_run.cpp / notes/xmnpu-runner.md.
 // Buffer init "in": byte i = (i*37+11)&0xff; "out": 0x55 sentinel.
@@ -71,6 +80,7 @@
 #include <time.h>
 #include <dirent.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -151,6 +161,7 @@ struct api_t {
     // Optional R1c subgraph path (dlsym only: absent symbols keep R0/R1 behavior).
     int (*sub_create)(void **, void *, void *);
     int (*sub_add)(void **, void *, uint32_t, void *);
+    int (*sub_barrier)(void **, void *, uint32_t, void *);
     int (*sub_inst)(void **, void *, midaSubgraphExecParams *);
     int (*sub_destroy)(void *);
     int (*sub_exec_destroy)(void *);
@@ -244,6 +255,8 @@ static void bind_api() {
         dlsym(g_hnumd, "midaSubgraphCreate"));
     A->sub_add = reinterpret_cast<int (*)(void **, void *, uint32_t, void *)>(
         dlsym(g_hnumd, "midaSubgraphAddKernelNode"));
+    A->sub_barrier = reinterpret_cast<int (*)(void **, void *, uint32_t, void *)>(
+        dlsym(g_hnumd, "midaSubgraphAddBarrierNode"));
     A->sub_inst = reinterpret_cast<int (*)(void **, void *, midaSubgraphExecParams *)>(
         dlsym(g_hnumd, "midaSubgraphInstantiate"));
     A->sub_destroy =
@@ -793,8 +806,12 @@ struct GraphOpts {
     bool reuse_progress = false;
     bool reuse_preload = false;
     bool reuse_subgraph = false;
+    bool reuse_subgraph_no_barrier = false;
     bool reuse_stream = false;
     uint64_t reuse_fd_budget = 0;
+    bool frames_explicit = false;
+    bool frame_seed_given = false;
+    uint64_t frame_seed = 0;
 };
 
 static std::string node_label(const std::vector<NodeDef> &nodes, const std::vector<void *> &h,
@@ -2278,6 +2295,7 @@ static int create_reuse_subgraphs(Rt &rt, std::vector<NodeDef> &nodes, const Gra
         std::map<std::string, size_t> local_idx;
         for (size_t i = 0; i < seg_len; i++) local_idx[nodes[seg_start + i].id] = i;
         std::vector<void *> handles(seg_len, nullptr);
+        size_t barriers_added = 0;
         for (size_t i = 0; i < seg_len; i++) {
             NodeDef &nd = nodes[seg_start + i];
             for (auto &d : nd.deps) {
@@ -2287,7 +2305,9 @@ static int create_reuse_subgraphs(Rt &rt, std::vector<NodeDef> &nodes, const Gra
                     die("dep must refer to an earlier node", nd.id + ":" + d);
             }
             void *h = nullptr;
-            // w2 = subgridId, matching xnnl's midaSubgraphAddKernelNode usage.
+            // The 3rd argument is the subgraph queue id (xnnl passes 0), not the
+            // subGridId.  Existing FSR4 plans all use 0; keep passing the node
+            // field so this path's behavior is unchanged.
             rc = A->sub_add(&h, sub, nd.xn.subGridId, &nd.xn);
             if (g_timing_on) g_timing.graph_nodes++;
             if (!g_quiet || rc || !h)
@@ -2298,9 +2318,28 @@ static int create_reuse_subgraphs(Rt &rt, std::vector<NodeDef> &nodes, const Gra
             }
             handles[i] = h;
             nd.handle = h;
+            // Subgraph kernel nodes need an explicit barrier between consecutive
+            // nodes: the driver does not infer TMA store->load hazards here.  xnnl
+            // appends midaSubgraphAddBarrierNode(mode=0) after every conv node.
+            // Without it, a chain's next node reads its predecessor's stale buffer
+            // (chain1500 split=256 produced 0x5556 = reset 0x5555 + c).
+            if (!o.reuse_subgraph_no_barrier) {
+                uint32_t barrier_mode = 0;
+                void *bh = nullptr;
+                int brc = A->sub_barrier(&bh, sub, nd.xn.subGridId, &barrier_mode);
+                if (!g_quiet || brc || !bh)
+                    printf("midaSubgraphAddBarrierNode[%s] -> %d node=%p\n", nd.id.c_str(), brc,
+                           bh);
+                if (brc || !bh) {
+                    if (A->sub_destroy) A->sub_destroy(sub);
+                    return 7;
+                }
+                barriers_added++;
+            }
         }
         if (g_reuse_progress) {
-            fprintf(stderr, "R1P seg=%zu nodes_added=%zu\n", seg_idx, seg_len);
+            fprintf(stderr, "R1P seg=%zu nodes_added=%zu barriers_added=%zu\n", seg_idx, seg_len,
+                    barriers_added);
             fflush(stderr);
         }
         if (o.clobber) {
@@ -2609,6 +2648,54 @@ static void reset_all_bufs_for_reuse() {
     }
 }
 
+static uint64_t splitmix64_next(uint64_t &state) {
+    uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+// Deterministic replacement for in-file contents: same length, bytes derived from
+// (base_seed + frame, file path).  Shared files therefore give identical content to
+// every buffer that maps them, matching file-mode load semantics.
+static void load_in_files_frame_seeded(uint64_t seed) {
+    double ti = g_timing_on ? now_ms() : 0.0;
+    std::map<std::string, uint64_t> sizes;
+    for (auto &inf : g_in_files) {
+        auto it = sizes.find(inf.second);
+        if (it == sizes.end()) {
+            std::ifstream fi(inf.second, std::ios::binary | std::ios::ate);
+            if (!fi) die("cannot open in-file", inf.second);
+            std::streamoff end = fi.tellg();
+            if (end < 0) die("cannot size in-file", inf.second);
+            it = sizes.emplace(inf.second, (uint64_t)end).first;
+            if (g_timing_on) {
+                g_timing.input_unique_files++;
+                g_timing.input_read_bytes += it->second;
+            }
+        }
+        Buffer *b = find_buf(inf.first);
+        if (!b) die("write_buf: no buffer", inf.first);
+        uint64_t n = std::min<uint64_t>(b->size, it->second);
+        uint64_t state = seed * 0x9E3779B97F4A7C15ULL ^
+                         fnv64((const uint8_t *)inf.second.data(), inf.second.size()) ^
+                         0xD1B54A32D192ED03ULL;
+        A->mem_cache_start(b->mem);
+        uint8_t *dst = (uint8_t *)b->cpu;
+        uint64_t pos = 0;
+        while (pos < n) {
+            uint64_t v = splitmix64_next(state);
+            for (int j = 0; j < 8 && pos < n; j++) dst[pos++] = (uint8_t)(v >> (8 * j));
+        }
+        A->mem_cache_end(b->mem);
+        if (g_timing_on) {
+            g_timing.input_files++;
+            g_timing.input_write_bytes += n;
+        }
+    }
+    if (g_timing_on) add_phase(g_timing.input_load, ti);
+}
+
 static void load_in_files_frame() {
     double ti = g_timing_on ? now_ms() : 0.0;
     std::map<std::string, std::vector<uint8_t>> cache;
@@ -2632,6 +2719,16 @@ static void load_in_files_frame() {
         write_buf(inf.first, 0, it->second);
     }
     if (g_timing_on) add_phase(g_timing.input_load, ti);
+}
+
+static bool ensure_parent_dirs(const std::string &path) {
+    for (size_t pos = 1; pos < path.size(); pos++) {
+        if (path[pos] != '/') continue;
+        std::string dir = path.substr(0, pos);
+        if (dir.empty()) continue;
+        if (mkdir(dir.c_str(), 0777) != 0 && errno != EEXIST) return false;
+    }
+    return true;
 }
 
 static int launch_reuse_frame(Rt &rt, const std::vector<ReuseSeg> &segs,
@@ -2752,6 +2849,11 @@ static void write_frame_outputs(const std::vector<OutFileReq> &out_files, int fr
         }
         auto v = read_buf(o.name, 0, b->size);
         std::string path = frame_out_path(o.path, frame);
+        if (!ensure_parent_dirs(path)) {
+            fprintf(stderr, "cannot create parent dir for %s: %s\n", path.c_str(),
+                    strerror(errno));
+            continue;
+        }
         FILE *of = fopen(path.c_str(), "wb");
         if (!of) {
             fprintf(stderr, "cannot write %s\n", path.c_str());
@@ -2893,7 +2995,10 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
             fprintf(stderr, "%s preload in-files start\n", reuse_progress_prefix());
             fflush(stderr);
         }
-        load_in_files_frame();
+        if (gopts.frame_seed_given)
+            load_in_files_frame_seeded(gopts.frame_seed);
+        else
+            load_in_files_frame();
         preloaded = true;
         if (g_reuse_progress) {
             fprintf(stderr, "%s preload in-files done\n", reuse_progress_prefix());
@@ -2958,6 +3063,7 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
                                        : "graphs/execs/buffers/modules reused"));
     std::vector<double> frame_totals;
     uint64_t launch_total = 0;
+    int frames_ok = 0;
     for (int k = 0; k < frames; k++) {
         if (k > 0) {
             timing_begin(plan_path + "#frame" + std::to_string(k));
@@ -2983,7 +3089,21 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
         if (!skip_load) {
             reset_all_bufs_for_reuse();
             if (g_timing_on) add_phase(g_timing.reset, tr);
-            load_in_files_frame();
+            if (gopts.frame_seed_given)
+                load_in_files_frame_seeded(gopts.frame_seed + (uint64_t)k);
+            else
+                load_in_files_frame();
+        }
+        if (gopts.frames_explicit && g_reuse_progress) {
+            if (gopts.frame_seed_given)
+                fprintf(stderr, "%s frame=%d input seed=%llu mode=seeded preloaded=%d\n",
+                        reuse_progress_prefix(), k,
+                        (unsigned long long)(gopts.frame_seed + (uint64_t)k),
+                        skip_load ? 1 : 0);
+            else
+                fprintf(stderr, "%s frame=%d input files=%zu mode=files preloaded=%d\n",
+                        reuse_progress_prefix(), k, g_in_files.size(), skip_load ? 1 : 0);
+            fflush(stderr);
         }
         if (g_reuse_progress) {
             fprintf(stderr, "%s frame=%d launch start\n", reuse_progress_prefix(), k);
@@ -3007,7 +3127,17 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
             frame_totals.push_back(ft);
             emit_frame_timing(k, rc);
         }
+        if (gopts.frames_explicit && g_reuse_progress) {
+            fprintf(stderr, "%s frame=%d done rc=%d\n", reuse_progress_prefix(), k, rc);
+            fflush(stderr);
+        }
+        if (rc == 0) frames_ok++;
         if (rc) break;
+    }
+    if (gopts.frames_explicit && g_reuse_progress) {
+        fprintf(stderr, "%s frames done ok=%d requested=%d rc=%d\n", reuse_progress_prefix(),
+                frames_ok, frames, rc);
+        fflush(stderr);
     }
     uint64_t inst_total = gopts.reuse_stream ? stream_tot.inst : (uint64_t)nsegments;
     if (gopts.reuse_stream && g_timing_on) {
@@ -3023,6 +3153,11 @@ static int run_reuse(const std::string &plan_path, const GraphOpts &gopts,
         emit_reuse_timing(plan_path, frames, nsegments, inst_total, rc, total_ms, setup_ms,
                           teardown_ms, frame_totals, launch_total, mod_loads, alloc_calls,
                           graph_nodes, graph_deps);
+    if (gopts.frames_explicit && g_reuse_progress) {
+        fprintf(stderr, "%s end frames_ok=%d requested=%d rc=%d\n", reuse_progress_prefix(),
+                frames_ok, frames, rc);
+        fflush(stderr);
+    }
     return rc;
 }
 
@@ -3139,9 +3274,17 @@ static void usage() {
            "  --reuse-preload   (R1: load in-files before graph creation; frame 0 skips reset/load)\n"
            "  --reuse-subgraph  (R1c: one midaSubgraph per segment, add-order execution, O(1)\n"
            "                 driver buffers per segment; requires --reuse/--serve)\n"
+           "  --reuse-subgraph-no-barrier  (debug: omit per-node subgraph barriers; reproduces\n"
+           "                 the pre-fix R1c TMA RAW mismatch; requires --reuse-subgraph)\n"
            "  --reuse-stream   (R2: buffers/modules/parsed plan resident; inside every frame\n"
            "                 rebuild each segment graph, instantiate, launch+sync, destroy;\n"
            "                 peak driver buffers ~4*split_nodes; requires --reuse/--serve)\n"
+           "  --frames N       reuse-path frame count (default 1; same as --reuse N; if both\n"
+           "                 are given they must agree; combine with --reuse-stream or\n"
+           "                 --reuse-subgraph for the R2/R1c modes)\n"
+           "  --frame-seed BASE  deterministic per-frame input rewrite: frame k replaces every\n"
+           "                 in-file buffer with splitmix64 bytes from (BASE+k, file path),\n"
+           "                 preserving file length; default reloads the same in-files\n"
            "  --reuse-fd-budget N  (R1c: override auto handle-budget preflight; default\n"
            "                 min(RLIMIT_NOFILE,32768)-64; graph mode refuses cleanly with exit 12)\n"
            "  --batch FILE  (one job per line: plan=... in_list=... out_list=... elf_dir=...\n"
@@ -3153,6 +3296,7 @@ int main(int argc, char **argv) {
     std::string plan, lib, batch;
     bool selftest_mode = false;
     int reuse_frames = 0;
+    int frames_opt = 0;
     GraphOpts gopts;
     std::vector<OutFileReq> out_files;
     std::vector<DumpReq> dumps;
@@ -3238,16 +3382,39 @@ int main(int argc, char **argv) {
             gopts.reuse_preload = true;
         else if (a == "--reuse-subgraph")
             gopts.reuse_subgraph = true;
+        else if (a == "--reuse-subgraph-no-barrier")
+            gopts.reuse_subgraph_no_barrier = true;
         else if (a == "--reuse-stream")
             gopts.reuse_stream = true;
         else if (a == "--reuse-fd-budget")
             gopts.reuse_fd_budget = parse_u64(next());
+        else if (a == "--frames") {
+            uint64_t v = parse_u64(next());
+            if (v < 1 || v > 1000000) die("--frames must be 1..1000000", std::to_string(v));
+            frames_opt = (int)v;
+        } else if (a == "--frame-seed") {
+            gopts.frame_seed = parse_u64(next());
+            gopts.frame_seed_given = true;
+        }
         else if (a == "--help" || a == "-h") {
             usage();
             return 0;
         } else {
             die("unknown option", a);
         }
+    }
+    if (frames_opt > 0) {
+        if (reuse_frames > 0 && reuse_frames != frames_opt) {
+            fprintf(stderr, "error: --frames %d disagrees with --reuse/--serve %d\n",
+                    frames_opt, reuse_frames);
+            return 2;
+        }
+        reuse_frames = frames_opt;
+        gopts.frames_explicit = true;
+    }
+    if (gopts.frame_seed_given && reuse_frames <= 0) {
+        fprintf(stderr, "error: --frame-seed requires --frames N or --reuse/--serve N\n");
+        return 2;
     }
     if (gopts.reuse_subgraph && reuse_frames <= 0) {
         fprintf(stderr, "error: --reuse-subgraph requires --reuse/--serve N\n");
@@ -3259,6 +3426,10 @@ int main(int argc, char **argv) {
     }
     if (gopts.reuse_subgraph && gopts.reuse_stream) {
         fprintf(stderr, "error: --reuse-subgraph and --reuse-stream are mutually exclusive\n");
+        return 2;
+    }
+    if (gopts.reuse_subgraph_no_barrier && !gopts.reuse_subgraph) {
+        fprintf(stderr, "error: --reuse-subgraph-no-barrier requires --reuse-subgraph\n");
         return 2;
     }
     if (gopts.reuse_stream && gopts.clobber) {
@@ -3295,11 +3466,13 @@ int main(int argc, char **argv) {
         }
         if (gopts.reuse_subgraph &&
             (!A->sub_create || !A->sub_add || !A->sub_inst || !A->sub_destroy ||
-             !A->sub_exec_destroy || !A->sub_launch)) {
+             !A->sub_exec_destroy || !A->sub_launch ||
+             (!gopts.reuse_subgraph_no_barrier && !A->sub_barrier))) {
             fprintf(stderr,
                     "error: --reuse-subgraph requires midaSubgraphCreate/"
                     "AddKernelNode/Instantiate/Destroy, midaSubgraphExecDestroy and "
-                    "midaStreamLaunchSubgraphAsync\n");
+                    "midaStreamLaunchSubgraphAsync (and midaSubgraphAddBarrierNode "
+                    "unless --reuse-subgraph-no-barrier)\n");
             return 2;
         }
         return run_reuse(plan, gopts, out_files, dumps, reuse_frames);

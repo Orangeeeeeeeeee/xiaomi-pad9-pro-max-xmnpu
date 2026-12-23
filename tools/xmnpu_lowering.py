@@ -134,7 +134,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
     "Split": {"category": "layout", "strategy": "channel-axis copy2d split (rank4 axis=1 / rank2 axis=1)"},
     "Slice": {"category": "layout", "strategy": "single-axis copy2d slice (channel / row / batch axes; step=1)"},
-    "Gather": {"category": "gather", "strategy": "stock gather axis=0 (constant idx_hex or runtime int32 index input; f32/f16 tables compute f16, raw i8/u8 tables keep integer dtype, K<=64)"},
+    "Gather": {"category": "gather", "strategy": "stock gather axis=0 (constant idx_hex, runtime int32 index input, or runtime int64 index input low-word copy2d->int32; f32/f16 tables compute f16, raw i8/u8 tables keep integer dtype, K<=64)"},
     "Pad": {"category": "layout", "strategy": "xmnpu_ops.pad_reflect (reflect) / copy2d into zero-initialized buffer (constant 0)"},
     "Resize": {"category": "layout", "strategy": "xmnpu_ops.resize_nearest (nearest, asymmetric, floor)"},
     "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 channel axis=1, rank3 NLC axis=1 rows / axis=2 channels, rank2 NC axis=1"},
@@ -255,12 +255,18 @@ class Lowerer:
             "pool_fallback": 0, "layout_ops": 0, "tile_ops": 0,
             "copy2d_nodes": 0, "gather_nodes": 0, "const_buffers": 0,
             "rank3_inputs": 0, "int_inputs": 0, "int_table_inputs": 0,
+            "i64_idx_convert_nodes": 0,
             "softmax_ops": 0, "exp_ops": 0, "reduce_ops": 0, "split_ops": 0,
             "slice_ops": 0, "resize_ops": 0, "pad_ops": 0, "nhwc_inputs": 0,
             "channel_shuffle": 0, "instance_norm_ops": 0, "lrn_ops": 0,
             "tileir_ops": 0, "tileir_nodes": 0, "tileir_fallback": 0,
         }
         self.notes: List[str] = []
+        # Runtime int64 Gather index inputs and the host-side range contract
+        # (input name, axis, table D) advertised through io_layout.  The host
+        # encoder (xmnpu_e2e_model.encode_input / build_io_contract) rejects
+        # values outside [0, D) or with nonzero high 32 bits.
+        self.index_constraints: List[Dict[str, Any]] = []
         self.producer: Dict[str, int] = {}
         self.consumers: Dict[str, List[Tuple[int, int]]] = {}
         self._zero_cache: Dict[int, str] = {}
@@ -3240,9 +3246,15 @@ class Lowerer:
         ``in=[data, idx]`` for an int32 graph input) and copies whole physical
         rows, so the table's physical inner width (padded channels * trailing
         spatial dims) is preserved in the output.  Constant indices are
-        normalized (negative -> +D) and bounds-checked; runtime indices are
-        forwarded as-is (int64 runtime indices need an i64->i32 conversion
-        kernel and are diagnosed as E_LOWERING).
+        normalized (negative -> +D) and bounds-checked.  Runtime int32
+        indices are forwarded as-is.  Runtime int64 indices come from a graph
+        input; a copy2d u8 strided copy (demo_add_u8_copy.elf, verified copy2d
+        geometry with byte elements) packs the low 4 little-endian bytes of
+        each int64 into a K-element int32 index buffer, then the same gather
+        node consumes it.  Negative / out-of-range *int32* values are rejected
+        by GC's gather reference (and must be guarded on device); indices must
+        be in [0, D) with zero high 32 bits (see notes/xmnpu-p1-lowering-gaps.md
+        for the runtime-range limitation).
         """
         out = node.outputs[0]
         label = node.name or out
@@ -3330,26 +3342,41 @@ class Lowerer:
         else:
             iv = self.graph.values.get(idx_name)
             idtype = str(iv.dtype) if iv is not None else ""
-            if idtype == "i64":
+            if idtype not in ("i32", "i64"):
                 raise _err("E_LOWERING",
-                           "Gather %r: runtime int64 indices %r are not supported by P1 lowering: "
-                           "the stock gather kernel reads int32 indices and P1 lowering has no "
-                           "i64->i32 conversion kernel" % (label, idx_name),
-                           node=label, op="Gather",
-                           hint="make indices a constant initializer (idx_hex path) or cast to int32 in the exporter")
-            if idtype != "i32":
-                raise _err("E_LOWERING",
-                           "Gather %r: runtime indices %r dtype %r unsupported by P1 lowering (need int32)"
+                           "Gather %r: runtime indices %r dtype %r unsupported by P1 lowering (need int32 or int64)"
                            % (label, idx_name, idtype), node=label, op="Gather")
             ir = self.ready.get(idx_name)
-            if ir is None or not ir.get("raw_input") or ir.get("dtype") != "i32":
+            if ir is None or not ir.get("raw_input") or ir.get("dtype") != idtype:
                 raise _err("E_LOWERING",
-                           "Gather %r: runtime indices %r must be an int32 graph input in P1 lowering "
+                           "Gather %r: runtime indices %r must be an int32/int64 graph input in P1 lowering "
                            "(computed indices are not supported)" % (label, idx_name),
                            node=label, op="Gather",
                            hint="expose indices as a graph input or make them a constant initializer")
-            ins = [data_buf, ir["buf"]]
-            idx_mode = "runtime int32 input"
+            if idtype == "i64":
+                # Runtime int64 index input: the stock gather kernel reads
+                # int32 indices.  Pack the low 4 little-endian bytes of each
+                # 8-byte element into an int32 buffer with the verified
+                # copy2d tile kernel (u8 dtype: src_row=8 bytes -> dst_row=4
+                # bytes, copy=4 bytes, K rows).  No new/unverified ELF.
+                conv = self._unique("i64idx_" + _sanitize(idx_name))
+                self._emit("copy2d", [ir["buf"]], conv, dtype="u8",
+                           rows=int(K), copy=4, src_row=8, dst_row=4,
+                           src_off=0, dst_off=0)
+                self.stats["i64_idx_convert_nodes"] += 1
+                ins = [data_buf, conv]
+                idx_mode = "runtime int64 input -> low-word int32 copy2d"
+                self.index_constraints.append({
+                    "name": idx_name,
+                    "kind": "gather_index_i64",
+                    "axis": int(axis),
+                    "D": int(D),
+                    "K": int(K),
+                    "gather": label,
+                })
+            else:
+                ins = [data_buf, ir["buf"]]
+                idx_mode = "runtime int32 input"
         out_buf = self._out_buf(out)
         # gather dims = physical data dims on axis 0: [D, inner] (outer=1)
         self._emit("gather", ins, out_buf, dtype=(ddtype if int_out else "f16"),
@@ -3598,6 +3625,11 @@ class Lowerer:
             shape = tuple(int(d) for d in v.shape)
             entry = self._io_entry(name, r, shape, "input")
             entry["dtype_in"] = str(v.dtype)
+            cons = [{"kind": c["kind"], "axis": c["axis"], "D": c["D"],
+                     "K": c["K"], "gather": c["gather"]}
+                    for c in self.index_constraints if c.get("name") == name]
+            if cons:
+                entry["index_constraints"] = cons
             io_in[name] = entry
         if not outputs:
             raise _err("E_LOWERING", "graph has no outputs")

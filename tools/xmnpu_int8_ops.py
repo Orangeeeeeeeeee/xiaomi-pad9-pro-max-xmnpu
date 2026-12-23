@@ -438,7 +438,10 @@ def _build_qgap(nd, buffers, consts, idx):
         h2, l2 = mh, ml
     rind = dd.rint(h2, l2)
     nodes.append({"op": "stock_quant_f32_u8", "in": [rind], "out": "gap_qout",
-                  "len": Lpad, "W": 512, "R": R, "scale": 1.0, "zp": 0})
+                  "len": Lpad, "W": 512, "R": R, "scale": 1.0, "zp": 0,
+                  # int8 路径显式绑定 stock_quant 内核所在 ELF；避免与
+                  # quant_u8 共用的 kernels/quant.elf 在 flat 目录重名冲突。
+                  "elf": "quant_stock.elf"})
     nodes.append(_copy2d("gap_qout", "out", "u8", 1, C, C, C, 0, 0))
     return {"inputs": inputs, "nodes": nodes, "outputs": ["out"]}, {"x": x}, {"out": nd["out"]}
 

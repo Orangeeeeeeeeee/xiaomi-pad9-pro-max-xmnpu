@@ -453,3 +453,203 @@ tools/mlvenv/bin/python tools/test_xmnpu_int8_slice.py --device
   plan+ELF 清单与时间/内存预算，并持设备锁最小 `timeout` 冒烟；其余
   layout/dtype/axis、非 per-tensor QDQ、ceil/dilation/channels_last 变体
   继续以 `E_INT8_*` 拒绝。详见 `notes/xmnpu-int8-lowering.md` §17。
+
+## 15. task-int8-device-gate-fix（2026-12-23 16:45，kc-ir）：exactconv_int8 + 动态 elem ELF 落盘
+
+* 修改：`tools/xmnpu_int8_ops_proto.py` 的 int8 exactconv 节点显式
+  `elf=exactconv_int8.elf`；`tools/xmnpu_compile.py` 在 `--out` 下调用
+  `GC.write_elem_elf`/`PH.write_phase_elf` 并记录 `elem_elf`/`phase_elf`
+  （CompileResult 同步新增字段）；`tools/test_xmnpu_int8_graph_compile.py`
+  更新 plan/ELF hash 断言并新增 `test_out_dir_elem_elf_bundle_and_idempotency`。
+* 新证据：shuffle plan 42,092,476 B sha256 `bb7f8aa012d4efd2c2d376393d673603dc8b2d490c5ec486409bfbe72077211d`
+  （665 exactconv_int8，0 stock exactconv，elem `elem_87a4f668.elf` 92,912 B
+  sha256 `021b58e9cd5000d68bbf937e8ac2dd818be47674330267d6c14965a99b7f3d84`）；
+  mobile plan 102,260,987 B sha256 `466f3ebd0379dacf02ccb4c949558807af0f28e88d0dcfb346c7db709f763c39`
+  （1342 exactconv_int8，elem `elem_5085be8a.elf` 275,280 B sha256
+  `22f970a5df4151d79267ac163e0cd951e1cd7a331a73442829c675a00f075e1e`）。
+* guard 严格静态：shuffle PASS errors=0 warnings=1 waived=4604；mobile PASS
+  errors=0 warnings=1 waived=5651；唯一 warning `PLAN_LARGE_INSTANTIATE`；
+  `--no-waiver` 分别 FAIL errors=4588 / 5635（预期）。
+* 回归：onnx_int8 3/3、graph_compile 12/12、int8 全系 rc=0、p3_compat 6/6、
+  guard 184/184、preflight 65/65、compile 28/28、QA 26/26；host-only，
+  未触设备/adb、未 commit。
+* 未决：完整图 `--bundle-dir` 默认 preflight 因既有 `quant.elf` 扁平同名冲突
+  失败（`--no-bundle-preflight`/`bundle_preflight=False` 可导出）；真机仍需
+  guard/lead 审核与持锁分段冒烟。详见 `notes/xmnpu-int8-lowering.md` §18。
+
+## 16. task-int8-b6-quant-token-split（2026-12-23 17:33，kc-ir）：stock_quant ELF token 拆分
+
+* 修改：`tools/xmnpu_int8_ops_proto.py`（`build_qadd_ir` 节点 line 696、QConv
+  `sq_op` 约 line 829）与 `tools/xmnpu_int8_ops.py`（`_build_qgap` 节点约
+  line 440）的 stock_quant
+  节点显式 `elf=quant_stock.elf`；`quant_u8` 等继续默认 `quant.elf`。未改
+  GC/guard/bundle/gate/设备。
+* 新 plan：shuffle 42,095,110 B sha256
+  `384c8fdbb662a2bda80ad7b132740a701cce56fe0fd00528f0e13bd91144722d`（81,907 节点，
+  quant.elf 19 全 quant_u8，quant_stock.elf 439，exactconv_int8 665）；
+  mobile 102,266,855 B sha256
+  `64cec277d481f07241e83edf8843da26f4374ed8729d4ceb5a5aab35d72e3fa0`（191,531 节点，
+  quant.elf 1，quant_stock.elf 978，exactconv_int8 1342）。相对 §18/§15 分别
+  +2,634 B（439×6）与 +5,868 B（978×6）；elem/exactconv 不变。
+* guard（elfroot flat 根放 quant.elf=kernels/quant.elf、
+  quant_stock.elf=quantraw/quant.elf）：shuffle/mobile strict PASS
+  errors=0 warnings=1 waived=4604/5651；`--no-waiver` FAIL errors=4588/5635。
+  guard `KNOWN_ELF_ALIASES` 无需改。
+* 回归：graph_compile 13 tests OK；onnx_int8 3/3；int8_device rc0；
+  int8 其余全 rc0；p3_compat 6 OK；guard 184/184；preflight 65/65；
+  compile 28/28；QA 26/26。host-only，未触设备/adb、未 commit。
+* 未决：完整图 bundle 因 `xmnpu_kgraph_bundle` 缺 `quant_stock.elf` 别名仍
+  报 `E_BUNDLE missing ELF(s): quant_stock.elf`；需 lead/kc-guard3 加 alias
+  `quant_stock.elf→artifacts/xmnpu/quantraw/quant.elf`。详见
+  `notes/xmnpu-int8-lowering.md` §19。
+* **lead 跟进（2026-12-23 17:43–17:50）**：已在 `xmnpu_guard.py`
+  `KNOWN_ELF_ALIASES`（→ `xmnpu_preflight.PINNED_ELF_ALIASES`）、
+  `xmnpu_kgraph_bundle.py` 与 `xmnpu_e2e_model.py` 的
+  `_static_elf_candidates` 加 `quant_stock.elf → artifacts/xmnpu/quantraw/quant.elf`
+  名称别名（非 waiver，仍走 SHA/内核校验）；测试 guard 184/184、preflight
+  65/65、bundle 53 passed、e2e 27/27。实测 `models/prepared/shufflenetv2_int8.onnx`
+  `--precision f32 --out /tmp/lead_shuffle_out --bundle-dir /tmp/lead_shuffle_bundle`
+  成功：bundle `elfs/` 同时含 `quant.elf`（cfe94bbb…，=kernels/quant.elf）与
+  `quant_stock.elf`（72771588…，=quantraw/quant.elf）；plan sha
+  `384c8fdb…`/42,095,110 B。guard plan（elfroot=/tmp/kc_int8_b6/elfroot）
+  shuffle/mobile 均 strict PASS errors=0 warnings=1 waived=4604/5651；
+  `--no-waiver` shuffle FAIL errors=4588（预期）。graph_compile 13 tests OK。
+
+## 17. 2026-12-23 18:09–18:14 lead：shuffle 首窗 runner alloc 9 根因与 memplan 试验
+
+* 首窗（18:09:23，evidence `artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_180923/`）：
+  `xmnpu_int8_full_device.py --run --confirm-window --variant shuffle_int8` 在 runner 阶段失败，
+  `adb_rc=6 runner_rc=6`、无 R2P marker、cleanup ok、health before/after OK（boot_id
+  `26dedf3e-…`，uid=0，mem 约 8.47–8.54 GB）。runner.txt：
+  `midaMemoryAlloc(g_v_566_quantized_s23_a71,4096) -> 9`、`RUNNER_EXIT=6`。
+* 根因（离线统计）：shuffle plan 42,095,110 B 含 **43,454 条 `buf`** 顶层分配（另有
+  89,404 `subbuf`、81,907 `node`、151,092 `edge`）；失败缓冲是第 32,756 条 buf 行
+  （第 32,755 个 buf）——R2 `--reuse-stream` 在 `parse_plan_reuse` 阶段逐个
+  `midaMemoryAlloc`，撞上 libxnumd 的 32,768 fd/句柄上限（与 `xmnpu_kgraph_run.cpp`
+  §2016 注释的 R1b 根因同源）。`midaMemoryAlloc -> 9` 不是 kernel/设备故障，NPU 未执行。
+  原 gate `--check` 只做静态 pin/guard，未模拟句柄预算。
+* memplan 试验（离线，无设备）：`tools/xmnpu_compile.py models/prepared/shufflenetv2_int8.onnx
+  --precision f32 --out /tmp/lead_shuffle_memplan --memplan --json`（21.8 s，rc=0）：
+  `buf_lines_before=43454 → after=2023`（pinned 458，kept 2021；buf bytes
+  986,713,185 → 99,506,473，saved 89.92%），`subbuf` 89,404→130,837，edge
+  151,092→257,061，plan 47,307,663 B sha `f8888f3903e4d9f2b474a5b8879d737f98487eca37ed94a39b642d3af06daac9`；
+  warnings=44,646（多为 `W_MEM_MULTI_PRODUCER`），write-coverage proof 36,525
+  buffer(s) proven / 3,715 unproven（unproven 保持 pin，不参与复用）。
+  guard strict（elfroot=首窗 flat elfs）：PASS errors=0 warnings=1 waived=4604。
+* 结论：整图 int8 真机门需要先给 shuffle/mobile plan 打开 `memplan` 并重新 pin/gate；
+  2,023 顶层 buf + split 3000 的 ~12,016 句柄在预算内。尚未做设备复测。
+
+## 18. 2026-12-23 18:15–18:27 任务 int8-memplan：整图 int8 启用 memplan 与 gate 候选 plan 更新
+
+* 调用链：`tools/xmnpu_compile.py::compile_model` 已提供 `memplan` / `memplan_regions`
+  参数（CLI `--memplan` / `--memplan-regions`），并在 `GC.compile_graph` 之后、plan
+  物化/分段/落盘之前调用
+  `xmnpu_memplan.plan_memory(comp, apply=True, regions=memplan_regions)`。int8 整图走同一
+  `quant_route`（`xmnpu_int8_ops.lower_graph` → `GC.compile_graph`），故无需修改编译器即可让
+  `--memplan` 作用于 shuffle/mobile int8 整图。本次仅重生成 gate 候选 plan、备份旧 plan
+  与更新笔记，未改 `tools/` 代码。
+* 备份旧 plan：`cp -p plan.xkg plan.nomemplan.xkg`（同目录）。旧 sha256：
+  shuffle `384c8fdbb662a2bda80ad7b132740a701cce56fe0fd00528f0e13bd91144722d`
+  (42,095,110 B，43,454 buf)；mobile
+  `64cec277d481f07241e83edf8843da26f4374ed8729d4ceb5a5aab35d72e3fa0`
+  (102,266,855 B，94,773 buf)。
+* 重新生成命令（host-only，未触设备/adb）：
+
+  ```bash
+  tools/mlvenv/bin/python tools/xmnpu_compile.py models/prepared/shufflenetv2_int8.onnx \
+    --precision f32 --out /tmp/kc_int8_memplan/shuffle_out --memplan --json \
+    --segment-report /tmp/kc_int8_memplan/shuffle_seg.json \
+    > /tmp/kc_int8_memplan/shuffle_report.json
+  tools/mlvenv/bin/python tools/xmnpu_compile.py models/prepared/mobilenetv2_int8.onnx \
+    --precision f32 --out /tmp/kc_int8_memplan/mobile_out --memplan --json \
+    --segment-report /tmp/kc_int8_memplan/mobile_seg.json \
+    > /tmp/kc_int8_memplan/mobile_report.json
+  ```
+
+  结果（rc=0，21.8 s / 63.1 s）已复制到 gate 候选目录
+  `artifacts/xmnpu/int8_full/plans/shuffle/plan.xkg` 与
+  `artifacts/xmnpu/int8_full/plans/mobile/plan.xkg`；evidence 目录中的 input/expected
+  未变（input sha `fb29a2760c26b5c612bc89063d24069209d92afa73828cab2626e182ca512766`，
+  expected shuffle `3f13694c…` / mobile `08e522ed…`）。
+* 新 plan 统计：
+
+  | variant | bytes | sha256 | buf | subbuf | node | edge | split 段 |
+  |---|---|---|---|---|---|---|---|
+  | shuffle | 47,307,663 | `f8888f3903e4d9f2b474a5b8879d737f98487eca37ed94a39b642d3af06daac9` | 2,023 | 130,837 | 81,907 | 257,061 | 28（末段 907） |
+  | mobile | 113,167,840 | `57a0437ff5046bb1145899b71aa8d980e7173fdf69fd3199736b10990e8865e0` | 4,371 | 311,505 | 191,531 | 561,085 | 64（末段 2,531） |
+
+  memplan：shuffle buf 43,454→2,023、buf bytes 986,713,185→99,506,473（saved 89.915%），
+  pinned 458 / 22,506,049 B、kept 2,021 / 86,104,361 B、warnings 44,646
+  （W_MEM_MULTI_PRODUCER），proven 36,525 / unproven 3,715（unproven 保持 pin 不参与复用）；
+  mobile buf 94,773→4,371、buf bytes 3,038,909,817→258,871,417（saved 91.481%），
+  pinned 1,072 / 36,201,233 B、kept 4,369 / 212,152,441 B、warnings 110,376，
+  proven 79,696 / unproven 8,380。两 plan 的 `runner_args` 均为
+  `--split-nodes 3000 --no-inspect`。
+* guard（strict，flat elfroot `/tmp/kc_int8_b6/elfroot`）：
+  shuffle `PASS errors=0 warnings=1 infos=0 waived=4604`；
+  mobile `PASS errors=0 warnings=1 infos=0 waived=5651`。唯一 warning 为
+  `PLAN_LARGE_INSTANTIATE`（81,907 / 191,531 nodes > 4096，需 segmented runner）。
+  JSON 见 `/tmp/kc_int8_memplan/guard_plans.json`。
+* 句柄预算（`tools/npu/src/xmnpu_kgraph_run.cpp` §2018–2048）：
+  `budget=min(RLIMIT_NOFILE,32768)-64=32,704`，graph mode
+  `need=seg_len*4+16`。seg 3000 需 12,016；加顶层 buf 后 shuffle 约 14,039、
+  mobile 约 16,387，均小于 32,704（runner 自己 `--split-nodes 3000` 分段；旧 plan
+  43,454 / 94,773 顶层 buf 单独已超 32,768 句柄上限）。
+* 语义风险检查：memplan 只改 `comp["plan"]` 与 `comp["memplan"]`，不改逻辑
+  `comp["bufs"]/nodes/aliases`；`GC.interpret` 仍按逻辑图执行。host e2e
+  （`/tmp/kc_int8_memplan/verify_e2e.py`）用 `compile_model(..., memplan=True)` 生成
+  plan、注入 golden 输入后 `GC.interpret` 比较：
+  shuffle compile 22.47 s + interpret 4.77 s，0/1000 mismatch，
+  got sha `3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb`；
+  mobile compile 62.97 s + interpret 6.18 s，0/1000 mismatch，
+  got sha `08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981`。
+  两者 plan sha 与 `comp["plan"]` sha 一致（`f8888f39…` / `57a0437f…`）。memplan 的
+  pinned/unproven 缓冲全部保留独立分配，不参与复用；`plan_memory` 对 arena 重叠有
+  `E_MEM_OVERLAP` 校验，故离线验证无 pinned 语义风险；真机仍待独立窗口复测。
+* 回归（host-only，2026-12-23 18:24–18:27）：`test_xmnpu_int8_graph_compile.py`
+  13 tests OK（49.9 s）；`test_xmnpu_onnx_int8.py` 3/3 PASS；`test_xmnpu_p3_compat.py`
+  6 tests OK（80.9 s）；`artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS
+  （39.1 s）。未 commit。
+* 未决：gate 脚本 `tools/xmnpu_int8_full_device.py` 的 pins 仍是旧 plan sha/bytes，由
+  kc-guard3 按新 plan 重 pin；真机需另开受控窗口（持锁、timeout、`--run
+  --confirm-window`）。bundle alias 等既有事项不影响本次 host 编译/interpret。
+
+## 19. 2026-12-23 22:21–22:25 xpad/copy2d 行广播修复与整图真机 PASS
+
+* **前置修复链**（均为真机 compare 失败后离线定位，设备未重启、无越界尝试）：
+  1. int8 终版 gate 用 `xmnpu-…-r2` runner 时，旧 plan 的 1919（mobile 4226）个量化
+     const 顶层 `in` 未通过 `--in-file NAME:consts/NAME.bin` 提供，首次 shuffle 窗口
+     exit 8；gate 升 v2：bundle 导出 `consts/*.bin` + `consts.tar`，按 plan in-buf
+     校验全覆盖并写入 runner args（bundle 确定性 tar：sorted、mtime/uid/gid=0）。
+  2. `xmnpu_memplan.py` 将“被 TMA 写入的 all-zero `in` 常量”误并入共享 `__zero0`
+     （如 `g_v_414_quantized_a0`；proof 仅覆盖 `KIND_TEMP/KIND_ZERO`，未对 written
+     const 加 pin），导致输出 NaN/垃圾；已对 `KIND_CONST` 且 writers 非空者加
+     `written_const` pin，新增回归测试。
+  3. 前缀隔离（p341/p361/p347/p355/p610/pinput）显示错误集中在 padding 边界：
+     旧 `_make_xpad_recipe` 用 copy2d `rows=Hp, copy=Wp*C, src_row=1, dst_row=Wp*C`
+     的单字节播种；TMA 以 p1/p2 的张量宽为界截断 box，`src_row<copy` 时每行只写
+     `src_row` 个字节（xpad 实测每行只有首字节 = 114），无法表达行广播。
+* **修复**：
+  - `tools/xmnpu_int8_device.py::_make_xpad_recipe`：改为等宽 strip 常量
+    （`pad_tb`=`(pt+pb)*Wp*C`、`pad_l`=`H*pl*C`、`pad_r`=`H*pr*C`，每字节=xzp）+
+    等宽 copy2d（top/bottom/left/right/interior 的 `src_row==copy`；多 batch 按 n
+    偏移）；`build_qconv_ir` 遍历 `pad_consts` 物化 hex 输入与 copy 节点。
+  - `tools/xmnpu_graph_compiler.py` copy2d lowering：每段宽度 `seg_max=min(512,copy)`；
+    若 `src_row<seg_max` 或 `dst_row<seg_max` 直接拒绝，不再生成会被 TMA 截断的行广播。
+  - `tools/test_xmnpu_int8_ops_proto.py` 更新节点计数（copy2d 145,948、plan 257,871、
+    IR 256,948、max 16,852），108 层 QConv host interpret 全部 mismatch=0；
+    `tools/test_xmnpu_int8_graph_compile.py` 更新 nomemplan/QDQ pin，13/13 PASS；
+    `test_xmnpu_int8_qdq.py` 6/6、`artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS。
+* **真机终版结果（均 attempts=1/retry=false，health OK，boot_id `26dedf3e-…` 不变，cleanup OK）**：
+
+  | variant | plan sha / bytes | manifest / consts / tar | compare | 起止（时长） | evidence |
+  |---|---|---|---|---|---|
+  | shuffle_int8 | `81787c59…` / 47,400,113 | `562a700e…` / 2,228 / `922036f4…` | out 4096 B（compare 4000 B）`3f13694c…`，diff=0，max_abs=0 | 22:21:02–22:21:43（41 s） | `artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102/` |
+  | mobile_int8 | `1c4e92dd…` / 113,337,583 | `9a56bed3…` / 4,645 / `1ae894c7…` | out 4096 B（compare 4000 B）`08e522ed…`，diff=0，max_abs=0 | 22:23:42–22:25:31（109 s） | `artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342/` |
+
+  guard `--check --variant all` 两个变体均 `strict=PASS errors=0`（waived=4604/5651）；
+  p341 前缀控制窗口也以同一修复 plan（`6b79538b…`，667,525 B）单窗 PASS（diff=0），
+  佐证根因是 xpad copy2d 行广播而非内核数值。
+* 交付状态：`artifacts/xmnpu/int8_full/plans/{shuffle,mobile}/plan.xkg` 与
+  `bundles/{shuffle,mobile}` 已更新为终版；gate `VARIANTS` pins 已同步；移动端
+  4,645 const bundle 已校验。设备队列仍按单窗串行，后续仅待 R1c 1500 节点链窗口。

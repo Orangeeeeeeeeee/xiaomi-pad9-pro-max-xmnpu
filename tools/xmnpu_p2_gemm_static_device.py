@@ -1,27 +1,31 @@
 #!/usr/bin/env python3
-"""P-G1-S1/S1b/S2/S1c gemm static-expansion single-window device runner.
+"""P-G1-S1/S1b/S2/S1c/S1d-h gemm static-expansion single-window device runner.
 
 Default ``--check`` is host-only and never touches adb:
-  * verifies the pinned SHA-256 of the seven pinned artifact sets
-    (s1: K=1; k2: K=2; k4: K=4; s1b: K=1b; s1c_a/s1c_b/s1c_c: static8
-    minimal controls), their meta.json, plan binding and expected;
+  * verifies the pinned SHA-256 of the twelve pinned artifact sets
+    (s1: K=1; k2: K=2; k4: K=4; s1b: K=1b; s1c_a/b/c: static8 controls;
+    s1d/s1e/s1f/s1g: new offline controls; s1h: full 8-row data-body
+    control), their meta.json, plan binding
+    and expected;
   * verifies the plan text is exactly xmnpu_p2_gemm_static.s_gen_plan() for
-    s1/k2/k4, s1b_gen_plan() for s1b and s1c_gen_plan(<a|b|c>) for s1c;
+    s1/k2/k4, s1b_gen_plan() for s1b and s1c_gen_plan(<a..g>) for s1c
+    and s1c_gen_plan("h") for s1h;
   * requires ``xmnpu_guard plan --summary`` (default waiver) to report
     ``PASS (strict=True errors=0 ...)``; after the §9.49 freeze this check
     intentionally fails, together with the frozen-SHA gate below.
 
-STATUS 2026-12-23: the single windows for S1 (13:26, guard §9.49) and S1b
-(14:30, guard §9.51) both produced wrong output with runner rc=0.  The lead
-then froze S1/K2/K4 and S1b ELF+plan in DEVICE_FAILED.  Therefore those four
-are EXPECTED to fail closed now, and their ``--run`` must refuse without
-touching adb.  The frozen SHAs are pinned below as a second, guard-independent
-gate (with the guard section recorded).  S1c-a/b/c are offline-delivered
-static8-minimal controls pending kc-guard3 review: before registration
-``--check`` is EXPECTED to fail on guard strict; they are never frozen by
-this table and a future device window requires separate lead approval.
+STATUS 2026-12-23: S1 (13:26, §9.49), S1b (14:30, §9.51), S1c_b (16:09,
+§9.54) and S1c_c (16:10, §9.55) produced wrong output with runner rc=0;
+S1f (17:58, §9.57) produced all-1.0 output (also frozen).  Those artifacts
+are frozen in DEVICE_FAILED (pinned below as a second, guard-independent
+gate) and every ``--run`` must refuse without touching adb.  S1c_a (16:09,
+§9.54) and S1d (17:57) are device PASSes, are not frozen and their
+registered plans pass guard strict.  S1e/S1g were not run.  S1h was
+generated offline after the S1d window and registered by lead 2026-12-23
+18:40 (guard §9.58, review notes/xmnpu-guard-review-gemm-s1h.md);
+device NOT RUN; any future device window requires separate lead approval.
 
-``--run --confirm-window --variant s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c``:
+``--run --confirm-window --variant s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|s1d|s1e|s1f|s1g|s1h``:
   * re-runs the local preflight with guard strict required;
   * checks device health (adb devices, boot_id == approved window, uptime,
     ``su -c id`` uid=0);
@@ -32,9 +36,10 @@ this table and a future device window requires separate lead approval.
         ../xmnpu_kgraph_run --plan <plan>.xkg --elf-dir . \
             --in-file inp:<input> --out-file out:<out>
     Buffer names come from the pinned plan: ``inp``/``out`` for s1/k2/k4/s1b
-    and ``a``/``c`` for s1c_a/b/c.  S1b's and S1c-c's plans declare an 8-row
-    (16384 B) output buffer but only out[0:2048] is compared; the full pulled
-    output must still be 16384 B.  S1c-a/b compare all 16384 B.
+    and ``a``/``c`` for s1c_a..s1c_c and s1d..s1h.  S1b/s1c_b/s1c_c and
+    s1d/s1e plans declare an 8-row (16384 B) output buffer but only
+    out[0:2048] is compared; the full pulled output must still be 16384 B.
+    S1c_a, s1f, s1g and s1h compare all 16384 B.
   * pulls the output, compares it bytewise and by SHA-256 with expected;
   * writes evidence to
     artifacts/xmnpu/p2gemm_static/evidence_<variant>_<timestamp>/
@@ -72,7 +77,8 @@ LIB_PATH = DEV_ROOT + ":/vendor/lib64:/system/lib64"
 ART = os.path.join(ROOT, "artifacts", "xmnpu", "p2gemm_static")
 EXPECTED_BOOT_ID = "26dedf3e-08ea-45fa-84f7-a615a0c1101a"
 TIMEOUT_S = 30
-ORDER = ("s1", "k2", "k4", "s1b", "s1c_a", "s1c_b", "s1c_c")
+ORDER = ("s1", "k2", "k4", "s1b", "s1c_a", "s1c_b", "s1c_c",
+         "s1d", "s1e", "s1f", "s1g", "s1h")
 TEMPLATE = "gemm_probe_static_f32"
 
 # Pinned artifacts registered by lead (guard §9.48).  Do not replace these
@@ -280,12 +286,194 @@ VARIANTS = {
         "rows": [0],
         "undefined_rows": list(range(1, 8)),
     },
+    "s1d": {
+        "kind": "s1c",
+        "letter": "d",
+        "k": None,
+        "dir": "s1d",
+        "in_buf": "a",
+        "out_buf": "c",
+        "probe": "P-G1-S1d",
+        "template": "gemm_probe_static_s1d_f32",
+        "elf": "probe_ProbeGemmStaticS1dLow0F32_60fba30d6e.elf",
+        "plan": "gemm_static_s1d.xkg",
+        "input": "gemm_static_s1d.input.bin",
+        "expected": "gemm_static_s1d.expected.bin",
+        "meta": "meta.json",
+        "elf_sha": "60fba30d6ee38ece3d16eeb4ec7a859c22f3b34453e3c29b3bb0816e50c0fe66",
+        "plan_sha": "59ce896016da9b3475f8ed63b9edf21f2044d07296683d2c180125db935b2c5f",
+        "input_sha": "a25dab543f73171a4241f0f341390e3b30f9546e40bc317f55ae9ad5ce572130",
+        "expected_sha": "6d7cef740ecc2365f28781f299c443cfa8b6c6e5fd45207694c4a3b09b48c181",
+        "meta_sha": "810da3cffb5dbb56fc8acbc44582a5018fb199d8ac0d21c96175d2bedc5e4759",
+        "kernel": "ProbeGemmStaticS1dLow0F32",
+        "words": 144,
+        "input_bytes": 16384,
+        "output_bytes": 16384,
+        "expected_bytes": 2048,
+        "compare_bytes": 2048,
+        "elf_bytes": 2680,
+        "box_rows": 8,
+        "out_box_rows": 8,
+        "arg_bytes": "0003020304020502",
+        "arg_raw": [0x0300, 0x0302, 0x0204, 0x0205],
+        "semantics": "acc=+0.0f; prod=rn(x[0,i]*x[1,i]); out[0,i]=rn(acc+prod); "
+                      "x[0,:] is constant a=-1.5 on all 512 lanes; "
+                      "602/00 MUL mode=1 is elementwise vreg/vreg "
+                      "(not scalar broadcast); C rows 1..7 undefined",
+        "rows": [0],
+        "undefined_rows": list(range(1, 8)),
+    },
+    "s1e": {
+        "kind": "s1c",
+        "letter": "e",
+        "k": None,
+        "dir": "s1e",
+        "in_buf": "a",
+        "out_buf": "c",
+        "probe": "P-G1-S1e",
+        "template": "gemm_probe_static_s1e_f32",
+        "elf": "probe_ProbeGemmStaticS1eLow1000F32_bfa138b5d2.elf",
+        "plan": "gemm_static_s1e.xkg",
+        "input": "gemm_static_s1e.input.bin",
+        "expected": "gemm_static_s1e.expected.bin",
+        "meta": "meta.json",
+        "elf_sha": "bfa138b5d28806f4e325a6ec43369d98332972ba6c8e17a3558e5339ab816061",
+        "plan_sha": "68400c3bf967a5e3faf900709caaacd8b7878bd8d536830ad21926bed1f6c775",
+        "input_sha": "a25dab543f73171a4241f0f341390e3b30f9546e40bc317f55ae9ad5ce572130",
+        "expected_sha": "6d7cef740ecc2365f28781f299c443cfa8b6c6e5fd45207694c4a3b09b48c181",
+        "meta_sha": "3b507b1affec7d54e336f45caf453cc574194272f91eaabb403cf13488083bdf",
+        "kernel": "ProbeGemmStaticS1eLow1000F32",
+        "words": 144,
+        "input_bytes": 16384,
+        "output_bytes": 16384,
+        "expected_bytes": 2048,
+        "compare_bytes": 2048,
+        "elf_bytes": 2704,
+        "box_rows": 8,
+        "out_box_rows": 8,
+        "arg_bytes": "0003020304020502",
+        "arg_raw": [0x0300, 0x0302, 0x0204, 0x0205],
+        "semantics": "acc=+0.0f; prod=rn(x[0,i]*x[1,i]); out[0,i]=rn(acc+prod); "
+                      "x[0,:] is constant a=-1.5 on all 512 lanes; "
+                      "602/00 MUL mode=1 is elementwise vreg/vreg "
+                      "(not scalar broadcast); C rows 1..7 undefined",
+        "rows": [0],
+        "undefined_rows": list(range(1, 8)),
+    },
+    "s1f": {
+        "kind": "s1c",
+        "letter": "f",
+        "k": None,
+        "dir": "s1f",
+        "in_buf": "a",
+        "out_buf": "c",
+        "probe": "P-G1-S1f",
+        "template": "gemm_probe_static_s1f_f32",
+        "elf": "probe_ProbeGemmStaticS1fWord8NopF32_cecfef5a7f.elf",
+        "plan": "gemm_static_s1f.xkg",
+        "input": "gemm_static_s1f.input.bin",
+        "expected": "gemm_static_s1f.expected.bin",
+        "meta": "meta.json",
+        "elf_sha": "cecfef5a7fb6e3d8c13322b1f93ef3755cce7e47211558a6b74dfcf31399f777",
+        "plan_sha": "4f45f79fbd42ad63354e6230875008bd819c155f73a0ac1fffa47670b979104e",
+        "input_sha": "927d0b929015dad769ea360c3e09b6ec0e1d1be35d5aa2559b3538c8b0474c3c",
+        "expected_sha": "06d97fbc5c9698c9995feab6fb49f7679391a8285510e8a67efad92f5f44df2f",
+        "meta_sha": "e07d0b4abfe1dabae7b563ab1c438d350c6af1362e1a8bce37af5786ffd598ff",
+        "kernel": "ProbeGemmStaticS1fWord8NopF32",
+        "words": 144,
+        "input_bytes": 16384,
+        "output_bytes": 16384,
+        "expected_bytes": 16384,
+        "compare_bytes": 16384,
+        "elf_bytes": 2704,
+        "box_rows": 8,
+        "out_box_rows": 8,
+        "arg_bytes": "0003020304020502",
+        "arg_raw": [0x0300, 0x0302, 0x0204, 0x0205],
+        "semantics": "y[r,i]=rn(x[r,i]+1.0f) on all rows 0..7 "
+                      "(602/01 ADD mode=1 srcB=v10)",
+        "rows": list(range(8)),
+        "undefined_rows": [],
+    },
+    "s1g": {
+        "kind": "s1c",
+        "letter": "g",
+        "k": None,
+        "dir": "s1g",
+        "in_buf": "a",
+        "out_buf": "c",
+        "probe": "P-G1-S1g",
+        "template": "gemm_probe_static_s1g_f32",
+        "elf": "probe_ProbeGemmStaticS1gCountAfterSetupF32_517223eddb.elf",
+        "plan": "gemm_static_s1g.xkg",
+        "input": "gemm_static_s1g.input.bin",
+        "expected": "gemm_static_s1g.expected.bin",
+        "meta": "meta.json",
+        "elf_sha": "517223eddb6fefe1f6e847799cbb20a8b023611e0f838a68b7edf53e27695881",
+        "plan_sha": "17513d04e29046989618e98070a20d24acf6c99cabc784f894c0b7d5f0ba8a74",
+        "input_sha": "927d0b929015dad769ea360c3e09b6ec0e1d1be35d5aa2559b3538c8b0474c3c",
+        "expected_sha": "06d97fbc5c9698c9995feab6fb49f7679391a8285510e8a67efad92f5f44df2f",
+        "meta_sha": "c994ace465ccba88299d3b0709e4798baa91e66b20652c605bd368a69a354358",
+        "kernel": "ProbeGemmStaticS1gCountAfterSetupF32",
+        "words": 160,
+        "input_bytes": 16384,
+        "output_bytes": 16384,
+        "expected_bytes": 16384,
+        "compare_bytes": 16384,
+        "elf_bytes": 3264,
+        "box_rows": 8,
+        "out_box_rows": 8,
+        "arg_bytes": "0003020304020502",
+        "arg_raw": [0x0300, 0x0302, 0x0204, 0x0205],
+        "semantics": "y[r,i]=rn(x[r,i]+1.0f) on all rows 0..7 "
+                      "(602/01 ADD mode=1 srcB=v10)",
+        "rows": list(range(8)),
+        "undefined_rows": [],
+    },
+    "s1h": {
+        "kind": "s1c",
+        "letter": "h",
+        "k": None,
+        "dir": "s1h",
+        "in_buf": "a",
+        "out_buf": "c",
+        "probe": "P-G1-S1h",
+        "template": "gemm_probe_static_s1h_f32",
+        "elf": "probe_ProbeGemmStaticS1hFull8RowF32_2197820fd9.elf",
+        "plan": "gemm_static_s1h.xkg",
+        "input": "gemm_static_s1h.input.bin",
+        "expected": "gemm_static_s1h.expected.bin",
+        "meta": "meta.json",
+        "elf_sha": "2197820fd97f47f68450099956bb79bbe4064f7579e8b56f61195235f52a9b42",
+        "plan_sha": "4378ad87350f29387e84dfae760317eac8504dcb8dbe0c4e87d672a3bff5047b",
+        "input_sha": "a25dab543f73171a4241f0f341390e3b30f9546e40bc317f55ae9ad5ce572130",
+        "expected_sha": "37d1f4873e169cea82fb05fbad5ecd155b29ad43fc3c8f243508acc530140a46",
+        "meta_sha": "26869868ff748b98e7e79fa924ed0cf640b58ebddb9220884be83c3b43acdeda",
+        "kernel": "ProbeGemmStaticS1hFull8RowF32",
+        "words": 176,
+        "input_bytes": 16384,
+        "output_bytes": 16384,
+        "expected_bytes": 16384,
+        "compare_bytes": 16384,
+        "elf_bytes": 3216,
+        "box_rows": 8,
+        "out_box_rows": 8,
+        "arg_bytes": "0003020304020502",
+        "arg_raw": [0x0300, 0x0302, 0x0204, 0x0205],
+        "semantics": "y[r,i]=rn(x[1,i]*x[0,0]) for all rows r=0..7 "
+                      "(rows 1..7 replicate row0); data body 2xa00 T=4/T=5 + "
+                      "MUL/ADD unchanged from S1d; rows 1..7 written by extra "
+                      "a20 T=8 stores",
+        "rows": list(range(8)),
+        "undefined_rows": [],
+    },
 }
 
-# guard §9.49/§9.51: S1 2026-12-23 13:26 and S1b 2026-12-23 14:30 device-output
-# FAIL, frozen; K2/K4 frozen with S1 before execution.  This
-# duplicate pin makes --check/--run fail closed even if the guard registry
-# is edited; it is deliberately not derived from the guard module.
+# guard §9.49/§9.51/§9.54/§9.55: S1 2026-12-23 13:26, S1b 14:30,
+# S1c_b 16:09 and S1c_c 16:10 device-output FAIL, frozen; K2/K4 frozen
+# with S1 before execution.  This duplicate pin makes --check/--run fail
+# closed even if the guard registry is edited; it is deliberately not
+# derived from the guard module.  S1c_a (16:09 PASS) stays unfrozen.
 FROZEN_DEVICE_FAILED_SHA256 = {
     "a1d1ffc016dba54758da73963bc216679724ff6a880684dbd7a8188ecb32f663":
         "P-G1-S1 K1 ELF: frozen by guard §9.49 DEVICE_FAILED "
@@ -311,6 +499,24 @@ FROZEN_DEVICE_FAILED_SHA256 = {
     "1d0d0f7d5cf87d85408448dda6b69b6f93ca148db7342bdb60cea831ac476ce3":
         "P-G1-S1b plan: frozen by guard §9.51 DEVICE_FAILED "
         "(device output FAIL 2026-12-23 14:30)",
+    "9991c0f115af268633e47fa2fc22282c0a539fcbe90bf10d68cd1609a31a97e4":
+        "P-G1-S1c-b ELF: frozen by guard §9.54 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 16:09)",
+    "ec5fbf76642f57546057dd32f34dd5c2697070af9c2108c97a96095dc6d86c1c":
+        "P-G1-S1c-b plan: frozen by guard §9.54 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 16:09)",
+    "9a471c35e9b46dec3a2b4f69270741c5c016185806f2edd65aee053c1e8723c8":
+        "P-G1-S1c-c ELF: frozen by guard §9.55 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 16:10)",
+    "be9fe55940517af659cc00bc760a95ea169e5d5233f4d2adf119078b8520e6fd":
+        "P-G1-S1c-c plan: frozen by guard §9.55 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 16:10)",
+    "cecfef5a7fb6e3d8c13322b1f93ef3755cce7e47211558a6b74dfcf31399f777":
+        "P-G1-S1f ELF: frozen by guard §9.57 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 17:58)",
+    "4f45f79fbd42ad63354e6230875008bd819c155f73a0ac1fffa47670b979104e":
+        "P-G1-S1f plan: frozen by guard §9.57 DEVICE_FAILED "
+        "(device output FAIL 2026-12-23 17:58)",
 }
 
 
@@ -1049,7 +1255,7 @@ def _print_pins(variants):
 
 def main(argv=None, timestamp=None):
     ap = argparse.ArgumentParser(
-        description="P-G1-S1/S1b/S2/S1c gemm static single-window device "
+        description="P-G1-S1/S1b/S2/S1c/S1d-g gemm static single-window device "
                     "runner (default --check is host-only)")
     ap.add_argument("--check", action="store_true",
                     help="host-only preflight (default)")
@@ -1058,7 +1264,7 @@ def main(argv=None, timestamp=None):
     ap.add_argument("--confirm-window", action="store_true",
                     help="confirm lead-approved window (required for --run)")
     ap.add_argument("--variant", default="all",
-                    help="s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|all "
+                    help="s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|s1d|s1e|s1f|s1g|all "
                          "(all is only for --check; --run needs one)")
     ap.add_argument("--evidence-parent", default=ART,
                     help="evidence parent directory (default artifacts/xmnpu/p2gemm_static)")
@@ -1074,7 +1280,7 @@ def main(argv=None, timestamp=None):
             return 3
         if a.variant not in VARIANTS:
             print("REFUSED: --run requires exactly one --variant "
-                  "s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c",
+                  "s1|s1b|k2|k4|s1c_a|s1c_b|s1c_c|s1d|s1e|s1f|s1g|s1h",
                   file=sys.stderr)
             return 4
         variant = a.variant

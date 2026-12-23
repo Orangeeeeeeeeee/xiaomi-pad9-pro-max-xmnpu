@@ -1,6 +1,7 @@
 # P3 融合（conv_affine + 点式链）设计与数值契约
 
-> task-86 第 1 项（owner kc-p3）· P3 阶段 · 本地/离线完成，**未触设备**
+> task-86 第 1 项（owner kc-p3）· P3 阶段 · 本地/离线完成；task-108（kc-model，2026-12-22）复用既有
+> P3 设备队列证据补齐真机 A/B（不新开设备窗口，见 §4.4）
 > 关联：`notes/xmnpu-p3-passes.md`（passes 总览）、`notes/xmnpu-p3-memory.md`（内存规划）、
 > `notes/xmnpu-p3-autosplit.md`（大图自动分段）、`notes/xmnpu-lowering.md`
 > 实现：`tools/xmnpu_passes.py`（`fold_conv_affine` / `FusedPointwise`）、`tools/xmnpu_p3_compare.py`、
@@ -97,7 +98,7 @@ per-channel 链；densenet121 收益最大（删 177 个 BN/Mul/Add 节点，值
 （default/opt 相同 4353095。plan sha 变化：off lowering 下 default/opt `0ab231787ced…`、affine `ed811a64f559…`；
 tileir（M1 冻结）下 base `74a6edaf405d…`、affine `36e446834caa…`。）
 说明：affine 路径 max_ulp 从 11634 降到 10812 但 max_abs 从 0.0216 升到 0.0287、非零 ULP 元素数从 561 升到 1305；
-仍在容差内（fail_count=0）。guard 本地静态校验 0 错误；未触设备。
+仍在容差内（fail_count=0）。guard 本地静态校验 0 错误；真机 A/B 见 §4.4（本地未触设备）。
 
 ### 4.2 6 模型 × 6 模式对照（`xmnpu_p3_compare.py --local-golden`）
 
@@ -126,13 +127,42 @@ tileir（M1 冻结）下 base `74a6edaf405d…`、affine `36e446834caa…`。）
 | `tools/test_xmnpu_passes.py` | **24/24 PASS**（含 conv_affine 单测 f32/f16/f64、输出边界、跳过条件、不改输入图） |
 | `tools/test_xmnpu_memplan.py` | 20/20 PASS |
 | `tools/test_xmnpu_compile.py` | 28/28 PASS（含大图自动分段测试） |
-| `tools/test_xmnpu_p3_compare.py` | 10/10 PASS |
-| `tools/test_xmnpu_p3_compat.py` | 4/4 (OK, 1 skipped: int8 子测等待 `tools/xmnpu_onnx_int8.py`) — f16 opt/memplan 逐位、f32 非量化 `lowering_unsupported`/E_DTYPE、CLI `--opt --memplan --passes` & 默认 sha 不变 |
+| `tools/test_xmnpu_p3_compare.py` | **17/17 PASS**（task-108 复跑） |
+| `tools/test_xmnpu_p3_compat.py` | **5/5 OK**（task-108 复跑，含 int8 子测；`tools/xmnpu_onnx_int8.py` 已落盘） — f16 opt/memplan 逐位、f32 非量化 `lowering_unsupported`/E_DTYPE、CLI `--opt --memplan --passes` & 默认 sha 不变 |
 | `artifacts/xmnpu/qa/run_local_tests.py` | 26/26 PASS |
-| `tools/test_xmnpu_guard.py` | 119/119 PASS |
-| `tools/test_xmnpu_preflight.py` | 35/35 PASS |
+| `tools/test_xmnpu_guard.py` | **171/171 PASS**（task-108 复跑） |
+| `tools/test_xmnpu_preflight.py` | **56/56 PASS**（task-108 复跑） |
 | `tools/test_xmnpu_lowering.py` | 99/99 PASS |
 | `tools/test_xmnpu_ir.py` | 34/34 PASS |
+
+### 4.4 densenet121 真机 A/B（task-108，复用 P3 队列证据 + 本地复核）
+
+数据：`models/reports/p3_fusion_ab_20261222.json`（新报告；不覆盖旧报告），源设备报告
+`models/reports/p3_device_20261222_1134.json` sha256 `1a86ff53…`，run_ts `20261222_1134`
+（2026-12-22T03:33:42Z–03:39:24Z，status pass，12/12 队列步骤）。lead 决策 option (b)：**task-108 不新开设备窗口**，
+复用既有真机证据并用本次本地 fresh rebuild 交叉复核（plan sha/bytes 与 local outputs sha 完全一致）。
+
+| 项目 | base（tileir） | affine（tileir） |
+|---|---|---|
+| plan sha256 | `74a6edaf405d…` | `36e446834caa…` |
+| plan bytes / nodes | 4,357,751 / 8,042 | 4,361,315 / 7,924 |
+| local golden max_abs / max_ulp / fail | 0.021592 / 11634 / 0 | 0.028683 / 10812 / 0 |
+| **device golden max_abs / max_ulp / fail** | **0.023545 / 10554 / 0** | **0.027706 / 10428 / 0** |
+| device outputs sha256 | `0edc800c978d0490…` | `b3ec99c9c106e296…` |
+| host_elapsed_s / guard | 36.245 / 0 errors, waived 4216 | 30.575 / 0 errors, waived 4172 |
+| tile ELF | `tile_861b64d7bd92.elf` 235,800B | `tile_59ee74fd916e.elf` 232,896B |
+
+- 真机 base vs affine（逻辑输出 1000 元素）：`bitwise_equal=false`，`n_diff=932/1000`，`max_abs=0.01953125`，
+  `max_ulp=13081`，`fail_count=0`（densenet f16 容差 atol=rtol=0.02），`mean_abs=0.00390422809869051`。
+- 本地 base vs affine：`n_diff=926/1000`，`max_abs=0.01953125`，`max_ulp=13729`，`fail_count=0`，
+  `mean_abs=0.0038532160688191652`；非逐位符合 §2.2 声明（f16 舍入次数不同），非新回归。
+- 两次 device run 的健康检查 before/after 均 ok、boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 未变、root uid=0、
+  快照 69 files 无变更；raw 输出（runner `--out-file` 4096B f16 物理缓冲）副本在
+  `artifacts/xmnpu/p3fusion/device_outputs/densenet121_{base,affine}_out_0.bin`，
+  sha256 `b15fb27a…` / `cd21afcd…`，decode 后与报告 device outputs sha 一致。
+- **口径限制**：历史队列 `runner_args` 含 `--split-nodes 3000 --no-inspect`（非最终 M3 无手工 split 口径）；
+  base/affine 使用完全相同参数，因此 A/B 结论有效，但不能替代 M3 无 split 真机验收。无运行时 fused kernel
+  仍是事实（本 A/B 验证的是 conv_affine 图折叠后的 plan 行为与数值）。
 
 ## 5. 局限与后续
 
@@ -145,9 +175,10 @@ tileir（M1 冻结）下 base `74a6edaf405d…`、affine `36e446834caa…`。）
 - 与 kc-ir task-83 的 f32/int8 组合测试：`test_xmnpu_p3_compat.py` 已覆盖 f16 默认/opt/memplan/conv_affine 逐位与 f32
   非量化行为（`lowering_unsupported` + E_LOWERING；`lowering=p1` 抛 E_DTYPE），int8 子测以 `skipUnless` 挂在
   `tools/xmnpu_onnx_int8.py` 上，该文件落盘后自动启用（当前仓库尚无该文件）。
-- 设备验证计划（**待 lead 窗口，本次未触设备**）：使用 `compile_model(..., optimize=True, passes=AFFINE_PASSES)`
-  生成 bundle，先在 host 上跑 preflight/guard（`python tools/xmnpu_preflight.py ...`、`xmnpu_guard.py`）与 local golden，
-  再通过 kc-model task-84 的设备队列（持锁+timeout）执行 densenet121 base/opt_affine 对照。
+- 设备验证状态：task-108 已按 lead option (b) **复用** P3 队列真机证据补齐 densenet121 base/affine A/B（§4.4），
+  未新开设备窗口；历史队列使用 `--split-nodes 3000`，M3 无手工 split 真机口径与更大模型收益仍待后续窗口。
+- 下一步设计（见 `notes/xmnpu-p3-fusion-next.md`）：15 模型单 kernel 融合收益量化、TileIR 点式融合内核契约与
+  验收、FSR4 1080p runner 104s 构成与常驻/异步优化方案。
 
 ## 6. 复现命令
 
@@ -173,4 +204,4 @@ $PY tools/xmnpu_p3_compare.py \
 $PY tools/test_xmnpu_p3_compare.py
 ```
 
-*最终更新：2026-12-22（kc-p3）*
+*最终更新：2026-12-22（kc-p3；task-108 kc-model 补 §4.4 真机 A/B 与复跑回归）*

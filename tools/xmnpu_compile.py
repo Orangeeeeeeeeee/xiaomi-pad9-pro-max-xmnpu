@@ -332,6 +332,11 @@ class CompileResult:
     # P2 TileIR 物化（out_dir/elfs/tile_<12hex>.elf；None 表示本次编译未产物化）
     tile_elf_path: Optional[str] = None
     tile_elf_sha256: Optional[str] = None
+    # 动态 elem/phase ELF 物化（out_dir/elem_<8hex>.elf / phase_<8hex>.elf）
+    elem_elf_path: Optional[str] = None
+    elem_elf_sha256: Optional[str] = None
+    phase_elf_path: Optional[str] = None
+    phase_elf_sha256: Optional[str] = None
     # P3 自动分段（compute_plan_segmentation 结果；小图未触发时为未触发摘要）
     segmentation: Optional[Dict[str, Any]] = None
 
@@ -805,6 +810,49 @@ def compile_model(
                     "path": elf_path,
                     "bytes": len(elf_data),
                     "sha256": result.tile_elf_sha256,
+                }
+        if comp.get("elem_configs"):
+            # 动态 elem ELF（plan 节点里的 elem_<md5[:8]>.elf）必须与 plan 一起
+            # 物化；否则 runner/preflight/guard 无法解析。write_elem_elf 幂等
+            #（内容相同不重写）。
+            try:
+                from xmnpu_graph_compiler import write_elem_elf  # late import
+                written = write_elem_elf(comp, out_dir)
+            except Exception as exc:
+                raise XmnpuError(
+                    "E_LOWERING",
+                    f"elem ELF materialization failed: {type(exc).__name__}: {exc}",
+                    hint="retry with a writable --out directory") from exc
+            if written is not None:
+                elf_path, elf_data = written
+                result.elem_elf_path = elf_path
+                result.elem_elf_sha256 = hashlib.sha256(elf_data).hexdigest()
+                report["elem_elf"] = {
+                    "name": comp.get("elem_elf"),
+                    "path": elf_path,
+                    "bytes": len(elf_data),
+                    "sha256": result.elem_elf_sha256,
+                }
+        if comp.get("phase_configs"):
+            # phase 动态 ELF 与 elem 同属 plan 引用物化；当前 int8 两模型无
+            # phase 节点，但保持 API/CLI 对任意图完整一致。
+            try:
+                import xmnpu_phase as _PH  # late import
+                written = _PH.write_phase_elf(comp, out_dir)
+            except Exception as exc:
+                raise XmnpuError(
+                    "E_LOWERING",
+                    f"phase ELF materialization failed: {type(exc).__name__}: {exc}",
+                    hint="retry with a writable --out directory") from exc
+            if written is not None:
+                elf_path, elf_data = written
+                result.phase_elf_path = elf_path
+                result.phase_elf_sha256 = hashlib.sha256(elf_data).hexdigest()
+                report["phase_elf"] = {
+                    "name": comp.get("phase_elf"),
+                    "path": elf_path,
+                    "bytes": len(elf_data),
+                    "sha256": result.phase_elf_sha256,
                 }
     report["plan_path"] = result.plan_path
     if result.outputs_fnv64:

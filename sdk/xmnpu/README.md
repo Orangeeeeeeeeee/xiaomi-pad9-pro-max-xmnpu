@@ -1,6 +1,18 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-18 14:30 · 终稿）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-23 · v1.0 终版增量）
 
-## 2026-12-22 18:45 v1.0 增补快照（P0–P4 实施后）
+## 2026-12-23 终版同步（两轮主同步 + R1c 收尾/barrier 补同步）
+
+- 同步时间线：第一轮 17:51:42（copied 79；tools 204、notes 187 篇）；第二轮 22:34:59（copied 34；tools 206：new 2/changed 15；notes 191 篇：new 4/changed 11；runner 2 路径变更）；R1c 1500 节点链收尾补同步 22:40:57（copied 2，均为 notes：`xmnpu-p3-runner-r1.md`、`xmnpu-toolchain-status.md`）；R1c barrier 补同步 23:07:32（copied 5：tools 1 changed 1、notes 2、runner 2；206 tools/192 notes 均 same）。逐文件名单、计数与校验见 `CHANGELOG.md` 与 `notes/xmnpu-p4-sdk-sync-20261223.md`。
+- 同步范围与边界：`tools/`、`notes/`、`src/`（runner）与根工作区一致（tools 206 / notes 192 篇含 `xmnpu-p4-sdk-sync-20261223.md`；runner 两路径）；`artifacts/` 仍为 12-18 旧快照，`models/` 不随 SDK 同步；未复制新二进制、缓存、venv；SDK 仅保留 2 个旧 `artifacts/densecvt/__pycache__` pyc。
+- 最新验证（2026-12-23，均无设备）：
+  - **int8 整图真机终版 PASS**：mobilenetv2_int8（plan `1c4e92dd…` / 113,337,583 B，manifest `9a56bed3…`，consts 4,645）与 shufflenetv2_int8（plan `81787c59…` / 47,400,113 B，manifest `562a700e…`，consts 2,228）均 diff=0、max_abs=0；evidence `artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102/` 与 `artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342/`。修复 gate const-bundle `--in-file`、memplan written-const pin、xpad/copy2d 行广播 TMA 截断；`xmnpu_int8_full_device.py --check --variant all` CHECK PASS，guard strict errors=0（waived 4604/5651）。
+  - **P2 GEMM**：S1d 单窗 PASS（word47 low 0x7000 根因）；S1f 单窗 FAIL 已冻结（word8 d44 不可删）；S1e/S1g device NOT RUN；S1h 单窗 PASS 但仅 row0 探针数据（expected 8 行均等于 row0），不是完整 8 行独立 GEMM；loop8 仍 offline-only。
+  - **P3 runner**：R2 `--reuse-stream` 1080p 单帧真机 PASS；R2M `--frames 3` 1080p 真机 PASS（3 帧×14/14 逐位一致、host_wall 285.8 s；每帧仍重建 62 段）；R1c 1500 节点链初始 split=256 前 512 B 错配的根因已定位并修复——`create_reuse_subgraphs` 缺 `midaSubgraphAddBarrierNode`（kernel→kernel TMA RAW barrier）；新二进制 `xmnpu_kgraph_run_r1c_barrier`（sha `d8d6f1ed…`）23:03:11–23:03:19 单窗 baseline R2 + 7 splits（256/512/768/1024/1500/2048/3000）全部 4096 B 逐字节 PASS（sha `d1c8a877…`、mismatch 0、`barriers_added=节点数`）；R2/R2M 结论不变，R1c 1080p 62 段全图与 barrier 开销未复验，默认仍 R2，旧无 barrier 二进制禁用。
+  - **P4 非 CNN/异形状**：5 模型 `mlp_tabular`、`attn_pool`、`wide_deep_rec`、`seq_tagging_mlp`、`embedding_lookup` 本地 compile+interpret 5/5（`test_xmnpu_noncnn.py` 52/52、`models/reports/p4_noncnn_matrix.json`），ORT CPU golden、来源/许可见 `models/sources.json`；仅主机未真机，e2e 注册表仍 18。CI 骨架 `.github/workflows/xmnpu-local-ci.yml` 仅跑无设备本地回归，真机步骤默认不跑。
+  - **回归/自检**：root `noncnn` 52/52、`model_lib` 8/8、`e2e_model` 27/27、QA 26/26、`p1_lowering_extra` 65/65、int8 `--check` PASS；SDK 230 个 `.py` AST 错误 0、`xmnpu_guard` 1.0、`conv_guard` 11/11、`robustness` 23/23、`ir` 34/34；SDK `p1_lowering_extra` 51/53 因缺 `models/` 2 项环境性失败（根仓库 65/65）。
+- 硬约束与未决：KernelSU 软件 root / bootloader 锁定，只写 `/data/local/tmp/fsr4_npu` 与 `/tmp`，真机 `.devlock`+timeout+preflight+前后健康检查；kc-p4 两轮同步未触设备/adb、未 commit，R1c barrier 的离线构建、门禁准备与 23:03 真机单窗由 lead 完成（不含在 SDK 同步脚本内）；`artifacts/` 新 evidence/二进制不随 SDK；S1h evidence 目录已统一为 `..._184241/`（root 与 SDK 的 `toolchain-status` §48 均已修正），`p1-lowering-gaps` 测试计数已更新为 65/65、noncnn 52/52（5/5 compile+interpret）；R1c 1080p 62 段全图/barrier 开销未复验、S1f 冻结、S1e/S1g 未跑、P4 仅主机、SDK 无 models 导致 2 项失败等详见 `notes/xmnpu-p4-sdk-sync-20261223.md`。
+
+## 历史：2026-12-22 18:45 v1.0 增补快照（P0–P4 实施后）
 
 - 已同步工作区最新 `tools/*.py`（177 个）、`tools/fsr4/` 工具与配置（不含 `tests/_pydeps/weights` 之外的大目录）、`notes/*.md`（166 篇）、`src/xmnpu_*.cpp` 与 `xmnpu_*.h`；`artifacts/` 仍为 2026-12-18 快照，本轮新增产物（`artifacts/xmnpu/{p2reduce,tileir,googlenet,densenet,fsr402_full,p3,*}` 等）在工作区 `artifacts/xmnpu/`。
 - v1.0 现状与验收：根 `README.md`「v1.0 验收现状（2026-12-22）」、`notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-p4-final.md`、`notes/xmnpu-toolchain-status.md` §20–§21、`docs/final-report.md` §17。
@@ -9,7 +21,7 @@
 
 玄戒 O3 NPU（yingtian / 小米 Pad 9 Pro Max）的 xmnpu 内核 ELF 生成、汇编、加载执行、TMA/tile 向量内核、多 block 执行、图编译器与 FSR4 移植工具链。
 
-**当前状态（2026-12-18 14:30）**
+**历史状态（2026-12-18 14:30）**
 - **编译/执行底座**：自建 `.mida` ELF 可被 `libxnumd.so` 加载并在真机执行；基础内核 11/11、tile 18/18、多 block 17/17、图编译器 5 节点/64KB 图、xnnl 混排 19/19 均真机 PASS。
 - **已接入内核/原语**：stock conv raw（f16/i8、group 块对角、20 xparam、SDP per-tensor/per-OC+bias OC≤224/96）、stock Gather（K≤64）、Slice、dense CVT（f16/f32/i8/u8 + stock quant 8 节点）、elem（i8 逐点 + 独立 f32/f16 核）、phase（打包/解包/宽相位）以及 exactconv 自研精确内核（f16/f32/i8；p0/p3/p6/p9/p11/p13 与 CT2D；含 fp8 11 规格）。
 - **FSR4 4.0.2**：

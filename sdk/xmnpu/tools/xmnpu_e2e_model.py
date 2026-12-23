@@ -842,6 +842,159 @@ def _shape_ints(shape: Any, what: str, *, allow_zero: bool = False) -> List[int]
     return out
 
 
+def _canon_index_constraints(raw: Any, what: str) -> List[Dict[str, Any]]:
+    """Normalize lowering ``index_constraints`` (runtime int64 Gather indices)."""
+    if raw is None:
+        return []
+    if not isinstance(raw, (list, tuple)):
+        raise ModelE2EError(
+            "E_IO_LAYOUT", "%s: index_constraints must be a list, got %s" % (
+                what, type(raw).__name__))
+    out: List[Dict[str, Any]] = []
+    for k, c in enumerate(raw):
+        if not isinstance(c, dict):
+            raise ModelE2EError(
+                "E_IO_LAYOUT", "%s: index_constraints[%d] must be a dict" % (what, k))
+        kind = str(c.get("kind") or "gather_index_i64")
+        if kind != "gather_index_i64":
+            raise ModelE2EError(
+                "E_IO_LAYOUT", "%s: unsupported index_constraints[%d] kind %r" % (
+                    what, k, kind))
+        try:
+            axis = int(c.get("axis", 0))
+            d = int(c.get("D"))
+            kval = int(c.get("K")) if c.get("K") is not None else None
+        except Exception as exc:
+            raise ModelE2EError(
+                "E_IO_LAYOUT", "%s: bad index_constraints[%d] numbers: %s" % (what, k, exc))
+        if axis != 0:
+            raise ModelE2EError(
+                "E_IO_LAYOUT", "%s: index_constraints[%d]: unsupported Gather axis=%d "
+                "(only axis=0 has the runtime int64 path)" % (what, k, axis))
+        if d <= 0:
+            raise ModelE2EError(
+                "E_IO_LAYOUT", "%s: index_constraints[%d]: Gather D=%d must be > 0" % (
+                    what, k, d))
+        if kval is not None and kval <= 0:
+            raise ModelE2EError(
+                "E_IO_LAYOUT", "%s: index_constraints[%d]: Gather K=%d must be > 0" % (
+                    what, k, kval))
+        ent = {"kind": kind, "axis": axis, "D": d}
+        if kval is not None:
+            ent["K"] = kval
+        out.append(ent)
+    return out
+
+
+def _validate_input_index_constraints(array: np.ndarray, spec: Dict[str, Any],
+                                      constraints: Optional[List[Dict[str, Any]]] = None
+                                      ) -> None:
+    """Reject runtime int64 Gather indices that would truncate or go out of range.
+
+    P1 lowering packs a runtime int64 Gather index element's low 32 bits
+    (little-endian) into the int32 gather index buffer via ``copy2d``.  The host
+    therefore requires every element to have zero high 32 bits and to lie in
+    ``[0, D)`` for its Gather node (ONNX Gather indices are in range; negative
+    indices are not wrapped).  Raising here (and in ``build_io_contract``)
+    prevents silent low-word truncation and avoids producing an input payload
+    or running a plan for bad evidence.
+    """
+    cons = spec.get("index_constraints") if constraints is None else constraints
+    if not cons:
+        return
+    name = str(spec.get("name") if spec.get("name") is not None else "?")
+    arr = np.asarray(array)
+    if arr.dtype.kind in ("i", "u"):
+        values = [int(v) for v in arr.ravel().tolist()]
+    else:
+        try:
+            with np.errstate(invalid="ignore", over="ignore"):
+                flat = arr.astype(np.int64).ravel()
+        except Exception as exc:
+            raise ModelE2EError(
+                "E_INPUT_INDEX_RANGE",
+                "input %r: cannot interpret runtime Gather indices (dtype %s) as int64: %s" % (
+                    name, arr.dtype, exc))
+        values = [int(v) for v in flat.tolist()]
+    shape = tuple(int(d) for d in arr.shape)
+    for c in cons:
+        d = int(c["D"])
+        axis = int(c.get("axis", 0))
+        for pos, v in enumerate(values):
+            reason = None
+            if v < 0:
+                reason = "negative index (runtime negative indices are not normalized)"
+            elif v > 0xFFFFFFFF:
+                reason = ("high 32 bits nonzero (value does not fit the int32 "
+                          "low-word gather index; silent truncation is not allowed)")
+            elif v >= d:
+                reason = "index >= D (out of range)"
+            if reason is None:
+                continue
+            coord = tuple(int(x) for x in np.unravel_index(pos, shape)) if shape else ()
+            coord_s = "(" + ", ".join(str(x) for x in coord) + ")"
+            raise ModelE2EError(
+                "E_INPUT_INDEX_RANGE",
+                "input %r index at %s (flat %d) = %d is invalid for runtime int64 "
+                "Gather(axis=%d, D=%d): %s" % (name, coord_s, pos, v, axis, d, reason),
+                hint=("runtime int64 Gather index elements must satisfy 0 <= index < D and "
+                      "index < 2**32 (high 32 bits zero); P1 lowering copies the low 32-bit "
+                      "word into the int32 gather index"),
+                details={"input": name, "position": list(coord), "flat_index": int(pos),
+                         "value": int(v), "axis": axis, "D": d,
+                         "kind": str(c.get("kind")), "reason": reason})
+
+
+def _precheck_golden_index_constraints(
+        case: Any, golden_inputs: Dict[str, np.ndarray], *,
+        precision: str = DEFAULT_PRECISION, tile_backend: str = "off") -> None:
+    """Validate runtime int64 Gather golden indices before compile_model writes.
+
+    ``compile_model`` is value-blind (its inputs are the ONNX path, not golden
+    tensors) and writes ``plan.xkg``/``ir_v2.json`` into ``out_dir`` before
+    ``build_io_contract`` can inspect golden values.  For the P1 f16 path we
+    therefore derive the lowering ``io_layout.index_constraints`` in memory
+    first and run the same ``E_INPUT_INDEX_RANGE`` validation.  Best-effort:
+    models without a runtime int64 Gather index input, non-P1 routes, or
+    import/lowering failures are left to the normal compile path and the
+    contract validation after compile.
+    """
+    if str(precision).lower() != "f16":
+        return
+    try:
+        from xmnpu_onnx_importer import import_onnx
+        from xmnpu_lowering import lower_graph
+        graph = import_onnx(case.model_path, default_batch=1, fold_constants=True,
+                            verify=True)
+    except Exception:  # noqa: BLE001 - normal compile reports parse/lowering errors
+        return
+    has_runtime_i64_idx = False
+    for nd in graph.nodes:
+        if nd.op != "Gather" or len(nd.inputs) < 2:
+            continue
+        idx_name = nd.inputs[1]
+        if idx_name not in graph.inputs:
+            continue
+        iv = graph.values.get(idx_name)
+        if iv is not None and str(iv.dtype) == "i64":
+            has_runtime_i64_idx = True
+            break
+    if not has_runtime_i64_idx:
+        return
+    try:
+        lres = lower_graph(
+            graph, precision="f16",
+            tile_backend=("tileir" if tile_backend == "tileir" else None))
+    except Exception:  # noqa: BLE001 - compile_model emits the E_LOWERING diagnostics
+        return
+    layout = getattr(lres, "io_layout", None) or {}
+    for name, ent in (layout.get("inputs") or {}).items():
+        cons = _canon_index_constraints(
+            ent.get("index_constraints"), "io_layout.inputs[%r]" % name)
+        if cons and name in golden_inputs:
+            _validate_input_index_constraints(golden_inputs[name], {"name": name}, cons)
+
+
 def build_io_contract(io_layout: Optional[Dict[str, Any]],
                       golden_inputs: Dict[str, np.ndarray],
                       golden_outputs: Dict[str, np.ndarray],
@@ -895,6 +1048,12 @@ def build_io_contract(io_layout: Optional[Dict[str, Any]],
         hint_shape = hint.get("shape")
         ent = _lookup_io_entry(entries, name)
         ent = dict(ent or {})
+        index_constraints: List[Dict[str, Any]] = []
+        if kind == "input":
+            index_constraints = _canon_index_constraints(
+                ent.get("index_constraints"), what)
+            if index_constraints:
+                _validate_input_index_constraints(arr, {"name": name}, index_constraints)
         logical_shape = _shape_ints(ent.get("logical_shape", shape),
                                     what + " logical_shape", allow_zero=allow_zero)
         if logical_shape != shape:
@@ -1119,7 +1278,7 @@ def build_io_contract(io_layout: Optional[Dict[str, Any]],
                 host_convert = "identity"
         # (NCHW->NHWC and same-layout paths converge here.)
         payload_bytes = int(np.prod(physical_shape, dtype=np.int64)) * int(np.dtype(dtype).itemsize)
-        return {
+        spec_out = {
             "name": name,
             "buffer": buf_name,
             "logical_layout": logical_layout,
@@ -1134,6 +1293,9 @@ def build_io_contract(io_layout: Optional[Dict[str, Any]],
             "payload_bytes": payload_bytes,
             "host_convert": host_convert,
         }
+        if index_constraints:
+            spec_out["index_constraints"] = index_constraints
+        return spec_out
 
     inputs = [build_one("input", n, golden_inputs[n], entries_in) for n in golden_inputs]
     outputs = [build_one("output", n, golden_outputs[n], entries_out) for n in golden_outputs]
@@ -1164,6 +1326,8 @@ def encode_input(array: np.ndarray, spec: Dict[str, Any]) -> bytes:
             "E_INPUT_SHAPE",
             "input %r shape %r != contract logical_shape %r" % (
                 spec["name"], list(arr.shape), lshape))
+    if spec.get("index_constraints"):
+        _validate_input_index_constraints(arr, spec, spec["index_constraints"])
     dtype = np.dtype(spec["dtype"])
     try:
         with np.errstate(over="ignore", invalid="ignore"):
@@ -1335,6 +1499,7 @@ def _static_elf_candidates(base: str) -> List[str]:
     aliases = {
         "convSplitHW.elf": os.path.join(ARTIFACTS_DIR, "conv_raw",
                                         "conv_16x16_c16_oc16_3x3_f16.elf"),
+        "quant_stock.elf": os.path.join(ARTIFACTS_DIR, "quantraw", "quant.elf"),
     }
     cands: List[str] = []
     if base in aliases:
@@ -3022,6 +3187,19 @@ def run_case(case: Any, *, mode: str = "local", precision: Optional[str] = None,
         d = _exc_dict(exc)
         checks["golden"] = {"ran": True, "ok": False, "error": d}
         blockers.append(_blocker("golden", "E_GOLDEN_UNEXPECTED", d.get("message", str(exc))))
+        return finalize("fail", False)
+
+    # ---- pre-compile host index range validation ---------------------------
+    # Reject out-of-range / high-32-bit runtime int64 Gather indices before
+    # compile_model materializes plan.xkg / ir_v2.json under work_dir.
+    try:
+        _precheck_golden_index_constraints(
+            case, golden["inputs"], precision=precision, tile_backend=tile_backend)
+    except ModelE2EError as exc:
+        checks["io_contract"] = {"ok": False, "error": exc.to_dict(),
+                                 "phase": "precompile_index_validation"}
+        blockers.append(_blocker("io_contract", exc.code, exc.message,
+                                 hint=exc.hint, details=exc.details))
         return finalize("fail", False)
 
     # ---- compile -----------------------------------------------------------

@@ -52,6 +52,11 @@
    广播语义，既有真机验证只覆盖非零 stride（基线 569826 条 TMA 中零值=0）；`PLAN_TMA_ZERO_DIM`
    为 hard ERROR，不因 copy2d 特例放行（`notes/xmnpu-guard.md §9.9`、`notes/xmnpu-multiblock.md:55-121`、
    `notes/xmnpu-exact-conv.md:73,151`）。
+   **2026-12-23 真机补充（int8 xpad）**：即使 `P1/P2` 非零，TMA box 宽度也被其张量宽
+   （`p1[0]/p2[0]`）截断；`copy2d` 的 `src_row=1, copy=678` 实测每行只写 1 字节，并非
+   行广播。非对称 copy2d 必须满足 `src_row>=seg_max && dst_row>=seg_max`，否则每行搬运
+   被截短；graph compiler 已将该条件设为硬拒绝（`notes/xmnpu-int8-p1d-status.md §19`、
+   `notes/xmnpu-layout-ops.md` §4）。`P1[0]=0` 的零 stride 广播仍属未验证，守卫继续拦截。
 
 ## 3. 守卫白名单/豁免依据摘要
 

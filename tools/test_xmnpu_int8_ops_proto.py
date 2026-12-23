@@ -48,18 +48,18 @@ def main():
     assert qc["elements"] == 8628312, qc
     assert qc["mismatch"] == 0, [d for d in qc["details"] if d["mismatch"]]
     assert qc["w_mode"] == "replicated", qc
-    assert qc["exact_nodes"] == 1710 and qc["copy2d_nodes"] == 145834, qc
+    assert qc["exact_nodes"] == 1710 and qc["copy2d_nodes"] == 145948, qc
     assert qc["spans"] == 1392, qc
-    assert qc["plan_nodes"] == 257431 and qc["ir_nodes"] == 256834, qc
-    assert max(d["plan_nodes"] for d in qc["details"]) == 16831, qc["details"]
+    assert qc["plan_nodes"] == 257871 and qc["ir_nodes"] == 256948, qc
+    assert max(d["plan_nodes"] for d in qc["details"]) == 16852, qc["details"]
     # QConv broadcast weight mode (full models)
     qcb = P.verify_qconv(P.S.load_models(["mobile", "shuffle"]),
                          w_mode="broadcast")
     assert qcb["layers"] == 108, qcb
     assert qcb["mismatch"] == 0, [d for d in qcb["details"] if d["mismatch"]]
     assert qcb["elements"] == 8628312, qcb
-    assert qcb["plan_nodes"] == 257431 and qcb["ir_nodes"] == 256834, qcb
-    assert res["total_nodes"] == 3416 + 160 + 17 + 1788 + 257431, res
+    assert qcb["plan_nodes"] == 257871 and qcb["ir_nodes"] == 256948, qcb
+    assert res["total_nodes"] == 3416 + 160 + 17 + 1788 + 257871, res
     print("test_xmnpu_int8_ops_proto: PASS (shuffle 3416 nodes/13 blocks, "
           "reduce 160 nodes, maxpool 17 nodes, qadd 1788 nodes/12 layers, "
           "qconv 257431 nodes/108 layers; all mismatch 0)")

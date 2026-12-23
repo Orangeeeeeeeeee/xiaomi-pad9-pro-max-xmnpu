@@ -95,6 +95,12 @@ buffer 名，多个不同索引的 gather 写同一 out 会共用第一个 idx b
 
 - copy2d TMA 维度是 u16：`rows/src_row/dst_row <= 65535`；`rows` 自动按 `<= 60000` 分带；
   `copy` 宽度可任意，GC 自动按 512 元素分段（每段一个 subbuf 别名节点）。
+  **2026-12-23 补充（实测）**：TMA 的 box 宽度不能超过 `p1/p2` 张量宽；对数账上每段
+  `seg_max=min(512, copy)` 必须满足 `src_row >= seg_max` 且 `dst_row >= seg_max`。否则
+  每行只搬运 `min(seg_max, src_row/dst_row)` 字节——`src_row=1, copy=678` 并非行广播，
+  每行只写 1 字节（int8 xpad 曾因此错）。graph compiler 现对 `src_row/dst_row < seg_max`
+  的 copy2d 直接 `SystemExit` 拒绝；需要“行广播填充”的 lowering 必须改为物化等宽 strip
+  常量（如 `_make_xpad_recipe`）或逐元素写，不得借 copy2d 零宽/小 stride 表达。
 - gather：`outer <= 60000`（超过自动分带）；`K <= 32`（保守上限；LC 已有测试覆盖到 K=16，K=32 在
   pixel shuffle r=2 C=16 真机 PASS；K=64/128 走 fallback 分块）；`D` 为 u32 参数不是 TMA 维；
   `inner` 目前仅用 1。

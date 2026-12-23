@@ -553,34 +553,72 @@ def _exec_copy2d(bufs: Dict[str, np.ndarray], nd: Dict[str, Any]) -> None:
 def _make_xpad_recipe(node: str, geom: QConvGeom, xzp: int) -> Dict[str, Any]:
     """Pre-pad x (NHWC u8) spatially with value xzp via copy2d.
 
-    Layout contract: xpad is [N, Hp, Wp, C] flattened.  A const byte source
-    ``<node>_padbyte`` of length (N*Hp + Wp*C) repeats xzp; copy2d with
-    src_row=1 and dst_row=Wp*C fills every xpad row in one node, then one
-    interior copy2d per batch item reproduces x.
+    Layout contract: xpad is [N, Hp, Wp, C] flattened.  Every copy2d node
+    uses ``src_row == copy`` (a broadcast row via TMA p1/p2 W < p3 W is not
+    supported by the hardware: the source box is clamped to the tensor row
+    width).  Top/bottom and left/right strips come from small const buffers
+    repeated xzp; one interior copy2d per batch item reproduces x.
     """
     N, H, W, C = geom.N, geom.H, geom.W, geom.C
     Hp, Wp = geom.Hp, geom.Wp
-    pad_buf = "%s_padbyte" % node
+    pt, pb, pl, pr = geom.pt, geom.pb, geom.pl, geom.pr
     xpad_buf = "%s_xpad" % node
-    const_len = N * Hp + Wp * C
+    pad_consts: List[Dict[str, Any]] = []
     nodes: List[Dict[str, Any]] = []
-    nodes.append(_norm_recipe({
-        "op": "copy2d", "src": pad_buf, "dst": xpad_buf, "dtype": "u8",
-        "rows": N * Hp, "copy": Wp * C, "src_row": 1, "dst_row": Wp * C,
-        "src_off": 0, "dst_off": 0,
-    }))
+    row_bytes = Wp * C
+    if pt or pb:
+        tb_buf = "%s_pad_tb" % node
+        pad_consts.append({"buf": tb_buf,
+                           "len": int((pt + pb) * row_bytes)})
+        for n in range(N):
+            if pt:
+                nodes.append(_norm_recipe({
+                    "op": "copy2d", "src": tb_buf, "dst": xpad_buf,
+                    "dtype": "u8", "rows": pt, "copy": row_bytes,
+                    "src_row": row_bytes, "dst_row": row_bytes,
+                    "src_off": 0, "dst_off": n * Hp * row_bytes,
+                }))
+            if pb:
+                nodes.append(_norm_recipe({
+                    "op": "copy2d", "src": tb_buf, "dst": xpad_buf,
+                    "dtype": "u8", "rows": pb, "copy": row_bytes,
+                    "src_row": row_bytes, "dst_row": row_bytes,
+                    "src_off": 0,
+                    "dst_off": (n * Hp + pt + H) * row_bytes,
+                }))
+    if pl:
+        l_buf = "%s_pad_l" % node
+        pad_consts.append({"buf": l_buf, "len": int(H * pl * C)})
+        for n in range(N):
+            nodes.append(_norm_recipe({
+                "op": "copy2d", "src": l_buf, "dst": xpad_buf,
+                "dtype": "u8", "rows": H, "copy": pl * C,
+                "src_row": pl * C, "dst_row": row_bytes,
+                "src_off": 0,
+                "dst_off": (n * Hp + pt) * row_bytes,
+            }))
+    if pr:
+        r_buf = "%s_pad_r" % node
+        pad_consts.append({"buf": r_buf, "len": int(H * pr * C)})
+        for n in range(N):
+            nodes.append(_norm_recipe({
+                "op": "copy2d", "src": r_buf, "dst": xpad_buf,
+                "dtype": "u8", "rows": H, "copy": pr * C,
+                "src_row": pr * C, "dst_row": row_bytes,
+                "src_off": 0,
+                "dst_off": (n * Hp + pt) * row_bytes + (pl + W) * C,
+            }))
     for n in range(N):
         nodes.append(_norm_recipe({
             "op": "copy2d", "src": "x", "dst": xpad_buf, "dtype": "u8",
-            "rows": H, "copy": W * C, "src_row": W * C, "dst_row": Wp * C,
+            "rows": H, "copy": W * C, "src_row": W * C, "dst_row": row_bytes,
             "src_off": n * H * W * C,
-            "dst_off": (n * Hp + geom.pt) * Wp * C + geom.pl * C,
+            "dst_off": (n * Hp + pt) * row_bytes + pl * C,
         }))
     return {
         "buf": xpad_buf,
-        "pad_buf": pad_buf,
         "pad_byte": int(xzp),
-        "pad_const_len": int(const_len),
+        "pad_consts": pad_consts,
         "shape": [N, Hp, Wp, C],
         "bytes": int(N * Hp * Wp * C),
         "nodes": nodes,
@@ -888,8 +926,9 @@ def build_plan(nd: Dict[str, Any], consts: Dict[str, np.ndarray],
     virt: Dict[str, Dict[str, Any]] = {}
     if xpad is not None:
         virt[xpad["buf"]] = {"dtype": "u8", "bytes": xpad["bytes"], "init": "zero"}
-        virt[xpad["pad_buf"]] = {"dtype": "u8", "bytes": xpad["pad_const_len"],
-                                 "init": "fill:%d" % xzp}
+        for pc in xpad["pad_consts"]:
+            virt[pc["buf"]] = {"dtype": "u8", "bytes": pc["len"],
+                               "init": "fill:%d" % xzp}
 
     Ktot = (geom.KH * geom.KW * 8) if geom.is_dw else (geom.KH * geom.KW * geom.C)
     oc_sizes = _oc_chunk_sizes(geom)
@@ -1073,9 +1112,9 @@ def make_plan_buffers(plan: QConvPlan, x_flat: np.ndarray) -> Dict[str, np.ndarr
         if v.get("init") == "zero":
             bufs[name] = np.zeros(int(v["bytes"]), dtype=_np_dtype(v["dtype"]))
     if plan.xpad is not None:
-        padb = plan.xpad["pad_buf"]
-        bufs[padb] = np.full(int(plan.xpad["pad_const_len"]),
-                             int(plan.xpad["pad_byte"]), dtype=np.uint8)
+        for pc in plan.xpad["pad_consts"]:
+            bufs[pc["buf"]] = np.full(int(pc["len"]),
+                                      int(plan.xpad["pad_byte"]), dtype=np.uint8)
     return bufs
 
 
@@ -1091,8 +1130,9 @@ def execute_a_chunks(plan: QConvPlan, x_flat: np.ndarray,
                 if v.get("init") == "zero":
                     bufs[name] = np.zeros(int(v["bytes"]), dtype=_np_dtype(v["dtype"]))
         if plan.xpad is not None:
-            bufs[plan.xpad["pad_buf"]] = np.full(int(plan.xpad["pad_const_len"]),
-                                                 int(plan.xpad["pad_byte"]), dtype=np.uint8)
+            for pc in plan.xpad["pad_consts"]:
+                bufs[pc["buf"]] = np.full(int(pc["len"]),
+                                          int(plan.xpad["pad_byte"]), dtype=np.uint8)
     if plan.xpad is not None:
         for nd in plan.xpad["nodes"]:
             _exec_copy2d(bufs, nd)

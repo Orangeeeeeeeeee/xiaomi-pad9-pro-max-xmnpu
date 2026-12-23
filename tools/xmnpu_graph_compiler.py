@@ -653,9 +653,10 @@ def compile_graph(ir):
             #   for r in range(rows):
             #     dst[dst_off + r*dst_row + j] = src[src_off + r*src_row + j]
             #     for j in range(copy)
-            # TMA P1[0]/P2[0] is the per-buffer row stride; P3[0] is the
-            # per-row copy width (must be <=512 elements; longer copies are
-            # split into 512-element segments with subbuf aliases for offsets).
+            # TMA P1[0]/P2[0] is the tensor row width/stride; P3[0] is the
+            # box width.  The hardware clamps P3[0] to P2[0], so a segment
+            # wider than src_row/dst_row silently copies fewer elements.
+            # Longer copies are split into <=512-element segments.
             dt = nd.get("dtype", "u8")
             dt = "u8" if dt in ("i8", "u8") else dt
             if dt not in ("f16", "u8", "f32"):
@@ -678,51 +679,81 @@ def compile_graph(ir):
                 raise SystemExit("copy2d %r: bad geometry rows=%r copy=%r src_off=%r dst_off=%r src_row=%r dst_row=%r" % (out, rows, copy, src_off, dst_off, src_row, dst_row))
             need_src = (src_off + (rows - 1) * src_row + copy) * elem
             need_dst = (dst_off + (rows - 1) * dst_row + copy) * elem
+            seg_max = min(512, copy)
+            if src_row < seg_max or dst_row < seg_max:
+                raise SystemExit(
+                    "copy2d %r: TMA box width %d exceeds row width "
+                    "(src_row=%d dst_row=%d); row broadcast is unsupported "
+                    "(rows=%d copy=%d)" % (
+                        out, seg_max, src_row, dst_row, rows, copy))
             add_buf(src, int(nd.get("src_bytes", need_src)), "zero")
             add_buf(out, int(nd.get("out_bytes", need_dst)), "zero")
             if need_src > bufs[src]["size"]:
                 bufs[src]["size"] = need_src
             if need_dst > bufs[out]["size"]:
                 bufs[out]["size"] = need_dst
+            # The stock copy2d kernel's row loop is 16-bit; rows >= 32768
+            # wrap and the tail is left unwritten (observed on the int8
+            # shuffle input copy: first 32768 rows correct, rest zero).
+            # Split rows into <=32767-row chunks, in addition to the
+            # existing 512-element copy-width segments.
             seg_no = 0
+            chunk_no = 0
             prev = None
             for seg_off in range(0, copy, 512):
                 seg_len = min(512, copy - seg_off)
-                s_el = src_off + seg_off
-                d_el = dst_off + seg_off
-                if s_el == 0:
-                    s_name = src
-                else:
-                    s_name = add_alias(sub_name(out, "c%d_s%d_src" % (idx, seg_no)),
-                                       src, s_el * elem, bufs[src]["size"] - s_el * elem)
-                if d_el == 0:
-                    d_name = out
-                else:
-                    d_name = add_alias(sub_name(out, "c%d_s%d_dst" % (idx, seg_no)),
-                                       out, d_el * elem, bufs[out]["size"] - d_el * elem)
-                tma_s = "%d,%d,1:%d,%d,1,1:%d,1,1,1" % (src_row, rows, src_row, rows, seg_len)
-                tma_d = "%d,%d,1:%d,%d,1,1:%d,1,1,1" % (dst_row, rows, dst_row, rows, seg_len)
-                args = ["arg=tma:%s:%d:0:%s" % (s_name, fmt, tma_s),
-                        "arg=tma:%s:%d:1:%s" % (s_name, fmt, tma_s),
-                        "arg=tma:%s:%d:2:%s" % (d_name, fmt, tma_d),
-                        "arg=u32:0", "arg=u32:0", "arg=u32:0"]
-                nid = ("n%d_copy2d" % idx) if seg_no == 0 else ("n%d_copy2d_%d" % (idx, seg_no))
-                if seg_no == 0:
-                    if src in producers:
-                        edges.append((producers[src], nid))
-                    if out in copy_last:
-                        edges.append((copy_last[out], nid))
-                else:
-                    edges.append((prev, nid))
-                prev = nid
-                copy_last[out] = nid
-                producers[out] = nid
-                nodes.append(dict(id=nid, elf=elf, kernel="DemoAddKernel", args=args,
-                                  op="copy2d", in_name=src, out=out, dtype=dt,
-                                  rows=rows, copy=copy, src_off=src_off, dst_off=dst_off,
-                                  src_row=src_row, dst_row=dst_row,
-                                  seg_off=seg_off, seg_len=seg_len,
-                                  extra="block=512 dispatch=%d traversal=0 shared=0x20000" % rows))
+                for row_off in range(0, rows, 32767):
+                    chunk_rows = min(32767, rows - row_off)
+                    s_el = src_off + seg_off + row_off * src_row
+                    d_el = dst_off + seg_off + row_off * dst_row
+                    if s_el == 0:
+                        s_name = src
+                    else:
+                        s_alias = ("c%d_s%d_src" % (idx, seg_no)
+                                   if row_off == 0 else
+                                   "c%d_s%d_r%d_src" % (idx, seg_no, row_off))
+                        s_name = add_alias(
+                            sub_name(out, s_alias),
+                            src, s_el * elem, bufs[src]["size"] - s_el * elem)
+                    if d_el == 0:
+                        d_name = out
+                    else:
+                        d_alias = ("c%d_s%d_dst" % (idx, seg_no)
+                                   if row_off == 0 else
+                                   "c%d_s%d_r%d_dst" % (idx, seg_no, row_off))
+                        d_name = add_alias(
+                            sub_name(out, d_alias),
+                            out, d_el * elem, bufs[out]["size"] - d_el * elem)
+                    tma_s = "%d,%d,1:%d,%d,1,1:%d,1,1,1" % (
+                        src_row, chunk_rows, src_row, chunk_rows, seg_len)
+                    tma_d = "%d,%d,1:%d,%d,1,1:%d,1,1,1" % (
+                        dst_row, chunk_rows, dst_row, chunk_rows, seg_len)
+                    args = ["arg=tma:%s:%d:0:%s" % (s_name, fmt, tma_s),
+                            "arg=tma:%s:%d:1:%s" % (s_name, fmt, tma_s),
+                            "arg=tma:%s:%d:2:%s" % (d_name, fmt, tma_d),
+                            "arg=u32:0", "arg=u32:0", "arg=u32:0"]
+                    nid = ("n%d_copy2d" % idx) if chunk_no == 0 else (
+                        "n%d_copy2d_%d" % (idx, chunk_no))
+                    if chunk_no == 0:
+                        if src in producers:
+                            edges.append((producers[src], nid))
+                        if out in copy_last:
+                            edges.append((copy_last[out], nid))
+                    else:
+                        edges.append((prev, nid))
+                    prev = nid
+                    copy_last[out] = nid
+                    producers[out] = nid
+                    nodes.append(dict(
+                        id=nid, elf=elf, kernel="DemoAddKernel", args=args,
+                        op="copy2d", in_name=src, out=out, dtype=dt,
+                        rows=chunk_rows, copy=seg_len,
+                        src_off=s_el, dst_off=d_el,
+                        src_row=src_row, dst_row=dst_row,
+                        seg_off=seg_off, seg_len=seg_len, row_off=row_off,
+                        extra="block=512 dispatch=%d traversal=0 shared=0x20000"
+                              % chunk_rows))
+                    chunk_no += 1
                 seg_no += 1
             continue
         # kc-asm task-74 Phase 1: large fma_f32/scale_f32 scalar kernels are

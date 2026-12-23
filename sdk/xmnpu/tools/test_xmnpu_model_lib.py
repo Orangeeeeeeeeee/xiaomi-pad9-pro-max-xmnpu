@@ -707,9 +707,15 @@ def test_repo_models_artifacts():
     if os.path.exists(doc_path):
         doc = json.load(open(doc_path, encoding="utf-8"))
         check(doc.get("target_opset") == 13)
-        check(doc.get("model_count") == 18, doc.get("model_count"))
         models = doc.get("models", {})
-        check(len(models) == 18, len(models))
+        # P0 原 18 个 ONNX Model Zoo 模型 + P4 本地导出的非 CNN/异形状模型；
+        # 数量以 sources.json 为准（当前 23），不再硬编码 18。
+        check(doc.get("model_count") == len(models), doc.get("model_count"))
+        check(len(models) >= 18, len(models))
+        src_doc = json.load(open(os.path.join(ROOT, "models", "sources.json"),
+                                 encoding="utf-8"))
+        check(len(models) == len(src_doc.get("models", [])),
+              (len(models), len(src_doc.get("models", []))))
         for mid, e in models.items():
             if e.get("status") in ("not_downloaded", "downloading"):
                 continue
@@ -735,7 +741,7 @@ def test_repo_models_artifacts():
                 rows = {r["id"]: r for r in ML.verify_golden(only=[mid], seed=0)}
                 check(rows[mid]["status"] == "ok" and rows[mid]["pass"], rows[mid])
                 check(rows[mid]["max_abs"] == 0.0 and rows[mid]["max_ulp"] == 0.0)
-        # 18 模型中 P0 烟雾三个优先级标注
+        # 18+ 模型中 P0 烟雾三个优先级标注
         for mid in ("mnist", "mobilenetv2", "super_resolution"):
             if mid in models:
                 check(models[mid]["priority"] == "P0", mid)

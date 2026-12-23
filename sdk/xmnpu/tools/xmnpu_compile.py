@@ -332,6 +332,11 @@ class CompileResult:
     # P2 TileIR 物化（out_dir/elfs/tile_<12hex>.elf；None 表示本次编译未产物化）
     tile_elf_path: Optional[str] = None
     tile_elf_sha256: Optional[str] = None
+    # 动态 elem/phase ELF 物化（out_dir/elem_<8hex>.elf / phase_<8hex>.elf）
+    elem_elf_path: Optional[str] = None
+    elem_elf_sha256: Optional[str] = None
+    phase_elf_path: Optional[str] = None
+    phase_elf_sha256: Optional[str] = None
     # P3 自动分段（compute_plan_segmentation 结果；小图未触发时为未触发摘要）
     segmentation: Optional[Dict[str, Any]] = None
 
@@ -448,8 +453,11 @@ def compile_model(
     lowering 前经 expand_fused 还原。
     passes: 传给 optimize_graph 的 pass 列表（None 用默认 fold/simplify/identity/fuse/dce）。
     memplan: opt-in liveness 内存规划（xmnpu_memplan.plan_memory，默认 False 时 plan 不变）。
-    memplan_regions: 与 memplan 配合的区域级写覆盖规划（xmnpu_memplan.plan_memory(regions=True)），
-    默认 False；只在显式开启时启用，失败即保守 pin（fail-closed），不改变默认/memplan plan。
+    开启后 arena 复用始终受 fail-closed 写覆盖证明门控：按每 kernel 精确读写几何验证读区间，
+    未证明的 temp 以 ``needs_fresh:<reason>`` 钉在顶层（不回退到复用），证明通过的软 pin
+    （existing_subbuf_parent/multi_producer/zero_written/read_before_write）才解锁并加顺序边。
+    memplan_regions: 兼容别名（``--memplan-regions``，隐含 memplan）；写覆盖证明始终开启，
+    regions=True 与默认 memplan 产出同一 plan。默认 False 时 plan 不变。
     split_nodes: 大图自动分段（P3）：None=自动（plan 节点 > 4096 时采用 3000 节点/段并给出
     runner ``--split-nodes 3000 --no-inspect``；显式 N 强制按 N 分段；0 关闭自动分段）；
     只生成分段元数据/report，不改写 plan 文本（小模型 plan sha 不变）。
@@ -633,6 +641,40 @@ def compile_model(
         io_layout = lres.io_layout
         lowering_stats = dict(lres.stats)
         lowering_notes = list(lres.notes)
+        if quant_route:
+            # The pure semantic int8 IR remains the reference contract
+            # (xmnpu_onnx_int8.interpret_ir).  For real compilation,
+            # xmnpu_int8_ops.lower_graph converts per-tensor scalar QDQ to
+            # native QDQ layout nodes, then expands the covered semantic ops
+            # (qconv/qlinear_add/qlinear_matmul/qgap/reshape/transpose/concat/
+            # split/maxpool/reduce_mean for the validated shapes) into GC/LO/PL
+            # primitives before xmnpu_graph_compiler.compile_graph.
+            # Unsupported ops/geometries raise typed E_INT8_* errors, so no fake
+            # plan is emitted and the CLI reports a structured diagnostic.
+            import xmnpu_int8_ops as _i8ops
+            try:
+                n_expanded = _i8ops.lower_graph(ir)
+            except XmnpuError:
+                raise
+            except Exception as exc:
+                raise XmnpuError(
+                    "E_INT8_NATIVE_LOWERING",
+                    "int8 native lowering failed: %s: %s"
+                    % (type(exc).__name__, exc),
+                    hint="see notes/xmnpu-int8-lowering.md; the semantic IR "
+                         "remains available through xmnpu_onnx_int8.interpret_ir") from exc
+            i8_stats = ir.get("lowering_stats") or {}
+            n_qdq = int(i8_stats.get("native_qdq", 0) or 0)
+            if n_qdq:
+                lowering_stats["native_qdq_converted"] = n_qdq
+                lowering_notes.append(
+                    "native QDQ pass: %d per-tensor semantic QDQ node(s) -> "
+                    "elem_affine_f32/dense/quant/copy2d" % n_qdq)
+            if n_expanded:
+                lowering_stats["int8_native_expanded"] = int(n_expanded)
+                lowering_notes.append(
+                    "int8 native graph pass: %d semantic node(s) -> GC primitives"
+                    % n_expanded)
     else:
         # P0 legacy lowering
         try:
@@ -652,9 +694,10 @@ def compile_model(
         raise XmnpuError("E_LOWERING", f"graph compile guard: {exc}",
                          hint="reduce layer/weight geometry (e.g. fewer OC or row splits) or see notes/xmnpu-lowering.md") from exc
     except XmnpuError as exc:
-        # kc-asm task-79: int8 semantic graphs are local-only; keep the
-        # explicit E_INT8_COMPILE_NOTIMPL code instead of wrapping E_LOWERING.
-        if str(exc.code) == "E_INT8_COMPILE_NOTIMPL":
+        # Keep typed int8/semantic refusals from the graph compiler (e.g.
+        # E_INT8_COMPILE_NOTIMPL from direct compile_node use) instead of
+        # wrapping them as E_LOWERING.
+        if str(exc.code).startswith("E_INT8_"):
             raise
         raise XmnpuError("E_LOWERING", f"graph compile failed: {type(exc).__name__}: {exc}") from exc
     except Exception as exc:
@@ -768,6 +811,49 @@ def compile_model(
                     "bytes": len(elf_data),
                     "sha256": result.tile_elf_sha256,
                 }
+        if comp.get("elem_configs"):
+            # 动态 elem ELF（plan 节点里的 elem_<md5[:8]>.elf）必须与 plan 一起
+            # 物化；否则 runner/preflight/guard 无法解析。write_elem_elf 幂等
+            #（内容相同不重写）。
+            try:
+                from xmnpu_graph_compiler import write_elem_elf  # late import
+                written = write_elem_elf(comp, out_dir)
+            except Exception as exc:
+                raise XmnpuError(
+                    "E_LOWERING",
+                    f"elem ELF materialization failed: {type(exc).__name__}: {exc}",
+                    hint="retry with a writable --out directory") from exc
+            if written is not None:
+                elf_path, elf_data = written
+                result.elem_elf_path = elf_path
+                result.elem_elf_sha256 = hashlib.sha256(elf_data).hexdigest()
+                report["elem_elf"] = {
+                    "name": comp.get("elem_elf"),
+                    "path": elf_path,
+                    "bytes": len(elf_data),
+                    "sha256": result.elem_elf_sha256,
+                }
+        if comp.get("phase_configs"):
+            # phase 动态 ELF 与 elem 同属 plan 引用物化；当前 int8 两模型无
+            # phase 节点，但保持 API/CLI 对任意图完整一致。
+            try:
+                import xmnpu_phase as _PH  # late import
+                written = _PH.write_phase_elf(comp, out_dir)
+            except Exception as exc:
+                raise XmnpuError(
+                    "E_LOWERING",
+                    f"phase ELF materialization failed: {type(exc).__name__}: {exc}",
+                    hint="retry with a writable --out directory") from exc
+            if written is not None:
+                elf_path, elf_data = written
+                result.phase_elf_path = elf_path
+                result.phase_elf_sha256 = hashlib.sha256(elf_data).hexdigest()
+                report["phase_elf"] = {
+                    "name": comp.get("phase_elf"),
+                    "path": elf_path,
+                    "bytes": len(elf_data),
+                    "sha256": result.phase_elf_sha256,
+                }
     report["plan_path"] = result.plan_path
     if result.outputs_fnv64:
         report["outputs_fnv64"] = result.outputs_fnv64
@@ -831,11 +917,11 @@ def _p1_output_bytes(entry: Optional[Dict[str, Any]], env: Dict[str, Any]) -> by
     if len(shape) == 4:
         # physical [N,H,W,Cp] -> logical [N,C,H,W]; honour padded widths
         n, c, h, w = [int(x) for x in shape]
-        cp = int(entry.get("channel_pad", c))
+        cp = int(entry.get("channel_pad") or c)
         arr = arr.reshape(n, h, w, cp)[:, :, :, :c].transpose(0, 3, 1, 2).copy()
     elif len(shape) == 2:
         n, c = [int(x) for x in shape]
-        cp = int(entry.get("channel_pad", c))
+        cp = int(entry.get("channel_pad") or c)
         arr = arr.reshape(n, cp)[:, :c].copy()
     return arr.astype(npdt, copy=False).tobytes()
 
@@ -867,7 +953,10 @@ def _print_human(res: CompileResult, as_json: bool) -> None:
         if len(res.diagnostics) > 20:
             print(f"    ... and {len(res.diagnostics) - 20} more")
     if rep.get("lowering", {}).get("supported"):
-        print(f"  lowering: ok, plan={rep['lowering']['plan_bytes']} B -> {rep.get('plan_path')}")
+        if "plan_bytes" in rep["lowering"]:
+            print(f"  lowering: ok, plan={rep['lowering']['plan_bytes']} B -> {rep.get('plan_path')}")
+        else:
+            print("  lowering: ok (analyze-only: no plan compiled)")
     elif "lowering" in rep:
         print(f"  lowering: unsupported ({', '.join(rep['lowering'].get('unsupported_ops', []))})")
     seg = rep.get("segmentation")
@@ -921,10 +1010,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="--opt 的 pass 列表（逗号分隔；默认 fold,simplify,identity,fuse,dce；"
                          "可选 conv_affine=Conv+BN/scale+bias 融合，opt-in）")
     ap.add_argument("--memplan", action="store_true",
-                    help="启用 P3 liveness 内存规划（arena/zero 去重/只读共享；默认关闭，plan 不变）")
+                    help="启用 P3 liveness 内存规划（arena/zero 去重/只读共享；arena 复用受"
+                         "精确读写几何的 fail-closed 写覆盖证明门控，未证明 temp 钉顶层；"
+                         "默认关闭，plan 不变）")
     ap.add_argument("--memplan-regions", action="store_true",
-                    help="区域级写覆盖规划（嵌套 arena subbuf + 节点顺序边；fail-closed；"
-                         "隐含 --memplan；默认关闭，plan 不变）")
+                    help="兼容别名（隐含 --memplan）；写覆盖证明始终开启，与默认 memplan 产出"
+                         "同一 plan（嵌套 arena subbuf + 节点顺序边；fail-closed）")
     ap.add_argument("--split-nodes", type=int, default=None, metavar="N",
                     help="大图自动分段：plan 节点 > %d 时自动按 %d 节点/段并在报告中给出 runner "
                          "--split-nodes N --no-inspect；显式 N 强制该段大小；0 关闭自动分段"
