@@ -1,7 +1,9 @@
-# P1 Gather K>64 多段化（2026-12-24，Team task-16）
+# P1 Gather K>64 多段化（2026-12-24，Team task-16；主机验证 + 真机单窗）
 
-工作树基点：`e2798d7`（实现前）；纯离线实现与文档收尾，未触设备/adb，未改
-guard/ELF/设备路径；提交与 SDK 同步见仓库历史、toolchain §69 与本轮同步记录。
+工作树基点：`e2798d7`（实现前）；前端实现与主机/guard 验证见 §1–§5，随后以
+既有 stock ELF 冻结单 case 并完成唯一真机单窗（2026-12-24 12:22，见 §6，独立复核
+`notes/xmnpu-guard-review-gather-k64.md`）；未改 guard/ELF/设备路径；提交与 SDK 同步见
+仓库历史、toolchain §70 与本轮同步记录。
 
 ## 问题
 
@@ -91,6 +93,38 @@ Lead 独立 guard 复核（2026-12-24 11:50）：把 13 个测试 case 的生成
 - `tools/test_xmnpu_preflight.py`：Ran 65 tests -> OK。
 - `tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py`：26/26 PASS。
 
+## 真机单窗验证（2026-12-24 12:22，lead；独立复核见 `notes/xmnpu-guard-review-gather-k64.md`）
+
+- 候选：冻结 `k70_f16_rank4_1x1x1_outer_inner1`（dims `[1,1,1,16]`、Gather axis3、
+  K=70 f16；产物目录
+  `artifacts/xmnpu/p1_gather_k64/k70_f16_rank4_lastaxis/`，8 文件）。plan
+  `8a4afa6f…` 为 4 节点/3 边，展开为 2 个既有 stock `gatherHalfTmaSt`（K=64、6，
+  ELF `elf30_gatherFloat.elf` sha `9f607f81…`）+ 2 个既有 DemoAdd copy2d
+  （`demo_add_f16_copy.elf` sha `0721c025…`）；无新 ELF/guard 规则/waiver。
+- 专用 runner：`tools/xmnpu_p1_gather_k64_device.py`（720 行，sha256
+  `2d41bdad2ad1bff51b5f2363095dea786e71ce11a2f3a0b518bca7f2e3344994`）与 host
+  测试 `tools/test_xmnpu_p1_gather_k64_device.py`（376 行，sha256
+  `4d0441a045c49858b89cb31492165f0b461900557b9fd08b906277c8992df1a4`，**25/25 PASS**）。
+  kc-guard3 只读独立复核 **PASS**（未改文件/未触设备/未提交；详见审查笔记）。
+- 窗口前检查：`--check` PASS `strict=True errors=0 warnings=0 infos=0 waived=163`；
+  163 个 waiver 全为既有 baseline（32×`d54/02`、10×`d4c/06`、121×`d60`），
+  `--no-waiver` 仍 FAIL errors=163，无 k70 专用 waiver；无历史
+  `evidence_gather_k64_*`/FROZEN；远端 runner sha
+  `ae37d85af7f25167094d3710db9df04b2908f7554603f44238d6fa18001cf50c`（171072 B，
+  既有 v5safe 审阅版）与 `.devlock` 就位，设备 root/health 正常。
+- 执行：`tools/mlvenv/bin/python tools/xmnpu_p1_gather_k64_device.py --run --confirm-window`
+  （2026-12-24 12:22:12；远端脚本持 `.devlock`、`timeout 30`、3 个输入、只跑一次）。
+  **PASS**：`attempts=1`、`retry=false`、`variant_switch=false`；adb_rc/runner_rc=0/0，
+  runner 0.104 s；`out_Y.bin` 4096 B，前 140 B == expected（sha
+  `289cbc11…`）、尾 3956 B 全零，`out_full_sha256=1bfb668b…`（注意 result 的
+  `out_sha256` 是前 140 B 前缀哈希，`out_full_sha256` 才是全量）；health before/after
+  ok、boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 未变、cleanup rc=0、无 FROZEN。
+  证据：`artifacts/xmnpu/p1_gather_k64/evidence_gather_k64_20261224_122212/`。
+- 边界：只证明这一个 f16 rank4 K=70 静态 case 在当前 runner/既有 stock ELF 上逐位；
+  不证明其他 K>64 shape/i8、运行时索引 Gather、Scatter、通用 GEMM、TMA 计数循环或
+  Gate M2；K>65535 / 非末轴 rank>5 限制、AB2b blocker、S1f 冻结、S1e NOT RUN、
+  loop8/TMA 计数循环冻结均不变。
+
 ## 限制 / 未决
 
 1. `K > 65535` 不支持：`layout_channel_concat` 的 `dst_c` 受 TMA u16 上限
@@ -103,12 +137,14 @@ Lead 独立 guard 复核（2026-12-24 11:50）：把 13 个测试 case 的生成
 3. 仅覆盖 `tools/xmnpu_onnx_min.py` 这条 ONNX 前端路径的常量一维 Gather
    （f16/i8 表数据，索引为常量 initializer）；运行时 indices 的 Gather 属于
    P1 lowering 路径（前序任务已单独处理 i32/i64 运行时索引），本题没有改动
-   importer v2/lowering/guard/ELF。未做真机验证（本任务要求纯离线，且无新内核/ELF）。
+   importer v2/lowering/guard/ELF。已另案对上述 f16 K=70 单 case 完成一次真机单窗
+   （见 §6），其余 case/运行时索引/通用路径未真机。
 4. 展开节点数随 outer/rank/chunk 数增长（copy2d 节点），大 shape 时图规模和
    内存规划开销会增大；是否需要在布局层合并/优化留待后续性能工作。
 5. 未新增 guard 规则：生成图的所有 gather 都满足既有 `K<=64` guard；guard
    回归 209/209。13 个生成 plan 以既有 stock ELF 做静态 guard strict PASS
-   （见上），但未在真机执行 K>64 路径（无新 ELF/设备窗口）；真机另案。
+   （见上），并在 12-24 12:22 对该冻结 case 做单窗真机 PASS（§6；无新 ELF，
+   guard 策略未改）；不外推到其他 K>64 路径。
 
 ## 复现
 
@@ -119,4 +155,8 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_gather.py --local-only
 tools/mlvenv/bin/python tools/test_xmnpu_layout_ops.py
 tools/mlvenv/bin/python tools/test_xmnpu_guard.py
 tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py
+tools/mlvenv/bin/python tools/test_xmnpu_p1_gather_k64_device.py
+tools/mlvenv/bin/python tools/xmnpu_p1_gather_k64_device.py --check
+# 已执行唯一单窗（evidence_gather_k64_20261224_122212）；不得重复 --run
+# 失败/异常时不得换 timestamp 重试（FROZEN 须离线复核并另批 lead 窗口）
 ```

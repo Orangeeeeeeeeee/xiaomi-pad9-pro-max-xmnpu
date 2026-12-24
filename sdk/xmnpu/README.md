@@ -1,6 +1,30 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 前端多段化（主机/guard））
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16））
 
-## 2026-12-24 11:54 xmnpu v1.0 Round 14 P1 Gather K>64 前端多段化（最新；主机/guard，未真机）
+## 2026-12-24 12:35 xmnpu v1.0 Round 15 P1 Gather K>64 单窗真机（最新）
+
+> 最新状态：`tree-5b43cae08116856e`，P1 Gather K>64 冻结单 case
+> `k70_f16_rank4_1x1x1_outer_inner1` 在既有 stock ELF 上唯一真机单窗 PASS（2026-12-24
+> 12:22:12）：plan `8a4afa6f…`（4 节点/3 边 = 2×`gatherHalfTmaSt` K=64/6 + 2×DemoAdd
+> copy2d），Y 4096 B（前 140 B == expected sha `289cbc11…`、尾 3956 B 全零）。新增
+> `tools/xmnpu_p1_gather_k64_device.py`（720 行）与 host 测试
+> `tools/test_xmnpu_p1_gather_k64_device.py`（376 行，**25/25 PASS**）；kc-guard3 只读
+> 独立复核 PASS；`--check` PASS `strict=True errors=0 warnings=0 infos=0 waived=163`
+> （仅既有 baseline waiver；`--no-waiver` 仍 FAIL 163），无新 ELF/guard 规则/waiver。
+> 唯一窗口 evidence
+> `artifacts/xmnpu/p1_gather_k64/evidence_gather_k64_20261224_122212/`：
+> attempts=1、retry=false、adb_rc/runner_rc=0/0（0.104 s）、health/boot_id `26dedf3e…`
+> 未变、cleanup OK、无 FROZEN（result 的 `out_sha256` 为前 140 B 前缀哈希，
+> `out_full_sha256` 为全量 `1bfb668b…`）。
+> 回归：host 25/25、前端 Gather K>64 13/13+诊断、guard 209/209、preflight 65/65、
+> QA 26/26（34.8 s）。边界：只证明此 f16 rank4 K=70 单 case；其他 K>64 shape/i8、
+> 运行时 Gather/Scatter、通用 GEMM、TMA 计数循环/loop8、Gate M2、AB2b blocker、
+> S1f 冻结、S1e NOT RUN 均不变。
+> 终版 **242 tools / 228 notes.md**（`notes/` 231 文件），全 SDK **1,345 文件 /
+> 295,843,233 B**（约 295.9 MB）。详见
+> `xmnpu/notes/xmnpu-p1-sdk-sync-20261224-gather-k64-device.md` 与
+> `xmnpu/notes/xmnpu-gather-k64.md` §6。
+
+## 2026-12-24 11:54 xmnpu v1.0 Round 14 P1 Gather K>64 前端多段化（历史；主机/guard，随后已单窗真机）
 
 > 最新状态：`tree-5605ccce6dab8de6`，Team task-16，纯离线主机处理（无设备操作、无新
 > ELF/plan、无新 guard 规则/waiver）。`tools/xmnpu_onnx_min.py` 新增

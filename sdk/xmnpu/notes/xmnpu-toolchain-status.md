@@ -1564,6 +1564,37 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档/SDK**：本次口径校准与哈希时间注同步记录
   `notes/xmnpu-p2-sdk-sync-20261224-reduce-calib.md`；SDK 计数与清单以该同步记录为准。
 
+## 70. 2026-12-24 12:22 P1 Gather K>64 冻结单窗真机 PASS（既有 stock ELF，仅单 case）
+
+- **前置/实现**：ONNX 前端常量一维索引 Gather 的 K>64 多段化已完成（主机/guard
+  验证见 §69 前一轮记录）；`tools/xmnpu_onnx_min.py` 的 `Frontend._emit_gather_k64`
+  将 K>64 拆为转置→每 64 索引一段 stock gather→`layout_channel_concat`→逆转置；
+  K≤64 路径保持单节点。单 stock gather 的 guard `E_GATHER_THREADS` K≤64 上限、
+  guard 规则、ELF 均未改。
+- **单窗 runner 与独立复核**：新增
+  `tools/xmnpu_p1_gather_k64_device.py`（720 行，sha `2d41bdad…4994`）与
+  `tools/test_xmnpu_p1_gather_k64_device.py`（376 行，sha `4d0441a0…1a4`）；
+  host 测试 **25/25 PASS**；`--check` PASS strict errors=0 waived=163（全为既有
+  baseline，`--no-waiver` 仍 FAIL 163），无新 guard 规则/waiver；
+  kc-guard3 只读独立复核 **PASS**（无阻断项）；详见
+  `notes/xmnpu-guard-review-gather-k64.md`。
+- **冻结与窗口前检查**：冻结 case `k70_f16_rank4_1x1x1_outer_inner1`（8 文件：
+  plan 4 节点/3 边 2×stock `gatherHalfTmaSt` K=64/6 + 2×DemoAdd copy2d；Y 4096 B）；
+  无历史 FROZEN/evidence；远端 runner sha `ae37d85af7f25167…`（171072 B，既有
+  v5safe 审阅版）与 `.devlock` 就位；所有其他代理 inactive。
+- **真机结果（2026-12-24 12:22:12）**：唯一单窗 **PASS**；evidence
+  `artifacts/xmnpu/p1_gather_k64/evidence_gather_k64_20261224_122212/`；
+  attempts=1、retry=false、variant_switch=false；adb_rc/runner_rc=0/0、0.104 s；
+  out 4096 B，前 140 B == expected sha `289cbc11…`、尾 3956 B 全零
+  （full sha `1bfb668b…`；result `out_sha256` 为前 140 B 前缀哈希）；health
+  before/after ok、boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 不变、cleanup
+  rc=0、无 FROZEN。持锁 `.devlock` + `timeout 30`，只跑一次，无重试。
+- **边界**：只证明此 f16 rank4 K=70 单 case 在既有 stock ELF 上逐位；不证明其他
+  K>64 shape/i8、运行时索引 Gather/Scatter、通用 GEMM、TMA 计数循环/loop8 或
+  Gate M2；K>65535、非末轴 rank>5 限制、AB2b blocker、S1f 冻结、S1e NOT RUN、
+  loop8/TMA 计数循环冻结不变。文档见 `notes/xmnpu-gather-k64.md` §6、
+  `notes/xmnpu-v1-acceptance.md` 12:35 更新与 `notes/xmnpu-guard.md` §9.67。
+
 ## 69. 2026-12-24 11:50 P1 Gather K>64 前端多段化（主机/guard 通过，未真机）
 
 - **问题**：ONNX 前端常量一维索引 Gather 原先固定发射单个 stock `gather`，而

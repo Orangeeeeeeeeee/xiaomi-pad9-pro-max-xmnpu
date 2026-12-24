@@ -7,7 +7,30 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
-## 2026-12-24 11:54 P1 Gather K>64 前端多段化（主机/guard，未真机）
+## 2026-12-24 12:35 P1 Gather K>64 单窗真机 PASS 补同步
+
+- 触发：`tree-5b43cae08116856e`（Round 15）：冻结单 case
+  `k70_f16_rank4_1x1x1_outer_inner1` 在既有 stock ELF 上唯一真机单窗 PASS
+  （2026-12-24 12:22:12）；无新 ELF/guard 规则/waiver，无 guard/preflight 行为改动。
+- plan `8a4afa6f…` 为 4 节点/3 边：2×`gatherHalfTmaSt`（K=64、6）+ 2×DemoAdd copy2d；
+  Y 4096 B 前 140 B == expected sha `289cbc11…`、尾 3956 B 全零（full sha `1bfb668b…`）。
+- 新增 `tools/xmnpu_p1_gather_k64_device.py`（720 行，sha `2d41bdad…4994`）与
+  `tools/test_xmnpu_p1_gather_k64_device.py`（376 行，sha `4d0441a0…1a4`）：
+  host 25/25 PASS；`--check` PASS `strict=True errors=0 warnings=0 infos=0 waived=163`
+  （仅既有 baseline waiver）；kc-guard3 只读独立复核 PASS。
+- 唯一窗口 evidence `artifacts/xmnpu/p1_gather_k64/evidence_gather_k64_20261224_122212/`：
+  attempts=1、retry=false、adb_rc/runner_rc=0/0（0.104 s），health/boot_id `26dedf3e…`
+  未变、cleanup OK、无 FROZEN。
+- copied 2 tools + 7 notes（新增复核笔记/同步记录、更新 gather/guard/toolchain/acceptance/
+  roadmap）+ 同步记录 `notes/xmnpu-p1-sdk-sync-20261224-gather-k64-device.md`；root/SDK
+  SHA-256 一致。终版 **242 tools / 228 notes.md**（notes/ 231 文件），全 SDK
+  **1,345 文件 / 295,843,233 B**（约 295.9 MB）。
+- 回归：host 25/25、前端 Gather K>64 13/13+诊断、guard 209/209、preflight 65/65、
+  QA 26/26（34.8 s）。边界：只证明此 f16 rank4 K=70 单 case；其他 K>64 shape/i8、
+  运行时 Gather/Scatter、GEMM、TMA 计数循环/loop8、Gate M2 不变；AB2b blocker、
+  S1f 冻结、S1e NOT RUN 不变。
+
+## 2026-12-24 11:54 P1 Gather K>64 前端多段化（历史；随后已单窗真机）
 
 - 触发：`tree-5605ccce6dab8de6`（Round 14，Team task-16）：ONNX 前端常量一维索引
   Gather K>64 拆为多段；`tools/xmnpu_onnx_min.py` 新增 `Frontend._emit_gather_k64`

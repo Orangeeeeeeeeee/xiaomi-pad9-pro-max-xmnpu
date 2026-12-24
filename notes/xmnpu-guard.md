@@ -5089,3 +5089,35 @@ task-105 item3/kc-guard2，离线、未触设备）：
   通用 M/K GEMM/Gate M2。AB2b blocker（`notes/xmnpu-p2-gemm-ab2b.md`）维持；
   S1g 边界与 E0 冻结表不变。证据/边界见 `notes/xmnpu-p2-e1-vmem-loop.md` §8
   与 `notes/xmnpu-guard-review-e1-vmem-loop.md` §9。
+
+## 9.67 P1 Gather K>64 单窗 runner/plan 独立核查与真机 PASS（2026-12-24，kc-guard3 审查 / lead 收尾）
+
+- **范围**：独立核查 `k70_f16_rank4_1x1x1_outer_inner1` 单 case runner/plan（不是新增
+  ISA/ELF/guard 规则登记）。只读复核，未改文件、未触 adb/设备、未提交：
+  `tools/xmnpu_p1_gather_k64_device.py` 720 行 sha `2d41bdad…4994`；
+  `tools/test_xmnpu_p1_gather_k64_device.py` 376 行 sha `4d0441a0…1a4`；artifacts 8
+  文件冻结（plan `8a4afa6f…`、expected 140 B `289cbc11…`、stock ELF
+  `elf30_gatherFloat.elf` `9f607f81…`、`demo_add_f16_copy.elf` `0721c025…`）。
+- **结论**：复核 PASS，无阻断项，准予唯一 lead 授权单窗。plan 为 4 节点/3 边：
+  2 个既有 stock `gatherHalfTmaSt`（K=64、6）+ 2 个 DemoAdd copy2d，Y 4096 B
+  （前 140 B expected、尾 3956 B 零）；`attempts=1`、无 retry/备选、失败 FROZEN、
+  cleanup in finally、`flock -x` + `timeout 30`、3 输入、boot_id/root/uptime 动态
+  检查、`--run` 必须 `--confirm-window` 且先跑 host preflight。
+- **guard 证据**：`--check` PASS
+  `strict=True errors=0 warnings=0 infos=0 waived=163`；163 个 waiver 全为既有
+  baseline（32×`d54/02`、10×`d4c/06`、121×`d60`）；两 ELF 均在
+  `BASELINE_ELF_SHA256`；`--no-waiver` 仍 FAIL errors=163；无 guard diff、无新
+  waiver；host test 25/25 PASS（0.952 s，kc-guard3 独立复跑）。
+- **非阻断发现**：状态锁只包 NPU 执行；无全局历史 FROZEN 拒绝；未硬断言
+  `waived=163`；远端 runner 依赖需窗口前确认；K=70 split 组合无既往真机证据。
+  已由 lead 窗口前确认无并发任务、无历史证据、远端既有 v5safe runner
+  sha `ae37d85af7f25167…`（171072 B）与 `.devlock` 就位。
+- **唯一真机单窗（lead，12:22:12）**：PASS；evidence
+  `artifacts/xmnpu/p1_gather_k64/evidence_gather_k64_20261224_122212/`；
+  attempts=1/retry=false，adb/runner rc=0/0（0.104 s），out 4096 B 前 140 B ==
+  expected sha `289cbc11…`、尾 3956 B 零（full sha `1bfb668b…`；result 的
+  `out_sha256` 是前缀哈希），health/boot_id `26dedf3e…` 一致，cleanup ok、无 FROZEN。
+- **边界**：只证明该单 case；不证明其他 K>64 shape/i8、运行时 Gather/Scatter、
+  通用 GEMM/TMA 计数循环/loop8/Gate M2；K>65535/非末轴 rank>5 限制、S1f 冻结、
+  S1e NOT RUN、AB2b blocker 不变。细节见
+  `notes/xmnpu-guard-review-gather-k64.md` §0–§6。
