@@ -10,7 +10,9 @@ CI 干净 clone 只有已入库的 models/models.json（23 模型清单）与 to
 * 默认 M1 5 个（TARGET_MODELS）与 extended 18 个（EXTENDED_MODELS）划分；
 * P4 新增 5 个非 CNN 模型位于 manifest 末尾，suite=extended、host registry
   声明 f16 atol=rtol=0.02、strict_ulp 未通过，且不进入 v1 的 15/18 device 矩阵；
-* `--list-models` 离线输出 23 条 JSON。
+* `--list-models` 离线输出 23 条 JSON；
+* `e2e_summary` / 各模型 `e2e` 与 23 模型证据快照一致（22 pass + tinyyolov3 历史
+  local fail），并保留 2026-12-22 的 18 模型历史快照。
 
 运行：tools/mlvenv/bin/python tools/test_xmnpu_e2e_registry.py
 """
@@ -121,6 +123,72 @@ def test_list_models_cli_is_asset_free_and_ordered():
         suites[row["suite"]] = suites.get(row["suite"], 0) + 1
     check(suites == {"M1": 5, "extended": 18}, suites)
     check([r["id"] for r in rows[-5:]] == E.P4_NONCNN_MODELS, rows[-5:])
+
+
+@test
+def test_e2e_summary_metadata_matches_registry():
+    with open(MANIFEST, encoding="utf-8") as fh:
+        manifest = json.load(fh)
+    models = manifest["models"]
+    ids = list(models.keys())
+    summary = manifest["e2e_summary"]
+    check(summary.get("model_count") == 23, summary.get("model_count"))
+    check(str(summary.get("updated_at", "")).startswith("2026-12-25"), summary.get("updated_at"))
+    check("final E2E truth" in str(summary.get("authority", "")), summary.get("authority"))
+    check("does NOT assert v1.0 gates complete" in str(summary.get("next_gate", "")),
+          summary.get("next_gate"))
+    check(summary.get("status_counts") == {
+        "device_pass": 22, "local_fail": 1, "blocked": 0, "pending": 0,
+    }, summary.get("status_counts"))
+    device_pass = sorted(x for x in ids if x != "tinyyolov3")
+    check(sorted(summary.get("device_pass_models", [])) == device_pass,
+          summary.get("device_pass_models"))
+    check(summary.get("local_fail_models") == ["tinyyolov3"], summary.get("local_fail_models"))
+    hist = manifest.get("e2e_summary_history_20261222")
+    check(isinstance(hist, dict) and hist.get("model_count") == 18,
+          (type(hist), (hist or {}).get("model_count")))
+    for mid in ids:
+        e2e = models[mid].get("e2e")
+        check(isinstance(e2e, dict), (mid, "missing e2e"))
+        want = "pass" if mid in device_pass else "fail"
+        check(e2e.get("status") == want, (mid, e2e.get("status"), want))
+        check(e2e.get("ok") is (want == "pass"), (mid, e2e.get("ok")))
+        if mid in ("mobilenetv2_int8", "shufflenetv2_int8"):
+            check(e2e.get("mode") == "device" and e2e.get("device_pass") is True, mid)
+            check(e2e.get("precision") == "exact", (mid, e2e.get("precision")))
+            check(e2e.get("tolerance", {}).get("basis") == "bitwise_exact", mid)
+            check(e2e.get("device_compare_match") is True, (mid, "compare"))
+            check(e2e.get("device_max_abs") == 0.0 and e2e.get("device_fail_count") == 0, mid)
+            check(e2e.get("device_attempts") == 1 and e2e.get("device_retry") is False, mid)
+            check(e2e.get("device_guard", {}).get("ok") is True, (mid, e2e.get("device_guard")))
+            check(e2e.get("device_guard", {}).get("errors") == 0, (mid, e2e.get("device_guard")))
+            check(e2e.get("health_boot_id_unchanged") is True, mid)
+            check(e2e.get("device_output_sha256")
+                  == e2e.get("expected_output_sha256") and bool(e2e.get("expected_output_sha256")),
+                  (mid, "output sha"))
+            check(isinstance(e2e.get("plan_sha256"), str) and len(e2e["plan_sha256"]) == 64, mid)
+            check(isinstance(e2e.get("plan_bytes"), int) and e2e["plan_bytes"] > 0, mid)
+            check(isinstance(models[mid].get("e2e_history_20261222"), dict), mid)
+        if mid in E.P4_NONCNN_MODELS:
+            check(e2e.get("mode") == "device" and e2e.get("device_pass") is True, mid)
+            check(e2e.get("suite") == "extended" and e2e.get("precision") == "f16", (mid, e2e))
+            tol = e2e.get("tolerance", {})
+            check(tol.get("basis") == "atol_rtol" and tol.get("gate") == "atol_rtol", (mid, tol))
+            check(tol.get("atol") == 0.02 and tol.get("rtol") == 0.02, (mid, tol))
+            check(tol.get("strict_ulp_required") is False, (mid, tol))
+            check(e2e.get("report") == "models/reports/p4_noncnn_matrix.json", (mid, e2e.get("report")))
+            check(e2e.get("device_fail_count") == 0, (mid, e2e.get("device_fail_count")))
+            check(isinstance(e2e.get("plan_sha256"), str) and len(e2e["plan_sha256"]) == 64, mid)
+            check(isinstance(e2e.get("plan_bytes"), int) and e2e["plan_bytes"] > 0, mid)
+    p4 = summary.get("p4_noncnn", {})
+    check(p4.get("models") == E.P4_NONCNN_MODELS, p4.get("models"))
+    check(p4.get("host_compile_interpret_pass") == 5 and p4.get("device_pass") == 5, p4)
+    check(sorted(p4.get("device_results", {}).keys()) == sorted(E.P4_NONCNN_MODELS),
+          p4.get("device_results"))
+    int8 = summary.get("p1d_int8_whole_graph", {})
+    check(isinstance(int8, dict) and int8, "missing p1d_int8_whole_graph")
+    check("mobilenetv2_int8" in str(int8) and "shufflenetv2_int8" in str(int8),
+          sorted(int8.keys()))
 
 
 def main():

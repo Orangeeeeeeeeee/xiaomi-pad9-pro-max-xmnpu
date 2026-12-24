@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 06:25（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 06:55（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§94。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§95。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -19,12 +19,15 @@
 >   3.48e-5–7.50e-4；wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断，非 strict ≤2 ULP；
 >   证据 `artifacts/xmnpu/p4_noncnn/`）；未并入 15/18 device 主矩阵。
 > - **注册表/e2e/CI**：`models/models.json` 与 e2e registry 统一 **23 模型**（e2e 29/29、
->   registry 3/3）；`.github/workflows/xmnpu-local-ci.yml` 已含自包含 host-local 步骤与条件完整
+>   registry 4/4）；`.github/workflows/xmnpu-local-ci.yml` 已含自包含 host-local 步骤与条件完整
 >   e2e 步骤（未远端触发）；自包含主机回归 **17 项**（robustness/conv_guard/e2e_registry +
 >   IR/passes `--self-contained` 23/23/ONNX conv/gather/gather_k64/slice/groupconv +
 >   layout_ops 30/30/convtranspose 22/0/pool 13/bcast 16/ops_kernels 8/8/tileir_loop 15/15/p2_tmaloop 237），
 >   HEAD `2039c6f` 干净树 + 覆盖两修改文件 17 项全部 rc=0；passes 全量 29/29；
->   `models/models.json` 顶层 `e2e_summary.model_count=18` 仍为历史快照。
+>   `models/models.json` 顶层 `e2e_summary` 已按证据校准为 **23 模型 / 22 device pass / 1 历史 local fail**
+>   （int8 两模型 exact、非 CNN 5 模型 f16 atol=rtol=0.02 separate gate；tinyyolov3 保留 v1 非目标 fail），
+>   旧 18 模型快照保留在 `e2e_summary_history_20261222`；**不宣称 v1.0 全 gate 完成**，见
+>   `notes/xmnpu-p4-e2e-snapshot.md`、toolchain §95。
 > - **R1c**：1080p 62 段需 per-node barrier + cache flush；生产 runner `xmnpu_kgraph_run_r1c_flush`
 >   sha `e3fd69a2…` 于 02:03 单窗 14/14 逐位 PASS；`--reuse-subgraph` 仍 opt-in，默认推荐 R2
 >   `--reuse-stream`；旧二进制勿用于共享 alias 全图。R2/R2M（`--frames 3`）已真机逐位 PASS。

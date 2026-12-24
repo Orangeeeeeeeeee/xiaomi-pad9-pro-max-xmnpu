@@ -7,6 +7,12 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 06:57 Round 41 P4 e2e 元数据快照校准补同步
+
+- 触发：Round 41（lead；free-beam 只读复核 PASS）校准 `models/models.json` 顶层 `e2e_summary` 与 23 模型逐模型 `e2e`：旧 18 模型快照保留为 `e2e_summary_history_20261222`，旧 int8 e2e 保留为模型级 `e2e_history_20261222`；新 summary model_count=23、device_pass 22（除 tinyyolov3）、local_fail 1；int8 两模型 exact/bitwise_exact（diff=0、max_abs=0、attempts=1、retry=false、guard waived、boot 不变）；5 个 P4 非 CNN 模型 f16 atol=rtol=0.02 单独门禁、strict_ulp 不声称；`next_gate` 明确不宣称 v1.0 gate 完成。
+- 验证：`tools/test_xmnpu_e2e_registry.py` 新增元数据防漂移测试并 **4/4 PASS**；`--list-models` 23 条；free-beam 复核 PASS（`/tmp/free_eval/beam_r41/review.md`、audit 0 errors；未使用 iceman）。主机回归 IR 35/35、lowering 248/248、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（`/tmp/round41_regress.log`，EXIT=0）；仅元数据/测试/文档，未触设备/ADB、未新跑模型、无新 ELF/plan、未改编译器/guard/preflight 规则或 waiver。
+- 同步：更新 `tools/test_xmnpu_e2e_registry.py`、toolchain（§95）、acceptance，新增 `notes/xmnpu-p4-e2e-snapshot.md` 与本记录；终版 **247 tools / 284 notes.md**（notes/ 287 文件）、sdk/xmnpu **1,408 文件 / 296815203 B**。`models/models.json`、`README.md` 仅根仓库、不进 SDK。详见 `notes/xmnpu-p4-e2e-snapshot.md`、`notes/xmnpu-p4-sdk-sync-20261225-e2e-snapshot.md`。
+
 ## 2026-12-25 06:30 Round 40 P4 CI 自包含主机回归 10→17 项与 ops 测试修复补同步
 
 - 触发：Round 40（lead 实现；free-beam 只读复核 PASS）将 `.github/workflows/xmnpu-local-ci.yml` self-contained 主机回归扩为 **17 项**（新增 `test_xmnpu_layout_ops.py` 30/30、`test_xmnpu_convtranspose.py` 22/0、`test_xmnpu_pool.py` 13、`test_xmnpu_bcast.py` 16、`test_xmnpu_ops_kernels.py` 8/8、`test_xmnpu_tileir_loop.py` 15/15、`test_xmnpu_p2_tmaloop.py` 237）；修复 `tools/test_xmnpu_ops_kernels.py` 中 Round 34 后过期的 `mode="prod"` 拒绝用例与 docstring；workflow 仅根仓库，不进 SDK。
