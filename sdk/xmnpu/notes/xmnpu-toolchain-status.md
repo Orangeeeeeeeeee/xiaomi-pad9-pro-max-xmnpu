@@ -1382,3 +1382,31 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档/SDK**：回填 `notes/xmnpu-p2-gemm-static.md`、guard §9.56 补记、
   `notes/xmnpu-p2-loop8-analysis.md`（E2 完成）、本文件、acceptance 与
   README；SDK 增量同步记录见 `notes/xmnpu-p2-sdk-sync-20261224-s1g.md`。
+
+## 63. 2026-12-24 09:06 P2 AB2b B box8 探针离线 blocker（未生成候选/未登记/未上机）
+
+- **任务**：`tree-c43a0226bbe946e6` / `ab2b-offline`（Team task-10，kc-elem）：
+  M=1,K=8,N=512 f32 三描述符探针，验证 B 的 8 行 TMA box（16 KiB 窗口）并
+  保留 AB2a 已验证的 A/C box1 几何与 DemoAdd ABI。
+- **结论**：**BLOCKED（缺少可审计推导，按 fail-closed 停止，不猜 TMA）**。
+  只读扫描 `artifacts/**/*.xkg|*.plan` 195 个文件（167 个含 TMA 参数）：
+  **1,900,273 个 3-TMA node / 5,700,819 个 TMA 参数项，所有 3-TMA node 的
+  P3[1] box 行数均为 1**；带 `tma:b` 的 3-TMA node 只有 3 个
+  （`artifacts/xmnpu/onnx_demo/demo.plan:16,17`、AB2a `gemm_ab2a_m8k1n512.xkg:9`），
+  全部 box1。无任何 3 描述符 B box8 的 plan/ELF 实例。
+- **字段证据**：f00/f10 是未完整解码的 17–18 bit CFG；2 描述符 A/C 8 行
+  `f00/f10=0x1700c/0x100c`，3 描述符 box1 为 A `0x1b010`、B `0x10`、
+  C `f10=0x1006`（rowparam、DemoAdd、AB2a 一致）。A/B 同 box1 已不同，
+  A/C 随行数 1→8 改变，setup 块亦不对称（DemoAdd A 22 词、B 15 词），
+  无法从 stock A/C 8 行或 AB2a 推出 B box8 的 f00/cfg/窗口。
+- **未做的探针**：AB2b 候选 ELF/plan/input/expected/meta/SHA256SUMS 一律未生成；
+  `tools/xmnpu_p2_gemm_ab2b.py`、`tools/test_xmnpu_p2_gemm_ab2b.py` 未创建；
+  未登记 guard、未加 waiver、未开真机窗口、未重试任何失败探针。
+  **无 AB2b SHA/guard 预检结果**（不适用）。
+- **证据文件**：新增 `notes/xmnpu-p2-gemm-ab2b.md`（163 行，sha256
+  `ebf0bcf030ef8cbb47314d0d38eef053fb85c22e9347f06093ea13f4bb40678d`）；
+  该笔记列明 6 个冻结证据文件 SHA、扫描复现脚本与已排除捷径。
+- **解除条件**：解码 f00/f10/3 描述符 B setup CFG，或取得权威可审计的
+  3 描述符 B box8 参考 ELF/plan 及 16 KiB 目标窗口证据；之后另立任务并
+  按“先无 ALU 搬运控制、再 M=1,K=8 顺序累加、C_SETUP 8 行/M=8 独立”
+  顺序验证。静态探针/Gate M2 仍未达成；AB1b/AB2a 基线不变。

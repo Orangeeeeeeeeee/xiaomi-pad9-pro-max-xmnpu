@@ -1,6 +1,26 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g 真机探针增量）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g 真机探针 + AB2b 离线 blocker 文档）
 
-## 2026-12-24 08:49 P2 S1g 计数读隔离真机探针补同步（最新）
+## 2026-12-24 09:10 P2 AB2b B box8 离线 blocker 文档补同步（最新）
+
+> 最新状态：P2 AB2b（3 描述符 B box8、M=1,K=8,N=512 f32）离线调查按 fail-closed 判 **blocker**：
+> 扫描 195 个 `.xkg/.plan`（167 含 TMA）、1,900,273 个 3-TMA node、5,700,819 个 TMA 参数项，
+> P3[1] box rows 全=1；唯一 `tma:b` 的 3 描述符实例 demo.plan/AB2a 均 box1。AB1b A/C 8 行
+> setup `0x1700c`/`0x100c`；AB2a A/B/C box1 `0x1b010`/`0x10`/`0x1006`；A/B setup 长度
+> 不对称（22/15 词）。f00/f10 的 17–18 bit CFG 未解，不能推出 B box8，故不生成候选、
+> 不登记 guard、不开真机窗口（无 AB2b SHA/预检/设备证据）。
+> 解除需解码 f00/f10/CFG 字段或取得权威可审计的 3 描述符 B box8 参考 ELF/plan；之后先做
+> 无 ALU 搬运控制，再做 K=8 累加；C_SETUP 8 行/M=8 保持独立探针。
+>
+> 仅文档补同步：copied 4 篇 notes + 1 篇同步记录（`xmnpu-p2-gemm-ab2b.md` 新增、`xmnpu-toolchain-status.md`
+> §63、`xmnpu-v1-acceptance.md` 09:10 校准、`xmnpu-p2-gemm-next.md` 补记；root/SDK 逐文件
+> SHA-256 一致），无 tools/guard/测试改动；同步记录 `notes/xmnpu-p2-sdk-sync-20261224-ab2b.md`；
+> 终版 **233 tools / 215 篇 notes**（notes/ 218 文件），全 SDK 1,323 文件 / 295,389,015 B
+> （约 295.4 MB）。离线验证（无设备）：QA 26/26、guard 204/204、preflight 65/65；
+> S1f 冻结表与 S1e device NOT RUN 不变，loop8 仍 offline-only。
+> 详见 `notes/xmnpu-p2-gemm-ab2b.md`、`notes/xmnpu-toolchain-status.md` §63、
+> `notes/xmnpu-p2-sdk-sync-20261224-ab2b.md`。
+
+## 2026-12-24 08:49 P2 S1g 计数读隔离真机探针补同步（历史）
 
 > 最新状态：P2 GEMM 静态探针在 AB2a 后新增 **S1g**（`gemm_probe_static_s1g_f32`，static8
 > 保留 word8 d44，在 A_SETUP 后 word35 插入 `d02/13 0x6004` count read；160 词、4 参数、

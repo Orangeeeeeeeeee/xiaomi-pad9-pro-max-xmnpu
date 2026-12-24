@@ -17,6 +17,14 @@
 > 单窗真机 PASS（`evidence_ab2a_20261224_082728`，out == expected）。**full AB2
 > （B box8、3 描述符 8 行 C_SETUP、K=8 累加）仍未实现**；B 行复制会掩盖 B 映射，
 > AB2a 不作为 full AB2/Gate M2 证明；K>7 动态 gather/f16/性能亦未达。
+>
+> 进展补记（2026-12-24 09:06，lead）：AB2b（3 描述符 B box8、M=1,K=8,N=512 f32）按
+> task-10 先做离线字段审计，结论为 **blocker（fail-closed）**：195 个 `.xkg/.plan` 中
+> 1,900,273 个 3-TMA node 的 P3 box 行全部为 1，仓库无 3 描述符 B box8 实例；f00/f10
+> 17–18 bit CFG 未解码，无法从 A/C 8 行或 AB2a 推出 B setup；按约定**未生成候选
+> ELF/plan/工具/测试，未登记 guard、未开真机窗口**。证据与限制见
+> `notes/xmnpu-p2-gemm-ab2b.md`；解除需字段解码或权威参考。AB2a 基线不变。
+>
 > 本任务只写 `notes/xmnpu-p2-gemm-next.md`；不改 S1i 的生成器/测试/设备脚本/产物，也不改
 > `notes/xmnpu-p2-gemm-static.md`。下面出现的 AB 编号、文件名都是**待批准的新候选**，不是已登记产物。
 >

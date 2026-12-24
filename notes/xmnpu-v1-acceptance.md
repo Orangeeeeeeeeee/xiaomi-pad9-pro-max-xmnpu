@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 08:54（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 09:10（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§62。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§63。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -46,6 +46,12 @@
 >   该 PASS 把 S1c_b 的失败归因收敛到 word8 d44 缺失/替换，不证明 A_SETUP 前 count read、
 >   非零 count、回边或 TMA 循环；S1e 仍未跑、S1g 无循环。静态探针不证明通用 M/K GEMM 或
 >   Gate M2；`tma_loop v2a` 仍 fail-closed。
+> - **AB2b B box8（离线 blocker）**：M=1,K=8,N=512 f32 三描述符探针的离线调查
+>   （`notes/xmnpu-p2-gemm-ab2b.md`，2026-12-24 09:06）按 fail-closed 判 blocker：
+>   195 个 `.xkg/.plan` 的 1,900,273 个 3-TMA node 的 P3 box 行全部为 1，无 3 描述符
+>   B box8 实例；f00/f10 17–18 bit CFG 未解码，setup 不对称，无法从 stock A/C 8 行
+>   推出 B box8。**未生成候选 ELF/plan/工具/测试，未登记 guard、未开真机窗口**；
+>   解除需 CFG 解码或权威参考。full AB2/K=8 累加/3 描述符 8 行 C_SETUP 仍未实现。
 > - **诊断**：tinyyolov3 的 `Loop` 现清晰报 `E_UNSUPPORTED_OP`（非 `E_ATTR_VALUE`），IR 34/34。
 > - **回归基线（2026-12-24 08:31 复跑口径）**：QA 26/26（34.7 s）、guard 204/204、preflight 65/65、
 >   e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock 13/13、gemm static 1145/1145、
@@ -63,7 +69,7 @@
 | 1. ≥15 真实模型编译+真机运行 | **PASS** | 15/15 f16 模型真机 PASS（`mode=device`、`fail_count=0`）；另有 int8 **2 个整模型**真机 PASS（mobile/shuffle，diff=0）；P4 非 CNN 5 模型独立真机门禁 5/5（合成测试，不计入 15/18）；注册表统一 **23 模型** |
 | 2. 正确性（浮点容差、量化按约定逐位） | **PARTIAL（主路径 PASS）** | 15 f16 模型 `fail_count=0`（逐模型 atol/rtol）；FSR4 1080p R2 与 R1c cache-flush 均 **14/14 逐位**；int8 两整模型 **diff=0/max_abs=0**；P4 非 CNN 主机 5/5、真机 5/5（M1 atol=rtol=0.02，wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断）；严格 ≤2 ULP 全量矩阵、通用量化/融合边界未覆盖 |
 | 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段、R2/R2M/R1c 均真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；`--memplan-regions` 5.03× 设计真机 FAIL（默认关闭）；仍缺 ORT CPU/GPU/手写基线对照、异步流水与常驻 runner，Gate M2 未达 |
-| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；P1 仍有通用 GEMM/ConvTranspose/Scatter 等缺口，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
+| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；P1 仍有通用 GEMM/ConvTranspose/Scatter 等缺口，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
 
 **v1.0 总体判断（诚实口径）**：验收 1 达成；验收 2 的主路径（15 f16、FSR4 全链逐位、int8 两整模型）
 达成，但全量算子/严格 ULP/量化配置边界未完成；验收 3 的 1080p 自动分段与默认 memplan 4.11× 已达成，
