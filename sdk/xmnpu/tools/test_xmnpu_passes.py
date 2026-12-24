@@ -1586,6 +1586,18 @@ TESTS: List[Callable[[], None]] = [
     test_diagnostic_codes_all_known,
 ]
 
+# Tests that read the untracked models/prepared tree or call compile_model
+# (which may need artifacts/).  --self-contained skips these so the CI
+# host-local job can run the pure graph-pass suite from a clean checkout.
+MODEL_DEPENDENT_TESTS = frozenset({
+    "test_verify_shapes_prepared_models",
+    "test_conv_affine_densenet_local",
+    "test_optimize_pipeline_and_optin",
+    "test_compile_default_sha_and_optin",
+    "test_e2e_local_models_bitwise",
+    "test_cli_passes_json_and_errors",
+})
+
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     import argparse
@@ -1593,8 +1605,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("-k", "--only", default=None, help="comma-separated substrings of test names")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--self-contained", action="store_true",
+                    help="skip tests that depend on untracked models/prepared or artifacts")
     args = ap.parse_args(argv)
     tests = [(fn.__name__, fn) for fn in TESTS]
+    if args.self_contained:
+        tests = [(n, fn) for n, fn in tests if n not in MODEL_DEPENDENT_TESTS]
     if args.list:
         for n, _ in tests:
             print(n)
@@ -1605,6 +1621,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not tests:
             print("no tests match %r" % args.only, file=sys.stderr)
             return 2
+    if not tests:
+        print("no tests selected", file=sys.stderr)
+        return 2
     failed: List[Tuple[str, str]] = []
     t0 = time.time()
     for i, (name, fn) in enumerate(tests, 1):

@@ -69,6 +69,7 @@ jobs:
           python tools/test_xmnpu_conv_guard.py
           python tools/test_xmnpu_e2e_registry.py
           python tools/test_xmnpu_ir.py
+          python tools/test_xmnpu_passes.py --self-contained
           python tools/test_xmnpu_onnx_conv.py
           python tools/test_xmnpu_onnx_gather.py
           python tools/test_xmnpu_onnx_gather_k64.py

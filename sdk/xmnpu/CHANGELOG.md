@@ -7,6 +7,12 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 02:45 Round 31 P4 CI passes 自包含子集接入 host-local 补同步
+
+- 触发：Round 31（lead）补齐 P4 CI 主机回归；`tools/test_xmnpu_passes.py` 新增 `--self-contained` 与 6 项模型依赖排除（过滤位于 `--list`/`--only` 前），全量仍 29/29、自包含 23/23；`.github/workflows/xmnpu-local-ci.yml` 的 host-local 自包含步骤加入该子集，9→**10 项**（workflow 仅根仓库，不同步）。
+- 验证：`PASS 23/23` 0.02 s、全量 `29/29` 23.85 s；HEAD `69ccece` 干净归档覆盖两修改文件后 10 条命令全部 rc=0（robustness 40/40、conv_guard 11/11、e2e_registry 3/3、IR 35/35、passes 23/23、ONNX conv 9/9、gather 12/12、gather_k64 13/13、slice 8/8、groupconv 8/8；日志 `/tmp/xmnpu_clean_ci_passes.log`）。仅 CI/文档，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver。
+- 文档：新增任务笔记 `notes/xmnpu-p4-ci-passes-selfcontained.md` 与同步记录 `notes/xmnpu-p4-sdk-sync-20261225-ci-passes.md`；更新 `toolchain-status.md` §85、`v1-acceptance.md`（CI 自包含 10 项、passes 29/29）与 README。终版 247 tools / 264 notes.md（notes/ 267 文件），sdk/xmnpu 1,388 文件 / 296532307 B。
+
 ## 2026-12-25 02:25 Round 30 P1 Transpose 通道轴保持 rank-4 置换主机 lowering 补同步
 
 - 触发：Round 30（lead 实现；free-beam 只读复核）完成 `_lower_transpose` 的 rank-4 非 NHWC 通用置换支持（`perm[1]==1`，6 个置换，复用 `xmnpu_layout_ops.transpose`），并加入 dry-run `LO.expand_ir` 预检，把布局展开的 `SystemExit` 转 `E_LOWERING`。

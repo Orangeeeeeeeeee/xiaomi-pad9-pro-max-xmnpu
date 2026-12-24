@@ -2074,3 +2074,25 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   的任意置换仍未支持；既有 AB2b/loop8/TMA、S1f/S1e、Gate M2/M3 冻结/未达状态不变。
 - **文档**：新增 `notes/xmnpu-p1-transpose-chfixed.md`；`notes/xmnpu-v1-acceptance.md`
   与 `README.md` 记本轮主机状态；SDK 同步见后续同步记录。
+
+## §85 P4 CI passes 自包含子集接入 host-local（2026-12-25 02:45，Round 31；仅 CI/文档）
+
+- **触发**：P4 `p4-ci` 自包含主机回归自 Round 26 为 9 项，遗漏 graph passes 纯图优化用例；
+  分支改动均在测试/CI/文档，不改编译器、lowering、guard/preflight 规则或 waiver。
+- **变更**：`tools/test_xmnpu_passes.py` 新增 `MODEL_DEPENDENT_TESTS`（6 个依赖
+  `models/prepared`/`models/onnx`/artifacts 的用例）与 `--self-contained`；过滤在 `--list`
+  和 `--only` 之前应用，默认全量行为不变（29 项）。工作流 self-contained 步骤在 IR 后加入
+  `test_xmnpu_passes.py --self-contained`，步骤从 9→**10 项**；workflow 仅根仓库保留。
+- **验证（纯主机/离线、未触设备/ADB）**：`--list` 29、`--list --self-contained` 23（排除
+  `test_verify_shapes_prepared_models`、`test_conv_affine_densenet_local`、
+  `test_optimize_pipeline_and_optin`、`test_compile_default_sha_and_optin`、
+  `test_e2e_local_models_bitwise`、`test_cli_passes_json_and_errors`）；自包含 **23/23**
+  （0.02 s）；全量 **29/29**（23.85 s）；PyYAML 通过。HEAD `69ccece` 干净归档 +
+  覆盖两修改文件、无 `models/prepared` 与 `artifacts/mac-analysis`：10 项全 rc=0
+  （robustness 40/40、conv_guard 11/11、e2e_registry 3/3、IR 35/35、passes 23/23、
+  ONNX conv 9/9、gather 12/12、gather_k64 13/13+diagnostic、slice 8/8、groupconv 8/8）。
+- **限制**：6 个模型/artifacts 相关用例仍不进入无资产 CI；远端 GitHub workflow 未触发；
+  CI runner 的 `python` 环境未在本机实测；无新 ELF/plan，未改默认全量测试行为。
+- **文档**：新增 `notes/xmnpu-p4-ci-passes-selfcontained.md` 与同步记录
+  `notes/xmnpu-p4-sdk-sync-20261225-ci-passes.md`；README 记 9→10 项与 SDK 计数；
+  acceptance 自包含项记 10 项；SDK 同步更新。
