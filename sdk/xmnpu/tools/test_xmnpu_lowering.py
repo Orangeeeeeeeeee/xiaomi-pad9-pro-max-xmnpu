@@ -2037,6 +2037,79 @@ def main():
     except XmnpuError as exc:
         check("fold_false_const_alias_materialized", False, exc.format()[:200])
 
+    # HardSigmoid/HardSwish: f32 computed activations with one final f16 cast.
+    xh = (rng.standard_normal((1, 3, 2, 4)) * 1.5).astype(np.float32)
+    mp = save_model(tmp, "hard_activations_r4", [
+        helper.make_node("HardSigmoid", ["x"], ["hs"]),
+        helper.make_node("HardSwish", ["x"], ["hw"]),
+    ], [("x", TensorProto.FLOAT, [1, 3, 2, 4])],
+        [("hs", TensorProto.FLOAT, [1, 3, 2, 4]),
+         ("hw", TensorProto.FLOAT, [1, 3, 2, 4])], {}, opset=14)
+    res, _c, outs = run_lowered(mp, {"x": xh})
+    x16 = xh.astype(np.float16).astype(np.float32)
+    ref_hs = np.clip(np.float32(0.2) * x16 + np.float32(0.5),
+                     0.0, 1.0).astype(np.float16).astype(np.float32)
+    ref_hw = (x16 * np.clip(x16 * np.float32(1.0 / 6.0) + np.float32(0.5),
+                            0.0, 1.0)).astype(np.float16).astype(np.float32)
+    err_hs = maxabs(outs["hs"], ref_hs)
+    err_hw = maxabs(outs["hw"], ref_hw)
+    check("hard_activations_r4_accuracy", err_hs <= 2e-3 and err_hw <= 2e-3,
+          f"hs={err_hs:.6g} hw={err_hw:.6g} stats={res.stats}")
+    check("hard_activations_r4_stats",
+          res.stats.get("tile_ops", 0) >= 9 and res.stats.get("dense_cvt") == 4,
+          f"stats={res.stats}")
+    check("hard_activations_in_ops_table",
+          "HardSigmoid" in L.LOWERING_OPS and "HardSwish" in L.LOWERING_OPS)
+
+    # Non-default attributes and rank-3 NLC / rank-2 NC shapes.
+    x3 = (rng.standard_normal((2, 3, 5)) * 1.5).astype(np.float32)
+    x2 = (rng.standard_normal((3, 5)) * 1.5).astype(np.float32)
+    mp = save_model(tmp, "hard_activations_r3_r2", [
+        helper.make_node("HardSigmoid", ["x3"], ["hs3"], alpha=0.25, beta=-0.1),
+        helper.make_node("HardSwish", ["x3"], ["hw3"]),
+        helper.make_node("HardSwish", ["x2"], ["hw2"]),
+    ], [("x3", TensorProto.FLOAT, [2, 3, 5]),
+        ("x2", TensorProto.FLOAT, [3, 5])],
+        [("hs3", TensorProto.FLOAT, [2, 3, 5]),
+         ("hw3", TensorProto.FLOAT, [2, 3, 5]),
+         ("hw2", TensorProto.FLOAT, [3, 5])], {}, opset=14)
+    res, _c, outs = run_lowered(mp, {"x3": x3, "x2": x2})
+    x316 = x3.astype(np.float16).astype(np.float32)
+    x216 = x2.astype(np.float16).astype(np.float32)
+    ref_hs3 = np.clip(np.float32(0.25) * x316 + np.float32(-0.1),
+                      0.0, 1.0).astype(np.float16).astype(np.float32)
+    ref_hw3 = (x316 * np.clip(x316 * np.float32(1.0 / 6.0) + np.float32(0.5),
+                              0.0, 1.0)).astype(np.float16).astype(np.float32)
+    ref_hw2 = (x216 * np.clip(x216 * np.float32(1.0 / 6.0) + np.float32(0.5),
+                              0.0, 1.0)).astype(np.float16).astype(np.float32)
+    errs = [maxabs(outs["hs3"], ref_hs3), maxabs(outs["hw3"], ref_hw3),
+            maxabs(outs["hw2"], ref_hw2)]
+    check("hard_activations_r3_r2_accuracy", all(e <= 2e-3 for e in errs),
+          f"errs={[round(float(e), 7) for e in errs]} stats={res.stats}")
+
+    # NHWC logical layout must propagate through both activations so the
+    # trailing Transpose back to NCHW can still be a zero-copy view.
+    xa = (rng.standard_normal((1, 2, 3, 5)) * 1.5).astype(np.float32)
+    mp = save_model(tmp, "hard_activations_nhwc_chain", [
+        helper.make_node("Transpose", ["x"], ["t"], perm=[0, 2, 3, 1]),
+        helper.make_node("HardSwish", ["t"], ["hw"]),
+        helper.make_node("Transpose", ["hw"], ["y"], perm=[0, 3, 1, 2]),
+        helper.make_node("HardSigmoid", ["t"], ["hs"]),
+        helper.make_node("Transpose", ["hs"], ["ys"], perm=[0, 3, 1, 2]),
+    ], [("x", TensorProto.FLOAT, [1, 2, 3, 5])],
+        [("y", TensorProto.FLOAT, [1, 2, 3, 5]),
+         ("ys", TensorProto.FLOAT, [1, 2, 3, 5])], {}, opset=14)
+    res, _c, outs = run_lowered(mp, {"x": xa})
+    xa16 = xa.astype(np.float16).astype(np.float32)
+    ref_hw = (xa16 * np.clip(xa16 * np.float32(1.0 / 6.0) + np.float32(0.5),
+                             0.0, 1.0)).astype(np.float16).astype(np.float32)
+    ref_hs = np.clip(np.float32(0.2) * xa16 + np.float32(0.5),
+                     0.0, 1.0).astype(np.float16).astype(np.float32)
+    err_hw = maxabs(outs["y"], ref_hw)
+    err_hs = maxabs(outs["ys"], ref_hs)
+    check("hard_activations_nhwc_chain_accuracy", err_hw <= 2e-3 and err_hs <= 2e-3,
+          f"hw={err_hw:.6g} hs={err_hs:.6g} stats={res.stats}")
+
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 

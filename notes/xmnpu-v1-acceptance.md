@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 07:05（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 07:34（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§96。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§97。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -33,6 +33,15 @@
 >   258919 B，含 `*_source`/`*_sha256` 与 `evidence_tracking`；大 plan.xkg/device logs 仍在 artifacts）；
 >   registry 第 5 项检查副本存在/哈希/关键结果/来源一致，5/5 PASS；见 `notes/xmnpu-p4-e2e-evidence.md`、
 >   toolchain §96。
+> - **P1 HardSigmoid/HardSwish（Round 43）**：`tools/xmnpu_lowering.py` 新增两激活的主机 lowering
+>   （rank-4 逻辑 NCHW/NHWC、rank-3 NLC、rank-2 NC；f32 计算、单次 f16 输出；HardSigmoid 的
+>   alpha/beta 在 padded channels 掩码为 0，HardSwish `x*clip(x/6+0.5,0,1)`；空张量/不支持 rank
+>   结构化 `E_LOWERING`）；`tools/test_xmnpu_lowering.py` 248→**253/253**，free-beam 只读复核 PASS
+>   （复核时点 253/253、独立探针 0 误差、padded channels 0、NHWC 链 0 copy2d/transpose；未使用
+>   iceman；1 项非阻断 NCHW 分支显式 nhwc 建议经核对为不可达）；全量主机回归 IR 35/35、
+>   lowering 253/253、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、
+>   QA 26/26；**仅主机/离线、未真机、无新 ELF/plan、未触设备/ADB、未改 guard/preflight 规则或
+>   waiver**；见 `notes/xmnpu-p1-act-ext.md`、toolchain §97。
 > - **R1c**：1080p 62 段需 per-node barrier + cache flush；生产 runner `xmnpu_kgraph_run_r1c_flush`
 >   sha `e3fd69a2…` 于 02:03 单窗 14/14 逐位 PASS；`--reuse-subgraph` 仍 opt-in，默认推荐 R2
 >   `--reuse-stream`；旧二进制勿用于共享 alias 全图。R2/R2M（`--frames 3`）已真机逐位 PASS。

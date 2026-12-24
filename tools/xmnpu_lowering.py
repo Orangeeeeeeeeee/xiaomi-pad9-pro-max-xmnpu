@@ -30,7 +30,9 @@ Lowering strategies (all deterministic):
 * Constant operands are broadcast with small hex constants + ``copy2d`` row
   replication (never full-size hex for bias/scalar broadcasts).
 * ``Add/Sub/Mul/Relu/Clip/LeakyRelu`` map to ``tile_*_f16`` ops, length =
-  physical element count.
+  physical element count.  ``HardSigmoid``/``HardSwish`` use f32 dense/tile
+  primitives for rank-4 (NCHW or NHWC logical) / rank-3 (NLC) / rank-2 (NC)
+  buffers, then a single f16 output conversion; padded channels stay zero.
 * ``Conv`` uses stock ``conv`` nodes when the stock kernel's smem limit
   ``p5+p6+p7 < 512 KiB`` is respected, else a row-band split fallback (halo
   rows copied via copy2d), else one ``xmnpu_convgen.lower_conv`` call when
@@ -178,6 +180,8 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Div": {"category": "elementwise", "strategy": "constant denominator only: dense_f16_f32 + tile_mul_f32(1/c broadcast) + dense_f32_f16"},
     "Relu": {"category": "elementwise", "strategy": "tile_max_f16(a, 0)"},
     "LeakyRelu": {"category": "elementwise", "strategy": "tile_max_f16 + tile_mul/tile_add (alpha)"},
+    "HardSigmoid": {"category": "elementwise", "strategy": "f32 affine (masked per-channel alpha/beta on channel pads) + f16 clamp [0,1]; rank4 NCHW/NHWC, rank3 NLC, rank2 NC"},
+    "HardSwish": {"category": "elementwise", "strategy": "f32 x*clip(x/6+0.5,0,1) via dense/tile f32; rank4 NCHW/NHWC, rank3 NLC, rank2 NC"},
     "Clip": {"category": "elementwise", "strategy": "tile_max/tile_min_f16 with min/max bounds"},
     "MaxPool": {"category": "pool", "strategy": "xmnpu_asm_pool max kernels (NHWC, kernel/stride/pads/ceil_mode validated)"},
     "AveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool avg kernels (count_include_pad=0)"},
@@ -1847,6 +1851,162 @@ class Lowerer:
         self.stats["tile_ops"] += 4
         self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
                            "C": C, "Cp": Cp, "logical_shape": out_shape}
+
+    def _f32_activation_layout(self, node: Node, opname: str):
+        """Common rank-4/3/2 layout resolution for f32-computed activations.
+
+        Returns ``(out, out_shape, r, N, H, W, C, Cp, rows, n_el, rank, L, nhwc)``.
+        Rank-4 NHWC logical inputs are supported (ready metadata ``nhwc``);
+        rank-4 NCHW/NHWC outputs preserve the ``nhwc`` flag.
+        """
+        out = node.outputs[0]
+        out_shape = tuple(int(d) for d in self._shape_of(out))
+        rank = len(out_shape)
+        inp = node.inputs[0]
+        nhwc = False
+        L = None
+        if rank == 4:
+            r0 = self._ensure_ready(inp)
+            if r0.get("nhwc"):
+                N, H, W, C = out_shape
+                Cp = _align(C)
+                if r0["rank"] != 4 or tuple(r0.get("logical_shape", ())) != out_shape:
+                    raise _err("E_LOWERING",
+                               "%s %r: NHWC operand logical shape %r does not match output %r"
+                               % (opname, node.name or out, list(r0.get("logical_shape", ())),
+                                  list(out_shape)),
+                               node=node.name or out, op=node.op)
+                if (int(r0["N"]), int(r0["H"]), int(r0["W"]), int(r0["C"]), int(r0["Cp"])) != (N, H, W, C, Cp):
+                    raise _err("E_LOWERING",
+                               "%s %r: NHWC operand layout N=%d H=%d W=%d C=%d Cp=%d does not match output %r"
+                               % (opname, node.name or out, int(r0["N"]), int(r0["H"]),
+                                  int(r0["W"]), int(r0["C"]), int(r0["Cp"]), list(out_shape)),
+                               node=node.name or out, op=node.op)
+                r = r0
+                nhwc = True
+            else:
+                N, C, H, W = out_shape
+                Cp = _align(C)
+                r = self._operand_ready_same(node, inp, out_shape, Cp)
+            rows = N * H * W
+        elif rank == 3:
+            N, L, C = out_shape
+            H = W = 1
+            Cp = _align(C)
+            r = self._operand_ready_same(node, inp, out_shape, Cp)
+            rows = N * L
+        elif rank == 2:
+            N, C = out_shape
+            H = W = 1
+            Cp = _align(C)
+            r = self._operand_ready_same(node, inp, out_shape, Cp)
+            rows = N
+        else:
+            raise _err("E_LOWERING",
+                       "%s %r: rank-%d output unsupported (rank-4 NCHW/NHWC, rank-3 NLC, rank-2 NC)"
+                       % (opname, node.name or out, rank),
+                       node=node.name or out, op=node.op)
+        n_el = int(rows) * int(Cp)
+        if n_el <= 0:
+            raise _err("E_LOWERING",
+                       "%s %r: empty tensor (n_el=%d) is not supported"
+                       % (opname, node.name or out, n_el),
+                       node=node.name or out, op=node.op)
+        return (out, out_shape, r, int(N), int(H), int(W), int(C), int(Cp),
+                int(rows), n_el, rank, L, bool(nhwc))
+
+    def _ready_after_f32_activation(self, out: str, out_shape: Tuple[int, ...],
+                                    N: int, H: int, W: int, C: int, Cp: int,
+                                    rank: int, L: Optional[int], nhwc: bool,
+                                    buf: str) -> None:
+        rr: Dict[str, Any] = {"buf": buf, "rank": rank, "N": N, "H": H, "W": W,
+                              "C": C, "Cp": Cp, "logical_shape": out_shape}
+        if rank == 3:
+            rr["L"] = int(L)
+        if nhwc:
+            rr["nhwc"] = True
+        self.ready[out] = rr
+
+    def _full_f32(self, vec: Any, n_el: int, tag: str) -> str:
+        """Full-length f32 constant buffer tiled from a scalar or channel vector."""
+        arr = np.asarray(vec, dtype=np.float32).reshape(-1)
+        n = int(n_el)
+        if arr.size == 1:
+            full = np.full(n, np.float32(arr[0]), dtype=np.float32)
+        else:
+            if n % int(arr.size) != 0:
+                raise _err("E_LOWERING",
+                           "internal f32 constant vector size %d does not divide element count %d"
+                           % (int(arr.size), n))
+            full = np.tile(arr, n // int(arr.size)).astype(np.float32)
+        if not np.any(full):
+            return self._zero_buf(4 * n)
+        return self._hex_buf(full.astype("<f4").tobytes(), tag)
+
+    def _lower_hardsigmoid(self, idx: int, node: Node) -> None:
+        (out, out_shape, r, N, H, W, C, Cp, rows, n_el, rank, L, nhwc) = \
+            self._f32_activation_layout(node, "HardSigmoid")
+        alpha = np.float32(float(node.attrs.get("alpha", 0.2)))
+        beta = np.float32(float(node.attrs.get("beta", 0.5)))
+        # Mask padded channels: f(0) would otherwise be beta != 0 and break the
+        # zero-padding invariant expected by downstream physical-layout ops.
+        avec = np.zeros(Cp, dtype=np.float32)
+        bvec = np.zeros(Cp, dtype=np.float32)
+        avec[:C] = alpha
+        bvec[:C] = beta
+        afull = self._full_f32(avec, n_el, "hs_a_%s" % _sanitize(out))
+        bfull = self._full_f32(bvec, n_el, "hs_b_%s" % _sanitize(out))
+        x32 = self._scratch("hs_x32_%s" % _sanitize(out))
+        self._emit("dense_f16_f32", [r["buf"]], x32, len=n_el)
+        self.stats["dense_cvt"] = self.stats.get("dense_cvt", 0) + 1
+        m = self._scratch("hs_m_%s" % _sanitize(out))
+        self._emit("tile_mul_f32", [x32, afull], m, len=n_el)
+        self.stats["tile_ops"] += 1
+        a = self._scratch("hs_aff_%s" % _sanitize(out))
+        self._emit("tile_add_f32", [m, bfull], a, len=n_el)
+        self.stats["tile_ops"] += 1
+        a16 = self._scratch("hs_a16_%s" % _sanitize(out))
+        self._emit("dense_f32_f16", [a], a16, len=n_el)
+        self.stats["dense_cvt"] += 1
+        z = self._materialize_scalar(0.0, n_el)
+        o = self._materialize_scalar(1.0, n_el)
+        mid = self._scratch("hs_clip_%s" % _sanitize(out))
+        self._emit("tile_max_f16", [a16, z], mid, len=n_el)
+        self.stats["tile_ops"] += 1
+        out_buf = self._out_buf(out)
+        self._emit("tile_min_f16", [mid, o], out_buf, len=n_el)
+        self.stats["tile_ops"] += 1
+        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf)
+
+    def _lower_hardswish(self, idx: int, node: Node) -> None:
+        (out, out_shape, r, N, H, W, C, Cp, rows, n_el, rank, L, nhwc) = \
+            self._f32_activation_layout(node, "HardSwish")
+        inv6 = self._full_f32(np.float32(1.0 / 6.0), n_el, "hsw_i6_%s" % _sanitize(out))
+        half = self._full_f32(np.float32(0.5), n_el, "hsw_h_%s" % _sanitize(out))
+        one = self._full_f32(np.float32(1.0), n_el, "hsw_1_%s" % _sanitize(out))
+        zero = self._zero_buf(4 * n_el)
+        x32 = self._scratch("hsw_x32_%s" % _sanitize(out))
+        self._emit("dense_f16_f32", [r["buf"]], x32, len=n_el)
+        self.stats["dense_cvt"] = self.stats.get("dense_cvt", 0) + 1
+        t = self._scratch("hsw_div_%s" % _sanitize(out))
+        self._emit("tile_mul_f32", [x32, inv6], t, len=n_el)
+        self.stats["tile_ops"] += 1
+        u = self._scratch("hsw_add_%s" % _sanitize(out))
+        self._emit("tile_add_f32", [t, half], u, len=n_el)
+        self.stats["tile_ops"] += 1
+        lo = self._scratch("hsw_max_%s" % _sanitize(out))
+        self._emit("tile_max_f32", [u, zero], lo, len=n_el)
+        self.stats["tile_ops"] += 1
+        h = self._scratch("hsw_min_%s" % _sanitize(out))
+        self._emit("tile_min_f32", [lo, one], h, len=n_el)
+        self.stats["tile_ops"] += 1
+        p = self._scratch("hsw_mul_%s" % _sanitize(out))
+        self._emit("tile_mul_f32", [x32, h], p, len=n_el)
+        self.stats["tile_ops"] += 1
+        out_buf = self._out_buf(out)
+        self._emit("dense_f32_f16", [p], out_buf, len=n_el)
+        self.stats["dense_cvt"] += 1
+        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf)
 
     def _lower_standalone_bn(self, idx: int, node: Node) -> None:
         info = self.bn_standalone[idx]
@@ -4497,6 +4657,12 @@ class Lowerer:
                 if op == "LeakyRelu":
                     self._lower_leakyrelu(idx, node)
                     continue
+                if op == "HardSigmoid":
+                    self._lower_hardsigmoid(idx, node)
+                    continue
+                if op == "HardSwish":
+                    self._lower_hardswish(idx, node)
+                    continue
                 if op == "Concat":
                     self._lower_concat(idx, node)
                     continue
@@ -4516,7 +4682,7 @@ class Lowerer:
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
                             hint="P1 lowering covers Conv/ConvTranspose(stride=1,output_padding=0), "
-                                 "BatchNormalization(fused), Relu/Clip/LeakyRelu, "
+                                 "BatchNormalization(fused), Relu/Clip/LeakyRelu/HardSigmoid/HardSwish, "
                                  "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "
                                  "ReduceMean/Sum/Max/Min/Prod(spatial {2,3}, single-axis H/W keepdims=1, rank-4 batch {0}/{0,2}/{0,2,3} keepdims=1, rank-3 NLC axis 1 keepdims 0/1, rank-3 batch {0} keepdims 0/1/{0,1} keepdims=1, rank-2 NC axis 0 keepdims=1), "

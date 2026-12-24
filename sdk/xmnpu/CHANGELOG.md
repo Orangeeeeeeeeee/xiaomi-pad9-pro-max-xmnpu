@@ -7,6 +7,12 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 07:34 Round 43 P1 HardSigmoid/HardSwish 主机 lowering 补同步
+
+- 触发：Round 43（lead 实现；free-beam 只读复核 PASS，未使用 iceman）在 `tools/xmnpu_lowering.py` 新增 HardSigmoid/HardSwish 主机 lowering（rank-4 逻辑 NCHW/NHWC、rank-3 NLC、rank-2 NC；f32 计算、单次 f16 输出；HardSigmoid alpha/beta padded channels 掩码 0，HardSwish `x*clip(x/6+0.5,0,1)`；空张量与不支持 rank 结构化 `E_LOWERING`）；`tools/test_xmnpu_lowering.py` 248→**253/253**。仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver。
+- 验证：free-beam 只读复核 PASS（复核时点 253/253、24 个 rank-4 + 大用例/rank-3/rank-2/NHWC 链误差 0.0、padded channels 0、空/rank-1 拒绝；无阻断 bug）；本机探针 C=3/5/7/17 padded channels 全 0、`tile_backend="tileir"` 链路误差 0.0。主机回归 IR 35/35、lowering 253/253、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（`/tmp/round42_act_regress.log` EXIT=0）。
+- 同步：更新 2 工具与 4 篇 notes（新增主笔记与同步记录 `notes/xmnpu-p1-sdk-sync-20261225-act-ext.md`）；终版 **247 tools / 288 notes.md**（notes/ 291 文件）、sdk/xmnpu **1,412 文件 / 296870552 B**。详见 `notes/xmnpu-p1-act-ext.md`、`notes/xmnpu-p1-sdk-sync-20261225-act-ext.md`。
+
 ## 2026-12-25 07:10 Round 42 P4 e2e 证据 JSON 入库补同步
 
 - 触发：Round 42（lead；free-beam 只读复核 PASS）把 Round 41 引用的 13 个小证据 JSON 复制入 tracked `models/reports/e2e_evidence_20261223/`（258919 B）：int8 两模型 result、非 CNN summary、5 个 evidence、5 个 device_result；`models/models.json` 的 e2e report/evidence/device_result 改引用 tracked 副本并记录 `*_source`/`*_sha256`/`evidence_tracking`。仅证据拷贝/元数据/测试/文档；未触设备/ADB、未新跑模型、无新 ELF/plan、未改编译器/guard/preflight。
