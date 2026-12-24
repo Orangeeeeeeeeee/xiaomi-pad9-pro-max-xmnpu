@@ -118,7 +118,7 @@ STRUCTURAL = {
     "Reshape", "Flatten", "Squeeze", "Unsqueeze", "Identity", "Dropout",
     "Constant", "Shape",
 }
-ELEMENTWISE = {"Add": "add", "Sub": "sub", "Mul": "mul"}
+ELEMENTWISE = {"Add": "add", "Sub": "sub", "Mul": "mul", "Max": "max", "Min": "min"}
 
 #: op -> P1 lowering strategy/category description (for diagnostics, reports
 #: and coverage gap audits).  Kept in sync with ``Lowerer.lower``.
@@ -154,6 +154,10 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Add": {"category": "elementwise", "strategy": "tile_add_f16 (broadcast via hex/copy2d materialization)"},
     "Sub": {"category": "elementwise", "strategy": "tile_sub_f16"},
     "Mul": {"category": "elementwise", "strategy": "tile_mul_f16"},
+    "Max": {"category": "elementwise", "strategy": "tile_max_f16 (binary; broadcast via hex/copy2d materialization)"},
+    "Min": {"category": "elementwise", "strategy": "tile_min_f16 (binary; broadcast via hex/copy2d materialization)"},
+    "Neg": {"category": "elementwise", "strategy": "tile_mul_f16(x, -1) (f16)"},
+    "Abs": {"category": "elementwise", "strategy": "tile_max_f16(x, tile_mul_f16(x, -1)) + tile_add_f16(0) (f16, canonical +0)"},
     "Div": {"category": "elementwise", "strategy": "constant denominator only: dense_f16_f32 + tile_mul_f32(1/c broadcast) + dense_f32_f16"},
     "Relu": {"category": "elementwise", "strategy": "tile_max_f16(a, 0)"},
     "LeakyRelu": {"category": "elementwise", "strategy": "tile_max_f16 + tile_mul/tile_add (alpha)"},
@@ -1359,6 +1363,56 @@ class Lowerer:
             op = "tile_%s_f16" % op_name
             self._emit(op, [bufs[0], bufs[1]], out_buf, len=int(n_el))
             self.stats["tile_ops"] += 1
+        self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
+                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        if len(out_shape) == 3:
+            self.ready[out]["L"] = L
+
+    def _lower_neg_abs(self, idx: int, node: Node) -> None:
+        """``Neg`` = x * -1; ``Abs`` = max(x, x * -1) + 0 (+0 sign), f16 tile ops."""
+        out = node.outputs[0]
+        out_shape = self._shape_of(out)
+        if len(out_shape) == 4:
+            N, C, H, W = out_shape
+            L = 1
+            Cp = _align(C)
+            n_el = N * H * W * Cp
+        elif len(out_shape) == 3:
+            N, L, C = out_shape
+            H = W = 1
+            Cp = _align(C)
+            n_el = N * L * Cp
+        elif len(out_shape) == 2:
+            N, C = out_shape
+            L = 1
+            H = W = 1
+            Cp = _align(C)
+            n_el = N * Cp
+        else:
+            raise _err("E_LOWERING", "%s %r output rank=%d unsupported"
+                       % (node.op, out, len(out_shape)),
+                       node=node.name or out, op=node.op)
+        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        out_buf = self._out_buf(out)
+        neg = self._materialize_scalar(-1.0, n_el)
+
+        def _binary(op_name: str, a: str, b: str, dst: str) -> None:
+            tns = self._tile_nodes("binary", op_name, a, b, dst, int(n_el), "f16")
+            if tns is not None:
+                self._emit_tile_nodes(tns)
+            else:
+                self._emit("tile_%s_f16" % op_name, [a, b], dst, len=int(n_el))
+                self.stats["tile_ops"] += 1
+
+        if node.op == "Neg":
+            _binary("mul", r["buf"], neg, out_buf)
+        else:
+            tmp = self._scratch("absneg_" + _sanitize(out))
+            maxed = self._scratch("absmax_" + _sanitize(out))
+            _binary("mul", r["buf"], neg, tmp)
+            _binary("max", r["buf"], tmp, maxed)
+            zero = self._materialize_scalar(0.0, n_el)
+            _binary("add", maxed, zero, out_buf)
         self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
                            "C": C, "Cp": Cp, "logical_shape": out_shape}
         if len(out_shape) == 3:
@@ -3680,6 +3734,9 @@ class Lowerer:
                 if op in ELEMENTWISE:
                     self._lower_elementwise(idx, node)
                     continue
+                if op in ("Neg", "Abs"):
+                    self._lower_neg_abs(idx, node)
+                    continue
                 if op == "Div":
                     self._lower_div(idx, node)
                     continue
@@ -3743,7 +3800,7 @@ class Lowerer:
                            node=label, op=op,
                             hint="P1 lowering covers Conv/ConvTranspose(stride=1,output_padding=0), "
                                  "BatchNormalization(fused), Relu/Clip/LeakyRelu, "
-                                 "Add/Sub/Mul/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
+                                 "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "
                                  "ReduceMean/Sum/Max/Min/Prod(spatial {2,3}, single-axis H/W keepdims=1), "
                                  "Concat/Split/Slice, Gather(axis=0), Softmax, "
@@ -4050,6 +4107,10 @@ def pack_input(io_entry: Dict[str, Any], arr: np.ndarray) -> np.ndarray:
         N, C = lshape
         phys = np.zeros((N, Cp), dtype=np.float16)
         phys[:, :C] = a.astype(np.float16)
+    elif len(lshape) == 3:
+        N, L, C = lshape
+        phys = np.zeros((N, L, Cp), dtype=np.float16)
+        phys[:, :, :C] = a.astype(np.float16)
     else:
         raise ValueError("unsupported rank")
     return np.frombuffer(phys.astype("<f2").tobytes(), dtype=np.uint8).copy()
@@ -4073,6 +4134,11 @@ def unpack_output(io_entry: Dict[str, Any], raw: np.ndarray) -> np.ndarray:
         phys = np.frombuffer(np.asarray(raw, dtype=np.uint8)[: N * Cp * 2].tobytes(),
                              dtype="<f2").reshape(N, Cp)
         return np.ascontiguousarray(phys[:, :C].astype(np.float32))
+    if len(lshape) == 3:
+        N, L, C = lshape
+        phys = np.frombuffer(np.asarray(raw, dtype=np.uint8)[: N * L * Cp * 2].tobytes(),
+                             dtype="<f2").reshape(N, L, Cp)
+        return np.ascontiguousarray(phys[:, :, :C].astype(np.float32))
     raise ValueError("unsupported rank")
 
 

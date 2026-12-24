@@ -1,7 +1,7 @@
 # P1 通用 lowering 引擎（IR v2 → legacy xkg 图）
 
-> 负责人：kc-ir（task-38 / P1-FRONTEND）。最后更新：2026-12-24 17:45（§18 Softmax rank-4 通道轴追加；实现/复核 lead+kc-ir）。
-> 代码：`tools/xmnpu_lowering.py`（~2110 行）；测试：`tools/test_xmnpu_lowering.py`（122 项）；
+> 负责人：kc-ir（task-38 / P1-FRONTEND）。最后更新：2026-12-24 18:59（§19 逐点 Max/Min/Neg/Abs + rank-3 I/O；实现 kc-lower，复核 kc-guard3，lead 收尾）。
+> 代码：`tools/xmnpu_lowering.py`（4,176 行）；测试：`tools/test_xmnpu_lowering.py`（135 项）；
 > CLI/API 接入：`tools/xmnpu_compile.py`（`compile_model`，最小 hunk）；
 > 依赖协作模块：`tools/xmnpu_convgen.py`（kc-conv task-40）、`tools/xmnpu_asm_pool.py`（kc-asm task-39）、
 > `tools/xmnpu_layout_ops.py`（kc-elem task-41）、`tools/xmnpu_graph_compiler.py`（等价扩展 `expand_ir`/`interpret`）、
@@ -570,3 +570,37 @@ class TileBackend:
   lead 修复并加负例后 task-29 delta PASS（原反例报 `E_LOWERING`，NCHW `[2,7,3,4]`
   max_abs 2.91e-4 正常）。复核笔记 `notes/xmnpu-softmax-rank4-review.md`
   sha256 `ecf4a392…`；详情 `notes/xmnpu-p1-softmax-rank4.md`，工具链 §79。
+
+## 19. P1 逐点 Max/Min/Neg/Abs 与 rank-3 I/O 主机 lowering（2026-12-24 18:59）
+
+> 追加节；§1 状态表仍为 2026-12-21 快照。当前 lowering 测试 **135 项**（122 + 13）。
+> 来源：`notes/xmnpu-p1-elementwise-ext.md`；独立复核
+> `notes/xmnpu-p1-elementwise-review.md`（kc-guard3，Team task-33）。仅主机/离线。
+
+- `tools/xmnpu_lowering.py`
+  - `ELEMENTWISE` 增加 `Max→max`、`Min→min`，复用 `_lower_elementwise`
+    （rank-4 NCHW / rank-3 NLC / rank-2 NC；非常量输入必须与输出同形同布局，否则
+    `E_LOWERING`；常量输入用 `_full_from_const_array` 物化）；优先
+    `_tile_nodes("binary", "max"/"min")`（tilegen），无 tilegen 回退 legacy
+    `tile_max_f16/tile_min_f16`。
+  - 新增 `_lower_neg_abs`：`Neg = tile_mul_f16(x, -1)`；`Abs = tile_max_f16(x, -x)
+    → tile_add_f16(..., +0)`，中间缓冲用 `_scratch`，最终输出 `_out_buf` 并写完整
+    ready metadata（rank-3 带 `L`）。`+0` 步骤使主机 `Abs(-0)` 归一为 `+0`。
+  - `LOWERING_OPS` 新增 `Max/Min/Neg/Abs`（elementwise）；更新 P1 unsupported hint。
+  - `pack_input`/`unpack_output` 增加 rank-3 NLC 支持（逻辑 `[N,L,C]`，物理
+    `[N,L,Cp]`，`Cp=align16(C)`，padding 0，host 往返逐位测试）。
+- 验证（仅主机 interpret）：`test_xmnpu_lowering.py` **135/135**（基线 122 + 新
+  13 项；Max/Min rank4 双输入与常量广播、Neg/Abs 数值与 `±0`、rank3 pack/unpack、
+  rank3/rank2 Max/Min/Abs、非常量形状不匹配 `E_LOWERING`）；IR 34/34、compile 30/30、
+  guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（34.8 s）。
+- 独立复核：kc-guard3 PASS（无阻断；`notes/xmnpu-p1-elementwise-review.md`
+  sha256 `894266bbee9613293b65507826f550ba09e2df29124389a04cfde0ba77113c64`）：
+  - F1（既有 TileIR/legacy 差异，MEDIUM 说明）：Max/Min `±0` tie-break 两条路径
+    分别保留第一/第二操作数；数值相同但符号位可不同，不宣称逐位一致。
+  - F2（LOW）：rank3/4 Neg 输出物理 padding 通道为 `-0`（`unpack_output` 丢弃
+    padding 后逻辑值正确）；若下游直接消费 padded buffer，需规范化约定。
+  - F3（LOW）：新路径的 TileIR 分支、NaN/±0/Inf 与 padding 断言覆盖不足；
+    独立 host 探针已覆盖但未入仓。I1：importer 的 3+ 输入 Max/Min 仍 `E_GRAPH` 拒绝。
+- 边界：不覆盖非常量广播、3+ 输入变参 Max/Min、任意 rank/其他 dtype；未触设备/ADB，
+  未改 guard/preflight、无新 ELF/plan、未 commit；真实 NPU 上 NaN/±0/Inf 与
+  `Abs` 三步链行为未验。

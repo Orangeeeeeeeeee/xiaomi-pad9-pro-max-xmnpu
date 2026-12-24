@@ -7,7 +7,31 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
-## 2026-12-24 18:05 P4 CI 自包含主机回归扩展补同步
+## 2026-12-24 18:59 Round 27 P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等补同步
+
+- 触发：Round 27（lead；kc-guard3/kc-model 独立复核）完成两项**仅主机**增量：
+  （1）P1 `tools/xmnpu_lowering.py` 扩展逐点 `Max/Min/Neg/Abs`（复用 stock
+  `tile_max_f16`/`tile_min_f16`/`tile_mul_f16`/`tile_abs_f16`）并扩 rank-3 `pack_input`/`unpack_output`；
+  `tools/test_xmnpu_lowering.py` **135/135**（122→135）；kc-guard3 独立复核 PASS
+  （F1 ±0 tie-break、F2 Neg padding、F3 测试覆盖为已知边界）。
+  （2）P3 `tools/xmnpu_passes.py` simplify 新增逆 Transpose 对消、`Max(x,x)`/`Min(x,x)` 幂等、
+  `Abs(Abs(x))` 幂等；kc-model 初审发现多输出 `Abs` 错连 MEDIUM，修复为
+  `if len(p.outputs) != 1 or p.outputs[0] != nd.inputs[0]: continue` 并增加 `absmulti` 负例，
+  delta 复核 PASS；`tools/test_xmnpu_passes.py` **27/27**（25.05s）。
+- **未触设备/ADB、无新 ELF/plan、无 guard/preflight 规则或 waiver 变更、无真机结论。**
+  主机回归：lowering 135/135、passes 27/27、IR 34/34、compile 30/30、guard 209/209、
+  preflight 65/65、robustness 40/40、QA 26/26（34.8s）。
+- 同步：更新 4 tools（`xmnpu_lowering.py`、`test_xmnpu_lowering.py`、`xmnpu_passes.py`、
+  `test_xmnpu_passes.py`）与 3 篇既有 notes（lowering、toolchain §81、acceptance 18:59）；
+  新增 4 篇 notes（`xmnpu-p1-elementwise-ext.md`、`xmnpu-p1-elementwise-review.md`、
+  `xmnpu-p3-simplify-ext.md`、`xmnpu-p3-simplify-review.md`）与本同步记录；root/SDK 逐文件
+  SHA-256 一致；终版 **247 tools / 255 notes.md**（notes/ 258 文件），
+  全 SDK **1,379 文件 / 296,422,108 B**（约 296.4 MB）。
+- 边界：两项均未真机；既有 ReduceMean/ReduceProd/CT16/Gather K>64/E1 单窗与冻结边界、
+  AB2b blocker、loop8/TMA、S1f/S1e 与 Gate M2/M3 未达不变。详见
+  `notes/xmnpu-p3-sdk-sync-20261224-elem-simplify.md`。
+
+## 2026-12-24 18:05 P4 CI 自包含主机回归扩展补同步（历史）
 
 - 触发：Round 26（lead）仅修改 `.github/workflows/xmnpu-local-ci.yml` 的 host-local
   “Self-contained compiler regressions” 步骤，自包含主机回归 3→**9 项**：

@@ -1924,3 +1924,42 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   `test_xmnpu_model_lib.py`（需 18 模型资产条件跳过）的既有边界。
 - **限制**：`test_xmnpu_lowering.py` 等仍依赖未入库 MNIST/golden 的测试不在本次
   自包含步骤；CI 的 workflows 远端触发与 self-hosted device job 仍未验证。
+
+## §81 P1 逐点（Max/Min/Neg/Abs）与 P3 simplify 扩展（2026-12-24 18:59，Round 27；仅主机/离线）
+
+- **范围**：两个并行增量，均只改主机代码与测试，**未触设备/ADB、未改 guard/preflight
+  规则或 waiver、无新 ELF/plan、未 commit**：
+  1. P1 逐点（kc-lower / Team task-31，复核 kc-guard3 task-33）：
+     `tools/xmnpu_lowering.py` 的 `ELEMENTWISE` 增加 `Max/Min`（复用
+     `_lower_elementwise`：rank-4 NCHW / rank-3 NLC / rank-2 NC，常量广播与非常量
+     同形约束，tilegen/legacy 双路径）；新增 `_lower_neg_abs`（`Neg = x * -1`；
+     `Abs = max(x,-x)+0`，规范 `Abs(-0)=+0`）；`pack_input/unpack_output` 增补
+     rank-3 NLC `[N,L,C]` → 物理 `[N,L,Cp]`。`tools/test_xmnpu_lowering.py`
+     122→**135/135**。
+  2. P3 `simplify`（kc-ir / Team task-32，复核 kc-model task-34/35）：
+     `tools/xmnpu_passes.py` 增加 opt-in 的逐位安全规则——`Transpose(p)∘Transpose(p⁻¹)`
+     对消（校验逆置换/shape/dtype/layout，尊重图输出与其它消费者）、`Max/Min(x,x)→x`、
+     `Abs(Abs(x))→Abs(x)`（整数/浮点，排除 fp8/bool）。复核首轮 FAIL（MEDIUM：
+     Abs 规则未校验内层单输出，可改接多输出 Abs 的另一输出）；lead 增加
+     `len(p.outputs)!=1 or p.outputs[0]!=nd.inputs[0]` guard 与 `absmulti` 负例后
+     delta 复核 PASS。`tools/test_xmnpu_passes.py` 24→**27/27**（25.05 s）。
+- **回归（18:57–18:59，全部 rc=0）**：lowering **135/135**、passes **27/27**、
+  IR **34/34**（5.64 s）、compile **30/30**、guard **209/209**、preflight **65/65**
+  （3.033 s）、robustness **40/40**、QA **26/26**（34.8 s）。均为纯主机/离线。
+- **独立复核记录与边界**：
+  - `notes/xmnpu-p1-elementwise-review.md`（167 行 / 11,322 B，sha256
+    `894266bbee9613293b65507826f550ba09e2df29124389a04cfde0ba77113c64`）PASS（无阻断）：
+    F1 为既有 TileIR/legacy Max/Min `±0` tie-break 差异（不宣称逐位一致）；
+    F2 `Neg` 物理 padding 为 `-0`（`unpack_output` 丢弃 padding，逻辑输出正确）；
+    F3 新路径的 TileIR/NaN/±0/padding 测试覆盖不足；I1 3+ 输入 Max/Min 仍 `E_GRAPH` 拒绝。
+  - `notes/xmnpu-p3-simplify-review.md`（141 行 / 11,592 B，sha256
+    `14e50fd7ed5c7fc869e9e70dbc3177424e460b8057136794807ea2c1b0318471`）初判 FAIL（MEDIUM）
+    后修复合入，delta PASS。LOW：Transpose 非自逆正例、ONNX→compile 端到端与
+    f32/f64/uint 数值覆盖不足。
+  - 真实 NPU 上的 NaN/±0/Inf、负零 padding 与 `Abs` 三步链时序/资源未验；仅记录主机
+    语义。既有 AB2b B box8 blocker、loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN、
+    CT16/ReduceMean/ReduceProd 各仅其冻结单 case、E1 仅纯 VMEM count∈{0,1,2} 不变。
+- **文档**：`notes/xmnpu-p1-elementwise-ext.md`、`notes/xmnpu-p1-elementwise-review.md`、
+  `notes/xmnpu-p3-simplify-ext.md`（§4/§5）、`notes/xmnpu-p3-simplify-review.md`、
+  `notes/xmnpu-lowering.md` §19、`notes/xmnpu-v1-acceptance.md`（18:59 注）、
+  `README.md` 与本文件；SDK 同步见后续同步记录。

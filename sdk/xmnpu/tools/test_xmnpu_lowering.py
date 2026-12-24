@@ -226,6 +226,121 @@ def main():
           and res.io_layout["inputs"]["x"]["physical_shape"] == [1, 4, 4, 16]
           and res.io_layout["outputs"]["y"]["logical_shape"] == [1, 3, 4, 4])
 
+    # ------------------------------------------------- 2b) Max/Min/Neg/Abs
+    check("elem_ext_ops_table", all(k in L.LOWERING_OPS for k in ("Max", "Min", "Neg", "Abs"))
+          and L.ELEMENTWISE.get("Max") == "max" and L.ELEMENTWISE.get("Min") == "min")
+
+    xb = rng.standard_normal((1, 4, 2, 3)).astype(np.float32)
+    yb = rng.standard_normal((1, 4, 2, 3)).astype(np.float32)
+    mp = save_model(tmp, "max_min_r4", [
+        helper.make_node("Max", ["x", "y"], ["mx"]),
+        helper.make_node("Min", ["x", "y"], ["mn"]),
+    ], [("x", TensorProto.FLOAT, [1, 4, 2, 3]), ("y", TensorProto.FLOAT, [1, 4, 2, 3])],
+        [("mx", TensorProto.FLOAT, [1, 4, 2, 3]), ("mn", TensorProto.FLOAT, [1, 4, 2, 3])], {})
+    res, comp, outs = run_lowered(mp, {"x": xb, "y": yb})
+    x16 = xb.astype(np.float16).astype(np.float32)
+    y16 = yb.astype(np.float16).astype(np.float32)
+    err_mx = maxabs(outs["mx"], np.maximum(x16, y16))
+    err_mn = maxabs(outs["mn"], np.minimum(x16, y16))
+    check("max_min_r4_accuracy", err_mx == 0.0 and err_mn == 0.0,
+          f"max_abs mx={err_mx:.5f} mn={err_mn:.5f}")
+    check("max_min_r4_path", res.stats.get("tile_ops", 0) >= 2
+          and res.stats.get("legacy_nodes", 0) >= 2, str(res.stats))
+
+    cb = np.array([-0.75, 0.25, 1.5], dtype=np.float32).reshape(3, 1, 1)
+    mp = save_model(tmp, "max_min_bcast", [
+        helper.make_node("Max", ["x", "c"], ["mx"]),
+        helper.make_node("Min", ["x", "c"], ["mn"]),
+    ], [("x", TensorProto.FLOAT, [1, 3, 2, 3])],
+        [("mx", TensorProto.FLOAT, [1, 3, 2, 3]), ("mn", TensorProto.FLOAT, [1, 3, 2, 3])],
+        {"c": cb})
+    res, comp, outs = run_lowered(mp, {"x": xb[:, :3]})
+    xr = xb[:, :3].astype(np.float16).astype(np.float32)
+    cr = np.broadcast_to(cb.astype(np.float16).astype(np.float32), xr.shape)
+    err_mx = maxabs(outs["mx"], np.maximum(xr, cr))
+    err_mn = maxabs(outs["mn"], np.minimum(xr, cr))
+    check("max_min_const_broadcast", err_mx == 0.0 and err_mn == 0.0,
+          f"max_abs mx={err_mx:.5f} mn={err_mn:.5f}")
+
+    xu = np.array([-0.0, 0.0, -1.5, 2.25, -0.0625, 65504.0],
+                  dtype=np.float32).reshape(1, 2, 1, 3)
+    mp = save_model(tmp, "neg_abs_r4", [
+        helper.make_node("Neg", ["x"], ["nx"]),
+        helper.make_node("Abs", ["x"], ["ax"]),
+    ], [("x", TensorProto.FLOAT, [1, 2, 1, 3])],
+        [("nx", TensorProto.FLOAT, [1, 2, 1, 3]), ("ax", TensorProto.FLOAT, [1, 2, 1, 3])], {})
+    res, comp, outs = run_lowered(mp, {"x": xu})
+    x16 = xu.astype(np.float16).astype(np.float32)
+    err_nx = maxabs(outs["nx"], -x16)
+    err_ax = maxabs(outs["ax"], np.abs(x16))
+    check("neg_abs_r4_accuracy", err_nx == 0.0 and err_ax == 0.0,
+          f"max_abs neg={err_nx:.5f} abs={err_ax:.5f}")
+    check("neg_abs_r4_path", res.stats.get("tile_ops", 0) >= 3
+          and res.stats.get("legacy_nodes", 0) >= 3, str(res.stats))
+    check("neg_abs_zero_sign",
+          np.signbit(np.asarray(outs["nx"][0, 0, 0, 1])).item() is True
+          and np.signbit(np.asarray(outs["ax"][0, 0, 0, 0])).item() is False,
+          f"neg(+0)={outs['nx'][0,0,0,1]} abs(-0)={outs['ax'][0,0,0,0]}")
+
+    # rank-3 NLC (pack/unpack rank3 + elementwise layout) and rank-2 NC
+    ent3 = {"logical_shape": [1, 4, 3], "channel_pad": 16, "logical_layout": "linear"}
+    a3 = rng.standard_normal((1, 4, 3)).astype(np.float32)
+    a3 = a3.astype(np.float16).astype(np.float32)
+    raw3 = L.pack_input(ent3, a3)
+    rt3 = L.unpack_output(ent3, raw3)
+    pad3 = np.frombuffer(raw3.tobytes(), dtype="<f2").reshape(1, 4, 16)[:, :, 3:]
+    check("pack_unpack_rank3_bits",
+          len(raw3) == 1 * 4 * 16 * 2 and np.array_equal(rt3, a3)
+          and np.all(pad3 == 0), f"len={len(raw3)}")
+    y3 = np.array([0.5, -0.5, 1.0], dtype=np.float32).reshape(3,)
+    mp = save_model(tmp, "unary_r3", [
+        helper.make_node("Max", ["x", "c"], ["mx"]),
+        helper.make_node("Neg", ["x"], ["nx"]),
+        helper.make_node("Abs", ["x"], ["ax"]),
+    ], [("x", TensorProto.FLOAT, [1, 4, 3])],
+        [("mx", TensorProto.FLOAT, [1, 4, 3]), ("nx", TensorProto.FLOAT, [1, 4, 3]),
+         ("ax", TensorProto.FLOAT, [1, 4, 3])], {"c": y3})
+    res, comp, outs = run_lowered(mp, {"x": a3})
+    yr = y3.astype(np.float16).astype(np.float32)
+    check("elem_r3_accuracy",
+          maxabs(outs["mx"], np.maximum(a3, np.broadcast_to(yr, a3.shape))) == 0.0
+          and maxabs(outs["nx"], -a3) == 0.0 and maxabs(outs["ax"], np.abs(a3)) == 0.0,
+          str({k: float(np.max(np.abs(v))) for k, v in outs.items()}))
+    check("elem_r3_io_layout",
+          res.io_layout["inputs"]["x"]["physical_shape"] == [1, 4, 16]
+          and res.io_layout["outputs"]["mx"]["physical_shape"] == [1, 4, 16]
+          and res.io_layout["outputs"]["ax"]["physical_shape"] == [1, 4, 16])
+
+    a2 = rng.standard_normal((3, 5)).astype(np.float32)
+    a2 = a2.astype(np.float16).astype(np.float32)
+    c2 = np.array([-1.0, 0.0, 0.5, -2.0, 3.0], dtype=np.float32)
+    mp = save_model(tmp, "elem_r2", [
+        helper.make_node("Min", ["x", "c"], ["mn"]),
+        helper.make_node("Abs", ["x"], ["ax"]),
+    ], [("x", TensorProto.FLOAT, [3, 5])],
+        [("mn", TensorProto.FLOAT, [3, 5]), ("ax", TensorProto.FLOAT, [3, 5])], {"c": c2})
+    res, comp, outs = run_lowered(mp, {"x": a2})
+    c2r = c2.astype(np.float16).astype(np.float32)
+    check("elem_r2_accuracy",
+          maxabs(outs["mn"], np.minimum(a2, np.broadcast_to(c2r, a2.shape))) == 0.0
+          and maxabs(outs["ax"], np.abs(a2)) == 0.0)
+    check("elem_r2_io_layout",
+          res.io_layout["inputs"]["x"]["physical_shape"] == [3, 16]
+          and res.io_layout["outputs"]["mn"]["physical_shape"] == [3, 16])
+
+    # non-constant broadcast remains a clear E_LOWERING diagnostic
+    mp = save_model(tmp, "max_noconst_bcast", [
+        helper.make_node("Max", ["x", "y"], ["z"]),
+    ], [("x", TensorProto.FLOAT, [1, 3, 4, 4]), ("y", TensorProto.FLOAT, [1, 3, 1, 1])],
+        [("z", TensorProto.FLOAT, [1, 3, 4, 4])], {})
+    g = import_onnx(mp, fold_constants=True, verify=True)
+    try:
+        L.lower_graph(g, precision="f16")
+        max_bcast_diag = False
+    except XmnpuError as exc:
+        max_bcast_diag = exc.code == "E_LOWERING" and "does not match output shape" in str(exc)
+    check("max_nonconst_broadcast_diag", max_bcast_diag)
+
     # ---------------------------------------------------------------- 3) conv (dense + depthwise)
     w = (rng.standard_normal((4, 3, 3, 3)) * 0.2).astype(np.float32)
     bc = (rng.standard_normal((4,)) * 0.1).astype(np.float32)

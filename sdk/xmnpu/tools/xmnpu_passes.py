@@ -17,6 +17,10 @@ fold      常量折叠：仅折叠白名单 op（Add/Sub/Mul/Neg/Abs/Relu/Max/Mi
           可能产生 ±0 符号歧义的 Max/Min/Relu/Clip 均跳过折叠。汇总/片大小超限也跳过。
 simplify  代数化简（逐位精确规则）：x+(-0.0)（浮点，加 -0 恒等；+0.0 会改变 -0 符号故不化简）、
           整数 x+0 / x-0；浮点 x-(+0.0)；x*1；x/1；Relu(Relu(x))；Neg(Neg(x))。
+          Transpose(p)∘Transpose(p⁻¹) 对消（仅第二节点输出非图输出，保留中间消费者/
+          图输出/形状类型与 layout 一致）；Max(x,x)/Min(x,x) 幂等（同操作数且输出非图输出，
+          覆盖整数与 f16/f32/f64；同操作数 NaN payload/±0 按本仓 numpy 参考语义逐位保持，
+          fp8/bool 不启用）；Abs(Abs(x))→Abs(x)。
 identity  恒等 reshape/squeeze/unsqueeze/flatten/transpose(单位 perm)/单输入 Concat/单输出 Split
           消除（仅当输入输出 shape/dtype 完全一致，且输出不是图输出）。
 fuse      点式链融合：把连续可融合点式 op（同 shape/dtype、中间值单消费者且非图输出）折成单个
@@ -1361,6 +1365,23 @@ def _is_scalar_const(graph: IR.Graph, name: str) -> Optional[Tuple[Any, np.ndarr
     return arr.reshape(-1)[0].item(), arr, v.dtype
 
 
+def _simplify_transpose_perm(nd: IR.Node, rank: int) -> Optional[List[int]]:
+    """经校验的 Transpose perm（缺省为逆序）；非法/重复轴返回 None。"""
+    perm = nd.attrs.get("perm")
+    if perm is None:
+        return list(reversed(range(rank)))
+    if not isinstance(perm, (list, tuple)):
+        return None
+    out: List[int] = []
+    for p in perm:
+        if isinstance(p, bool) or not isinstance(p, (int, np.integer)):
+            return None
+        out.append(int(p))
+    if len(out) != rank or sorted(out) != list(range(rank)):
+        return None
+    return out
+
+
 def _replace_uses(graph: IR.Graph, old: str, new: str) -> None:
     if old == new:
         return
@@ -1387,6 +1408,8 @@ def _pass_simplify(graph: IR.Graph, stats: Dict[str, Any],
 
     for nd in list(graph.nodes):
         op = nd.op
+        if id(nd) in remove_nodes:
+            continue
         if len(nd.outputs) != 1:
             continue
         out = nd.outputs[0]
@@ -1465,6 +1488,103 @@ def _pass_simplify(graph: IR.Graph, stats: Dict[str, Any],
                 if p is not None and p is not nd and p.op == "Neg" and p.inputs:
                     _replace_uses(graph, out, p.inputs[0])
                     drop(nd, "neg(neg(x))")
+                continue
+
+            if op == "Transpose":
+                if len(nd.inputs) != 1 or not nd.inputs[0]:
+                    continue
+                y = nd.inputs[0]
+                inner = prod.get(y)
+                if inner is None or inner is nd or id(inner) in remove_nodes:
+                    continue
+                if inner.op != "Transpose" or len(inner.inputs) != 1 or not inner.inputs[0]:
+                    continue
+                if len(inner.outputs) != 1 or inner.outputs[0] != y:
+                    continue
+                x = inner.inputs[0]
+                xv = graph.values.get(x)
+                yv = graph.values.get(y)
+                zv = graph.values.get(out)
+                if xv is None or yv is None or zv is None:
+                    continue
+                try:
+                    rank = len(xv.shape)
+                    p1 = _simplify_transpose_perm(inner, rank)
+                    p2 = _simplify_transpose_perm(nd, rank)
+                    if p1 is None or p2 is None:
+                        continue
+                    inv = [0] * rank
+                    for i, a in enumerate(p1):
+                        inv[a] = i
+                    if p2 != inv:
+                        continue
+                    if yv.dtype != xv.dtype or zv.dtype != xv.dtype:
+                        continue
+                    if tuple(yv.shape) != tuple(xv.shape[a] for a in p1):
+                        continue
+                    if tuple(zv.shape) != tuple(yv.shape[a] for a in p2):
+                        continue
+                    if tuple(zv.shape) != tuple(xv.shape) or zv.layout != xv.layout:
+                        continue
+                except Exception:
+                    continue
+                _replace_uses(graph, out, x)
+                drop(nd, "transpose(transpose_inv(x))")
+                # 若内层 Transpose 的输出没有其它消费者且不是图输出，一并删掉；
+                # 否则保留它（其输出仍是图输出/其它消费者的输入，语义不变）。
+                still_used = False
+                for other in graph.nodes:
+                    if other is inner or other is nd or id(other) in remove_nodes:
+                        continue
+                    if y in other.inputs:
+                        still_used = True
+                        break
+                if not still_used and y not in outputs_set and y not in graph.inputs:
+                    drop(inner, "transpose(transpose_inv(x))")
+                continue
+
+            if op in ("Max", "Min"):
+                if len(nd.inputs) != 2 or not nd.inputs[0] or nd.inputs[0] != nd.inputs[1]:
+                    continue
+                x = nd.inputs[0]
+                xv = graph.values.get(x)
+                zv = graph.values.get(out)
+                if xv is None or zv is None:
+                    continue
+                if xv.dtype != zv.dtype or tuple(xv.shape) != tuple(zv.shape) or xv.layout != zv.layout:
+                    continue
+                dt = xv.dtype
+                if dt in ("fp8", "fp8e5m2"):
+                    continue
+                if IR.dtype_info(dt).kind not in ("int", "uint", "float"):
+                    continue
+                _replace_uses(graph, out, x)
+                drop(nd, "%s(x,x)" % op.lower())
+                continue
+
+            if op == "Abs":
+                if len(nd.inputs) != 1 or not nd.inputs[0]:
+                    continue
+                p = prod.get(nd.inputs[0])
+                if p is None or p is nd or id(p) in remove_nodes:
+                    continue
+                if p.op != "Abs" or len(p.inputs) != 1 or not p.inputs[0]:
+                    continue
+                if len(p.outputs) != 1 or p.outputs[0] != nd.inputs[0]:
+                    continue
+                yv = graph.values.get(nd.inputs[0])
+                zv = graph.values.get(out)
+                if yv is None or zv is None:
+                    continue
+                if yv.dtype != zv.dtype or tuple(yv.shape) != tuple(zv.shape) or yv.layout != zv.layout:
+                    continue
+                dt = yv.dtype
+                if dt in ("fp8", "fp8e5m2"):
+                    continue
+                if IR.dtype_info(dt).kind not in ("int", "uint", "float"):
+                    continue
+                _replace_uses(graph, out, p.outputs[0])
+                drop(nd, "abs(abs(x))")
                 continue
         except Exception as exc:  # pragma: no cover - defensive
             notes.append("simplify skipped %s: %s" % (out, exc))

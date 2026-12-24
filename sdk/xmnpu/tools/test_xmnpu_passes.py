@@ -545,6 +545,280 @@ def test_simplify_rules():
     assert r.stats["simplified_nodes"] == 0 and len(r.graph.nodes) == 1
 
 
+def test_simplify_transpose_inverse_pairs():
+    # positive: p then p^{-1} (the output of the second Transpose feeds Relu,
+    # so the second output is not a graph output and the pair can collapse).
+    g = IR.Graph(name="tpinv")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (2, 4, 3))
+    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [0, 2, 1]}, name="t1")
+    g.add_value("u", "f16", (2, 3, 4))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [0, 2, 1]}, name="t2")
+    g.add_value("r", "f16", (2, 3, 4))
+    g.add_node("Relu", ["u"], ["r"], name="relu")
+    g.add_output("r")
+    assert P.verify_shapes(g) == []
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 2, r.stats
+    assert r.stats["rules"].get("transpose(transpose_inv(x))") == 2, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Relu"], [nd.op for nd in r.graph.nodes]
+    assert r.graph.nodes[0].inputs == ["x"]
+    assert r.graph.verify() == []
+
+    # default perm (reverse) is also an involution
+    g = IR.Graph(name="tpdef")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (4, 3, 2))
+    g.add_node("Transpose", ["x"], ["t"], name="t1")
+    g.add_value("u", "f16", (2, 3, 4))
+    g.add_node("Transpose", ["t"], ["u"], name="t2")
+    g.add_value("r", "f16", (2, 3, 4))
+    g.add_node("Relu", ["u"], ["r"], name="relu")
+    g.add_output("r")
+    assert P.verify_shapes(g) == []
+    r = P.algebraic_simplify(g)
+    assert r.stats["rules"].get("transpose(transpose_inv(x))") == 2, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Relu"], [nd.op for nd in r.graph.nodes]
+    assert r.graph.nodes[0].inputs == ["x"]
+    assert r.graph.verify() == []
+
+    # negative: non-inverse permutations are not cancelled
+    g = IR.Graph(name="tpbad")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (2, 4, 3))
+    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [0, 2, 1]}, name="t1")
+    g.add_value("u", "f16", (4, 2, 3))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [1, 0, 2]}, name="t2")
+    g.add_value("r", "f16", (4, 2, 3))
+    g.add_node("Relu", ["u"], ["r"], name="relu")
+    g.add_output("r")
+    assert P.verify_shapes(g) == []
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Transpose", "Transpose", "Relu"]
+
+    # negative: duplicate perm is invalid and must not be treated as inverse
+    g = IR.Graph(name="tpdup")
+    g.add_input("x", "i8", (2, 3, 4))
+    g.add_value("t", "i8", (2, 4, 3))
+    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [0, 2, 1]}, name="t1")
+    g.add_value("u", "i8", (2, 2, 3))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [0, 0, 1]}, name="t2")
+    g.add_value("r", "i8", (2, 2, 3))
+    g.add_node("Relu", ["u"], ["r"], name="relu")
+    g.add_output("r")
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+    assert len(r.graph.nodes) == 3
+
+    # negative: second Transpose output is a graph output -> keep both
+    g = IR.Graph(name="tpout")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (2, 4, 3))
+    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [0, 2, 1]}, name="t1")
+    g.add_value("u", "f16", (2, 3, 4))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [0, 2, 1]}, name="t2")
+    g.add_value("r", "f16", (2, 3, 4))
+    g.add_node("Relu", ["u"], ["r"], name="relu")
+    g.add_output("u")
+    g.add_output("r")
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Transpose", "Transpose", "Relu"]
+
+    # intermediate consumer: outer pair collapses but inner Transpose output
+    # must stay for the other consumer.
+    g = IR.Graph(name="tpmid")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (2, 4, 3))
+    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [0, 2, 1]}, name="t1")
+    g.add_value("u", "f16", (2, 3, 4))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [0, 2, 1]}, name="t2")
+    g.add_value("r", "f16", (2, 3, 4))
+    g.add_node("Relu", ["u"], ["r"], name="relu_u")
+    g.add_value("s", "f16", (2, 4, 3))
+    g.add_node("Relu", ["t"], ["s"], name="relu_t")
+    g.add_output("r")
+    g.add_output("s")
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 1, r.stats
+    # outer Transpose removed, inner kept for relu_t
+    assert [nd.op for nd in r.graph.nodes] == ["Transpose", "Relu", "Relu"], \
+        [nd.op for nd in r.graph.nodes]
+    by_name = {nd.name: nd for nd in r.graph.nodes}
+    assert by_name["relu_u"].inputs == ["x"]
+    assert by_name["relu_t"].inputs == ["t"]
+    assert r.graph.verify() == []
+
+
+def test_simplify_max_min_idempotent():
+    g = IR.Graph(name="maxmin")
+    g.add_input("x", "f16", (2, 3))
+    g.add_value("a", "f16", (2, 3))
+    g.add_node("Max", ["x", "x"], ["a"], name="max0")
+    g.add_value("b", "f16", (2, 3))
+    g.add_node("Min", ["x", "x"], ["b"], name="min0")
+    g.add_value("c", "f16", (2, 3))
+    g.add_node("Add", ["a", "b"], ["c"], name="add0")
+    g.add_value("r", "f16", (2, 3))
+    g.add_node("Relu", ["c"], ["r"], name="relu")
+    g.add_output("r")
+    assert P.verify_shapes(g) == []
+    env = {"x": np.array([[0.0, -0.0], [np.inf, -np.inf]],
+                         dtype=np.float16)}
+    # NaN payloads (quiet and signalling bit patterns) must be preserved
+    raw = np.array([0x7E01, 0x7C01, 0xFE01, 0x8000, 0x0000, 0x3C00],
+                   dtype=np.uint16).reshape(2, 3)
+    x2 = raw.view(np.float16)
+    env2 = {"x": x2}
+    before1 = _eval_graph(g, env)
+    before2 = _eval_graph(g, env2)
+    r = P.algebraic_simplify(g)
+    assert r.stats["rules"].get("max(x,x)") == 1, r.stats
+    assert r.stats["rules"].get("min(x,x)") == 1, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Add", "Relu"], \
+        [nd.op for nd in r.graph.nodes]
+    add0 = [nd for nd in r.graph.nodes if nd.name == "add0"][0]
+    assert add0.inputs == ["x", "x"]
+    assert r.graph.verify() == []
+    after1 = _eval_graph(r.graph, env)
+    after2 = _eval_graph(r.graph, env2)
+    assert _bits(before1["r"]) == _bits(after1["r"])
+    assert _bits(before2["r"]) == _bits(after2["r"])
+
+    # integer/uint Max/Min are idempotent too
+    g = IR.Graph(name="maxmini")
+    g.add_input("x", "i32", (2,))
+    g.add_value("a", "i32", (2,))
+    g.add_node("Max", ["x", "x"], ["a"], name="max0")
+    g.add_value("r", "i32", (2,))
+    g.add_node("Add", ["a", "x"], ["r"], name="add0")
+    g.add_output("r")
+    r = P.algebraic_simplify(g)
+    assert r.stats["rules"].get("max(x,x)") == 1, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Add"]
+
+    # negative: different operands are unchanged
+    g = IR.Graph(name="maxne")
+    g.add_input("x", "f16", (2,))
+    g.add_input("y", "f16", (2,))
+    g.add_value("a", "f16", (2,))
+    g.add_node("Max", ["x", "y"], ["a"])
+    g.add_value("r", "f16", (2,))
+    g.add_node("Relu", ["a"], ["r"])
+    g.add_output("r")
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+
+    # negative: output is a graph output -> unchanged (consistent with pass policy)
+    g = IR.Graph(name="maxout")
+    g.add_input("x", "f16", (2,))
+    g.add_value("a", "f16", (2,))
+    g.add_node("Max", ["x", "x"], ["a"])
+    g.add_output("a")
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+    assert len(r.graph.nodes) == 1
+
+    # negative: fp8 (no bit-exact numpy host reference in this repo) is skipped
+    g = IR.Graph(name="maxfp8")
+    g.add_input("x", "fp8", (2,))
+    g.add_value("a", "fp8", (2,))
+    g.add_node("Max", ["x", "x"], ["a"])
+    g.add_value("r", "fp8", (2,))
+    g.add_node("Relu", ["a"], ["r"])
+    g.add_output("r")
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+
+
+def test_simplify_abs_idempotent():
+    g = IR.Graph(name="abs2")
+    g.add_input("x", "f16", (2, 3))
+    g.add_value("a", "f16", (2, 3))
+    g.add_node("Abs", ["x"], ["a"], name="abs1")
+    g.add_value("b", "f16", (2, 3))
+    g.add_node("Abs", ["a"], ["b"], name="abs2")
+    g.add_value("r", "f16", (2, 3))
+    g.add_node("Relu", ["b"], ["r"], name="relu")
+    g.add_output("r")
+    assert P.verify_shapes(g) == []
+    raw = np.array([0x8000, 0x0000, 0x7E01, 0xFE01, 0x3C00, 0xBC00],
+                   dtype=np.uint16).reshape(2, 3)
+    env = {"x": raw.view(np.float16)}
+    before = _eval_graph(g, env)
+    r = P.algebraic_simplify(g)
+    assert r.stats["rules"].get("abs(abs(x))") == 1, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Abs", "Relu"], \
+        [nd.op for nd in r.graph.nodes]
+    assert [nd.name for nd in r.graph.nodes] == ["abs1", "relu"]
+    assert r.graph.verify() == []
+    after = _eval_graph(r.graph, env)
+    assert _bits(before["r"]) == _bits(after["r"])
+
+    # integer abs(INT32_MIN) has the same bit pattern after one or two passes;
+    # the rule is still bit-exact, just numerically wrapping as numpy does.
+    g = IR.Graph(name="abs2i")
+    g.add_input("x", "i32", (2,))
+    g.add_value("a", "i32", (2,))
+    g.add_node("Abs", ["x"], ["a"])
+    g.add_value("b", "i32", (2,))
+    g.add_node("Abs", ["a"], ["b"])
+    g.add_value("r", "i32", (2,))
+    g.add_node("Add", ["b", "x"], ["r"])
+    g.add_output("r")
+    r = P.algebraic_simplify(g)
+    assert r.stats["rules"].get("abs(abs(x))") == 1, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Abs", "Add"]
+
+    # negative: inner Abs has multiple outputs; outer Abs consumes only one;
+    # the rule must not redirect consumers to another output of the inner node.
+    g = IR.Graph(name="absmulti")
+    g.add_input("x", "f16", (2,))
+    g.add_value("a", "f16", (2,))
+    g.add_value("b", "f16", (2,))
+    g.add_node("Abs", ["x"], ["a", "b"], name="abs1")
+    g.add_value("c", "f16", (2,))
+    g.add_node("Abs", ["b"], ["c"], name="abs2")
+    g.add_value("r", "f16", (2,))
+    g.add_node("Relu", ["c"], ["r"], name="relu")
+    g.add_output("r")
+    assert g.verify() == []
+    assert P.verify_shapes(g) == []
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Abs", "Abs", "Relu"]
+    assert [(nd.name, nd.inputs) for nd in r.graph.nodes] == [
+        ("abs1", ["x"]), ("abs2", ["b"]), ("relu", ["c"])]
+
+    # negative: Abs(Abs(x)) whose result is a graph output is unchanged
+    g = IR.Graph(name="absout")
+    g.add_input("x", "f16", (2,))
+    g.add_value("a", "f16", (2,))
+    g.add_node("Abs", ["x"], ["a"])
+    g.add_value("b", "f16", (2,))
+    g.add_node("Abs", ["a"], ["b"])
+    g.add_value("r", "f16", (2,))
+    g.add_node("Relu", ["b"], ["r"])
+    g.add_output("b")
+    g.add_output("r")
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+
+    # negative: fp8 is skipped
+    g = IR.Graph(name="absfp8")
+    g.add_input("x", "fp8", (2,))
+    g.add_value("a", "fp8", (2,))
+    g.add_node("Abs", ["x"], ["a"])
+    g.add_value("b", "fp8", (2,))
+    g.add_node("Abs", ["a"], ["b"])
+    g.add_value("r", "fp8", (2,))
+    g.add_node("Relu", ["b"], ["r"])
+    g.add_output("r")
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+
+
 def test_identity_elimination():
     g = IR.Graph(name="ident")
     g.add_input("x", "f16", (2, 3, 4))
@@ -1153,6 +1427,9 @@ TESTS: List[Callable[[], None]] = [
     test_fold_f16_bit_exact_rounding,
     test_fold_unsafe_skips,
     test_simplify_rules,
+    test_simplify_transpose_inverse_pairs,
+    test_simplify_max_min_idempotent,
+    test_simplify_abs_idempotent,
     test_identity_elimination,
     test_dce_and_fused_intermediate_recreation,
     test_fuse_expand_and_numeric,

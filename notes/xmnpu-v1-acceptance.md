@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 18:05（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 18:59（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§80。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§81。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -225,6 +225,25 @@
 >   **无新 ELF/guard 规则/豁免、未触设备**；仅主机扩展，非真机 Softmax 结论；见
 >   `notes/xmnpu-p1-softmax-rank4.md`、`notes/xmnpu-lowering.md` §18、toolchain §79。
 
+> - **2026-12-24 18:59 P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 规则（Round 27；仅主机/离线）**：
+>   P1 `tools/xmnpu_lowering.py` 的 `ELEMENTWISE` 增补 `Max/Min`（复用
+>   `_lower_elementwise`，rank-4/3/2、常量广播、legacy/tilegen 双路径），新增
+>   `_lower_neg_abs`（`Neg=x*-1`；`Abs=max(x,-x)+0`），并补 rank-3 NLC `pack_input/
+>   unpack_output`；`tools/test_xmnpu_lowering.py` **135/135**（122→135）。
+>   P3 `tools/xmnpu_passes.py` 增补 opt-in 逐位安全规则：`Transpose(p)∘Transpose(p⁻¹)`
+>   对消、`Max/Min(x,x)`、`Abs(Abs(x))`（整数/浮点，排除 fp8/bool），
+>   `tools/test_xmnpu_passes.py` **27/27**（24→27）。独立复核：kc-guard3
+>   elementwise 复核 PASS 并记录 F1 既有 TileIR/legacy `±0` tie-break 差异（MEDIUM 说明）、
+>   F2 `Neg` padding 为 `-0`、F3 测试覆盖等已知限制；kc-model simplify 初判 FAIL
+>   （MEDIUM：多输出 Abs 错连）→ lead 加单输出 guard+负例 → delta PASS。
+>   主机回归（18:59）：lowering 135/135、passes 27/27（25.05 s）、IR 34/34（5.64 s）、
+>   compile 30/30、guard 209/209、preflight 65/65（3.033 s）、robustness 40/40、
+>   QA 26/26（34.8 s）；**未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**。
+>   仅主机语义，真实 NPU 上 NaN/±0/Inf 与 Abs 三步链未验；既有限制/blocker 不变。见
+>   `notes/xmnpu-p1-elementwise-ext.md`、`notes/xmnpu-p1-elementwise-review.md`、
+>   `notes/xmnpu-p3-simplify-ext.md`、`notes/xmnpu-p3-simplify-review.md`、
+>   `notes/xmnpu-lowering.md` §19、toolchain §81。
+
 ---
 
 ## 0. 一页结论（TL;DR，2026-12-24 校准）
@@ -234,7 +253,7 @@
 | 1. ≥15 真实模型编译+真机运行 | **PASS** | 15/15 f16 模型真机 PASS（`mode=device`、`fail_count=0`）；另有 int8 **2 个整模型**真机 PASS（mobile/shuffle，diff=0）；P4 非 CNN 5 模型独立真机门禁 5/5（合成测试，不计入 15/18）；注册表统一 **23 模型** |
 | 2. 正确性（浮点容差、量化按约定逐位） | **PARTIAL（主路径 PASS）** | 15 f16 模型 `fail_count=0`（逐模型 atol/rtol）；FSR4 1080p R2 与 R1c cache-flush 均 **14/14 逐位**；int8 两整模型 **diff=0/max_abs=0**；P4 非 CNN 主机 5/5、真机 5/5（M1 atol=rtol=0.02，wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断）；严格 ≤2 ULP 全量矩阵、通用量化/融合边界未覆盖 |
 | 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段、R2/R2M/R1c 均真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；`--memplan-regions` 5.03× 设计真机 FAIL（默认关闭）；**主机 ORT CPU 单线程 23 模型 f32 基线已补**（23/23 ok；2 量化仅 ReferenceEvaluator golden 诊断；见 notes/xmnpu-ort-baseline.md），但 CPU f32 与设备 p4_bench f16 不可直接比，仍缺 ORT GPU/xnnl/手写/同精度设备 A/B、异步流水与常驻 runner，Gate M2 未达 |
-| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，TMA cfg-decode 复核 996 引用/992 可定位后维持，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；E0 离线补齐 loop8 语义（d44 必需但条件未解、d4c 谓词/zero-trip 未证、d02/13 0/满/异常未证）；纯 VMEM E1 guard 登记后 count 0/1/2 三次单窗 PASS（仅 stock copyKernel 纯 VMEM，不外推 TMA 计数循环）；loop8/TMA 计数循环仍冻结；P1 ConvTranspose(stride1) 主机 lowering+独立复核，CT16 f16 16×16×16 唯一单窗 PASS（8192 B 全量 max_abs 0.0036273，guard waived=42 基线；其余几何未真机）；P1 Reduce Mean/Sum/Max/Min/Prod 扩展（空间/单轴 H/W keepdims、noop 恒等，主机 117/117、独立复核 PASS；**ReduceMean 空间 axes f16 唯一真机单窗 15:14 PASS** 与 **ReduceProd 空间 axes f16 唯一真机单窗 17:09 PASS**，各仅一个冻结 case；均值/求和/最值等其他 axes/模式未真机，`notes/xmnpu-p1-reduce.md` §6/toolchain §74/§78；P1 Softmax rank-4 通道轴主机 lowering 122/122、独立复核 PASS（未真机，`notes/xmnpu-p1-softmax-rank4.md`）），通用 GEMM/Scatter 等缺口仍在，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
+| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，TMA cfg-decode 复核 996 引用/992 可定位后维持，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；E0 离线补齐 loop8 语义（d44 必需但条件未解、d4c 谓词/zero-trip 未证、d02/13 0/满/异常未证）；纯 VMEM E1 guard 登记后 count 0/1/2 三次单窗 PASS（仅 stock copyKernel 纯 VMEM，不外推 TMA 计数循环）；loop8/TMA 计数循环仍冻结；P1 ConvTranspose(stride1) 主机 lowering+独立复核，CT16 f16 16×16×16 唯一单窗 PASS（8192 B 全量 max_abs 0.0036273，guard waived=42 基线；其余几何未真机）；P1 Reduce Mean/Sum/Max/Min/Prod 扩展（空间/单轴 H/W keepdims、noop 恒等，主机 117/117、独立复核 PASS；**ReduceMean 空间 axes f16 唯一真机单窗 15:14 PASS** 与 **ReduceProd 空间 axes f16 唯一真机单窗 17:09 PASS**，各仅一个冻结 case；均值/求和/最值等其他 axes/模式未真机，`notes/xmnpu-p1-reduce.md` §6/toolchain §74/§78；P1 Softmax rank-4 通道轴主机 lowering 122/122、独立复核 PASS（未真机，`notes/xmnpu-p1-softmax-rank4.md`）；P1 逐点 Max/Min/Neg/Abs 主机 lowering 135/135，P3 simplify 逆 Transpose/Max-Min/Abs 幂等规则 27/27（未真机，限制见 `notes/xmnpu-p1-elementwise-ext.md`、`notes/xmnpu-p3-simplify-ext.md`）），通用 GEMM/Scatter 等缺口仍在，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
 
 **v1.0 总体判断（诚实口径）**：验收 1 达成；验收 2 的主路径（15 f16、FSR4 全链逐位、int8 两整模型）
 达成，但全量算子/严格 ULP/量化配置边界未完成；验收 3 的 1080p 自动分段与默认 memplan 4.11× 已达成，
@@ -246,7 +265,7 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 ---
 
 > **以下 §1–§5 为 2026-12-22 技术/证据快照，保留作历史附录；当前验收口径只以 §0 与
-> `notes/xmnpu-toolchain-status.md` §20–§76 与 §0 顶部更新注为准。**
+> `notes/xmnpu-toolchain-status.md` §20–§81 与 §0 顶部更新注为准。**
 
 ## 1. §0 验收口径 1–4 逐条对照
 

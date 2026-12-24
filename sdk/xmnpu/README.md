@@ -1,6 +1,27 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步 + P1 Softmax rank-4 通道轴主机 lowering（未真机） + P4 CI 自包含主机回归扩展（3→9 项，未远端触发））
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步 + P1 Softmax rank-4 通道轴主机 lowering（未真机） + P4 CI 自包含主机回归扩展（3→9 项，未远端触发） + P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等（初审 MEDIUM 已修复））
 
-## 2026-12-24 18:05 P4 CI 自包含主机回归扩展补同步（最新）
+## 2026-12-24 18:59 P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等规则补同步（最新）
+
+> 最新状态：Round 27（lead / kc-lower / kc-ir / kc-guard3 / kc-model）完成两项主机侧增量：
+> （1）`tools/xmnpu_lowering.py` 逐点扩展 `Max`/`Min`/`Neg`/`Abs`（复用 stock `tile_max_f16`、
+> `tile_min_f16`、`tile_mul_f16`（-x）、`tile_abs_f16` 路径）并扩 rank-3 的 `pack_input`/`unpack_output`；
+> `tools/test_xmnpu_lowering.py` 122→**135/135**；kc-guard3 独立复核 PASS（既有 ±0 tie-break、
+> Neg padding、测试覆盖记录为边界，未声称设备位精确）。（2）`tools/xmnpu_passes.py` 的 simplify
+> 新增逆 Transpose 对消、`Max(x,x)`/`Min(x,x)` 幂等、`Abs(Abs(x))` 幂等；初审 kc-model 发现多输出
+> `Abs` 被错误重连的 MEDIUM，修复为只接受单输出且输出即输入（`len(p.outputs)==1 and p.outputs[0]==nd.inputs[0]`）
+> 并补 `absmulti` 负例，delta 复核 PASS；`tools/test_xmnpu_passes.py` **27/27**（25.05s；delta 24.57s）。
+> **仅主机/离线，未触及任何设备/ADB；无新 ELF/plan，无 guard/preflight 规则或 waiver 变更；无真机结论。**
+> 主机回归：lowering 135/135、passes 27/27、IR 34/34、compile 30/30、guard 209/209、preflight 65/65、
+> robustness 40/40、QA 26/26（34.8s）。同步更新 4 个工具、3 篇既有 notes，新增 4 篇 notes 与 1 篇同步记录
+> （`notes/xmnpu-p3-sdk-sync-20261224-elem-simplify.md`；逐文件大小/sha256 见表），root/SDK SHA-256 一致；
+> 终版 **247 tools / 255 notes.md**（notes/ 258 文件），全 SDK **1,379 文件 / 296,422,108 B**（约 296.4 MB）。
+> 边界：P1 逐点仅主机、未做设备验证，且未覆盖一般广播/更多 rank 与 dtype；P3 simplify 未覆盖一般广播、
+> 布局、量化传播与融合；既有 ReduceMean/ReduceProd/CT16/Gather K>64/E1 单窗、AB2b blocker、
+> loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN 与 Gate M2/M3 未达均不变。详见
+> `notes/xmnpu-p1-elementwise-ext.md`、`notes/xmnpu-p1-elementwise-review.md`、
+> `notes/xmnpu-p3-simplify-ext.md`、`notes/xmnpu-p3-simplify-review.md`、toolchain §81。
+
+## 2026-12-24 18:05 P4 CI 自包含主机回归扩展补同步（历史）
 
 > 最新状态：Round 26（lead）仅更新 `.github/workflows/xmnpu-local-ci.yml` 的 host-local
 > “Self-contained compiler regressions”，从 3 项扩为 **9 项**：新增 `test_xmnpu_ir.py` 34/34、
