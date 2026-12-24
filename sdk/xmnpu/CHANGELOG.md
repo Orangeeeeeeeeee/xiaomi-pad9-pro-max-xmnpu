@@ -7,7 +7,29 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
-## 2026-12-24 10:39 P2 TMA f00/f10 字段复核 + E1 纯 VMEM 三档真机/guard 登记补同步（最新）
+## 2026-12-24 11:09 P4 ORT CPU 主机基线 23 模型补同步（最新）
+
+- 触发：`tree-559028cc97834dc4`（Team task-15）补齐验收口径 3 的 ONNX Runtime CPU 参考
+  基线；lead 独立复核无设备/网络调用、26/26 unittest、`--models all --check` 23/23、
+  全量重跑 23/23 ok 与报告 SHA 一致；无 runner/ELF/guard 改动、无设备操作。
+- copied 2 tools：新增 `xmnpu_ort_baseline.py`（1286 行，sha256 `02a48aa1…`，52,911 B）
+  与 `test_xmnpu_ort_baseline.py`（601 行，sha256 `87c68ebd…`，29,581 B）。
+- copied 5 notes：新增 `xmnpu-ort-baseline.md`（178 行，sha256 `958a6d20…`，13,815 B）与
+  同步记录本 note；更新 `xmnpu-toolchain-status.md` §67（sha `12ea2c97…`，142,920 B）、
+  `xmnpu-v1-acceptance.md` 11:05 校准（sha `7f777280…`，67,525 B）、
+  `xmnpu-p4-bench.md` 交叉指针（sha `efeec005…`，11,972 B）；root/SDK SHA-256 一致。
+- 结果/口径：主机 ORT 1.32.0 CPU、1/1 线程、warmup2/iter5、固定 golden 输入，23/23 ok、
+  failed=0、failure_classes={}；golden 诊断 match=21、reference_golden_diff=2
+  （mobilenetv2_int8 2.242024 / shufflenetv2_int8 1.206800，ReferenceEvaluator int32 golden，
+  仅诊断）。主机 CPU f32 与设备 f16 p4_bench 精度路径/执行单元/搬运/计时边界不同，
+  **不可直接相除算加速比**；报告 `models/reports/ort_cpu_baseline.json`（213,212 B，
+  sha `6b21ade4…`，generated_at 02:59:49Z）不入 SDK；仍缺 ORT GPU/xnnl/手写/同精度设备 A/B。
+- 终版 **239 tools / 223 notes.md**（notes/ 226 文件），全 SDK **1,337 文件 / 295,730,043 B**
+  （约 296.0 MB）；无 `__pycache__`/大二进制；本任务未触及 S1f 冻结、AB2b blocker、
+  loop8/TMA 计数循环冻结与 E1 边界。离线验证：ORT 26/26、`--check` 23/23；
+  其余沿用 10:39 全量回归（QA 26/26、guard 209/209、preflight 65/65、E1 271/271+17/17 等）。
+
+## 2026-12-24 10:39 P2 TMA f00/f10 字段复核 + E1 纯 VMEM 三档真机/guard 登记补同步（历史）
 
 - 触发：E1 纯 VMEM count∈{0,1,2}（`tree-e567ae9465fb4ded`）完成 guard 独立审查/登记与
   三次独立单窗真机 PASS（2026-12-24 10:31–10:32）；TMA `f00/f10` 离线解码

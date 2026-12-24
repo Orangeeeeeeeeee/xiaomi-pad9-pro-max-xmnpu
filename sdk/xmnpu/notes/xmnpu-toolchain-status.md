@@ -1500,3 +1500,37 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   的安全早退/0x55 canary/完整 8B 输出；不证明 count>2、TMA/f00/f10/setup、
   loop8 或任何 TMA 计数循环、通用 M/K GEMM/Gate M2。S1g 边界、E0 loop8 冻结与
   AB2b blocker 均不变。
+
+## 67. 2026-12-24 11:00 P4 ORT CPU 性能基线（23 模型，主机离线；非设备运行）
+
+- **任务/交付**：`tree-559028cc97834dc4`（Team task-15，kc-p4，rev3 完成）新增
+  `tools/xmnpu_ort_baseline.py`（1286 行，sha256 `02a48aa1…`）、
+  `tools/test_xmnpu_ort_baseline.py`（601 行，sha256 `87c68ebd…`）、
+  `notes/xmnpu-ort-baseline.md`（178 行，sha256 `958a6d20…`）、
+  `models/reports/ort_cpu_baseline.json`（7922 行 / 213,212 B，sha256 `6b21ade4…`，
+  `generated_at=2026-12-24T02:59:49Z`）。未改既有工具/notes/models、未触设备、未 commit；
+  lead 独立复核并完成文档/SDK 同步。
+- **复核**：lead 独立扫描工具无设备/网络调用（`socket` 仅取 hostname、`subprocess` 仅在测试
+  中拉起本工具），复跑 unittest **26/26**（10.488 s）、`--models all --check` 23/23 ready
+  （不推理）、独立全量重跑到 `/tmp/ort_cpu_baseline_lead.json` 23/23 ok；
+  报告 SHA 与产物一致；`git status` 仅 4 个新文件，无既有文件改动。
+- **配置/结果**：主机 Linux x86_64 / i5-10400F 12 vCPU / Python 3.11.2；ONNX Runtime
+  1.32.0（CPUExecutionProvider）、`ORT_ENABLE_ALL`、intra=inter=1 线程、warmup=2、
+  iterations=5；固定 golden 输入（`in::` 前缀映射，校验 shape/dtype/模型 SHA），无随机输入。
+  23/23 `status=ok`、`failure_classes={}`；计时仅含 `InferenceSession` 构造与
+  `session.run`（不含磁盘读/输入构造/SHA 校验）。golden 诊断 `match=21`、
+  `reference_golden_diff=2`（`mobilenetv2_int8` max_abs 2.242024…、
+  `shufflenetv2_int8` max_abs 1.206800…，golden 为 ReferenceEvaluator int32，不记失败）；
+  `tinyyolov3` 在 ORT CPU 实际运行且 `match`（注意：xmnpu importer 仍拒其 Loop，
+  不能据此改变 xmnpu 控制流边界）。单位毫秒取 `median`（示例）：mnist 0.0419、
+  mobilenetv2 7.4057、super_resolution 54.1850、densenet121 63.0862、tinyyolov3 51.5853、
+  embedding_lookup 0.0092；完整 23 行与统计见报告/笔记。
+- **口径/限制**：这是**主机 CPU f32 参考基线**，与设备 `models/reports/p4_bench.json`
+  的 f16 NPU 计时精度路径/执行单元/搬运/测量边界不同，**禁止直接相除宣称加速比**；
+  仍无 ORT GPU/xnnl/手写或同精度设备 A/B、无逐算子/内存剖析、单线程单会话；
+  小模型 ms 以下受调度/计时噪声影响；报告 SHA 绑定本次 `generated_at`（重跑会变）。
+  `acceptance §0/§3` 已据此更新，但验收 3 仍 PARTIAL、Gate M2/M3 未达结论不变。
+- **证据/文档**：`notes/xmnpu-ort-baseline.md`（说明/复现/限制）、
+  `notes/xmnpu-p4-bench.md` 顶部交叉指针、`notes/xmnpu-v1-acceptance.md`、
+  `README.md` 与 SDK 快照同步记录
+  `notes/xmnpu-p4-sdk-sync-20261224-ort.md`；`models/reports/` 报告不随 SDK 快照同步。

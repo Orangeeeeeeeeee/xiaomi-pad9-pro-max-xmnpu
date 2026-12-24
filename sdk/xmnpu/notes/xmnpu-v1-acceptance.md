@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 10:35（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 11:05（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§66。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§67。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -74,6 +74,15 @@
 >   `26dedf3e…` 未变/health ok/cleanup ok/无 FROZEN。仅证明纯 VMEM count∈{0,1,2}
 >   早退/canary/完整输出与改名后加载；不外推 count>2、TMA/f00/f10、loop8 或计数循环、
 >   通用 M/K GEMM/Gate M2；AB2b blocker/冻结表不变。
+> - **P4 ORT CPU 性能基线（主机离线，非设备）**：`tools/xmnpu_ort_baseline.py`
+>   与 `models/reports/ort_cpu_baseline.json`（sha256 `6b21ade4…`，generated_at
+>   2026-12-24T02:59:49Z）：ORT 1.32.0 CPUExecutionProvider、1/1 线程、warmup=2/
+>   iterations=5、固定 golden 输入、23 模型 **23/23 ok**、`failure_classes={}`；
+>   golden 诊断 match=21、reference_golden_diff=2（两 int8 的 ReferenceEvaluator
+>   int32 golden 差异 2.242024/1.206800，仅诊断不记失败）；`tinyyolov3` 在 ORT CPU
+>   可运行但 xmnpu importer 的 Loop 限制不变。**主机 CPU f32 与设备 f16 p4_bench
+>   不可直接计算加速比**；仍无 ORT GPU/xnnl/手写/同精度设备 A/B；见
+>   `notes/xmnpu-ort-baseline.md` 与 `notes/xmnpu-toolchain-status.md` §67。
 > - **诊断**：tinyyolov3 的 `Loop` 现清晰报 `E_UNSUPPORTED_OP`（非 `E_ATTR_VALUE`），IR 34/34。
 > - **回归基线（2026-12-24 10:37 复跑口径；e2e/noncnn 沿用 08:31 未重跑项）**：QA 26/26（35.9 s）、
 >   guard 209/209、preflight 65/65、E1 static 271/271、E1 runner 17/17、gemm static 1145/1145、
@@ -91,12 +100,12 @@
 |---|---|---|
 | 1. ≥15 真实模型编译+真机运行 | **PASS** | 15/15 f16 模型真机 PASS（`mode=device`、`fail_count=0`）；另有 int8 **2 个整模型**真机 PASS（mobile/shuffle，diff=0）；P4 非 CNN 5 模型独立真机门禁 5/5（合成测试，不计入 15/18）；注册表统一 **23 模型** |
 | 2. 正确性（浮点容差、量化按约定逐位） | **PARTIAL（主路径 PASS）** | 15 f16 模型 `fail_count=0`（逐模型 atol/rtol）；FSR4 1080p R2 与 R1c cache-flush 均 **14/14 逐位**；int8 两整模型 **diff=0/max_abs=0**；P4 非 CNN 主机 5/5、真机 5/5（M1 atol=rtol=0.02，wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断）；严格 ≤2 ULP 全量矩阵、通用量化/融合边界未覆盖 |
-| 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段、R2/R2M/R1c 均真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；`--memplan-regions` 5.03× 设计真机 FAIL（默认关闭）；仍缺 ORT CPU/GPU/手写基线对照、异步流水与常驻 runner，Gate M2 未达 |
+| 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段、R2/R2M/R1c 均真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；`--memplan-regions` 5.03× 设计真机 FAIL（默认关闭）；**主机 ORT CPU 单线程 23 模型 f32 基线已补**（23/23 ok；2 量化仅 ReferenceEvaluator golden 诊断；见 notes/xmnpu-ort-baseline.md），但 CPU f32 与设备 p4_bench f16 不可直接比，仍缺 ORT GPU/xnnl/手写/同精度设备 A/B、异步流水与常驻 runner，Gate M2 未达 |
 | 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，TMA cfg-decode 复核 996 引用/992 可定位后维持，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；E0 离线补齐 loop8 语义（d44 必需但条件未解、d4c 谓词/zero-trip 未证、d02/13 0/满/异常未证）；纯 VMEM E1 guard 登记后 count 0/1/2 三次单窗 PASS（仅 stock copyKernel 纯 VMEM，不外推 TMA 计数循环）；loop8/TMA 计数循环仍冻结；P1 仍有通用 GEMM/ConvTranspose/Scatter 等缺口，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
 
 **v1.0 总体判断（诚实口径）**：验收 1 达成；验收 2 的主路径（15 f16、FSR4 全链逐位、int8 两整模型）
 达成，但全量算子/严格 ULP/量化配置边界未完成；验收 3 的 1080p 自动分段与默认 memplan 4.11× 已达成，
-但缺 ORT/手写基线对照、常驻/异步流水与 P2 生成后端覆盖（Gate M2 未达）；验收 4 在 23 模型注册表、
+但主机 ORT CPU 基线已补齐（仍缺 GPU/手写与同精度设备 A/B）、缺常驻/异步流水与 P2 生成后端覆盖（Gate M2 未达）；验收 4 在 23 模型注册表、
 CI 与诊断上取得进展，通用算子/生成器覆盖仍有明确缺口。**发布口径**：f16 通用 CNN/MLP 子集 +
 int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门禁的合成模型补充；
 通用 GEMM/完整量化/融合/常驻 runner/性能基线列为 v1.x 后续。
@@ -194,8 +203,10 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
   70–80% 门槛的探针证据）；googlenet tileir 节点 57/6328（1.08%）/ 1.57%，整模型真机 A/B 未见记录；
   `notes/xmnpu-p2-e2e.md`。
 - **未达/缺口**：
-  - 无 ORT CPU/GPU 或手写基线的系统对照基准（`notes/xmnpu-p4-bench.md` 仅有编译器/设备自身耗时统计，
-    且含 adb push/初始化开销）；
+  - **部分补齐**：已有主机 ORT CPU 单线程 23 模型 f32 基线（`notes/xmnpu-ort-baseline.md`；
+    `models/reports/ort_cpu_baseline.json`，23/23 ok，2 量化仅 reference golden 诊断，
+    `atol=rtol=0.02`；CPU f32 不可与设备 p4_bench f16 直接算加速比）；仍缺 ORT GPU/xnnl、
+    手写/同精度设备基线及 A/B 分离基准（`notes/xmnpu-p4-bench.md` 仍只有编译器/设备自身统计）；
   - 内存 ≥2× 只在 `--memplan-regions` opt-in 且仅本地验证；默认 `--memplan` 1.67× < 2×；
   - 常驻 runner/异步流水未实现（`--batch FILE`、`--pool-in-files`、`--io-cache`、`--pull-tar` 为
     opt-in 本地工具，未做真机 A/B；960 端到端 ~78s 输入加载瓶颈未在默认链路消除）；
@@ -280,7 +291,7 @@ Gate M3 结论：**部分达成**：1080p 真机与自动分段、regions 内存
 | 验收/任务项 | 状态 | 证据与数字 | 未达/差距 |
 |---|---|---|---|
 | 1. ≥15 真实模型全部编译+真机+报告 | **PASS（15/15）** | 15 模型真机 PASS（§1.1）；报告 `models/reports/m1_*.json`；模型目录 `notes/xmnpu-p4-model-catalog.md`；队列 `p4_device_20261222_100852.json`；18/18 下载校验 | 2 int8 整模型未编译/真机（语义本地 PASS）；tinyyolov3 控制流非目标；报告含历史失败记录文件（`*_history_*`），最终口径以当前 `m1_*.json` 为准 |
-| 2. 性能基准（对手写/ORT CPU/GPU/xnnl，记录瓶颈与优化） | **PARTIAL** | `notes/xmnpu-p4-bench.md`（`models/reports/p4_bench.json`）：15 模型 compile/inst/launch/device 统计（如 efficientnet 单模型 all_steps 83.054s、graph_core 8,867.8ms；tinyyolov2 110.893s；mosaic 35.272s；candy 34.634s；mnist 0.71s）；FSR4 全链真机数字 | **无 ORT CPU/GPU、xnnl、手写基线对照表**；无设备 A/B 分离 push/初始化开销；无 1080p 全链 baseline 对比；ORI/GPU 未测 |
+| 2. 性能基准（对手写/ORT CPU/GPU/xnnl，记录瓶颈与优化） | **PARTIAL** | `notes/xmnpu-p4-bench.md`（`models/reports/p4_bench.json`）：15 模型 compile/inst/launch/device 统计（如 efficientnet 单模型 all_steps 83.054s、graph_core 8,867.8ms；tinyyolov2 110.893s；mosaic 35.272s；candy 34.634s；mnist 0.71s）；FSR4 全链真机数字；**主机 ORT CPU 单线程 23 模型基线已补**（`models/reports/ort_cpu_baseline.json`，23/23 ok，2 量化 reference_golden_diff 仅诊断；`notes/xmnpu-ort-baseline.md`） | 已有 ORT CPU f32 基线但**不可与设备 f16 p4_bench 直接比**；仍无 ORT GPU、xnnl、手写/同精度设备基线对照表；无设备 A/B 分离 push/初始化开销；无 1080p 全链 baseline 对比；ORI/GPU 未测 |
 | 3. 健壮性（随机组合、边界 shape、量化边界、错误诊断、超时/恢复） | **PARTIAL** | `tools/test_xmnpu_robustness.py` 23/23 PASS（`p4_robustness.json`）；边界/错误矩阵涵盖解析、opset、动态、未知 op、P1 缺口、SSA/shape、CLI、精度、bundle、坏 plan/ELF；超时/健康检查脚本 `test_xmnpu_int8_slice.py` 等有 timeout/健康 before-after 逻辑 | 未做随机算子组合 fuzz；运行期故障注入未覆盖；少量诊断缺口（报告目录报 E_INTERNAL、部分错误 JSON 字段 null，见 §3.9）；量化边界仅 v480/原型层 |
 | 4. 打包（CLI/API、README、notes、SDK 清理与版本快照、CI/真机冒烟） | **PARTIAL** | CLI/API 齐备（`xmnpu_compile.py` + `tools/xmnpu_*.py`）；notes 持续记录；本地 QA 26/26、设备冒烟脚本 `artifacts/xmnpu/qa/run_device_smoke.sh`（18 项）；`sdk/xmnpu/` 存在 | **`sdk/xmnpu/` 仍为 2026-12-18 快照**（未同步 P0–P4 新工具/notes/证据，SDK 同步待 lead）；最终 README/final report 待整合（本文件 §4 给草案）；CI 配置未见（仅有本地脚本） |
 | 验收：满足 §0 v1.0 验收 1–4；已知限制清单与复现命令完整 | **PARTIAL** | 验收 1 满足；2/3/4 见 §1；限制清单见 §3；复现命令见 §4 | 差距即 §1.2–§1.4 未达项 + §3 限制 |

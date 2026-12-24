@@ -1,6 +1,37 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线）
 
-## 2026-12-24 10:39 P2 TMA f00/f10 字段复核 + E1 纯 VMEM count 0/1/2 真机三档/guard 登记补同步（最新）
+## 2026-12-24 11:09 P4 ORT CPU 主机基线 23 模型补同步（最新）
+
+> 最新状态：`tree-559028cc97834dc4` 新增主机 ONNX Runtime CPU 基线
+> `tools/xmnpu_ort_baseline.py`（1286 行，sha256 `02a48aa1…`）与
+> `tools/test_xmnpu_ort_baseline.py`（601 行，sha256 `87c68ebd…`），笔记
+> `notes/xmnpu-ort-baseline.md`（178 行，sha256 `958a6d20…`），报告
+> `models/reports/ort_cpu_baseline.json`（7,922 行 / 213,212 B，sha256 `6b21ade4…`，
+> generated_at `2026-12-24T02:59:49Z`；**models/ 不随 SDK 同步**）。
+>
+> 主机 Linux x86_64 / i5-10400F 12 vCPU / Python 3.11.2 / ONNX Runtime 1.32.0
+> CPUExecutionProvider、intra=inter=1、warmup=2、iterations=5，固定 golden 输入：
+> **23/23 status=ok、failed=0、failure_classes={}**；golden 诊断 match=21、
+> reference_golden_diff=2（mobilenetv2_int8 max_abs 2.242024、shufflenetv2_int8
+> 1.206800，均为 ReferenceEvaluator int32 golden 差异，仅诊断不记失败）；
+> tinyyolov3 在 ORT CPU OK/match，但 xmnpu importer 仍拒其 Loop。lead 独立复核
+> 26/26 unittest（10.488 s）、`--models all --check` 23/23 ready、全量重跑 23/23 ok
+> 与报告 SHA/哈希一致。
+>
+> **口径限制**：这是主机 CPU f32 参考基线，与设备 f16 `models/reports/p4_bench.json`
+> 的精度路径/执行单元/搬运/测量方式不同，**不可直接相除算加速比**；仍缺 ORT GPU、
+> xnnl、手写/同精度设备 A/B、逐算子/内存剖析。本任务全程主机离线、无设备操作，
+> S1f 冻结、AB2b blocker、loop8/TMA 计数循环冻结与 E1 边界均不变。
+>
+> 本次同步 copied 2 tools + 5 notes（新增 `xmnpu-ort-baseline.md` 与本同步记录，
+> 更新 `xmnpu-toolchain-status.md` §67、`xmnpu-v1-acceptance.md` 11:05 校准、
+> `xmnpu-p4-bench.md` 交叉指针）；root/SDK 逐文件 SHA-256 一致；终版
+> **239 tools / 223 notes.md**（notes/ 226 文件），全 SDK **1,337 文件 / 295,730,043 B**
+> （约 296.0 MB）。验证：ORT 26/26、`--check` 23/23；最近一次全量离线回归沿用
+> 2026-12-24 10:39（QA 26/26、guard 209/209、preflight 65/65、E1 271/271 + runner
+> 17/17 等）。详见 `notes/xmnpu-p4-sdk-sync-20261224-ort.md`。
+
+## 2026-12-24 10:39 P2 TMA f00/f10 字段复核 + E1 纯 VMEM count 0/1/2 真机三档/guard 登记补同步（历史）
 
 > 最新状态：E1 纯 VMEM 探针（M=1,K=1,N=512 f32，32 词 stock copyKernel 同构，仅 61 B ELF
 > 等长改名）guard 登记 `counted_loop_v1` + 3 个 exact plan SHA/ELF 绑定（`NONWAIVABLE_CODES`）；

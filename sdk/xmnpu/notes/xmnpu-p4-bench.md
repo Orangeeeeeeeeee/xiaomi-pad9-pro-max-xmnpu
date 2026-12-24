@@ -1,5 +1,10 @@
 # P4 离线性能基准（15 个真机 PASS 模型）
 
+> 2026-12-24 补充：主机 ORT CPU 23 模型 f32 基线另见 `notes/xmnpu-ort-baseline.md`
+> （`models/reports/ort_cpu_baseline.json`，23/23 可运行，2 个量化模型仅 reference
+> golden 诊断差异）。本笔记的 f16 NPU 设备时延与 ORT CPU f32 的精度路径/执行单元/
+> 搬运边界/测量方式不同，**不可直接相除计算加速比**；本文件历史数据口径不变。
+
 > 更新时间：2026-12-22（kc-model，task-82）。数据：`models/reports/p4_bench.json`
 > （schema `xmnpu.p4_bench.v1`，由 `tools/xmnpu_bench.py` 对现有 15 个 M1/extended
 > device PASS 主报告 + `plan.xkg` + `device.log` 离线聚合；**不触设备、不重跑 NPU**）。
