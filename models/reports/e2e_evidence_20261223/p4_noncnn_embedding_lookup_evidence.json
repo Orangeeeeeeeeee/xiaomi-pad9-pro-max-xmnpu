@@ -1,0 +1,387 @@
+{
+  "artifacts": {
+    "contract": "device/contract.json",
+    "contract_sha256": "2911926df2691032162e2a1ef1980e82d893d5a748c0d20884d6b4638d100aae",
+    "device_dir": "device",
+    "device_manifest": "device/manifest.json",
+    "elf_dir": "elfs",
+    "evidence": "evidence.json",
+    "formal_preflight": "guard/preflight.json",
+    "formal_preflight_summary": "guard/preflight_summary.json",
+    "no_waiver_preflight": "guard/no_waiver.json",
+    "no_waiver_summary": "guard/no_waiver_summary.json",
+    "plan": "plan.xkg",
+    "root": "artifacts/xmnpu/p4_noncnn/embedding_lookup"
+  },
+  "compile": {
+    "dry_run": {
+      "error": "",
+      "lowering_supported": true,
+      "status": "analyze_only",
+      "unsupported_nodes": [],
+      "unsupported_ops": []
+    },
+    "error": "",
+    "legacy_ops": [
+      "copy2d",
+      "gather"
+    ],
+    "lowering": "p1",
+    "ok": true,
+    "plan": {
+      "bytes": 767,
+      "matches_p4_matrix_sha256": true,
+      "node_count": 2,
+      "p4_matrix_expected_sha256": "3eb844ea77c3c45de99cc82cab50ee286f86b6cab7a3189d1c822ed167d5ccab",
+      "path": "plan.xkg",
+      "sha256": "3eb844ea77c3c45de99cc82cab50ee286f86b6cab7a3189d1c822ed167d5ccab"
+    },
+    "precision": "f16",
+    "status": "ok",
+    "unsupported_nodes": [],
+    "unsupported_ops": []
+  },
+  "device": {
+    "blocked_reasons": [],
+    "expected_outputs": [
+      {
+        "dtype": "float32",
+        "name": "embeddings",
+        "shape": [
+          1,
+          8,
+          8
+        ]
+      }
+    ],
+    "ready": true,
+    "remote_root_planned": "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn",
+    "runner": {
+      "absolute": "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/npu/out/xmnpu_kgraph_run",
+      "bytes": 179896,
+      "exists": true,
+      "path": "tools/npu/out/xmnpu_kgraph_run",
+      "sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986"
+    },
+    "staging": {
+      "consts": [
+        {
+          "buffer": "k_109f64b2",
+          "buffer_size": 6144,
+          "file": "consts/k_109f64b2.bin",
+          "name": "k_109f64b2",
+          "padded_bytes": 6144,
+          "payload_bytes": 2048,
+          "payload_sha256": "b687a8e0039688a67707fd66baaad1b70d92aa12d35884fa980128c86c7ddcd9",
+          "sha256": "f3bc4eb9dddc7f039b8b405582c68e7a4b5e5878fd64c251ad33f49b952db434",
+          "source": "compiled.hex"
+        }
+      ],
+      "elfs": [
+        {
+          "bytes": 2600,
+          "file": "demo_add_u8_copy.elf",
+          "sha256": "61269f7acb3b137ddbcb68f0ba3fba1b138f86acb429c84c016140118c057345",
+          "token": "demo_add_u8_copy.elf"
+        },
+        {
+          "bytes": 23832,
+          "file": "elf30_gatherFloat.elf",
+          "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+          "token": "elf30_gatherFloat.elf"
+        }
+      ],
+      "in_arg_bytes": 90,
+      "in_file_count": 2,
+      "in_list": null,
+      "inputs": [
+        {
+          "buffer": "in_token_ids",
+          "buffer_size": 4160,
+          "file": "inputs/in_0.bin",
+          "hex_file": "hex/in_0.hex",
+          "logical_shape": [
+            1,
+            8
+          ],
+          "name": "token_ids",
+          "padded_bytes": 4160,
+          "payload_bytes": 64,
+          "payload_sha256": "4b636acf954fda62aff4d2ae7b6be8b1c73c4657335789928eb211551ca50d8f",
+          "physical_shape": [
+            1,
+            8
+          ],
+          "sha256": "31e3ae8389ec887b774a2b0c0061287beb7bfd28cfa9913cf1236921b775b198"
+        }
+      ],
+      "manifest": "device/manifest.json",
+      "missing_elfs": [],
+      "outputs": [
+        {
+          "buffer": "v_embeddings",
+          "buffer_size": 4352,
+          "file": "outputs/out_0.bin",
+          "logical_shape": [
+            1,
+            8,
+            8
+          ],
+          "name": "embeddings",
+          "payload_bytes": 256,
+          "physical_shape": [
+            1,
+            8,
+            16
+          ]
+        }
+      ],
+      "plan_node_count": 2,
+      "runner_args": [
+        "--in-file",
+        "in_token_ids:inputs/in_0.bin",
+        "--in-file",
+        "k_109f64b2:consts/k_109f64b2.bin",
+        "--out-file",
+        "v_embeddings:outputs/out_0.bin"
+      ],
+      "split_nodes": 0,
+      "unbound_in_buffers": []
+    }
+  },
+  "elfs": [
+    {
+      "bytes": 2600,
+      "file": "demo_add_u8_copy.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/embedding_lookup/elfs/demo_add_u8_copy.elf",
+      "sha256": "61269f7acb3b137ddbcb68f0ba3fba1b138f86acb429c84c016140118c057345",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_u8_copy.elf",
+      "token": "demo_add_u8_copy.elf"
+    },
+    {
+      "bytes": 23832,
+      "file": "elf30_gatherFloat.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/embedding_lookup/elfs/elf30_gatherFloat.elf",
+      "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+      "source": "artifacts/mac-analysis/kernels/elf30_gatherFloat.elf",
+      "token": "elf30_gatherFloat.elf"
+    }
+  ],
+  "generated_at": "2026-12-23T18:39:03Z",
+  "guard": {
+    "formal": {
+      "allow_waiver": true,
+      "counts": {
+        "elfs": 2,
+        "errors": 0,
+        "missing": 0,
+        "missing_unwaived": 0,
+        "plans": 1,
+        "targets": 3,
+        "waived": 326,
+        "warnings": 0
+      },
+      "elapsed_s": 0.0065,
+      "error_codes": {},
+      "errors": [],
+      "errors_total": 0,
+      "fail_on_warn": false,
+      "full_report_path": "artifacts/xmnpu/p4_noncnn/embedding_lookup/guard/preflight.json",
+      "missing": [],
+      "missing_count": 0,
+      "ok": true,
+      "ran": true,
+      "strict": true,
+      "tool": "xmnpu_preflight",
+      "warning_codes": {},
+      "warnings": [],
+      "warnings_total": 0
+    },
+    "no_waiver": {
+      "allow_waiver": false,
+      "counts": {
+        "elfs": 2,
+        "errors": 10,
+        "missing": 0,
+        "missing_unwaived": 0,
+        "plans": 1,
+        "targets": 3,
+        "waived": 0,
+        "warnings": 0
+      },
+      "elf_error_count": 326,
+      "error_codes": {
+        "ISA_CTRL_UNCONFIRMED": 64,
+        "ISA_CTRL_UNVERIFIED": 20,
+        "ISA_SYNC_UNVERIFIED": 242
+      },
+      "errors_total": 10,
+      "missing": 0,
+      "missing_unwaived": 0,
+      "ok": false,
+      "plan_error_count": 0,
+      "plan_error_findings": 0,
+      "strict": true,
+      "warning_codes": {}
+    },
+    "pin_audit": {
+      "all_elfs_in_baseline": true,
+      "elfs": [
+        {
+          "bytes": 2600,
+          "file": "demo_add_u8_copy.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "61269f7acb3b137ddbcb68f0ba3fba1b138f86acb429c84c016140118c057345",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_u8_copy.elf",
+          "token": "demo_add_u8_copy.elf"
+        },
+        {
+          "bytes": 23832,
+          "file": "elf30_gatherFloat.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+          "source": "artifacts/mac-analysis/kernels/elf30_gatherFloat.elf",
+          "token": "elf30_gatherFloat.elf"
+        }
+      ],
+      "note": "新的 plan sha 不在 BASELINE_PLAN_SHA256 中；是否必须登记新 plan pin 以现有 guard 正式 preflight 结论为准（本批次若 formal ok 则 guard 未要求新 pin）。所有 resolved ELF 均在 BASELINE_ELF_SHA256 中，因此无需新 ELF pin。",
+      "plan_in_baseline_plan_pin": false,
+      "plan_known_negative": false,
+      "plan_sha256": "3eb844ea77c3c45de99cc82cab50ee286f86b6cab7a3189d1c822ed167d5ccab",
+      "unpinned_elf_tokens": []
+    },
+    "pin_note": "所有 resolved ELF 已在 BASELINE_ELF_SHA256；新 plan sha 不在 BASELINE_PLAN_SHA256，但现有 guard 正式 preflight 允许且未要求登记新 plan pin。no-waiver 仅显示既有 ELF ISA policy waiver，plan 自身 0 错。",
+    "required_new_elf_pins": [],
+    "required_new_plan_pins": []
+  },
+  "interpret": {
+    "max_abs": 5.4389238357543945e-05,
+    "max_ulp": 0.0,
+    "ok": true,
+    "ran": true,
+    "tolerance": {
+      "atol": 0.02,
+      "basis": "atol_rtol",
+      "close_rule": "|a-b| <= atol + rtol*|ref|",
+      "declared": false,
+      "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+      "gate": "atol_rtol",
+      "kc_ir_f16_reference": null,
+      "model": "embedding_lookup",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "output_overrides": {},
+      "precision": "f16",
+      "provisional": false,
+      "quantized": false,
+      "rtol": 0.02,
+      "ruling": null,
+      "schema": "xmnpu.m1.tolerance.v1",
+      "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21",
+      "strict_ulp": false,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target": 2,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only"
+    }
+  },
+  "model": {
+    "golden_meta": {
+      "created_at": "2026-12-23T04:14:33Z",
+      "id": "embedding_lookup",
+      "input_spec": [
+        {
+          "dtype": "int64",
+          "name": "token_ids",
+          "rule": "randint[0,9]",
+          "seed": 0,
+          "shape": [
+            1,
+            8
+          ]
+        }
+      ],
+      "ort_version": "1.32.0",
+      "prepared_sha256": "429b9ba975b6c073afa0d9a6ae1dde71ba431ebbf772b1a316bd4cefd2bf24c9",
+      "provider": "CPUExecutionProvider",
+      "seed": 0
+    },
+    "golden_path": "models/golden/embedding_lookup.npz",
+    "golden_sha256": "abc33b78dcb653271ba8e15edcae8b2e75c33ffc5520dc0d769954613006c386",
+    "golden_source": "onnxruntime",
+    "id": "embedding_lookup",
+    "inputs": [
+      {
+        "dtype": "int64",
+        "name": "token_ids",
+        "shape": [
+          1,
+          8
+        ]
+      }
+    ],
+    "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+    "op_counts": {
+      "Gather": 1
+    },
+    "outputs": [
+      {
+        "dtype": "float32",
+        "name": "embeddings",
+        "shape": [
+          1,
+          8,
+          8
+        ]
+      }
+    ],
+    "prepared_path": "models/prepared/embedding_lookup.onnx",
+    "prepared_sha256": "429b9ba975b6c073afa0d9a6ae1dde71ba431ebbf772b1a316bd4cefd2bf24c9",
+    "raw_path": "models/onnx/embedding_lookup.onnx",
+    "raw_sha256": "429b9ba975b6c073afa0d9a6ae1dde71ba431ebbf772b1a316bd4cefd2bf24c9",
+    "source": {
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_embedding_lookup",
+      "origin": "local_export",
+      "path": "models/export_noncnn_models.py::build_embedding_lookup",
+      "repo": "local in-repo generator (models/export_noncnn_models.py)",
+      "seed": 20261226,
+      "url": ""
+    }
+  },
+  "notes": [
+    "host-only evidence: compile/interpret/guard/staging all ran offline; device NOT RUN",
+    "interpret gate is f16 atol=rtol=0.02 (strict_ulp=false); max_ulp is diagnostic only",
+    "guard formal uses existing allow_waiver baseline; no-waiver report is kept separately",
+    "device run is fail-closed: explicit --run-device --window-approved, single model, health before/after, flock device lock, timeout, cleanup, freeze on failure"
+  ],
+  "plan_structure": {
+    "buffer_count": 4,
+    "constant_buffers": [
+      "k_109f64b2"
+    ],
+    "in_list_used": false,
+    "model_input_buffers": [
+      "in_token_ids"
+    ],
+    "node_count": 2,
+    "parse_errors": [],
+    "plan_in_buffers": [
+      "in_token_ids",
+      "k_109f64b2"
+    ],
+    "runner_in_file_count": 2,
+    "split_nodes": 0,
+    "staged_const_count": 1,
+    "staged_input_count": 1,
+    "staged_output_count": 1,
+    "unbound_in_buffers": []
+  },
+  "schema": "xmnpu.p4.noncnn_device.evidence.v1",
+  "tool": "xmnpu_noncnn_device",
+  "version": "1.0"
+}

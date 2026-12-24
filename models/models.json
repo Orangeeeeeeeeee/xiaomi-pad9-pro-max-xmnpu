@@ -3534,7 +3534,7 @@
       "v1_diagnostic_note": "Non-v1 diagnostic record only (not counted in M1 gate): P1 phase 2 exact quantized route pending",
       "e2e": {
         "authority": "final_e2e_evidence",
-        "report": "artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342/result.json",
+        "report": "models/reports/e2e_evidence_20261223/int8_mobilenetv2_result.json",
         "evidence_dir": "artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342",
         "evidence_plan": "artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342/plan.xkg",
         "mode": "device",
@@ -3590,7 +3590,9 @@
         "p1d_semantic_local": "PASS",
         "p1d_status_text": "P1-d full-graph compile + device PASS (bitwise exact), evidence 2026-12-23",
         "compile_device_status": "PASS (device, bitwise exact)",
-        "status_detail": "P1-d full-graph device PASS; compare diff_count=0, max_abs=0.0; attempts=1 no retry; health boot_id unchanged"
+        "status_detail": "P1-d full-graph device PASS; compare diff_count=0, max_abs=0.0; attempts=1 no retry; health boot_id unchanged",
+        "report_source": "artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342/result.json",
+        "report_sha256": "cf859acc3253a48b15c1c1e4491996b56d6c1812af6798fd23d2de55d68bf1b9"
       },
       "report_status": "fail",
       "e2e_report": "models/reports/m1_mobilenetv2_int8.json",
@@ -4926,7 +4928,7 @@
       "v1_diagnostic_note": "Non-v1 diagnostic record only (not counted in M1 gate): P1 phase 2 exact quantized route pending",
       "e2e": {
         "authority": "final_e2e_evidence",
-        "report": "artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102/result.json",
+        "report": "models/reports/e2e_evidence_20261223/int8_shufflenetv2_result.json",
         "evidence_dir": "artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102",
         "evidence_plan": "artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102/plan.xkg",
         "mode": "device",
@@ -4982,7 +4984,9 @@
         "p1d_semantic_local": "PASS",
         "p1d_status_text": "P1-d full-graph compile + device PASS (bitwise exact), evidence 2026-12-23",
         "compile_device_status": "PASS (device, bitwise exact)",
-        "status_detail": "P1-d full-graph device PASS; compare diff_count=0, max_abs=0.0; attempts=1 no retry; health boot_id unchanged"
+        "status_detail": "P1-d full-graph device PASS; compare diff_count=0, max_abs=0.0; attempts=1 no retry; health boot_id unchanged",
+        "report_source": "artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102/result.json",
+        "report_sha256": "f13c9da440808dbc85b9608e63d7aee08a1e27e9e2fe90e1e35ba271cc090761"
       },
       "report_status": "fail",
       "e2e_report": "models/reports/m1_shufflenetv2_int8.json",
@@ -8340,8 +8344,8 @@
       "e2e": {
         "authority": "p4_noncnn_device_evidence",
         "report": "models/reports/p4_noncnn_matrix.json",
-        "evidence": "artifacts/xmnpu/p4_noncnn/mlp_tabular/evidence.json",
-        "device_result": "artifacts/xmnpu/p4_noncnn/mlp_tabular/device_result_20261223T184537.json",
+        "evidence": "models/reports/e2e_evidence_20261223/p4_noncnn_mlp_tabular_evidence.json",
+        "device_result": "models/reports/e2e_evidence_20261223/p4_noncnn_mlp_tabular_device_result.json",
         "mode": "device",
         "status": "pass",
         "ok": true,
@@ -8377,7 +8381,11 @@
         },
         "report_generated_at": "2026-12-23T18:39:03Z",
         "tile_backend": null,
-        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md)."
+        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md).",
+        "evidence_source": "artifacts/xmnpu/p4_noncnn/mlp_tabular/evidence.json",
+        "evidence_sha256": "1d592b809b654c3261739eac202dc786fd6f15a6778d84e06a1ee37b614eb91e",
+        "device_result_source": "artifacts/xmnpu/p4_noncnn/mlp_tabular/device_result_20261223T184537.json",
+        "device_result_sha256": "baffca8409cb43fb5aa578928c7fec3c766d1fef4d3c9b8b7e351901db182659"
       }
     },
     "attn_pool": {
@@ -8591,8 +8599,8 @@
       "e2e": {
         "authority": "p4_noncnn_device_evidence",
         "report": "models/reports/p4_noncnn_matrix.json",
-        "evidence": "artifacts/xmnpu/p4_noncnn/attn_pool/evidence.json",
-        "device_result": "artifacts/xmnpu/p4_noncnn/attn_pool/device_result_20261223T184526.json",
+        "evidence": "models/reports/e2e_evidence_20261223/p4_noncnn_attn_pool_evidence.json",
+        "device_result": "models/reports/e2e_evidence_20261223/p4_noncnn_attn_pool_device_result.json",
         "mode": "device",
         "status": "pass",
         "ok": true,
@@ -8628,7 +8636,11 @@
         },
         "report_generated_at": "2026-12-23T18:39:03Z",
         "tile_backend": null,
-        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md)."
+        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md).",
+        "evidence_source": "artifacts/xmnpu/p4_noncnn/attn_pool/evidence.json",
+        "evidence_sha256": "a456c5ebae54efe08fbee8ac08462ab3fbe10ab288456cdfa3d531ff52161dec",
+        "device_result_source": "artifacts/xmnpu/p4_noncnn/attn_pool/device_result_20261223T184526.json",
+        "device_result_sha256": "236815e8a34221dd57ca3b2636e60ec88ccc09ec21b005f4abf6e50aa377ca95"
       }
     },
     "wide_deep_rec": {
@@ -8835,8 +8847,8 @@
       "e2e": {
         "authority": "p4_noncnn_device_evidence",
         "report": "models/reports/p4_noncnn_matrix.json",
-        "evidence": "artifacts/xmnpu/p4_noncnn/wide_deep_rec/evidence.json",
-        "device_result": "artifacts/xmnpu/p4_noncnn/wide_deep_rec/device_result_20261223T184449.json",
+        "evidence": "models/reports/e2e_evidence_20261223/p4_noncnn_wide_deep_rec_evidence.json",
+        "device_result": "models/reports/e2e_evidence_20261223/p4_noncnn_wide_deep_rec_device_result.json",
         "mode": "device",
         "status": "pass",
         "ok": true,
@@ -8872,7 +8884,11 @@
         },
         "report_generated_at": "2026-12-23T18:39:03Z",
         "tile_backend": null,
-        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md)."
+        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md).",
+        "evidence_source": "artifacts/xmnpu/p4_noncnn/wide_deep_rec/evidence.json",
+        "evidence_sha256": "19cf465af52f1f329a3cb4452152544e7930e088fec0d442b1809e624a6d8881",
+        "device_result_source": "artifacts/xmnpu/p4_noncnn/wide_deep_rec/device_result_20261223T184449.json",
+        "device_result_sha256": "b7dbd0e7998c8a8055626202eb7d0d931de4faf3486c2d0f1255a5ddf92709f8"
       }
     },
     "seq_tagging_mlp": {
@@ -9092,8 +9108,8 @@
       "e2e": {
         "authority": "p4_noncnn_device_evidence",
         "report": "models/reports/p4_noncnn_matrix.json",
-        "evidence": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp/evidence.json",
-        "device_result": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp/device_result_20261223T184545.json",
+        "evidence": "models/reports/e2e_evidence_20261223/p4_noncnn_seq_tagging_mlp_evidence.json",
+        "device_result": "models/reports/e2e_evidence_20261223/p4_noncnn_seq_tagging_mlp_device_result.json",
         "mode": "device",
         "status": "pass",
         "ok": true,
@@ -9129,7 +9145,11 @@
         },
         "report_generated_at": "2026-12-23T18:39:03Z",
         "tile_backend": null,
-        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md)."
+        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md).",
+        "evidence_source": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp/evidence.json",
+        "evidence_sha256": "ff8be04a4d512628b4882dabdfa335c7a01497be506f52281dcf18eabf165cdc",
+        "device_result_source": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp/device_result_20261223T184545.json",
+        "device_result_sha256": "f6309b00bf5863cdd6479ccf12b89dca636e5f2089e69a30e50af703bf6e62f7"
       }
     },
     "embedding_lookup": {
@@ -9324,8 +9344,8 @@
       "e2e": {
         "authority": "p4_noncnn_device_evidence",
         "report": "models/reports/p4_noncnn_matrix.json",
-        "evidence": "artifacts/xmnpu/p4_noncnn/embedding_lookup/evidence.json",
-        "device_result": "artifacts/xmnpu/p4_noncnn/embedding_lookup/device_result_20261223T184553.json",
+        "evidence": "models/reports/e2e_evidence_20261223/p4_noncnn_embedding_lookup_evidence.json",
+        "device_result": "models/reports/e2e_evidence_20261223/p4_noncnn_embedding_lookup_device_result.json",
         "mode": "device",
         "status": "pass",
         "ok": true,
@@ -9361,7 +9381,11 @@
         },
         "report_generated_at": "2026-12-23T18:39:03Z",
         "tile_backend": null,
-        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md)."
+        "note": "P4 non-CNN separate device gate 5/5; not the original 15/18 device matrix; strict ULP not claimed (notes/xmnpu-p4-noncnn.md).",
+        "evidence_source": "artifacts/xmnpu/p4_noncnn/embedding_lookup/evidence.json",
+        "evidence_sha256": "041e9701d3929e7e3da56c0747af02cbba30d8863f22a3970b2133569cba9995",
+        "device_result_source": "artifacts/xmnpu/p4_noncnn/embedding_lookup/device_result_20261223T184553.json",
+        "device_result_sha256": "5105feae11ca20f24a9283a9ad85ce5b94712015d44b978886878d110d043693"
       }
     }
   },
@@ -9468,7 +9492,7 @@
   ],
   "local_pass_updated_at": "2026-12-22T03:36:05+08:00",
   "e2e_summary": {
-    "updated_at": "2026-12-25T06:47:57+08:00",
+    "updated_at": "2026-12-25T07:04:59+08:00",
     "authority": "final E2E truth (23-model registry); calibrated from per-model e2e entries and int8/non-CNN evidence on 2026-12-25; P0 library fields retained; historical 2026-12-22 snapshot preserved under e2e_summary_history_20261222",
     "model_count": 23,
     "status_counts": {
@@ -9595,7 +9619,7 @@
           "resnet18_v2"
         ]
       },
-      "non_v1_report_note": "m1_mobilenetv2_int8.json and m1_shufflenetv2_int8.json remain historical dry_run/fail reports; e2e status now uses full-graph device evidence under artifacts/xmnpu/int8_full/evidence_*_20261223_222*; tinyyolov3 remains non-goal dry_run/fail."
+      "non_v1_report_note": "m1_mobilenetv2_int8.json and m1_shufflenetv2_int8.json remain historical dry_run/fail reports; e2e status uses tracked JSON result copies under models/reports/e2e_evidence_20261223/ (byte-identical copies of artifacts/xmnpu/int8_full/evidence_*_20261223_222*/result.json; large plan.xkg remains in artifacts); tinyyolov3 remains non-goal dry_run/fail."
     },
     "status_breakdown": {
       "f16_v1_targets_device_pass": 15,
@@ -9620,9 +9644,11 @@
           "device_fail_count": 0,
           "device_attempts": 1,
           "device_elapsed_s": 101.676,
-          "evidence_result": "artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342/result.json",
+          "evidence_result": "models/reports/e2e_evidence_20261223/int8_mobilenetv2_result.json",
           "evidence_plan": "artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342/plan.xkg",
-          "plan_r2p_prepare_nodes": null
+          "plan_r2p_prepare_nodes": null,
+          "evidence_result_source": "artifacts/xmnpu/int8_full/evidence_mobile_int8_20261223_222342/result.json",
+          "evidence_result_sha256": "cf859acc3253a48b15c1c1e4491996b56d6c1812af6798fd23d2de55d68bf1b9"
         },
         "shufflenetv2_int8": {
           "plan_sha256": "81787c5905444508c649e7d782402bb0302ce614d9a32f314dcf7fdfaf477523",
@@ -9631,9 +9657,11 @@
           "device_fail_count": 0,
           "device_attempts": 1,
           "device_elapsed_s": 36.707,
-          "evidence_result": "artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102/result.json",
+          "evidence_result": "models/reports/e2e_evidence_20261223/int8_shufflenetv2_result.json",
           "evidence_plan": "artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102/plan.xkg",
-          "plan_r2p_prepare_nodes": null
+          "plan_r2p_prepare_nodes": null,
+          "evidence_result_source": "artifacts/xmnpu/int8_full/evidence_shuffle_int8_20261223_222102/result.json",
+          "evidence_result_sha256": "f13c9da440808dbc85b9608e63d7aee08a1e27e9e2fe90e1e35ba271cc090761"
         }
       },
       "note": "Both int8 models passed full-graph compile and device execution on 2026-12-23; attempts=1 with retry=false; device compare diff_count=0 and max_abs=0.0; health boot_id unchanged."
@@ -9649,15 +9677,36 @@
       "host_compile_interpret_pass": 5,
       "device_pass": 5,
       "gate": "f16 atol=rtol=0.02; strict ULP not claimed; separate device gate (not the original 15/18 device matrix)",
-      "evidence": "artifacts/xmnpu/p4_noncnn/summary.json",
+      "evidence": "models/reports/e2e_evidence_20261223/p4_noncnn_summary.json",
       "device_results": {
+        "mlp_tabular": "models/reports/e2e_evidence_20261223/p4_noncnn_mlp_tabular_device_result.json",
+        "attn_pool": "models/reports/e2e_evidence_20261223/p4_noncnn_attn_pool_device_result.json",
+        "wide_deep_rec": "models/reports/e2e_evidence_20261223/p4_noncnn_wide_deep_rec_device_result.json",
+        "seq_tagging_mlp": "models/reports/e2e_evidence_20261223/p4_noncnn_seq_tagging_mlp_device_result.json",
+        "embedding_lookup": "models/reports/e2e_evidence_20261223/p4_noncnn_embedding_lookup_device_result.json"
+      },
+      "note": "P4 non-CNN 5 models host compile/interpret and separate device gate both 5/5 PASS (2026-12-23); tolerance and limits per notes/xmnpu-p4-noncnn.md; not included in the original M1/extended f16 device matrix.",
+      "evidence_source": "artifacts/xmnpu/p4_noncnn/summary.json",
+      "evidence_sha256": "bbb1c134426d3e98a7a1ee7c449d420b756b7d52149a7559e0427dfbabae21ff",
+      "device_result_sha256": {
+        "mlp_tabular": "baffca8409cb43fb5aa578928c7fec3c766d1fef4d3c9b8b7e351901db182659",
+        "attn_pool": "236815e8a34221dd57ca3b2636e60ec88ccc09ec21b005f4abf6e50aa377ca95",
+        "wide_deep_rec": "b7dbd0e7998c8a8055626202eb7d0d931de4faf3486c2d0f1255a5ddf92709f8",
+        "seq_tagging_mlp": "f6309b00bf5863cdd6479ccf12b89dca636e5f2089e69a30e50af703bf6e62f7",
+        "embedding_lookup": "5105feae11ca20f24a9283a9ad85ce5b94712015d44b978886878d110d043693"
+      },
+      "device_results_source": {
         "mlp_tabular": "artifacts/xmnpu/p4_noncnn/mlp_tabular/device_result_20261223T184537.json",
         "attn_pool": "artifacts/xmnpu/p4_noncnn/attn_pool/device_result_20261223T184526.json",
         "wide_deep_rec": "artifacts/xmnpu/p4_noncnn/wide_deep_rec/device_result_20261223T184449.json",
         "seq_tagging_mlp": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp/device_result_20261223T184545.json",
         "embedding_lookup": "artifacts/xmnpu/p4_noncnn/embedding_lookup/device_result_20261223T184553.json"
-      },
-      "note": "P4 non-CNN 5 models host compile/interpret and separate device gate both 5/5 PASS (2026-12-23); tolerance and limits per notes/xmnpu-p4-noncnn.md; not included in the original M1/extended f16 device matrix."
+      }
+    },
+    "evidence_tracking": {
+      "tracked_at": "2026-12-25T07:04:59+08:00",
+      "dir": "models/reports/e2e_evidence_20261223",
+      "note": "Small int8/non-CNN e2e evidence JSONs (results/evidence/summary/device_result) are stored as tracked byte-identical copies; original generation output remains in artifacts/xmnpu/...; large plan.xkg and device logs are not copied. Per-model and summary sha256 fields match these tracked files."
     }
   },
   "e2e_updated_at": "2026-12-25T06:47:57+08:00",

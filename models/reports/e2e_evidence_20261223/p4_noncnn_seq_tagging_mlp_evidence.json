@@ -1,0 +1,435 @@
+{
+  "artifacts": {
+    "contract": "device/contract.json",
+    "contract_sha256": "bf10174962948a053bcb7e9771939a163688b9e32356fbe1edc6dc065e894839",
+    "device_dir": "device",
+    "device_manifest": "device/manifest.json",
+    "elf_dir": "elfs",
+    "evidence": "evidence.json",
+    "formal_preflight": "guard/preflight.json",
+    "formal_preflight_summary": "guard/preflight_summary.json",
+    "no_waiver_preflight": "guard/no_waiver.json",
+    "no_waiver_summary": "guard/no_waiver_summary.json",
+    "plan": "plan.xkg",
+    "root": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp"
+  },
+  "compile": {
+    "dry_run": {
+      "error": "",
+      "lowering_supported": true,
+      "status": "analyze_only",
+      "unsupported_nodes": [],
+      "unsupported_ops": []
+    },
+    "error": "",
+    "legacy_ops": [
+      "conv",
+      "copy2d",
+      "tile_max_f16"
+    ],
+    "lowering": "p1",
+    "ok": true,
+    "plan": {
+      "bytes": 3183,
+      "matches_p4_matrix_sha256": true,
+      "node_count": 5,
+      "p4_matrix_expected_sha256": "ac4a53669a56979eead114310a783096aa65782a1da08d0c53d1e6c61ce29ddb",
+      "path": "plan.xkg",
+      "sha256": "ac4a53669a56979eead114310a783096aa65782a1da08d0c53d1e6c61ce29ddb"
+    },
+    "precision": "f16",
+    "status": "ok",
+    "unsupported_nodes": [],
+    "unsupported_ops": []
+  },
+  "device": {
+    "blocked_reasons": [],
+    "expected_outputs": [
+      {
+        "dtype": "float32",
+        "name": "logits",
+        "shape": [
+          1,
+          16,
+          2
+        ]
+      }
+    ],
+    "ready": true,
+    "remote_root_planned": "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn",
+    "runner": {
+      "absolute": "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/npu/out/xmnpu_kgraph_run",
+      "bytes": 179896,
+      "exists": true,
+      "path": "tools/npu/out/xmnpu_kgraph_run",
+      "sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986"
+    },
+    "staging": {
+      "consts": [
+        {
+          "buffer": "v_h1__w",
+          "buffer_size": 20480,
+          "file": "consts/v_h1__w.bin",
+          "name": "v_h1__w",
+          "padded_bytes": 20480,
+          "payload_bytes": 16384,
+          "payload_sha256": "0d0ccc3f4f83d66b44da9308e99673611bb1dc13e4395a7f682d91ce7e4aab47",
+          "sha256": "d6d7f86df64bb6db9b7ea95bc3afa42e37f41edea447496387d284c2d484a826",
+          "source": "compiled.hex"
+        },
+        {
+          "buffer": "v_logits_flat__w",
+          "buffer_size": 8192,
+          "file": "consts/v_logits_flat__w.bin",
+          "name": "v_logits_flat__w",
+          "padded_bytes": 8192,
+          "payload_bytes": 4096,
+          "payload_sha256": "551fb329c884baee47b1ab3fc54aa227d11dcdd8649d56dd7d72aa475284f4bd",
+          "sha256": "4a605a2e6bf90173e4873f3ea09fe8fe8bda797dc90c8e6f448d17f5a5450ee5",
+          "source": "compiled.hex"
+        }
+      ],
+      "elfs": [
+        {
+          "bytes": 2600,
+          "file": "demo_add_f16_copy.elf",
+          "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
+          "token": "demo_add_f16_copy.elf"
+        },
+        {
+          "bytes": 5168,
+          "file": "convSplitHW.elf",
+          "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+          "token": "convSplitHW.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f16_max.elf",
+          "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+          "token": "demo_add_f16_max.elf"
+        }
+      ],
+      "in_arg_bytes": 143,
+      "in_file_count": 3,
+      "in_list": null,
+      "inputs": [
+        {
+          "buffer": "in_token_emb",
+          "buffer_size": 4608,
+          "file": "inputs/in_0.bin",
+          "hex_file": "hex/in_0.hex",
+          "logical_shape": [
+            1,
+            16,
+            8
+          ],
+          "name": "token_emb",
+          "padded_bytes": 4608,
+          "payload_bytes": 512,
+          "payload_sha256": "63dfabc513ca9afa66dcfcf9d98ce71d672338ab007f9b0b51b546c4d3deef5e",
+          "physical_shape": [
+            1,
+            16,
+            16
+          ],
+          "sha256": "5177f07ffc7a41074939d5a0a5bc3d8ac68a017b51c38e1473d7ff923aa1ec59"
+        }
+      ],
+      "manifest": "device/manifest.json",
+      "missing_elfs": [],
+      "outputs": [
+        {
+          "buffer": "v_logits",
+          "buffer_size": 4096,
+          "file": "outputs/out_0.bin",
+          "logical_shape": [
+            1,
+            16,
+            2
+          ],
+          "name": "logits",
+          "payload_bytes": 512,
+          "physical_shape": [
+            1,
+            16,
+            16
+          ]
+        }
+      ],
+      "plan_node_count": 5,
+      "runner_args": [
+        "--in-file",
+        "in_token_emb:inputs/in_0.bin",
+        "--in-file",
+        "v_h1__w:consts/v_h1__w.bin",
+        "--in-file",
+        "v_logits_flat__w:consts/v_logits_flat__w.bin",
+        "--out-file",
+        "v_logits:outputs/out_0.bin"
+      ],
+      "split_nodes": 0,
+      "unbound_in_buffers": []
+    }
+  },
+  "elfs": [
+    {
+      "bytes": 2600,
+      "file": "demo_add_f16_copy.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp/elfs/demo_add_f16_copy.elf",
+      "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_copy.elf",
+      "token": "demo_add_f16_copy.elf"
+    },
+    {
+      "bytes": 5168,
+      "file": "convSplitHW.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp/elfs/convSplitHW.elf",
+      "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+      "source": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
+      "token": "convSplitHW.elf"
+    },
+    {
+      "bytes": 2600,
+      "file": "demo_add_f16_max.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp/elfs/demo_add_f16_max.elf",
+      "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_max.elf",
+      "token": "demo_add_f16_max.elf"
+    }
+  ],
+  "generated_at": "2026-12-23T18:39:03Z",
+  "guard": {
+    "formal": {
+      "allow_waiver": true,
+      "counts": {
+        "elfs": 4,
+        "errors": 0,
+        "missing": 0,
+        "missing_unwaived": 0,
+        "plans": 1,
+        "targets": 4,
+        "waived": 106,
+        "warnings": 0
+      },
+      "elapsed_s": 0.0032,
+      "error_codes": {},
+      "errors": [],
+      "errors_total": 0,
+      "fail_on_warn": false,
+      "full_report_path": "artifacts/xmnpu/p4_noncnn/seq_tagging_mlp/guard/preflight.json",
+      "missing": [],
+      "missing_count": 0,
+      "ok": true,
+      "ran": true,
+      "strict": true,
+      "tool": "xmnpu_preflight",
+      "warning_codes": {},
+      "warnings": [],
+      "warnings_total": 0
+    },
+    "no_waiver": {
+      "allow_waiver": false,
+      "counts": {
+        "elfs": 4,
+        "errors": 17,
+        "missing": 0,
+        "missing_unwaived": 0,
+        "plans": 1,
+        "targets": 4,
+        "waived": 0,
+        "warnings": 0
+      },
+      "elf_error_count": 137,
+      "error_codes": {
+        "ISA_CTRL_UNCONFIRMED": 27,
+        "ISA_CTRL_UNVERIFIED": 11,
+        "ISA_SYNC_UNVERIFIED": 99
+      },
+      "errors_total": 17,
+      "missing": 0,
+      "missing_unwaived": 0,
+      "ok": false,
+      "plan_error_count": 0,
+      "plan_error_findings": 0,
+      "strict": true,
+      "warning_codes": {}
+    },
+    "pin_audit": {
+      "all_elfs_in_baseline": true,
+      "elfs": [
+        {
+          "bytes": 2600,
+          "file": "demo_add_f16_copy.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "0721c0252474cd3a9faf3086bffee64cf515c57921ca6db71f8e7cf4919f8d98",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_copy.elf",
+          "token": "demo_add_f16_copy.elf"
+        },
+        {
+          "bytes": 5168,
+          "file": "convSplitHW.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+          "source": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
+          "token": "convSplitHW.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f16_max.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_max.elf",
+          "token": "demo_add_f16_max.elf"
+        }
+      ],
+      "note": "新的 plan sha 不在 BASELINE_PLAN_SHA256 中；是否必须登记新 plan pin 以现有 guard 正式 preflight 结论为准（本批次若 formal ok 则 guard 未要求新 pin）。所有 resolved ELF 均在 BASELINE_ELF_SHA256 中，因此无需新 ELF pin。",
+      "plan_in_baseline_plan_pin": false,
+      "plan_known_negative": false,
+      "plan_sha256": "ac4a53669a56979eead114310a783096aa65782a1da08d0c53d1e6c61ce29ddb",
+      "unpinned_elf_tokens": []
+    },
+    "pin_note": "所有 resolved ELF 已在 BASELINE_ELF_SHA256；新 plan sha 不在 BASELINE_PLAN_SHA256，但现有 guard 正式 preflight 允许且未要求登记新 plan pin。no-waiver 仅显示既有 ELF ISA policy waiver，plan 自身 0 错。",
+    "required_new_elf_pins": [],
+    "required_new_plan_pins": []
+  },
+  "interpret": {
+    "max_abs": 0.00024939700961112976,
+    "max_ulp": 16.0,
+    "ok": true,
+    "ran": true,
+    "tolerance": {
+      "atol": 0.02,
+      "basis": "atol_rtol",
+      "close_rule": "|a-b| <= atol + rtol*|ref|",
+      "declared": false,
+      "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+      "gate": "atol_rtol",
+      "kc_ir_f16_reference": null,
+      "model": "seq_tagging_mlp",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "output_overrides": {},
+      "precision": "f16",
+      "provisional": false,
+      "quantized": false,
+      "rtol": 0.02,
+      "ruling": null,
+      "schema": "xmnpu.m1.tolerance.v1",
+      "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21",
+      "strict_ulp": false,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target": 2,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only"
+    }
+  },
+  "model": {
+    "golden_meta": {
+      "created_at": "2026-12-23T04:14:33Z",
+      "id": "seq_tagging_mlp",
+      "input_spec": [
+        {
+          "dtype": "float32",
+          "name": "token_emb",
+          "rule": "uniform[-1,1]",
+          "seed": 0,
+          "shape": [
+            1,
+            16,
+            8
+          ]
+        }
+      ],
+      "ort_version": "1.32.0",
+      "prepared_sha256": "a9dc6fc7214432b47ed670f2376cb136a544c486a8141727fd594e3d294f13e2",
+      "provider": "CPUExecutionProvider",
+      "seed": 0
+    },
+    "golden_path": "models/golden/seq_tagging_mlp.npz",
+    "golden_sha256": "465a4d0d678b7a144ea551c4baee1bd0b1dcea10d974b280e4940a2d2ebd52f4",
+    "golden_source": "onnxruntime",
+    "id": "seq_tagging_mlp",
+    "inputs": [
+      {
+        "dtype": "float32",
+        "name": "token_emb",
+        "shape": [
+          1,
+          16,
+          8
+        ]
+      }
+    ],
+    "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+    "op_counts": {
+      "Flatten": 1,
+      "Gemm": 2,
+      "Relu": 1,
+      "Reshape": 1
+    },
+    "outputs": [
+      {
+        "dtype": "float32",
+        "name": "logits",
+        "shape": [
+          1,
+          16,
+          2
+        ]
+      }
+    ],
+    "prepared_path": "models/prepared/seq_tagging_mlp.onnx",
+    "prepared_sha256": "a9dc6fc7214432b47ed670f2376cb136a544c486a8141727fd594e3d294f13e2",
+    "raw_path": "models/onnx/seq_tagging_mlp.onnx",
+    "raw_sha256": "7aa6d3cf3d6d74d06cca706975cd79165d1ab4d8500e3ff8f990032cee0a5da9",
+    "source": {
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_seq_tagging_mlp",
+      "origin": "local_export",
+      "path": "models/export_noncnn_models.py::build_seq_tagging_mlp",
+      "repo": "local in-repo generator (models/export_noncnn_models.py)",
+      "seed": 20261225,
+      "url": ""
+    }
+  },
+  "notes": [
+    "host-only evidence: compile/interpret/guard/staging all ran offline; device NOT RUN",
+    "interpret gate is f16 atol=rtol=0.02 (strict_ulp=false); max_ulp is diagnostic only",
+    "guard formal uses existing allow_waiver baseline; no-waiver report is kept separately",
+    "device run is fail-closed: explicit --run-device --window-approved, single model, health before/after, flock device lock, timeout, cleanup, freeze on failure"
+  ],
+  "plan_structure": {
+    "buffer_count": 9,
+    "constant_buffers": [
+      "v_h1__w",
+      "v_logits_flat__w"
+    ],
+    "in_list_used": false,
+    "model_input_buffers": [
+      "in_token_emb"
+    ],
+    "node_count": 5,
+    "parse_errors": [],
+    "plan_in_buffers": [
+      "in_token_emb",
+      "v_h1__w",
+      "v_logits_flat__w"
+    ],
+    "runner_in_file_count": 3,
+    "split_nodes": 0,
+    "staged_const_count": 2,
+    "staged_input_count": 1,
+    "staged_output_count": 1,
+    "unbound_in_buffers": []
+  },
+  "schema": "xmnpu.p4.noncnn_device.evidence.v1",
+  "tool": "xmnpu_noncnn_device",
+  "version": "1.0"
+}

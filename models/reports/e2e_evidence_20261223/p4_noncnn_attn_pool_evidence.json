@@ -1,0 +1,658 @@
+{
+  "artifacts": {
+    "contract": "device/contract.json",
+    "contract_sha256": "a3ae4a2192adf9cefb10bbe5852e063442598c59339dcc2d19fcb45595e3de7f",
+    "device_dir": "device",
+    "device_manifest": "device/manifest.json",
+    "elf_dir": "elfs",
+    "evidence": "evidence.json",
+    "formal_preflight": "guard/preflight.json",
+    "formal_preflight_summary": "guard/preflight_summary.json",
+    "no_waiver_preflight": "guard/no_waiver.json",
+    "no_waiver_summary": "guard/no_waiver_summary.json",
+    "plan": "plan.xkg",
+    "root": "artifacts/xmnpu/p4_noncnn/attn_pool"
+  },
+  "compile": {
+    "dry_run": {
+      "error": "",
+      "lowering_supported": true,
+      "status": "analyze_only",
+      "unsupported_nodes": [],
+      "unsupported_ops": []
+    },
+    "error": "",
+    "legacy_ops": [
+      "conv",
+      "softmax_f16",
+      "tile_add_f16",
+      "tile_max_f16"
+    ],
+    "lowering": "p1",
+    "ok": true,
+    "plan": {
+      "bytes": 29868,
+      "matches_p4_matrix_sha256": true,
+      "node_count": 82,
+      "p4_matrix_expected_sha256": "7424e04f839ee0fe0a8eebeb06a1f4230c523ea87d32295e54c366a746181097",
+      "path": "plan.xkg",
+      "sha256": "7424e04f839ee0fe0a8eebeb06a1f4230c523ea87d32295e54c366a746181097"
+    },
+    "precision": "f16",
+    "status": "ok",
+    "unsupported_nodes": [],
+    "unsupported_ops": []
+  },
+  "device": {
+    "blocked_reasons": [],
+    "expected_outputs": [
+      {
+        "dtype": "float32",
+        "name": "embedding",
+        "shape": [
+          1,
+          16
+        ]
+      }
+    ],
+    "ready": true,
+    "remote_root_planned": "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn",
+    "runner": {
+      "absolute": "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/npu/out/xmnpu_kgraph_run",
+      "bytes": 179896,
+      "exists": true,
+      "path": "tools/npu/out/xmnpu_kgraph_run",
+      "sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986"
+    },
+    "staging": {
+      "consts": [
+        {
+          "buffer": "v_attn__max__bc__idx",
+          "buffer_size": 4160,
+          "file": "consts/v_attn__max__bc__idx.bin",
+          "name": "v_attn__max__bc__idx",
+          "padded_bytes": 4160,
+          "payload_bytes": 64,
+          "payload_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+          "sha256": "b7de02dad947996e55b72749abf9a096d96e824ad109f9cc0d77d801a175b4ba",
+          "source": "compiled.hex"
+        },
+        {
+          "buffer": "v_attn__rb__bc__idx",
+          "buffer_size": 4160,
+          "file": "consts/v_attn__rb__bc__idx.bin",
+          "name": "v_attn__rb__bc__idx",
+          "padded_bytes": 4160,
+          "payload_bytes": 64,
+          "payload_sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b",
+          "sha256": "b7de02dad947996e55b72749abf9a096d96e824ad109f9cc0d77d801a175b4ba",
+          "source": "compiled.hex"
+        },
+        {
+          "buffer": "v_context__w",
+          "buffer_size": 4608,
+          "file": "consts/v_context__w.bin",
+          "name": "v_context__w",
+          "padded_bytes": 4608,
+          "payload_bytes": 512,
+          "payload_sha256": "c43edfd981b1ee257d9b90053cc7b391a2556e513f5453d7ba8ae2d7c2d198ce",
+          "sha256": "159e8df13a1bbb96ef5896c67301533297263ceb3d7c21a714605850ed6bbf89",
+          "source": "compiled.hex"
+        },
+        {
+          "buffer": "v_scores__w",
+          "buffer_size": 4608,
+          "file": "consts/v_scores__w.bin",
+          "name": "v_scores__w",
+          "padded_bytes": 4608,
+          "payload_bytes": 512,
+          "payload_sha256": "e9f1958c407363c75afc89ce97ad3916b5abd9a29916779f535bd61f0548546d",
+          "sha256": "6fe7cf553516f5786ed2480cdf41641f52be980a0398e65dbd58f94a1fff2a58",
+          "source": "compiled.hex"
+        }
+      ],
+      "elfs": [
+        {
+          "bytes": 5168,
+          "file": "convSplitHW.elf",
+          "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+          "token": "convSplitHW.elf"
+        },
+        {
+          "bytes": 9200,
+          "file": "dense_cvt.elf",
+          "sha256": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662",
+          "token": "dense_cvt.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_copy.elf",
+          "sha256": "5913d2c37967e9463f4c63204f17760e864c8f460c188e53c67d6a807f2877c8",
+          "token": "demo_add_f32_copy.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_max.elf",
+          "sha256": "6943788c783235ec064484fecfc71708ee1fcc57223fe1abb93723e3c4c68c74",
+          "token": "demo_add_f32_max.elf"
+        },
+        {
+          "bytes": 23832,
+          "file": "elf30_gatherFloat.elf",
+          "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+          "token": "elf30_gatherFloat.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_sub.elf",
+          "sha256": "673a775506033689a49ff55e19c57e71f176ac90a38af397ef4a90decf499f62",
+          "token": "demo_add_f32_sub.elf"
+        },
+        {
+          "bytes": 3456,
+          "file": "asm_param.elf",
+          "sha256": "953ad27fe81e2d57bdab898bb5cfbdd3ae6be1f585ec9021559fa333491fb5ac",
+          "token": "asm_param.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_mul.elf",
+          "sha256": "1d2b080865edce8b48198fb88d787411c1f84d10f979908d4cd15000ba32049d",
+          "token": "demo_add_f32_mul.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_add.elf",
+          "sha256": "fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84",
+          "token": "demo_add_f32_add.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f16_add.elf",
+          "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
+          "token": "demo_add_f16_add.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f16_max.elf",
+          "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+          "token": "demo_add_f16_max.elf"
+        }
+      ],
+      "in_arg_bytes": 271,
+      "in_file_count": 5,
+      "in_list": null,
+      "inputs": [
+        {
+          "buffer": "in_query",
+          "buffer_size": 4128,
+          "file": "inputs/in_0.bin",
+          "hex_file": "hex/in_0.hex",
+          "logical_shape": [
+            1,
+            16
+          ],
+          "name": "query",
+          "padded_bytes": 4128,
+          "payload_bytes": 32,
+          "payload_sha256": "54c6314dd1ffa6b33985801a0be0c34e86bff869c6727a1552af29334f600007",
+          "physical_shape": [
+            1,
+            16
+          ],
+          "sha256": "df495cc18969b56762ac80dc3539fb364719df54cb2e00ecc3968c6d7833f9d6"
+        }
+      ],
+      "manifest": "device/manifest.json",
+      "missing_elfs": [],
+      "outputs": [
+        {
+          "buffer": "v_embedding",
+          "buffer_size": 4096,
+          "file": "outputs/out_0.bin",
+          "logical_shape": [
+            1,
+            16
+          ],
+          "name": "embedding",
+          "payload_bytes": 32,
+          "physical_shape": [
+            1,
+            16
+          ]
+        }
+      ],
+      "plan_node_count": 82,
+      "runner_args": [
+        "--in-file",
+        "in_query:inputs/in_0.bin",
+        "--in-file",
+        "v_attn__max__bc__idx:consts/v_attn__max__bc__idx.bin",
+        "--in-file",
+        "v_attn__rb__bc__idx:consts/v_attn__rb__bc__idx.bin",
+        "--in-file",
+        "v_context__w:consts/v_context__w.bin",
+        "--in-file",
+        "v_scores__w:consts/v_scores__w.bin",
+        "--out-file",
+        "v_embedding:outputs/out_0.bin"
+      ],
+      "split_nodes": 0,
+      "unbound_in_buffers": []
+    }
+  },
+  "elfs": [
+    {
+      "bytes": 5168,
+      "file": "convSplitHW.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/convSplitHW.elf",
+      "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+      "source": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
+      "token": "convSplitHW.elf"
+    },
+    {
+      "bytes": 9200,
+      "file": "dense_cvt.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/dense_cvt.elf",
+      "sha256": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662",
+      "source": "artifacts/xmnpu/kernels/dense_cvt.elf",
+      "token": "dense_cvt.elf"
+    },
+    {
+      "bytes": 2600,
+      "file": "demo_add_f32_copy.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_copy.elf",
+      "sha256": "5913d2c37967e9463f4c63204f17760e864c8f460c188e53c67d6a807f2877c8",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_copy.elf",
+      "token": "demo_add_f32_copy.elf"
+    },
+    {
+      "bytes": 2600,
+      "file": "demo_add_f32_max.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_max.elf",
+      "sha256": "6943788c783235ec064484fecfc71708ee1fcc57223fe1abb93723e3c4c68c74",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_max.elf",
+      "token": "demo_add_f32_max.elf"
+    },
+    {
+      "bytes": 23832,
+      "file": "elf30_gatherFloat.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/elf30_gatherFloat.elf",
+      "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+      "source": "artifacts/mac-analysis/kernels/elf30_gatherFloat.elf",
+      "token": "elf30_gatherFloat.elf"
+    },
+    {
+      "bytes": 2600,
+      "file": "demo_add_f32_sub.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_sub.elf",
+      "sha256": "673a775506033689a49ff55e19c57e71f176ac90a38af397ef4a90decf499f62",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_sub.elf",
+      "token": "demo_add_f32_sub.elf"
+    },
+    {
+      "bytes": 3456,
+      "file": "asm_param.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/asm_param.elf",
+      "sha256": "953ad27fe81e2d57bdab898bb5cfbdd3ae6be1f585ec9021559fa333491fb5ac",
+      "source": "artifacts/xmnpu/kernels/asm_param.elf",
+      "token": "asm_param.elf"
+    },
+    {
+      "bytes": 2600,
+      "file": "demo_add_f32_mul.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_mul.elf",
+      "sha256": "1d2b080865edce8b48198fb88d787411c1f84d10f979908d4cd15000ba32049d",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_mul.elf",
+      "token": "demo_add_f32_mul.elf"
+    },
+    {
+      "bytes": 2600,
+      "file": "demo_add_f32_add.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_add.elf",
+      "sha256": "fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_add.elf",
+      "token": "demo_add_f32_add.elf"
+    },
+    {
+      "bytes": 2600,
+      "file": "demo_add_f16_add.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f16_add.elf",
+      "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_add.elf",
+      "token": "demo_add_f16_add.elf"
+    },
+    {
+      "bytes": 2600,
+      "file": "demo_add_f16_max.elf",
+      "path": "artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f16_max.elf",
+      "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+      "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_max.elf",
+      "token": "demo_add_f16_max.elf"
+    }
+  ],
+  "generated_at": "2026-12-23T18:39:03Z",
+  "guard": {
+    "formal": {
+      "allow_waiver": true,
+      "counts": {
+        "elfs": 12,
+        "errors": 0,
+        "missing": 0,
+        "missing_unwaived": 0,
+        "plans": 1,
+        "targets": 12,
+        "waived": 652,
+        "warnings": 0
+      },
+      "elapsed_s": 0.0203,
+      "error_codes": {},
+      "errors": [],
+      "errors_total": 0,
+      "fail_on_warn": false,
+      "full_report_path": "artifacts/xmnpu/p4_noncnn/attn_pool/guard/preflight.json",
+      "missing": [],
+      "missing_count": 0,
+      "ok": true,
+      "ran": true,
+      "strict": true,
+      "tool": "xmnpu_preflight",
+      "warning_codes": {},
+      "warnings": [],
+      "warnings_total": 0
+    },
+    "no_waiver": {
+      "allow_waiver": false,
+      "counts": {
+        "elfs": 12,
+        "errors": 47,
+        "missing": 0,
+        "missing_unwaived": 0,
+        "plans": 1,
+        "targets": 12,
+        "waived": 0,
+        "warnings": 0
+      },
+      "elf_error_count": 683,
+      "error_codes": {
+        "ISA_CTRL_UNCONFIRMED": 91,
+        "ISA_CTRL_UNVERIFIED": 71,
+        "ISA_SYNC_UNVERIFIED": 521
+      },
+      "errors_total": 47,
+      "missing": 0,
+      "missing_unwaived": 0,
+      "ok": false,
+      "plan_error_count": 0,
+      "plan_error_findings": 0,
+      "strict": true,
+      "warning_codes": {}
+    },
+    "pin_audit": {
+      "all_elfs_in_baseline": true,
+      "elfs": [
+        {
+          "bytes": 5168,
+          "file": "convSplitHW.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "1c11d990910eac79e1b238e7aef3fb4d125feeeb8cb9bcee6782200fafe3a5e8",
+          "source": "artifacts/xmnpu/conv_raw/conv_16x16_c16_oc16_3x3_f16.elf",
+          "token": "convSplitHW.elf"
+        },
+        {
+          "bytes": 9200,
+          "file": "dense_cvt.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "efb5ffebff15e202bb6a3c0ea0d18c5c17a20430c5f49099a9542a5206674662",
+          "source": "artifacts/xmnpu/kernels/dense_cvt.elf",
+          "token": "dense_cvt.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_copy.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "5913d2c37967e9463f4c63204f17760e864c8f460c188e53c67d6a807f2877c8",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_copy.elf",
+          "token": "demo_add_f32_copy.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_max.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "6943788c783235ec064484fecfc71708ee1fcc57223fe1abb93723e3c4c68c74",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_max.elf",
+          "token": "demo_add_f32_max.elf"
+        },
+        {
+          "bytes": 23832,
+          "file": "elf30_gatherFloat.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "9f607f81c71cc776e52e89d6ff791494df3d6505fee2ec06c35d03fec92e5f6c",
+          "source": "artifacts/mac-analysis/kernels/elf30_gatherFloat.elf",
+          "token": "elf30_gatherFloat.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_sub.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "673a775506033689a49ff55e19c57e71f176ac90a38af397ef4a90decf499f62",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_sub.elf",
+          "token": "demo_add_f32_sub.elf"
+        },
+        {
+          "bytes": 3456,
+          "file": "asm_param.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "953ad27fe81e2d57bdab898bb5cfbdd3ae6be1f585ec9021559fa333491fb5ac",
+          "source": "artifacts/xmnpu/kernels/asm_param.elf",
+          "token": "asm_param.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_mul.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "1d2b080865edce8b48198fb88d787411c1f84d10f979908d4cd15000ba32049d",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_mul.elf",
+          "token": "demo_add_f32_mul.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f32_add.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "fdb457e0fc75d85d6914e2bc4c1115c1a6f72e1e3a08a214b638260217c6aa84",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_f32_add.elf",
+          "token": "demo_add_f32_add.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f16_add.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "1a7f6db2734a7e87596a990f70b5d79e9321f5ada41873c50c62850daf2b91db",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_add.elf",
+          "token": "demo_add_f16_add.elf"
+        },
+        {
+          "bytes": 2600,
+          "file": "demo_add_f16_max.elf",
+          "in_baseline_elf_pin": true,
+          "in_device_failed_elf": false,
+          "in_reviewed_p1_elf_pin": false,
+          "known_invalid_elf": false,
+          "sha256": "4598ce15ca92657843225f4ef3e9d907699f7d78e4f068cf8eabf245b57241ac",
+          "source": "artifacts/xmnpu/tile/elfs/demo_add_f16_max.elf",
+          "token": "demo_add_f16_max.elf"
+        }
+      ],
+      "note": "新的 plan sha 不在 BASELINE_PLAN_SHA256 中；是否必须登记新 plan pin 以现有 guard 正式 preflight 结论为准（本批次若 formal ok 则 guard 未要求新 pin）。所有 resolved ELF 均在 BASELINE_ELF_SHA256 中，因此无需新 ELF pin。",
+      "plan_in_baseline_plan_pin": false,
+      "plan_known_negative": false,
+      "plan_sha256": "7424e04f839ee0fe0a8eebeb06a1f4230c523ea87d32295e54c366a746181097",
+      "unpinned_elf_tokens": []
+    },
+    "pin_note": "所有 resolved ELF 已在 BASELINE_ELF_SHA256；新 plan sha 不在 BASELINE_PLAN_SHA256，但现有 guard 正式 preflight 允许且未要求登记新 plan pin。no-waiver 仅显示既有 ELF ISA policy waiver，plan 自身 0 错。",
+    "required_new_elf_pins": [],
+    "required_new_plan_pins": []
+  },
+  "interpret": {
+    "max_abs": 0.00034099817276000977,
+    "max_ulp": 1.0,
+    "ok": true,
+    "ran": true,
+    "tolerance": {
+      "atol": 0.02,
+      "basis": "atol_rtol",
+      "close_rule": "|a-b| <= atol + rtol*|ref|",
+      "declared": false,
+      "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+      "gate": "atol_rtol",
+      "kc_ir_f16_reference": null,
+      "model": "attn_pool",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "output_overrides": {},
+      "precision": "f16",
+      "provisional": false,
+      "quantized": false,
+      "rtol": 0.02,
+      "ruling": null,
+      "schema": "xmnpu.m1.tolerance.v1",
+      "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21",
+      "strict_ulp": false,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target": 2,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only"
+    }
+  },
+  "model": {
+    "golden_meta": {
+      "created_at": "2026-12-23T04:14:33Z",
+      "id": "attn_pool",
+      "input_spec": [
+        {
+          "dtype": "float32",
+          "name": "query",
+          "rule": "uniform[-1,1]",
+          "seed": 0,
+          "shape": [
+            1,
+            16
+          ]
+        }
+      ],
+      "ort_version": "1.32.0",
+      "prepared_sha256": "600b1462ea609b8c3f117b5ddccf987895eb748340a06cc4c835af9af52b0200",
+      "provider": "CPUExecutionProvider",
+      "seed": 0
+    },
+    "golden_path": "models/golden/attn_pool.npz",
+    "golden_sha256": "d0d93f94c17ddb987063e24ca40cae55a9245bbb722c606d9e9d14180a82d06c",
+    "golden_source": "onnxruntime",
+    "id": "attn_pool",
+    "inputs": [
+      {
+        "dtype": "float32",
+        "name": "query",
+        "shape": [
+          1,
+          16
+        ]
+      }
+    ],
+    "license": "in-repo generated (original synthetic ONNX; deterministic seeded weights; no third-party data/model/weights); repository has no LICENSE file (no separate license granted)",
+    "op_counts": {
+      "Add": 1,
+      "Gemm": 2,
+      "Relu": 1,
+      "Softmax": 1
+    },
+    "outputs": [
+      {
+        "dtype": "float32",
+        "name": "embedding",
+        "shape": [
+          1,
+          16
+        ]
+      }
+    ],
+    "prepared_path": "models/prepared/attn_pool.onnx",
+    "prepared_sha256": "600b1462ea609b8c3f117b5ddccf987895eb748340a06cc4c835af9af52b0200",
+    "raw_path": "models/onnx/attn_pool.onnx",
+    "raw_sha256": "3bb6fc3dcce08fbfc3a0d257cff94d986307a2670568e4e079baca2d30fb78cd",
+    "source": {
+      "generator": "models/export_noncnn_models.py",
+      "generator_function": "build_attn_pool",
+      "origin": "local_export",
+      "path": "models/export_noncnn_models.py::build_attn_pool",
+      "repo": "local in-repo generator (models/export_noncnn_models.py)",
+      "seed": 20261224,
+      "url": ""
+    }
+  },
+  "notes": [
+    "host-only evidence: compile/interpret/guard/staging all ran offline; device NOT RUN",
+    "interpret gate is f16 atol=rtol=0.02 (strict_ulp=false); max_ulp is diagnostic only",
+    "guard formal uses existing allow_waiver baseline; no-waiver report is kept separately",
+    "device run is fail-closed: explicit --run-device --window-approved, single model, health before/after, flock device lock, timeout, cleanup, freeze on failure"
+  ],
+  "plan_structure": {
+    "buffer_count": 90,
+    "constant_buffers": [
+      "v_attn__max__bc__idx",
+      "v_attn__rb__bc__idx",
+      "v_context__w",
+      "v_scores__w"
+    ],
+    "in_list_used": false,
+    "model_input_buffers": [
+      "in_query"
+    ],
+    "node_count": 82,
+    "parse_errors": [],
+    "plan_in_buffers": [
+      "in_query",
+      "v_attn__max__bc__idx",
+      "v_attn__rb__bc__idx",
+      "v_context__w",
+      "v_scores__w"
+    ],
+    "runner_in_file_count": 5,
+    "split_nodes": 0,
+    "staged_const_count": 4,
+    "staged_input_count": 1,
+    "staged_output_count": 1,
+    "unbound_in_buffers": []
+  },
+  "schema": "xmnpu.p4.noncnn_device.evidence.v1",
+  "tool": "xmnpu_noncnn_device",
+  "version": "1.0"
+}

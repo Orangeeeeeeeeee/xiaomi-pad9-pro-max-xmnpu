@@ -12,10 +12,13 @@ CI 干净 clone 只有已入库的 models/models.json（23 模型清单）与 to
   声明 f16 atol=rtol=0.02、strict_ulp 未通过，且不进入 v1 的 15/18 device 矩阵；
 * `--list-models` 离线输出 23 条 JSON；
 * `e2e_summary` / 各模型 `e2e` 与 23 模型证据快照一致（22 pass + tinyyolov3 历史
-  local fail），并保留 2026-12-22 的 18 模型历史快照。
+  local fail），并保留 2026-12-22 的 18 模型历史快照；
+* int8 与非 CNN 的 e2e report/evidence/device_result 均为
+  `models/reports/` 下的已入库 JSON，存在、可解析且 sha256/字段与快照一致。
 
 运行：tools/mlvenv/bin/python tools/test_xmnpu_e2e_registry.py
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -189,6 +192,74 @@ def test_e2e_summary_metadata_matches_registry():
     check(isinstance(int8, dict) and int8, "missing p1d_int8_whole_graph")
     check("mobilenetv2_int8" in str(int8) and "shufflenetv2_int8" in str(int8),
           sorted(int8.keys()))
+
+
+@test
+def test_e2e_evidence_files_are_tracked_and_consistent():
+    with open(MANIFEST, encoding="utf-8") as fh:
+        manifest = json.load(fh)
+    models = manifest["models"]
+    summary = manifest["e2e_summary"]
+
+    def load(rel):
+        check(isinstance(rel, str) and rel.startswith("models/reports/"), rel)
+        path = os.path.join(ROOT, rel)
+        check(os.path.isfile(path), rel)
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def sha(rel):
+        check(isinstance(rel, str) and rel.startswith("models/reports/"), rel)
+        path = os.path.join(ROOT, rel)
+        check(os.path.isfile(path), rel)
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+
+    tracking = summary.get("evidence_tracking") or {}
+    check(tracking.get("dir") == "models/reports/e2e_evidence_20261223", tracking)
+
+    int8_ids = ("mobilenetv2_int8", "shufflenetv2_int8")
+    for mid in int8_ids:
+        e2e = models[mid]["e2e"]
+        result = load(e2e["report"])
+        check(result.get("ok") is True, (mid, "result ok"))
+        check(result.get("plan_sha") == e2e.get("plan_sha256"), (mid, "plan sha"))
+        check(result.get("attempts") == 1 and result.get("retry") is False, (mid, "attempts"))
+        compare = result.get("compare") or {}
+        check(compare.get("match") is True and compare.get("max_abs") == 0.0, (mid, compare))
+        check(e2e.get("report_sha256") == sha(e2e["report"]), (mid, "report sha"))
+        check(str(e2e.get("report_source", "")).startswith("artifacts/"), (mid, "source"))
+        ev = summary["p1d_int8_whole_graph"]["evidence"][mid]
+        check(ev.get("evidence_result") == e2e["report"], (mid, "summary evidence result"))
+        check(ev.get("evidence_result_sha256") == sha(ev["evidence_result"]), (mid, "summary sha"))
+        check(str(ev.get("evidence_plan", "")).startswith("artifacts/"), (mid, "plan remains artifacts"))
+
+    p4 = summary["p4_noncnn"]
+    host_summary = load(p4["evidence"])
+    check(p4.get("evidence_sha256") == sha(p4["evidence"]), "noncnn summary sha")
+    check(str(p4.get("evidence_source", "")).startswith("artifacts/"), "noncnn summary source")
+    for mid in E.P4_NONCNN_MODELS:
+        e2e = models[mid]["e2e"]
+        ev = load(e2e["evidence"])
+        dr = load(e2e["device_result"])
+        check((ev.get("model") or {}).get("id") == mid, (mid, "evidence model"))
+        check(dr.get("ok") is True and dr.get("ran") is True and dr.get("model") == mid, mid)
+        check(dr.get("plan_sha256") == e2e.get("plan_sha256"), (mid, "device plan sha"))
+        compare = (dr.get("run") or {}).get("compare") or {}
+        check(compare.get("pass") is True and compare.get("fail_count") == 0, (mid, compare))
+        check(host_summary["models"][mid]["plan_sha256"] == e2e.get("plan_sha256"), (mid, "summary plan sha"))
+        check(e2e.get("evidence_sha256") == sha(e2e["evidence"]), (mid, "evidence sha"))
+        check(e2e.get("device_result_sha256") == sha(e2e["device_result"]), (mid, "device sha"))
+        check(p4["device_results"][mid] == e2e["device_result"], (mid, "summary device path"))
+        check(p4["device_result_sha256"][mid] == sha(p4["device_results"][mid]), (mid, "summary device sha"))
+
+    for mid, model in models.items():
+        e2e = model.get("e2e") or {}
+        for key in ("report", "evidence", "device_result"):
+            val = e2e.get(key)
+            if val is not None:
+                check(str(val).startswith("models/reports/"), (mid, key, val))
+                check(os.path.isfile(os.path.join(ROOT, val)), (mid, key, val))
 
 
 def main():

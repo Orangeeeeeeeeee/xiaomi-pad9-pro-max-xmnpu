@@ -7,6 +7,12 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 07:10 Round 42 P4 e2e 证据 JSON 入库补同步
+
+- 触发：Round 42（lead；free-beam 只读复核 PASS）把 Round 41 引用的 13 个小证据 JSON 复制入 tracked `models/reports/e2e_evidence_20261223/`（258919 B）：int8 两模型 result、非 CNN summary、5 个 evidence、5 个 device_result；`models/models.json` 的 e2e report/evidence/device_result 改引用 tracked 副本并记录 `*_source`/`*_sha256`/`evidence_tracking`。仅证据拷贝/元数据/测试/文档；未触设备/ADB、未新跑模型、无新 ELF/plan、未改编译器/guard/preflight。
+- 验证：新增 registry 第 5 项 `test_e2e_evidence_files_are_tracked_and_consistent`，**5/5 PASS**；`--list-models` 23 条；free-beam 复核 PASS（13 副本与源逐字节一致、干净镜像 registry 5/5、models.json 审计 0 errors；未使用 iceman）。主机回归 IR 35/35、lowering 248/248、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（`/tmp/round42_regress.log` EXIT=0）。
+- 同步：更新 `tools/test_xmnpu_e2e_registry.py`、toolchain §96、acceptance，新增 `notes/xmnpu-p4-e2e-evidence.md` 与本记录；终版 **247 tools / 286 notes.md**（notes/ 289 文件）、sdk/xmnpu **1,410 文件 / 296837076 B**。`models/models.json`、`models/reports/`、`README.md` 仅根仓库、不进 SDK。详见 `notes/xmnpu-p4-e2e-evidence.md`、`notes/xmnpu-p4-sdk-sync-20261225-e2e-evidence.md`。
+
 ## 2026-12-25 06:57 Round 41 P4 e2e 元数据快照校准补同步
 
 - 触发：Round 41（lead；free-beam 只读复核 PASS）校准 `models/models.json` 顶层 `e2e_summary` 与 23 模型逐模型 `e2e`：旧 18 模型快照保留为 `e2e_summary_history_20261222`，旧 int8 e2e 保留为模型级 `e2e_history_20261222`；新 summary model_count=23、device_pass 22（除 tinyyolov3）、local_fail 1；int8 两模型 exact/bitwise_exact（diff=0、max_abs=0、attempts=1、retry=false、guard waived、boot 不变）；5 个 P4 非 CNN 模型 f16 atol=rtol=0.02 单独门禁、strict_ulp 不声称；`next_gate` 明确不宣称 v1.0 gate 完成。

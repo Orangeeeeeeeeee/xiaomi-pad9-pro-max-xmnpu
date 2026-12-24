@@ -1,0 +1,646 @@
+{
+  "adb": "adb",
+  "blocked": false,
+  "blocked_reason": null,
+  "cleanup": {
+    "errors": [],
+    "ok": true,
+    "remote_model": "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool",
+    "remote_runner": "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/xmnpu_kgraph_run",
+    "steps": [
+      {
+        "cmd": "rm -rf -- /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool",
+        "rc": 0,
+        "stderr": "",
+        "stdout": "",
+        "timeout": false
+      },
+      {
+        "cmd": "rm -f -- /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/xmnpu_kgraph_run",
+        "rc": 0,
+        "stderr": "",
+        "stdout": "",
+        "timeout": false
+      }
+    ]
+  },
+  "finished_at": "2026-12-23T18:45:26Z",
+  "guard_recheck": {
+    "error": null,
+    "ok": true
+  },
+  "health_after": {
+    "adb": "adb",
+    "boot_completed": "1",
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "checked_at": "2026-12-23T18:45:26Z",
+    "data_available_kb": 183116392,
+    "device_lock_free": true,
+    "devlock_present": true,
+    "errors": [],
+    "ok": true,
+    "probe": {
+      "adb": "adb",
+      "get_state": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "device"
+      },
+      "ok": true,
+      "reason": null,
+      "root": {
+        "out": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracef",
+        "rc": 0
+      },
+      "serial": "192.168.233.158:5555"
+    },
+    "schema": "xmnpu.p4.noncnn_device.health.v1",
+    "serial": "192.168.233.158:5555",
+    "uptime_s": 514500.09,
+    "warnings": []
+  },
+  "health_before": {
+    "adb": "adb",
+    "boot_completed": "1",
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "checked_at": "2026-12-23T18:45:25Z",
+    "data_available_kb": 183117140,
+    "device_lock_free": true,
+    "devlock_present": true,
+    "errors": [],
+    "ok": true,
+    "probe": {
+      "adb": "adb",
+      "get_state": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "device"
+      },
+      "ok": true,
+      "reason": null,
+      "root": {
+        "out": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracef",
+        "rc": 0
+      },
+      "serial": "192.168.233.158:5555"
+    },
+    "schema": "xmnpu.p4.noncnn_device.health.v1",
+    "serial": "192.168.233.158:5555",
+    "uptime_s": 514499.15,
+    "warnings": []
+  },
+  "health_transition": {
+    "ok": true,
+    "reasons": []
+  },
+  "mode": "run-device",
+  "model": "attn_pool",
+  "ok": true,
+  "plan_sha256": "7424e04f839ee0fe0a8eebeb06a1f4230c523ea87d32295e54c366a746181097",
+  "ran": true,
+  "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn",
+  "run": {
+    "blocked": false,
+    "blocked_reason": null,
+    "command": "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 60 /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_query:inputs/in_0.bin --in-file v_attn__max__bc__idx:consts/v_attn__max__bc__idx.bin --in-file v_attn__rb__bc__idx:consts/v_attn__rb__bc__idx.bin --in-file v_context__w:consts/v_context__w.bin --in-file v_scores__w:consts/v_scores__w.bin --out-file v_embedding:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\"",
+    "compare": {
+      "extra_outputs": [],
+      "fail_count": 0,
+      "finite_count": 16,
+      "finite_ref": 16,
+      "finite_test": 16,
+      "inf_mismatch": 0,
+      "inf_ref": 0,
+      "inf_test": 0,
+      "max_abs": 0.00034099817276000977,
+      "max_rel": 0.0004944866168376972,
+      "max_ulp": 1.0,
+      "max_ulp_all": 1.0,
+      "max_ulp_nonzero": 1.0,
+      "missing_outputs": [],
+      "nan_mismatch": 0,
+      "nan_ref": 0,
+      "nan_test": 0,
+      "nonfinite": {
+        "pairs": {
+          "finite": 16,
+          "nan_mismatch": 0,
+          "nonfinite": 0,
+          "nonfinite_mismatch": 0
+        },
+        "ref": {
+          "inf": 0,
+          "nan": 0
+        },
+        "test": {
+          "inf": 0,
+          "nan": 0
+        }
+      },
+      "nonfinite_count": 0,
+      "nonfinite_mismatch": 0,
+      "outputs": [
+        {
+          "atol": 0.02,
+          "bitwise_exact": false,
+          "bitwise_mismatch_count": -1,
+          "close_count": 16,
+          "close_frac": 1.0,
+          "dtype_ok": false,
+          "fail_count": 0,
+          "finite_count": 16,
+          "finite_ref": 16,
+          "finite_test": 16,
+          "gate": "atol_rtol",
+          "inf_mismatch": 0,
+          "inf_ref": 0,
+          "inf_test": 0,
+          "max_abs": 0.00034099817276000977,
+          "max_rel": 0.0004944866168376972,
+          "max_ulp": 1.0,
+          "max_ulp_all": 1.0,
+          "max_ulp_allowed": 2,
+          "max_ulp_nonzero": 1.0,
+          "mean_abs": 5.723070353269577e-05,
+          "mean_ulp": 0.0625,
+          "mismatch_count": 0,
+          "n_elements": 16,
+          "name": "embedding",
+          "nan_mismatch": 0,
+          "nan_ref": 0,
+          "nan_test": 0,
+          "neginf_ref": 0,
+          "neginf_test": 0,
+          "nonfinite": {
+            "pairs": {
+              "finite": 16,
+              "nan_mismatch": 0,
+              "nonfinite": 0,
+              "nonfinite_mismatch": 0
+            },
+            "ref": {
+              "finite": 16,
+              "inf": 0,
+              "nan": 0,
+              "neginf": 0,
+              "posinf": 0
+            },
+            "test": {
+              "finite": 16,
+              "inf": 0,
+              "nan": 0,
+              "neginf": 0,
+              "posinf": 0
+            }
+          },
+          "nonfinite_count": 0,
+          "nonfinite_mismatch": 0,
+          "pass": true,
+          "pass_atol_rtol": true,
+          "pass_ulp": true,
+          "pass_ulp_all": true,
+          "pass_ulp_nonzero": true,
+          "policy_atol": 0.02,
+          "policy_gate": "atol_rtol",
+          "policy_precision": "f16",
+          "policy_rtol": 0.02,
+          "posinf_ref": 0,
+          "posinf_test": 0,
+          "precision": "f16",
+          "ref_dtype": "float32",
+          "ref_shape": [
+            1,
+            16
+          ],
+          "rtol": 0.02,
+          "shape_ok": true,
+          "test_dtype": "float16",
+          "test_shape": [
+            1,
+            16
+          ],
+          "total_count": 16,
+          "ulp": {
+            "cast_ref_to": "float16",
+            "nan_mismatch": 0,
+            "nan_ref": 0,
+            "nan_test": 0,
+            "ref_dtype": "float32",
+            "test_dtype": "float16",
+            "ulp_basis": "ieee_ordered_uint"
+          },
+          "ulp_domain_min_abs": 0.001,
+          "ulp_domain_note": "max_ulp/max_ulp_all covers all elements (near-zero/subnormal inflation, diagnostic only); max_ulp_nonzero and ulp_nonzero.gt_target_count cover |ref|>=1e-03 (hard gate only in --strict-ulp)",
+          "ulp_gate_applies": true,
+          "ulp_histogram": {
+            "0": 15,
+            "1": 1,
+            "2": 0,
+            ">2": 0
+          },
+          "ulp_le_1_frac": 1.0,
+          "ulp_le_2_frac": 1.0,
+          "ulp_near_zero": {
+            "abs_ref_lt": 0.001,
+            "count": 7,
+            "max_ulp": 0.0,
+            "note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)"
+          },
+          "ulp_nonzero": {
+            "abs_ref_min": 0.001,
+            "count": 9,
+            "gt_target_count": 0,
+            "gt_target_frac": 0.0,
+            "le_target_count": 9,
+            "max_ulp": 1.0,
+            "mean_ulp": 0.1111111111111111,
+            "pass": true,
+            "target": 2
+          },
+          "ulp_target": 2
+        }
+      ],
+      "pass": true,
+      "pass_atol_rtol": true,
+      "pass_ulp_all": true,
+      "pass_ulp_target": true,
+      "precision": "f16",
+      "tolerance": {
+        "atol": 0.02,
+        "basis": "atol_rtol",
+        "declared": false,
+        "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+        "gate": "atol_rtol",
+        "kc_ir_f16_reference": null,
+        "model": "attn_pool",
+        "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+        "output_overrides": {},
+        "provisional": false,
+        "quantized": false,
+        "rtol": 0.02,
+        "ruling": null,
+        "schema": "xmnpu.m1.tolerance.v1",
+        "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21",
+        "strict_ulp": false,
+        "ulp_domain_min_abs": 0.001,
+        "ulp_target": 2,
+        "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only"
+      }
+    },
+    "device_log": "artifacts/xmnpu/p4_noncnn/attn_pool/device/device.log",
+    "fail_count": 0,
+    "finite_count": 16,
+    "inf_mismatch": 0,
+    "inf_ref": 0,
+    "inf_test": 0,
+    "max_abs": 0.00034099817276000977,
+    "max_ulp": 1.0,
+    "max_ulp_all": 1.0,
+    "max_ulp_nonzero": 1.0,
+    "nan_mismatch": 0,
+    "nan_ref": 0,
+    "nan_test": 0,
+    "nonfinite": {
+      "pairs": {
+        "finite": 16,
+        "nan_mismatch": 0,
+        "nonfinite": 0,
+        "nonfinite_mismatch": 0
+      },
+      "ref": {
+        "inf": 0,
+        "nan": 0
+      },
+      "test": {
+        "inf": 0,
+        "nan": 0
+      }
+    },
+    "nonfinite_count": 0,
+    "nonfinite_mismatch": 0,
+    "ok": true,
+    "outputs": [
+      {
+        "buffer": "v_embedding",
+        "bytes": 4096,
+        "dtype": "float16",
+        "file": "outputs/out_0.bin",
+        "finite_count": 16,
+        "inf_count": 0,
+        "local_path": "artifacts/xmnpu/p4_noncnn/attn_pool/device/outputs/out_0.bin",
+        "logical_shape": [
+          1,
+          16
+        ],
+        "max": 0.88671875,
+        "min": 0.0,
+        "name": "embedding",
+        "nan_count": 0,
+        "neginf_count": 0,
+        "payload_bytes": 32,
+        "posinf_count": 0,
+        "pulled": true,
+        "sha256": "3facaf1a99bd9d806ce4e17eaca70fef9e9f138ce9adf9ea33244c18b5614804"
+      }
+    ],
+    "probe": {
+      "adb": "adb",
+      "get_state": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "device"
+      },
+      "ok": true,
+      "reason": null,
+      "root": {
+        "out": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracef",
+        "rc": 0
+      },
+      "serial": "192.168.233.158:5555"
+    },
+    "ran": true,
+    "rc": 0,
+    "remote_model": "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool",
+    "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn",
+    "remote_runner": "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/xmnpu_kgraph_run",
+    "serial": "192.168.233.158:5555",
+    "stderr_tail": "",
+    "stdout_tail": "f v_attn__sr5 va=0x6c000 size=4100 fnv64=db7ffe16a87d7fb9 changed_vs_0x55=2048\nbuf v_attn__nr5 va=0x6e000 size=4100 fnv64=54068a18efe38c7e changed_vs_0x55=4\nbuf v_attn__r6 va=0x70000 size=4096 fnv64=5502f673a3051263 changed_vs_0x55=2048\nbuf v_attn__sr6 va=0x71000 size=4100 fnv64=3460dc0281ea8a4f changed_vs_0x55=2048\nbuf v_attn__nr6 va=0x73000 size=4100 fnv64=36fde76d6c0b745a changed_vs_0x55=4\nbuf v_attn__r7 va=0x75000 size=4096 fnv64=5502f673a3051263 changed_vs_0x55=2048\nbuf v_attn__sr7 va=0x76000 size=4100 fnv64=3460dc0281ea8a4f changed_vs_0x55=2048\nbuf v_attn__nr7 va=0x78000 size=4100 fnv64=36fde76d6c0b745a changed_vs_0x55=4\nbuf v_attn__r8 va=0x7a000 size=4100 fnv64=919a1f1125f110af changed_vs_0x55=2048\nbuf v_attn__rb__bc va=0x7c000 size=4160 fnv64=be248f5ff6299e83 changed_vs_0x55=64\nbuf v_attn__rb__bc__idx va=0x7e000 size=4160 fnv64=3e2cc21dd4978683 changed_vs_0x55=4160\nbuf v_attn__nrm va=0x80000 size=4096 fnv64=da343748a11e81c1 changed_vs_0x55=2048\nbuf v_attn__b  va=0x81000 size=4096 fnv64=b43a063055adc383 changed_vs_0x55=4096\nbuf v_attn     va=0x82000 size=4128 fnv64=ae72daa14c32a892 changed_vs_0x55=1024\nbuf v_context__w va=0x84000 size=4608 fnv64=1c242c19d994130c changed_vs_0x55=4607\nbuf v_context  va=0x86000 size=4128 fnv64=6c1256cf28cccb9f changed_vs_0x55=32\nbuf v_sum      va=0x88000 size=4096 fnv64=152f2524ba5ec255 changed_vs_0x55=32\nbuf v_embedding va=0x89000 size=4096 fnv64=929118215d2a7802 changed_vs_0x55=32\nwrote outputs/out_0.bin <- buf v_embedding (4096 bytes)\n",
+    "steps": [
+      {
+        "args": [
+          "shell",
+          "mkdir -p /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/inputs /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/outputs /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/consts /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs"
+        ],
+        "elapsed_s": 0.032,
+        "rc": 0,
+        "step": "mkdir",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/npu/out/xmnpu_kgraph_run",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/xmnpu_kgraph_run"
+        ],
+        "elapsed_s": 0.036,
+        "rc": 0,
+        "step": "push_runner",
+        "timeout": false
+      },
+      {
+        "args": [
+          "shell",
+          "chmod 755 /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/xmnpu_kgraph_run"
+        ],
+        "elapsed_s": 0.037,
+        "rc": 0,
+        "step": "chmod_runner",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/device/plan.xkg",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/plan.xkg"
+        ],
+        "elapsed_s": 0.021,
+        "rc": 0,
+        "step": "push_plan",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/device/inputs/in_0.bin",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/inputs/in_0.bin"
+        ],
+        "elapsed_s": 0.019,
+        "rc": 0,
+        "step": "push_inputs_in_0.bin",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/device/consts/v_attn__max__bc__idx.bin",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/consts/v_attn__max__bc__idx.bin"
+        ],
+        "elapsed_s": 0.024,
+        "rc": 0,
+        "step": "push_const_v_attn__max__bc__idx",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/device/consts/v_attn__rb__bc__idx.bin",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/consts/v_attn__rb__bc__idx.bin"
+        ],
+        "elapsed_s": 0.023,
+        "rc": 0,
+        "step": "push_const_v_attn__rb__bc__idx",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/device/consts/v_context__w.bin",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/consts/v_context__w.bin"
+        ],
+        "elapsed_s": 0.017,
+        "rc": 0,
+        "step": "push_const_v_context__w",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/device/consts/v_scores__w.bin",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/consts/v_scores__w.bin"
+        ],
+        "elapsed_s": 0.033,
+        "rc": 0,
+        "step": "push_const_v_scores__w",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/convSplitHW.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/convSplitHW.elf"
+        ],
+        "elapsed_s": 0.019,
+        "rc": 0,
+        "step": "push_elf_convSplitHW.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/dense_cvt.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/dense_cvt.elf"
+        ],
+        "elapsed_s": 0.017,
+        "rc": 0,
+        "step": "push_elf_dense_cvt.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_copy.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_copy.elf"
+        ],
+        "elapsed_s": 0.017,
+        "rc": 0,
+        "step": "push_elf_demo_add_f32_copy.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_max.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_max.elf"
+        ],
+        "elapsed_s": 0.013,
+        "rc": 0,
+        "step": "push_elf_demo_add_f32_max.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/elf30_gatherFloat.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/elf30_gatherFloat.elf"
+        ],
+        "elapsed_s": 0.026,
+        "rc": 0,
+        "step": "push_elf_elf30_gatherFloat.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_sub.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_sub.elf"
+        ],
+        "elapsed_s": 0.019,
+        "rc": 0,
+        "step": "push_elf_demo_add_f32_sub.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/asm_param.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/asm_param.elf"
+        ],
+        "elapsed_s": 0.019,
+        "rc": 0,
+        "step": "push_elf_asm_param.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_mul.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_mul.elf"
+        ],
+        "elapsed_s": 0.021,
+        "rc": 0,
+        "step": "push_elf_demo_add_f32_mul.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_add.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f32_add.elf"
+        ],
+        "elapsed_s": 0.022,
+        "rc": 0,
+        "step": "push_elf_demo_add_f32_add.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f16_add.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f16_add.elf"
+        ],
+        "elapsed_s": 0.018,
+        "rc": 0,
+        "step": "push_elf_demo_add_f16_add.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "push",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f16_max.elf",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/elfs/demo_add_f16_max.elf"
+        ],
+        "elapsed_s": 0.017,
+        "rc": 0,
+        "step": "push_elf_demo_add_f16_max.elf",
+        "timeout": false
+      },
+      {
+        "args": [
+          "shell",
+          "su -c \"{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool && LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64 timeout 60 /data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/xmnpu_kgraph_run --plan plan.xkg --elf-dir elfs --in-file in_query:inputs/in_0.bin --in-file v_attn__max__bc__idx:consts/v_attn__max__bc__idx.bin --in-file v_attn__rb__bc__idx:consts/v_attn__rb__bc__idx.bin --in-file v_context__w:consts/v_context__w.bin --in-file v_scores__w:consts/v_scores__w.bin --out-file v_embedding:outputs/out_0.bin; } 0< /data/local/tmp/fsr4_npu/.devlock\""
+        ],
+        "elapsed_s": 0.143,
+        "rc": 0,
+        "step": "run",
+        "timeout": false
+      },
+      {
+        "args": [
+          "pull",
+          "/data/local/tmp/fsr4_npu/xmnpu/p4_noncnn/attn_pool/outputs/out_0.bin",
+          "/vol1/1000/DeepSeek 工作区/小米Pad项目/artifacts/xmnpu/p4_noncnn/attn_pool/device/outputs/out_0.bin"
+        ],
+        "elapsed_s": 0.013,
+        "rc": 0,
+        "step": "pull_out_0.bin",
+        "timeout": false
+      }
+    ],
+    "timeout": false,
+    "timeout_s": 60,
+    "tolerance": {
+      "atol": 0.02,
+      "basis": "atol_rtol",
+      "close_rule": "|a-b| <= atol + rtol*|ref|",
+      "declared": false,
+      "f16_reference_note": "M1 default f16 gate (notes/xmnpu-v1-spec.md §2): per-element |a-b| <= atol + rtol*|ref| with atol=rtol=2e-2 vs ORT CPU golden; all-element and |ref|>=1e-3 ULP metrics are reported in parallel and --strict-ulp additionally requires nonzero-domain max_ulp<=2.",
+      "gate": "atol_rtol",
+      "kc_ir_f16_reference": null,
+      "model": "attn_pool",
+      "near_zero_ulp_note": "all-elements max ULP is inflated by near-zero/subnormal f16 values and is not a hard gate; ULP>target is counted on |ref|>=1e-03 (hard gate only with --strict-ulp)",
+      "output_overrides": {},
+      "precision": "f16",
+      "provisional": false,
+      "quantized": false,
+      "rtol": 0.02,
+      "ruling": null,
+      "schema": "xmnpu.m1.tolerance.v1",
+      "source": "notes/xmnpu-v1-spec.md §2 + lead M1 tolerance decision 2026-12-21",
+      "strict_ulp": false,
+      "ulp_domain_min_abs": 0.001,
+      "ulp_target": 2,
+      "ulp_target_scope": "|ref| >= ulp_domain_min_abs (ULP target); all-element ULP is diagnostic only"
+    }
+  },
+  "runner": {
+    "path": "tools/npu/out/xmnpu_kgraph_run",
+    "sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986"
+  },
+  "schema": "xmnpu.p4.noncnn_device.result.v1",
+  "serial": "192.168.233.158:5555",
+  "started_at": "2026-12-23T18:45:25Z",
+  "timeout_s": 60,
+  "verify_ok": true,
+  "window_approved": true
+}
