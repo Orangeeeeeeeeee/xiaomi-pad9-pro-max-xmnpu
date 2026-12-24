@@ -7398,6 +7398,240 @@ class TestGemmStaticAb1bPolicy(_TmpMixin, unittest.TestCase):
               extra="block=512 dispatch=1 traversal=0 shared=0x10000")
 
 
+class TestGemmStaticAb2aPolicy(_TmpMixin, unittest.TestCase):
+    """P-G1-AB2a 3-descriptor DemoAdd GEMM probe (kc-elem; kc-guard3
+    2026-12-24).
+
+    Exact ELF/plan SHAs are registered with device NOT RUN.  The contract is
+    exact-SHA-only and locks the DemoAdd 3-descriptor prefix/suffix, d44 at
+    12/75 (word8 is the DemoAdd load-config word, NOT the unary d44 gate),
+    128 words, 3 TMA + 3 u32:0 args, box 512x1 with tensor rows 8,
+    dispatch=8, the 5-line subbuf layout, and all 8 C rows (16384 B).
+    """
+
+    ELF = P("artifacts", "xmnpu", "p2gemm_static", "ab2",
+            "probe_ProbeGemmAb2aM8K1N512F32_7cca64e1d8.elf")
+    PLAN = P("artifacts", "xmnpu", "p2gemm_static", "ab2",
+             "gemm_ab2a_m8k1n512.xkg")
+    KERNEL = "ProbeGemmAb2aM8K1N512F32"
+    SHA = "7cca64e1d8b31eedfc6fdec9320315866d7d905ffd7709cbc85ccb433ef4f395"
+    PLAN_SHA = "ac50c5c53aff34feed7c3c5f92c9560b72b9afae11b88ff889c349c3c87814ed"
+    TMA = "512,1,1:512,8,1,1:512,1,1,1"
+    ARGS = [
+        "arg=tma:a:3:0:%s" % TMA,
+        "arg=tma:b:3:1:%s" % TMA,
+        "arg=tma:c:3:2:%s" % TMA,
+        "arg=u32:0",
+        "arg=u32:0",
+        "arg=u32:0",
+    ]
+
+    def _raw_words(self) -> Tuple[Dict[str, Any], List[int]]:
+        raws = G._extract_kernel_raws(os.path.abspath(self.ELF))
+        raw = raws[self.KERNEL]
+        text = raw["text"]
+        n = len(text) // 8
+        return raw, list(struct.unpack("<%dQ" % n, text[:n * 8]))
+
+    def _check_words(self, words: List[int],
+                     raw: Optional[Dict[str, Any]] = None,
+                     kernel: str = KERNEL) -> "G.Report":
+        if raw is None:
+            raw, _ = self._raw_words()
+        rep = G.Report(self.KERNEL, "template", True)
+        G._tp_check_gemm_ab2a(kernel, words, raw, rep, require_meta=True)
+        return rep
+
+    def _plan(self, *, parent_size: int = 32768,
+              a_size: int = 16384, b_size: int = 16384,
+              a_off: int = 0, b_off: int = 16384,
+              c_size: int = 16384,
+              args: Optional[List[str]] = None,
+              extra: Optional[str] = None,
+              node_id: str = "n0",
+              extra_buf: Optional[str] = None) -> str:
+        if args is None:
+            args = list(self.ARGS)
+        if extra is None:
+            extra = "block=512 dispatch=8 traversal=0 shared=0x20000"
+        lines = [
+            "buf ab %d zero" % parent_size,
+            "subbuf a ab %d %d" % (a_off, a_size),
+            "subbuf b ab %d %d" % (b_off, b_size),
+            "buf c %d zero" % c_size,
+        ]
+        if extra_buf is not None:
+            lines.append(extra_buf)
+        lines.append("node %s %s %s %s %s"
+                     % (node_id, os.path.basename(self.ELF), self.KERNEL,
+                        " ".join(args), extra))
+        return self.tmpfile("ab2.plan", ("\n".join(lines) + "\n").encode())
+
+    def test_registered_state(self) -> None:
+        self.assertEqual(G._sha256_file(self.ELF), self.SHA)
+        self.assertEqual(G._sha256_file(self.PLAN), self.PLAN_SHA)
+        self.assertEqual(G.AB2A_ELF_SHA256, self.SHA)
+        self.assertEqual(G.AB2A_PLAN_SHA256, self.PLAN_SHA)
+        self.assertEqual(G.AB2A_KERNEL, self.KERNEL)
+        self.assertEqual(G.AB2A_CONTRACT, "gemm_probe_ab2a_3desc_f32")
+        self.assertEqual(G.AB2A_WORDS, 128)
+        self.assertEqual(G.AB2A_COMPARE_BYTES, 16384)
+        self.assertEqual(G.AB2A_D44_POSITIONS, (12, 75))
+        self.assertEqual(G.AB2A_MARKER_POSITIONS, (54, 71))
+        self.assertEqual(G.AB2A_A00_POSITIONS, (58, 61))
+        self.assertEqual(G.AB2A_A20_POSITIONS, (68,))
+        self.assertIn(self.SHA, G.REVIEWED_P1_ELF_SHA256)
+        self.assertIn(self.SHA, G.BASELINE_ELF_SHA256)
+        self.assertIn(self.PLAN_SHA, G.BASELINE_PLAN_SHA256)
+        self.assertNotIn(self.SHA, G.DEVICE_FAILED_ELF_SHA256)
+        self.assertNotIn(self.PLAN_SHA, G.DEVICE_FAILED_PLAN_SHA256)
+        self.assertEqual(G.TEMPLATE_ELF_CONTRACTS.get(self.SHA),
+                         G.AB2A_CONTRACT)
+        self.assertIn(G.AB2A_CONTRACT, G.TEMPLATE_CONTRACTS)
+        raw, words = self._raw_words()
+        self.assertEqual(G._ab2a_expected_words(), tuple(words))
+        self.assertEqual(len(words), 128)
+        for code in ("PLAN_GEMM_AB2A_ARGS",
+                     "PLAN_GEMM_AB2A_TMA",
+                     "PLAN_GEMM_AB2A_U32",
+                     "PLAN_GEMM_AB2A_BUFFER",
+                     "PLAN_GEMM_AB2A_LAUNCH",
+                     "PLAN_GEMM_AB2A_SHA",
+                     "PLAN_GEMM_AB2A_LAYOUT"):
+            self.assertIn(code, G.NONWAIVABLE_CODES)
+        r = G.validate_elf(self.ELF, strict=True, waiver=True)
+        self.assertTrue(r.ok, r.text())
+        self.assertEqual(sum(f.count for f in r.warnings), 11)
+        r = G.validate_elf(self.ELF, strict=True, waiver=False)
+        self.assertFalse(r.ok, r.text())
+        self.assertEqual(sum(f.count for f in r.errors), 11)
+        t = G.validate_template_elf(self.ELF)
+        self.assertTrue(t.ok, t.text())
+        t = G.validate_template_elf(self.ELF, waiver=False)
+        self.assertFalse(t.ok, t.text())
+        self.assertFalse(any(f.code.startswith("TEMPLATE_")
+                             for f in t.findings), t.text())
+        p = G.validate_plan(self.PLAN, strict=True, waiver=True,
+                            elf_root=os.path.dirname(self.ELF))
+        self.assertTrue(p.ok, p.text())
+        self.assertEqual(p.waived_count, 11)
+        self.assertFalse(any(f.code.startswith("PLAN_GEMM_AB2A_")
+                             for f in p.findings), p.text())
+        p = G.validate_plan(self.PLAN, strict=True, waiver=False,
+                            elf_root=os.path.dirname(self.ELF))
+        self.assertFalse(p.ok, p.text())
+        self.assertEqual(sum(f.count for f in p.errors), 11)
+        self.assertFalse(any(f.code.startswith("PLAN_GEMM_AB2A_")
+                             for f in p.findings), p.text())
+
+    def test_negative_words(self) -> None:
+        raw, base = self._raw_words()
+        cases: List[Tuple[str, List[int]]] = []
+        w = list(base); w[8] = G.TEMPLATE_NOP_WORD
+        cases.append(("word8_load_config_changed", w))
+        w = list(base); w[12] = G.TEMPLATE_NOP_WORD
+        cases.append(("d44_12_removed", w))
+        w = list(base); w[75] = G.TEMPLATE_NOP_WORD
+        cases.append(("d44_75_removed", w))
+        w = list(base); w[55] ^= 1
+        cases.append(("body_start_changed", w))
+        w = list(base); w[58] = 0xA000200004102000
+        cases.append(("t9_changed_to_t2", w))
+        w = list(base); w[61] = 0xA000300004109000
+        cases.append(("t2_changed_to_t9", w))
+        w = list(base); w[68] = G.TEMPLATE_NOP_WORD
+        cases.append(("a20_removed", w))
+        w = list(base); w[54] = G.TEMPLATE_NOP_WORD
+        cases.append(("marker54_removed", w))
+        w = list(base); w[71] = G.TEMPLATE_NOP_WORD
+        cases.append(("marker71_removed", w))
+        w = list(base); w[100] = G.TEMPLATE_NOP_WORD
+        cases.append(("exit_removed", w))
+        w = list(base); w[55] = 0xD02FAF1300006004
+        cases.append(("count_read_inserted", w))
+        w = list(base); w[54] = 0xD4C00F0200000000
+        cases.append(("d4c02_marker", w))
+        cases.append(("truncated", list(base)[:127]))
+        cases.append(("extra_word", list(base) + [G.TEMPLATE_NOP_WORD]))
+        for label, w in cases:
+            rep = self._check_words(w)
+            self.assertFalse(rep.ok, "%s unexpectedly passed" % label)
+            self.assertTrue(any(f.code.startswith("TEMPLATE_")
+                                for f in rep.errors),
+                            "%s missing TEMPLATE_*: %s"
+                            % (label, rep.text()))
+        bad = dict(raw)
+        bad["arg"] = raw["arg"][:-1] + bytes([raw["arg"][-1] ^ 1])
+        rep = self._check_words(base, raw=bad)
+        self.assertFalse(rep.ok)
+        self.assertTrue(rep.has_code("TEMPLATE_META", "ERROR"), rep.text())
+        rep = self._check_words(base, kernel="OtherKernel")
+        self.assertFalse(rep.ok)
+        self.assertTrue(rep.has_code("TEMPLATE_NAME", "ERROR"), rep.text())
+
+    def test_old_variants_not_reclaimed(self) -> None:
+        for old in (
+                "85a8761e4e7eea9598693b8e630475fe93e6f231a3cf02bbb67a841172258355",
+                "6ee0522ecf93c92ab61fedfb5a4414cadc5d93f2c4ccf9dbeb51d5958f038115",
+                "30b9ed37007321ec4c75e4049c321a0872f89b00ddf5e254e21bc82215897235",
+                "69dc52d4201420cf186337b54ca09fef45370fbef7127b2971215fd4acd83515",
+                "61bfad37a38e5e5a8c14f56db9a8209d43247045590ced9482f29f7fffcf7cde"):
+            self.assertNotEqual(old, self.SHA)
+            self.assertNotEqual(G.TEMPLATE_ELF_CONTRACTS.get(old),
+                                G.AB2A_CONTRACT)
+        self.assertNotEqual(G.AB2A_CONTRACT, G.AB1B_CONTRACT)
+        self.assertNotEqual(G.AB2A_CONTRACT, G.AB1A_CONTRACT)
+        self.assertNotEqual(G.AB2A_CONTRACT, G.S1I_CONTRACT)
+
+    def test_plan_fail_closed(self) -> None:
+        root = os.path.dirname(self.ELF)
+
+        def check(label: str, expect: str, **kw: Any) -> None:
+            r = G.validate_plan(self._plan(**kw), strict=True, waiver=True,
+                                elf_root=root)
+            self.assertFalse(r.ok, "%s passed\n%s" % (label, r.text()))
+            self.assertTrue(r.has_code(expect, "ERROR", waived=False),
+                            "%s missing %s\n%s"
+                            % (label, expect, r.text()))
+
+        check("plan_sha_synthetic", "PLAN_GEMM_AB2A_SHA")
+        check("short_args", "PLAN_GEMM_AB2A_ARGS",
+              args=list(self.ARGS[:5]))
+        check("extra_args", "PLAN_GEMM_AB2A_ARGS",
+              args=list(self.ARGS) + ["arg=u32:0"])
+        check("tma_gid", "PLAN_GEMM_AB2A_TMA",
+              args=[self.ARGS[0],
+                    "arg=tma:b:3:2:%s" % self.TMA,
+                    self.ARGS[2], self.ARGS[3], self.ARGS[4],
+                    self.ARGS[5]])
+        check("box_rows", "PLAN_GEMM_AB2A_TMA",
+              args=["arg=tma:a:3:0:512,1,1:512,4,1,1:512,1,1,1",
+                    self.ARGS[1], self.ARGS[2], self.ARGS[3],
+                    self.ARGS[4], self.ARGS[5]])
+        check("u32_value", "PLAN_GEMM_AB2A_U32",
+              args=[self.ARGS[0], self.ARGS[1], self.ARGS[2],
+                    self.ARGS[3], self.ARGS[4], "arg=u32:1"])
+        check("u64_count", "PLAN_GEMM_AB2A_U32",
+              args=[self.ARGS[0], self.ARGS[1], self.ARGS[2],
+                    self.ARGS[3], self.ARGS[4], "arg=u64:1"])
+        check("small_buffer", "PLAN_GEMM_AB2A_BUFFER",
+              a_size=8192)
+        check("small_c", "PLAN_GEMM_AB2A_BUFFER",
+              c_size=8192)
+        check("subbuf_offset", "PLAN_GEMM_AB2A_LAYOUT",
+              a_off=1)
+        check("extra_buffer", "PLAN_GEMM_AB2A_LAYOUT",
+              extra_buf="buf d 16 zero")
+        check("node_id", "PLAN_GEMM_AB2A_LAYOUT",
+              node_id="n1")
+        check("launch_block", "PLAN_GEMM_AB2A_LAUNCH",
+              extra="block=256 dispatch=8 traversal=0 shared=0x20000")
+        check("launch_dispatch", "PLAN_GEMM_AB2A_LAUNCH",
+              extra="block=512 dispatch=1 traversal=0 shared=0x20000")
+        check("shared", "PLAN_GEMM_AB2A_LAUNCH",
+              extra="block=512 dispatch=8 traversal=0 shared=0x10000")
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     json_out: Optional[str] = None

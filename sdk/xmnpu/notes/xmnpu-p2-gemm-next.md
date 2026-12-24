@@ -9,6 +9,14 @@
 > 并由 lead 唯一单窗真机 PASS**（M=8,K=7,N=512 f32；576 词；out 16384 B 全 8 行逐字节 == expected；
 > `notes/xmnpu-p2-gemm-ab1b.md` §10，evidence `evidence_ab1b_20261224_071324`）。AB2（3 描述符）、
 > K>7、动态 A gather、f16/int8 与通用 GEMM/性能仍未实现；Gate M2 未达。
+>
+> 进展补记（2026-12-24 08:27，lead）：§4.2 的 AB2 按证据分级先交付 **AB2a**
+> （3 描述符 DemoAdd ABI，M=8,K=1,N=512 f32，128 词；box 512×1 + dispatch=8；
+> A 窗口 lane0=A[m,0]、B 8 行复制 B[0,:]、C 8 行全比较 16,384 B）；kc-guard3 登记
+> （guard §9.65，strict waived=11；模板 `gemm_probe_ab2a_3desc_f32`）并由 lead 唯一
+> 单窗真机 PASS（`evidence_ab2a_20261224_082728`，out == expected）。**full AB2
+> （B box8、3 描述符 8 行 C_SETUP、K=8 累加）仍未实现**；B 行复制会掩盖 B 映射，
+> AB2a 不作为 full AB2/Gate M2 证明；K>7 动态 gather/f16/性能亦未达。
 > 本任务只写 `notes/xmnpu-p2-gemm-next.md`；不改 S1i 的生成器/测试/设备脚本/产物，也不改
 > `notes/xmnpu-p2-gemm-static.md`。下面出现的 AB 编号、文件名都是**待批准的新候选**，不是已登记产物。
 >

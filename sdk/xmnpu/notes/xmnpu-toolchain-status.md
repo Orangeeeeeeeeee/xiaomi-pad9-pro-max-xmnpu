@@ -1316,3 +1316,43 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   loop8 fail-closed、S1e/S1g device NOT RUN 不变；设备未重启。
 - **文档/SDK**：回填 AB1b/guard/review 笔记、本文件、acceptance 与 README；
   SDK 补同步记录 `notes/xmnpu-p2-sdk-sync-20261224-ab1b.md`。
+
+## 61. 2026-12-24 08:27 P2 AB2a 注册与真机单窗 PASS
+
+- **候选**：AB2a（3 描述符 DemoAdd ABI，M=8,K=1,N=512 f32），128 词 ELF 2,672 B
+  sha `7cca64e1…`；plan 757 B sha `ac50c5c5…`；input 32,768 B sha `3efc6fd9…`；
+  expected 16,384 B sha `e751b161…`；meta `ca6769d2…`；SHA256SUMS
+  `a91c8cf1…`。product `artifacts/xmnpu/p2gemm_static/ab2/`。语义：
+  3 描述符 slots 0/2/4 + u32 6/7/8、3 TMA + 3 u32、box 512×1 + dispatch=8；
+  A tensor 8 行每行 lane0=A[m,0]（T=9 4B uniform）；B tensor 8 行均复制
+  B[0,:]；C 8 行全写；expected 全 16,384 B 比较，无 FMA。
+- **lead 决策**：保留已验证的 DemoAdd 三描述符前缀（word8 为 load-config，
+  d44 在 12/75）；不以“字面 word8 d44”为门，但 guard 锁 d44@12/75、前缀/后缀
+  切片、3 描述符 ABI/slots、body 55..70，禁 d02/13、d4c/02、回边/计数循环。
+- **guard 独立复核与登记**（kc-guard3）：`notes/xmnpu-guard-review-gemm-ab2.md`、
+  guard §9.65；新增 `gemm_probe_ab2a_3desc_f32`、精确 ELF/plan pin 与 plan 硬门；
+  11 errors 全为既有 policy-only（2×d4c/06 + 9×d60 既有 variant），无新形式；
+  登记后 strict `PASS (waived=11)`，`--no-waiver` 仍 FAIL 11；guard 204/204。
+- **专用 runner**（lead）：`tools/xmnpu_p2_gemm_ab2_run.py` 与
+  `tools/test_xmnpu_p2_gemm_ab2_run.py`（9/9）；pin 六文件、`--check` 为
+  `PASS (waived=11)` / `AB2a RUN PRECHECK: PASS`；单窗持锁、timeout 30、
+  health/boot、全 16,384 B 比较、失败冻结不重试/不切变体。
+- **唯一真机窗口 PASS（2026-12-24 08:27:28，lead）**：evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_ab2a_20261224_082728/`；attempts=1、
+  retry=false、variant_switch=false；runner adb_rc=0/rc=0（0.125 s）；plan
+  nodes=1 edges=0 args=6 dispatch=8；out 16,384 B、`out[0:16384]` sha
+  `e751b161…` == expected（8 行逐字节）；health 前后 ok、boot_id `26dedf3e…`
+  未变、uid=0、cleanup rc=0；无 FROZEN。
+- **回归（2026-12-24 08:28–08:29 复跑）**：QA 26/26（34.7 s）、guard 204/204、
+  preflight 65/65、registry 3/3、AB2a 269/269、AB2 runner 9/9、AB0 250/250、
+  AB0 device 66/66、AB1a 454/454、AB1b 342/342、gemm static 1145/1145、
+  gemm static device 74/74、AB1 run 8/8、AB1b run 9/9。
+- **结论/边界**：AB2a 真机证明 3 描述符 ABI/slots、3 TMA + 3 u32、box 512×1 +
+  dispatch=8 行选择、A 窗口 T=9 4B 标量读取、A/B 共享 32,768 B 父 buffer 的
+  subbuf 绑定与 8 行 C 全写/全比较。AB2a 不是 full AB2：B 8 行是复制（掩盖 B
+  行映射错误）、A rows2/3 ±0 输出均 +0，未验证 B box8、3 描述符 8 行 C_SETUP、
+  K=8 累加；AB1b 仍为已知最大 K=7 静态累加；Gate M2 未达。S1f 旧冻结表、
+  loop8 fail-closed、S1e/S1g device NOT RUN 不变；设备未重启。
+- **文档/SDK**：回填 AB2a/guard/review 笔记、`notes/xmnpu-p2-gemm-next.md`、
+  本文件、acceptance 与 README；SDK 同步记录见
+  `notes/xmnpu-p2-sdk-sync-20261224-ab2a.md`。

@@ -4946,3 +4946,84 @@ task-105 item3/kc-guard2，离线、未触设备）：
   `2d33285c…` == expected、全 8 行；attempts=1/retry=false；health/boot_id `26dedf3e…`/
   cleanup 正常）。本次未改 guard 条目/waiver 表/`VERIFIED_SYNC`；strict 仍
   waived=74、`--no-waiver` 仍 FAIL 74；旧冻结表（含 S1f）与 loop8 fail-closed 不变。
+
+## 9.65 P-G1-AB2a（3 描述符 DemoAdd，M=8,K=1,N=512，128 词）独立审查与登记（2026-12-24，kc-guard3）
+
+- 任务：Team task-9（tree `tree-46a7761be61f0a5c`）；离线审查，未触
+  adb/设备/runner/远端，未 commit。产物 `artifacts/xmnpu/p2gemm_static/ab2/`：
+  ELF `7cca64e1…`（2672 B，128 词）、plan `ac50c5c5…`（757 B）、
+  input `3efc6fd9…`（32768 B）、expected `e751b161…`（16384 B，8 行全比较）、
+  meta `ca6769d2…`（30030 B）、SHA256SUMS `a91c8cf1…`；`sha256sum -c` 5/5 OK。
+- 逐词：`0..54` stock DemoAdd 3 描述符前缀原样（word8 是 load-config，
+  `0x60209f2000002101`，不是 d44；d44 在 12/75，均前向；markers 54/71）+
+  `55..70` 16 词 A 窗口 body（v9=0、`a00 T=9 reg3` @58 读 A[m,0] 4B uniform、
+  `a00 T=2 reg2` @61 读 B、sync4 low=0、v1=0、MUL/ADD、`a20 T=0 reg1` @68、
+  sync7/sync3 @69/70）+ `71..114` stock suffix（+3：marker 71、cleanup
+  72..75、d44@75、C_SETUP 76..98、EXIT 100）+ `115..127` 13 个新增 NOP
+  （stock 尾部 NOP 移位后为 101..114）。无 count read/update、无 `d02/13`、
+  无回边/循环、无 `d4c/02`、无 `d54`、无 `d00/06`、无 B descriptor、无 T=4/T=5。
+- Lead 决策（记录）：字面 word8 d44 是 stock unary 2 描述符前缀约束，不适用
+  本 3 描述符前缀；接受保留 DemoAdd 已验证前缀，但 guard 必须锁 d44@12/75、
+  DemoAdd prefix/suffix 切片、3 描述符 ABI/slots，并继续禁 d02/13、d4c/02、
+  回边/计数循环；**不得把字面 word8 d44 作门**。本登记以 128 词精确比较
+  + 位置/opcode/ABI 检查实现，不检查“word8 是否 d44”。
+- 独立 NumPy：从 input 解包 A/B；A 行首为 `[1.0,-0.5,0.0,-0.0,2.0,1e-20,
+  -1.5,3.25]`，其余 511 lanes 为 +0；B 8 行复制 B[0,:]（seed 20261230，
+  lane0..4=-0,2,1e-10,-1e-10,1e-20，lane511=1e20）；`acc=+0.0`，
+  `prod=rn(A[m,0]*B[m,i])`，`C=rn(acc+prod)`，MUL→ADD 顺序无 FMA。
+  expected 16384 B 逐字节相等，max_abs=0，8 行有限；`compare.rows=[0..7]`、
+  `undefined_rows=[]`。A rows2/3 为 ±0，输出均 +0（按位 7 种行值），不是
+  未定义输出。
+- 11 errors 审计（登记前 strict/no-waiver 均 errors=11，warnings=0，infos=1；
+  n_errors=2）：2×`ISA_CTRL_UNVERIFIED` d4c/06 @54,71（stock markers）+
+  9×`ISA_SYNC_UNVERIFIED` d60 @19,39,51,52,53,62,69,70,82。9 个 d60 的
+  `(b4,b5l)`（reg=0 low=0）为 (2,1)×3 (19,39,82)、(0,3)×1 (51)、
+  (2,3)×2 (52,70)、(1,7)×2 (53,69)、(1,4)×1 (62)，全部在
+  `SYNC_VARIANT_TABLE`、均非 `VERIFIED_SYNC` 的 (1,1)；无新形式。
+  未改 `VERIFIED_SYNC`、未加全局 waiver、未改旧冻结表/旧 SHA；登记精确
+  SHA 后 strict PASS（waived=11），`--no-waiver` 仍 FAIL 11。
+- 登记：`REVIEWED_P1_ELF_SHA256`（`tools/xmnpu_guard.py:846`，注释
+  `:839-846`）、`BASELINE_PLAN_SHA256`（`:1481`）；模板
+  `gemm_probe_ab2a_3desc_f32`（`TEMPLATE_CONTRACTS` `:4456-4472`；
+  `TEMPLATE_ELF_CONTRACTS` 精确映射 `:4554-4555`）；AB2a 常量/expected
+  words `:7654-7727`、checker `_tp_check_gemm_ab2a` `:7729-7811`、分发
+  `:8885`；plan 硬门 `_ab2a_plan_node_check` `:10892-11045`、hook
+  `:11904`。plan 硬门检查 6 args（3 TMA gid0/1/2 + 3×u32:0）、
+  TMA box 512×1 / tensor rows 8、subbuf a/b（32768 父 buffer、各 16384）、
+  c 16384、block 512/dispatch 8/grid1/traversal0/shared0x20000、精确
+  5 行 layout、node n0 无 deps、ELF token。
+- `NONWAIVABLE_CODES` 新增 `PLAN_GEMM_AB2A_ARGS/TMA/U32/BUFFER/LAUNCH/SHA/LAYOUT`
+  （`:1708-1718`）。未加入 `DEVICE_FAILED_*`；旧 plan 冻结表未动。
+- 新测试 `TestGemmStaticAb2aPolicy`（`tools/test_xmnpu_guard.py:7401-7634`，
+  4 用例）：登记/模板状态、128 词负例（word8/d44/markers/body/T9/T2/a20/
+  exit/count/d4c02/截断/ABI/kernel）、旧变体不可复用、plan 负例
+  （SHA/args/TMA gid/box/u32/u64/buffer/subbuf offset/额外 buf/node id/
+  launch/shared）。
+- 回归：guard **204/204**（新增 4）、preflight **65/65**、AB2a **269/269**、
+  AB1a **454/454**、AB1b **342/342**、AB0 **250/250**、S1 静态
+  **1145/1145**、registry **7/7**、static device **74/74**、AB0 device
+  **66/66**、AB1 run **8/8**、AB1b run **9/9**、AB2 run **9/9**。
+  `xmnpu_p2_gemm_ab2.py --check` 与 `xmnpu_p2_gemm_ab2_run.py --check`
+  均 PASS（不 skip guard；后者无 adb）。`--no-waiver` ELF/plan 均 FAIL 11。
+- 风险/窗口：AB2a 未真机运行。T=9 4B uniform 在 A 窗口 + 3 描述符
+  DemoAdd setup + box1/dispatch=8 + 8 行 C + subbuf 输入绑定是
+  device-only 新组合；B 8 行复制会掩盖 B 行映射错误；A rows2/3 的 ±0
+  输出均 +0。只建议 lead 另批**单一** AB2a 窗口：`xmnpu_p2_gemm_ab2_run.py
+  --check` 必须 guard strict PASS（不能 skip-guard），pin 六文件 SHA；
+  单次、持锁、timeout 30、先健康检查（boot_id/uptime/root）与结束清理；
+  比较 `out[0:16384]` 全 8 行；失败即冻结 AB2a ELF/plan/证据，不重试、
+  不切变体。full AB2（B box8、3 描述符 8 行 C_SETUP、K=8 累加）仍未实现，
+  本窗口不作为 full AB2 证明。见 `notes/xmnpu-guard-review-gemm-ab2.md`。
+- **真机单窗补记（2026-12-24 08:27:28，lead）**：专用 runner
+  `tools/xmnpu_p2_gemm_ab2_run.py`（测试 9/9，`--check` 为 PASS waived=11 /
+  `AB2a RUN PRECHECK: PASS`）唯一单窗 PASS；evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_ab2a_20261224_082728/`；out 16,384 B
+  `out[0:16384]` sha `e751b161…` == expected（全 8 行逐字节，无 undefined_rows）；
+  attempts=1/retry=false/variant_switch=false、runner adb_rc=0/rc=0（0.125 s）、
+  plan nodes=1 edges=0 args=6 dispatch=8；health before/after ok、boot_id
+  `26dedf3e…` 未变、uid=0、cleanup rc=0、无 FROZEN。本次未改 guard 条目/waiver
+  表/`VERIFIED_SYNC`；strict 仍 waived=11、`--no-waiver` 仍 FAIL 11；旧冻结表
+  （含 S1f）与 loop8 fail-closed 不变。AB2a 仅证明 3 描述符 ABI/slots、3 TMA +
+  3 u32、B box1+dispatch8 行选择、T=9 A 窗口 4B 标量与 subbuf 绑定、8 行 C
+  16,384 B 写回；B 8 行复制会掩盖 B 行映射错误，A rows2/3 ±0 输出均 +0；
+  B box8、3 描述符 8 行 C_SETUP、K=8 累加未验证，不作为 full AB2/Gate M2 证明。

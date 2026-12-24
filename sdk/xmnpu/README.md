@@ -1,6 +1,34 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b 真机探针增量）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a 真机探针增量）
 
-## 2026-12-24 07:22 P2 AB1b 真机探针补同步（最新）
+## 2026-12-24 08:33 P2 AB2a 真机探针补同步（最新）
+
+> 最新状态：P2 GEMM 在 AB1b 后新增 **AB2a**（3 描述符 DemoAdd ABI，M=8,K=1,N=512 f32，128 词；
+> slots 0/2/4 + u32 6/7/8、3 TMA + 3 u32、box 512×1 + dispatch=8；A 窗口 lane0=A[m,0]，
+> B 8 行复制 B[0,:]，C 全 8 行 16,384 B 比较）。kc-guard3 独立复核登记
+> `gemm_probe_ab2a_3desc_f32`（strict waived=11；`--no-waiver` 仍 FAIL 11）；lead 专用 runner
+> `tools/xmnpu_p2_gemm_ab2_run.py` 于 2026-12-24 08:27:28 单窗真机 **PASS**
+> （`evidence_ab2a_20261224_082728`，out[0:16384] sha `e751b161…` == expected，attempts=1、
+> 无重试、health/boot/cleanup 正常）。`test_xmnpu_p2_gemm_ab2.py` 269/269、
+> `test_xmnpu_p2_gemm_ab2_run.py` 9/9。AB2a 仍是静态探针：B 行复制掩盖 B 映射错误、A rows2/3
+> ±0 输出均 +0；未证明 B box8、3 描述符 8 行 C_SETUP、K=8 累加、动态 A gather、f16/int8、
+> 性能或 Gate M2；`loop8` 仍 fail-closed、device NOT RUN。
+
+- copied 13（root/SDK 逐文件 SHA-256 一致）：新增 tools 4（`xmnpu_p2_gemm_ab2.py`、
+  `test_xmnpu_p2_gemm_ab2.py`、`xmnpu_p2_gemm_ab2_run.py`、`test_xmnpu_p2_gemm_ab2_run.py`），
+  变更 tools 2（`xmnpu_guard.py`、`test_xmnpu_guard.py`）；新增 notes 2
+  （`xmnpu-guard-review-gemm-ab2.md`、`xmnpu-p2-gemm-ab2.md`），变更 notes 4
+  （`xmnpu-guard.md` §9.65 真机回填、`xmnpu-p2-gemm-next.md` 进展补记、
+  `xmnpu-toolchain-status.md` §61、`xmnpu-v1-acceptance.md` 08:33 校准）。同步记录
+  `notes/xmnpu-p2-sdk-sync-20261224-ab2a.md`；终版 **233 tools / 212 篇 notes**（notes/ 215 文件），
+  全 SDK 1,320 文件 / 295,350,488 B（约 295.3 MB）。
+- 验证（root 离线、无设备）：guard 204/204、preflight 65/65、AB2a 269/269、AB2 runner 9/9、
+  AB1a 454/454、AB1b 342/342、AB0 250/250、AB0 device 66/66、gemm static 1145/1145、gemm static
+  device 74/74、registry 7/7、e2e 29/29、e2e registry 3/3、QA 26/26（34.7 s）；
+  `xmnpu_p2_gemm_ab2_run.py --check` → GUARD PASS (waived=11) / PRECHECK PASS。
+  `artifacts/`、ELF/plan/evidence、二进制与 `models/` 不随 SDK 同步。完整 SHA-256 与限制见
+  `notes/xmnpu-p2-sdk-sync-20261224-ab2a.md`。
+
+## 2026-12-24 07:22 P2 AB1b 真机探针补同步
 
 > 最新状态：P2 GEMM 在 AB1a 后推进到 **AB1b**（M=8,K=7,N=512 f32 静态顺序累加，576 词；
 > A 窗口 rows0..6=B、row7 A 标量 k-major；全部 8 行有效共 16384 B）。`kc-guard3` 独立复核并

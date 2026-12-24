@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 07:20（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 08:33（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§60。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§61。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -35,13 +35,19 @@
 >   （M=8,K=7,N=512 f32，576 词，K=7 静态顺序累加/row7 A 标量打包，全 8 行 16384 B）
 >   guard 已登记（waived=74）并真机单窗 **PASS**（`evidence_ab1b_20261224_071324/`，
 >   out 16384 B sha `2d33285c…` == expected，attempts=1）；静态探针不证明通用 M/K GEMM；
->   AB2（3 描述符）/K>7 未实现；`tma_loop v2a` 仍 fail-closed；Gate M2 仍未达。
+>   **AB2a**（3 描述符 DemoAdd ABI，M=8,K=1,N=512 f32，128 词，box 512×1 + dispatch=8，
+>   全 8 行 16,384 B 逐字节比较）guard 已登记（waived=11）并真机单窗 **PASS**
+>   （`evidence_ab2a_20261224_082728/`，out sha `e751b161…` == expected，attempts=1；
+>   专用 runner `tools/xmnpu_p2_gemm_ab2_run.py`）；B 8 行复制会掩盖 B 行映射、A rows2/3 ±0
+>   输出均 +0，full AB2（B box8/3 描述符 8 行 C_SETUP/K=8 累加）/K>7/动态 gather/f16/int8/
+>   性能未实现；静态探针不证明通用 M/K GEMM 或 Gate M2；`tma_loop v2a` 仍 fail-closed。
 > - **诊断**：tinyyolov3 的 `Loop` 现清晰报 `E_UNSUPPORTED_OP`（非 `E_ATTR_VALUE`），IR 34/34。
-> - **回归基线（2026-12-24 07:20 复跑口径）**：QA 26/26（34.6 s）、guard 200/200、preflight 65/65、
+> - **回归基线（2026-12-24 08:31 复跑口径）**：QA 26/26（34.7 s）、guard 204/204、preflight 65/65、
 >   e2e 29/29、e2e registry 3/3、noncnn 52/0、noncnn device mock 13/13、gemm static 1145/1145、
 >   gemm static device 74/74、AB0 250/250、AB0 device 66/66、AB0 runner 6/6、AB1a 454/454、
->   AB1a runner 8/8、AB1b 342/342、AB1b runner 9/9、registry 7/7；guard/preflight 两处
->   测试改为隔离 `elf_root`，不受 `artifacts/xmnpu/p4_noncnn` 新 ELF 副本影响（见 §56）。
+>   AB1a runner 8/8、AB1b 342/342、AB1b runner 9/9、AB2a 269/269、AB2 runner 9/9、registry 7/7；
+>   guard/preflight 两处测试改为隔离 `elf_root`，不受 `artifacts/xmnpu/p4_noncnn` 新 ELF 副本影响
+>   （见 §56）。
 
 ---
 
@@ -52,7 +58,7 @@
 | 1. ≥15 真实模型编译+真机运行 | **PASS** | 15/15 f16 模型真机 PASS（`mode=device`、`fail_count=0`）；另有 int8 **2 个整模型**真机 PASS（mobile/shuffle，diff=0）；P4 非 CNN 5 模型独立真机门禁 5/5（合成测试，不计入 15/18）；注册表统一 **23 模型** |
 | 2. 正确性（浮点容差、量化按约定逐位） | **PARTIAL（主路径 PASS）** | 15 f16 模型 `fail_count=0`（逐模型 atol/rtol）；FSR4 1080p R2 与 R1c cache-flush 均 **14/14 逐位**；int8 两整模型 **diff=0/max_abs=0**；P4 非 CNN 主机 5/5、真机 5/5（M1 atol=rtol=0.02，wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断）；严格 ≤2 ULP 全量矩阵、通用量化/融合边界未覆盖 |
 | 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段、R2/R2M/R1c 均真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；`--memplan-regions` 5.03× 设计真机 FAIL（默认关闭）；仍缺 ORT CPU/GPU/手写基线对照、异步流水与常驻 runner，Gate M2 未达 |
-| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P1 仍有通用 GEMM/ConvTranspose/Scatter 等缺口，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
+| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；P1 仍有通用 GEMM/ConvTranspose/Scatter 等缺口，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
 
 **v1.0 总体判断（诚实口径）**：验收 1 达成；验收 2 的主路径（15 f16、FSR4 全链逐位、int8 两整模型）
 达成，但全量算子/严格 ULP/量化配置边界未完成；验收 3 的 1080p 自动分段与默认 memplan 4.11× 已达成，
@@ -64,7 +70,7 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 ---
 
 > **以下 §1–§5 为 2026-12-22 技术/证据快照，保留作历史附录；当前验收口径只以 §0 与
-> `notes/xmnpu-toolchain-status.md` §20–§59 为准。**
+> `notes/xmnpu-toolchain-status.md` §20–§61 与 §0 顶部更新注为准。**
 
 ## 1. §0 验收口径 1–4 逐条对照
 
