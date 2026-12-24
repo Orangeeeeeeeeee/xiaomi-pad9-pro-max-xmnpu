@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 02:45（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 03:00（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§85。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§86。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -280,6 +280,18 @@
 >   未改 guard/preflight 规则或 waiver**。仅 f16/rank-4/非 NHWC/通道轴保持；转置为
 >   物化 copy（大 dims 触 LO 上限时在 lowering 阶段 E_LOWERING），复制 Cp padding；
 >   未真机。见 `notes/xmnpu-p1-transpose-chfixed.md`、toolchain §84。
+
+> - **2026-12-25 03:00 P1 Cast 浮点 f16↔f32 主机 lowering（Round 32；仅主机/离线）**：
+>   P1 内部计算恒为 f16，浮点 IO 边界本来就用 f16 物理缓冲，`Cast` 在 `f16`/`f32`
+>   之间的源/目标只保持/复制视图与 ready 元数据（**保留 NHWC 视图标记**，不发节点；
+>   常量折叠/`verify_shapes` 既有路径不变）；`CastLike` 由前端分解覆盖。源或目标为
+>   f64/bf16/fp8/整数/bool、含 `saturate` 或 shape 改变时继续以 `E_LOWERING` 拒绝。
+>   lowering 测试 148→**151/151**，compile 30→**32/32**（公开 API P1 Cast→Relu→Cast
+>   编译 + reference 输出）；主机回归 IR 35/35、lowering 151/151、passes 29/29、
+>   compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26。
+>   **未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；仅 f16/f32，
+>   未做真机验证；free-beam 只读复核完成（151/151、32/32；无阻断性 bug，仅 Low 级补测建议）。
+>   见 `notes/xmnpu-p1-cast-float.md`、toolchain §86。
 
 ---
 

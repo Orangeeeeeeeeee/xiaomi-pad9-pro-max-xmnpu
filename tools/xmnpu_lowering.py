@@ -49,6 +49,9 @@ Lowering strategies (all deterministic):
   copy2d fallback.  Rank-4 permutations that keep the logical channel axis in
   output position 1 are lowered via ``xmnpu_layout_ops.transpose`` on the
   physical NHWC buffer.  Other transposes raise ``E_LOWERING``.
+* ``Cast`` between f16 and f32 is an alias: P1 internal compute is always f16
+  and Cast preserves shape, so no node is emitted.  Casts involving f64,
+  float8, integer or bool sources/targets still raise ``E_LOWERING``.
 * ``Concat`` (channel axis) uses ``xmnpu_layout_ops.layout_channel_concat``
   when available, else copy2d channel segments (dst zero-init).
 
@@ -78,6 +81,7 @@ from xmnpu_ir import (
     Value,
     XmnpuError,
     bytes_to_array,
+    canonical_dtype,
     numel_of,
     numpy_dtype,
 )
@@ -127,6 +131,7 @@ ELEMENTWISE = {"Add": "add", "Sub": "sub", "Mul": "mul", "Max": "max", "Min": "m
 LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Identity": {"category": "structural", "strategy": "alias (no node emitted)"},
     "Dropout": {"category": "structural", "strategy": "alias (inference: identity; optional mask = all ones)"},
+    "Cast": {"category": "type", "strategy": "float f16<->f32 alias (internal compute always f16, shape preserved); other source/target dtypes E_LOWERING"},
     "Reshape": {"category": "structural", "strategy": "symbolic view (may fuse with GEMM/transpose/pixel-shuffle)"},
     "Flatten": {"category": "structural", "strategy": "symbolic view (may fuse with GEMM)"},
     "Squeeze": {"category": "structural", "strategy": "symbolic view"},
@@ -3790,6 +3795,41 @@ class Lowerer:
                             self.views[out] = {"kind": "alias", "parent": node.inputs[0],
                                                "logical_shape": self._shape_of(out)}
                     continue
+                if op == "Cast":
+                    if not node.outputs or not node.outputs[0]:
+                        continue
+                    out = node.outputs[0]
+                    in_name = node.inputs[0] if node.inputs else ""
+                    if not in_name:
+                        raise _err("E_LOWERING", "Cast %r has no input" % label,
+                                   node=label, op=op)
+                    src_dt = canonical_dtype(self.graph.values[in_name].dtype)
+                    dst_dt = canonical_dtype(node.attrs.get("to"))
+                    if src_dt not in ("f16", "f32") or dst_dt not in ("f16", "f32"):
+                        raise _err("E_LOWERING",
+                                   "Cast %r: only float16<->float32 casts are supported by P1 "
+                                   "lowering (from=%r to=%r); internal compute is always f16"
+                                   % (label, src_dt, dst_dt),
+                                   node=label, op=op,
+                                   hint="casts to/from f64, float8, integer or bool are not implemented")
+                    if "saturate" in node.attrs:
+                        raise _err("E_LOWERING",
+                                   "Cast %r: attribute 'saturate' is only valid for float8 targets"
+                                   % label, node=label, op=op)
+                    if self._shape_of(out) != self._shape_of(in_name):
+                        raise _err("E_LOWERING",
+                                   "Cast %r changes shape from %r to %r; Cast must preserve shape"
+                                   % (label, self._shape_of(in_name), self._shape_of(out)),
+                                   node=label, op=op)
+                    inp = self._resolve(in_name)
+                    if not self._is_const(in_name) and inp in self.views:
+                        self.views[out] = dict(self.views[inp])
+                    else:
+                        r = self._ensure_ready(in_name)
+                        nr = dict(r)
+                        nr["logical_shape"] = tuple(self._shape_of(out))
+                        self.ready[out] = nr
+                    continue
                 if op in ("Reshape", "Flatten", "Squeeze", "Unsqueeze"):
                     out = node.outputs[0]
                     self._lower_reshape(node.inputs[0], out, self._shape_of(out))
@@ -3883,7 +3923,7 @@ class Lowerer:
                                  "MaxPool/AveragePool/GlobalAveragePool, "
                                  "ReduceMean/Sum/Max/Min/Prod(spatial {2,3}, single-axis H/W keepdims=1), "
                                  "Concat/Split/Slice, Gather(axis=0), Softmax, "
-                                 "Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Transpose(NHWC view/pixel-shuffle)")
+                                 "Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Cast(f16<->f32)/Transpose(NHWC view/pixel-shuffle)")
             except XmnpuError:
                 raise
             except _NeedConvGen as exc:

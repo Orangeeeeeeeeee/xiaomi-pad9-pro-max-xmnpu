@@ -2096,3 +2096,43 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档**：新增 `notes/xmnpu-p4-ci-passes-selfcontained.md` 与同步记录
   `notes/xmnpu-p4-sdk-sync-20261225-ci-passes.md`；README 记 9→10 项与 SDK 计数；
   acceptance 自包含项记 10 项；SDK 同步更新。
+
+## §86 P1 Cast 浮点 f16↔f32 主机 lowering（2026-12-25 03:00，Round 32；仅主机/离线）
+
+- **触发**：P1 lowering 的 `LOWERING_OPS` 已有 `Cast`，但 dispatch 无处理，任何残留
+  `Cast`/`CastLike`（前端分解为 `Cast`）都会以不支持算子返回 `E_LOWERING`。P1 内部计算恒为
+  f16，且 `io_layout` 的浮点主机↔plan 边界本来就输出/接收 f16 物理缓冲，因此 f16↔f32
+  之间不存在实际精度转换；本轮只补这两类别名，不扩大其它类型覆盖（P1 量化/类型通用化的
+  per-axis、i8/u8、fp8、f64 等仍留后续）。
+- **语义/实现**：`tools/xmnpu_lowering.py` 导入 `canonical_dtype`；`LOWERING_OPS["Cast"]`
+  标注 type/strategy；在 Identity/Dropout 别名分支后新增 Cast 分支：
+  - 仅当源 dtype 与 `attrs["to"]` 都属于 `{f16, f32}`、无 `saturate`、输入输出 shape 相同
+    且输出节点存在时接受；否则 `E_LOWERING`（`op=Cast`，给出 dtype/hint 或 saturate/shape 诊断）；
+  - 非常量符号视图输入：复制 `views` 表项（保持 NHWC/reshape 等视图关系，不发节点）；
+  - 就绪缓冲输入：复制 `ready` 字典并更新 `logical_shape`（**保留 `nhwc` 等字段**，不使用会
+    丢失 NHWC 标记的 `_canon_ready`）；因此在 lowering 中 `Transpose NHWC → Cast → Transpose
+    NCHW` 仍为 no-op 视图；
+  - 模块 docstring、`LOWERING_OPS` 与不支持算子 hint 同步列出 Cast(f16↔f32)。
+  - 未改 `passes.py`（`verify_shapes` 已校验 Cast 输入输出 shape/dtype，常量 Cast 由 importer
+    折叠）、未改 guard/preflight 规则、无新 ELF/plan。
+- **测试**：`tools/test_xmnpu_lowering.py` 148→**151/151**：`cast_f16_f32_alias_accuracy`
+  （Cast f16→Mul(0.5)→Cast f32 得 f16 乘积）、`cast_nhwc_view_alias_accuracy`
+  （Transpose→Cast→Transpose 保持 NHWC 视图）、`cast_f64_unsupported`（`E_LOWERING` 且
+  `op=Cast`）；`tools/test_xmnpu_compile.py` 30→**32/32**（公开 `compile_model` 编译
+  Cast→Relu→Cast 的 P1 图，status=ok + reference 输出）。首轮测试因漏导入
+  `canonical_dtype` 报 `NameError`，已修复后 151/151；NHWC 测试输出声明为 f16 后通过。
+- **回归（2026-12-25 03:07–03:09，`/tmp/round32_regress.log`，全部 rc=0，纯主机/离线）**：
+  IR **35/35**（5.87 s）、lowering **151/0**、passes **29/29**（25.29 s）、
+  compile **32/32**、guard **209/209**（7.863 s）、preflight **65/65**（3.142 s）、
+  robustness **40/40**（`--no-write`）、QA **26/26**（36.2 s）。
+  `models/reports/p4_robustness.json` 未写；未触设备/ADB、未新增 guard/preflight 规则或 waiver。
+- **复核**：free-beam 只读复核（Timeline task `p1-cast-review`）完成：其独立运行 lowering
+  **151/151**、compile **32/32**、全量 QA 26/26；确认 dtype/saturate/shape 拒绝与 view/ready
+  两路 NHWC 保留、const 物化符合预期，**无阻断性 bug**。Low 级建议（ready 分支 nhwc 自动用例、
+  非法 saturate/shape 的直接 IR 单测、f32/f16 const 用例、pixel_shuffle/chain/flatten view、
+  Cast stats/notes）本轮未补，留作后续加固；按用户指示未使用 iceman。
+- **限制**：只支持 f16↔f32；未支持 f64/bf16/float8/i8/u8/i32/i64/bool、`saturate`、
+  shape 改变的非法 Cast；非常量视图经 `fold_constants=False` 的极端常量视图未专门补测；
+  语义依赖 P1 内部恒 f16 与 float io 已输出 f16 的既有约定，未做真机验证。
+- **文档**：新增 `notes/xmnpu-p1-cast-float.md`；本状态 §86、acceptance、README 与 SDK
+  同步见后续提交。

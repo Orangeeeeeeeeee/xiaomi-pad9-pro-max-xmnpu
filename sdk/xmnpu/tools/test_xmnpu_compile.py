@@ -236,6 +236,26 @@ def main():
     finally:
         XC.compute_plan_segmentation = orig_seg
 
+    # 10) API: float Cast f16<->f32 goes through the public P1 compile path.
+    cast_path = os.path.join(tmp, "cast_f16_f32.onnx")
+    xc = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 4, 4, 4])
+    yc = helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 4, 4, 4])
+    gc = helper.make_graph([
+        helper.make_node("Cast", ["x"], ["h"], to=TensorProto.FLOAT16),
+        helper.make_node("Relu", ["h"], ["r"]),
+        helper.make_node("Cast", ["r"], ["y"], to=TensorProto.FLOAT),
+    ], "cast_f16_f32", [xc], [yc])
+    mc = helper.make_model(gc, opset_imports=[helper.make_opsetid("", 17)])
+    mc.ir_version = 8
+    onnx.checker.check_model(mc)
+    onnx.save(mc, cast_path)
+    out_cast = os.path.join(tmp, "out_cast")
+    res_cast = XC.compile_model(cast_path, precision="f16", lowering="p1",
+                                out_dir=out_cast, run_reference=True)
+    check("p1_cast_compile_ok", res_cast.status == "ok", res_cast.status)
+    check("p1_cast_reference_outputs", "y" in res_cast.outputs_fnv64,
+          str(res_cast.outputs_fnv64))
+
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 

@@ -7,6 +7,15 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 03:18 Round 32 P1 Cast 浮点 f16↔f32 主机 lowering 补同步
+
+- 触发：Round 32（lead 实现；free-beam 只读复核）补齐 P1 Cast 浮点别名支持（仅主机/离线，无新 ELF/plan、未触设备/ADB、未改 guard/preflight 规则或 waiver）。
+- 工具：`tools/xmnpu_lowering.py` 的 `LOWERING_OPS` 与 `lower()` 增加 Cast 分支：源/目标均为 f16/f32、无 `saturate`、shape 不变时别名（保留 view/ready 与 `nhwc`）；其他 dtype/属性/shape 以 `E_LOWERING` 拒绝。`tools/test_xmnpu_lowering.py` 148→**151/151**（3 项），`tools/test_xmnpu_compile.py` 30→**32/32**（2 项）。
+- 回归：IR 35/35、lowering 151/151、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；日志 `/tmp/round32_regress.log`。
+- 复核：free-beam 只读复核（task `p1-cast-review`）独立跑 lowering 151/151、compile 32/32、QA 26/26；无阻断性 bug；Low 级补测建议留后续；按用户指示未使用 iceman。
+- 文档：新增任务笔记 `notes/xmnpu-p1-cast-float.md` 与同步记录 `notes/xmnpu-p1-sdk-sync-20261225-cast-float.md`；更新 toolchain §86、acceptance、README。
+- 计数：终版 247 tools / 266 notes.md（notes/ 269 文件），sdk/xmnpu 1,390 文件 / 296558188 B。
+
 ## 2026-12-25 02:45 Round 31 P4 CI passes 自包含子集接入 host-local 补同步
 
 - 触发：Round 31（lead）补齐 P4 CI 主机回归；`tools/test_xmnpu_passes.py` 新增 `--self-contained` 与 6 项模型依赖排除（过滤位于 `--list`/`--only` 前），全量仍 29/29、自包含 23/23；`.github/workflows/xmnpu-local-ci.yml` 的 host-local 自包含步骤加入该子集，9→**10 项**（workflow 仅根仓库，不同步）。

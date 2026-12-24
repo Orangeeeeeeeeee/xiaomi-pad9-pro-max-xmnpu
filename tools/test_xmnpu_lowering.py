@@ -1388,6 +1388,51 @@ def main():
           and any("depthwise 16-channel chunk fallback" in n for n in res.notes),
           str(res.stats))
 
+    # ---------------------------------------------------------------- Cast f16<->f32
+    # P1 internal compute is always f16; float f16/f32 casts alias their input
+    # (no node emitted), while non-float casts retain a structured E_LOWERING.
+    xcast = rng.standard_normal((1, 4, 5, 6)).astype(np.float32)
+    mp = save_model(tmp, "cast_f16_f32_alias", [
+        helper.make_node("Cast", ["x"], ["h"], to=TensorProto.FLOAT16),
+        helper.make_node("Mul", ["h", "c"], ["m"]),
+        helper.make_node("Cast", ["m"], ["y"], to=TensorProto.FLOAT),
+    ], [("x", TensorProto.FLOAT, [1, 4, 5, 6])],
+        [("y", TensorProto.FLOAT, [1, 4, 5, 6])],
+        {"c": np.asarray(0.5, dtype=np.float16)})
+    res, _c, outs = run_lowered(mp, {"x": xcast})
+    pref = (xcast.astype(np.float16) * np.float16(0.5)).astype(np.float16)
+    err = maxabs(outs["y"], pref)
+    check("cast_f16_f32_alias_accuracy", err == 0.0,
+          f"max_abs={err:.6g} stats={res.stats}")
+
+    # Cast must preserve an NHWC zero-copy view flag so a following Transpose
+    # back to NCHW stays a view (no physical repack / extra nodes).
+    mp = save_model(tmp, "cast_nhwc_view_alias", [
+        helper.make_node("Transpose", ["x"], ["nh"], perm=[0, 2, 3, 1]),
+        helper.make_node("Cast", ["nh"], ["nhf"], to=TensorProto.FLOAT16),
+        helper.make_node("Transpose", ["nhf"], ["y"], perm=[0, 3, 1, 2]),
+    ], [("x", TensorProto.FLOAT, [1, 2, 3, 4])],
+        [("y", TensorProto.FLOAT16, [1, 2, 3, 4])], {})
+    xv = rng.standard_normal((1, 2, 3, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": xv})
+    err = maxabs(outs["y"], xv.astype(np.float16))
+    check("cast_nhwc_view_alias_accuracy", err == 0.0,
+          f"max_abs={err:.6g} stats={res.stats}")
+
+    mp = save_model(tmp, "cast_f64_unsupported", [
+        helper.make_node("Cast", ["x"], ["y"], to=TensorProto.DOUBLE),
+    ], [("x", TensorProto.FLOAT, [1, 1, 1, 4])],
+        [("y", TensorProto.DOUBLE, [1, 1, 1, 4])], {})
+    try:
+        g = import_onnx(mp, fold_constants=True)
+        L.lower_graph(g)
+        check("cast_unsupported_raises", False, "no exception")
+    except XmnpuError as exc:
+        check("cast_unsupported_raises",
+              exc.code == "E_LOWERING"
+              and any(d.op == "Cast" for d in exc.diagnostics),
+              exc.format()[:200])
+
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 
