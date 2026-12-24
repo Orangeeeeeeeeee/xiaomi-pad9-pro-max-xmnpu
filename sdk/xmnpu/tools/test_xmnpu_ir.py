@@ -380,11 +380,11 @@ def test_ir_topo_sort_deterministic() -> None:
 
 @case
 def test_op_registry_and_coverage() -> None:
-    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 75
+    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 76
     assert set(IR.REQUIRED_OPS) <= set(IR.IR_OPS)
     assert set(IR.REQUIRED_OPS) <= set(IM.IMPLEMENTED_OPS)
     assert set(IM.IMPLEMENTED_OPS) == set(IR.IR_OPS)
-    assert len(IM.IMPLEMENTED_OPS) == 75
+    assert len(IM.IMPLEMENTED_OPS) == 76
     assert sorted(IM.IMPLEMENTED_OPS) == IM.implemented_ops()
     for op in IR.P0_LOWERABLE_OPS:
         assert IR.op_is_lowerable(op) is True and IR.IR_OPS[op]["lowerable"] is True

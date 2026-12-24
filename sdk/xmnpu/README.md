@@ -1,6 +1,16 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16））
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）主机 lowering（未真机））
 
-## 2026-12-24 12:35 xmnpu v1.0 Round 15 P1 Gather K>64 单窗真机（最新）
+## 2026-12-24 13:05 xmnpu v1.0 Round 16 P1 ConvTranspose（stride=1）主机 lowering（最新）
+
+> 最新状态：`tree-49d79c4c09e76b9d`（Team task-18 实现 / task-19 独立复核；kc-lower + kc-ir）：**纯主机 importer→IR→lowering/interpret**，无设备操作、无新 ELF/plan/guard 规则/waiver。ONNX ConvTranspose 子集（rank-4 N=1 f16、stride=(1,1)、output_padding=0、group≥1、dilation≥1、非对称 pad/auto_pad 由 importer 解析、常量权重/偏置、1×1/一般 KH×KW）等价映射到既有 Conv 通路（权重空间翻转 + `effK-1-pad`，复用 Conv 的 dilation/group/padding/bias）；stride≠1、output_padding≠0、rank≠4、N≠1、动态权重/偏置、权重形状/分组不符、负等效 pad 明确拒绝（`E_UNSUPPORTED_OP`/`E_ATTR_VALUE`/`E_SHAPE_INFER` 对应诊断）。
+>
+> 工具：`tools/xmnpu_lowering.py`（新增 CT 路径）、`tools/xmnpu_ir.py`（`EXTRA_OPS`/`OP_CATEGORY` 加入 `ConvTranspose`，`IR_OPS`/`IMPLEMENTED_OPS` **75→76**；`P0_LOWERABLE_OPS` 仍 15）、`tools/test_xmnpu_ir.py` 适配、新 `tools/test_xmnpu_convtranspose.py`（22 用例：6 数值 + 8 诊断，含 SAME_UPPER/SAME_LOWER、group/dilation/非对称 pad/1×1 bias）。主机测试：`test_xmnpu_convtranspose.py` **22/22**、`test_xmnpu_lowering.py` **99/99**、`test_xmnpu_ir.py` **34/34**、`test_xmnpu_compile.py` **28/28**、QA **26/26**（34.2 s）；独立复核 kc-ir PASS（8 组 SAME pads 对照 ORT 逐位一致，max_abs 2.45e-4–2.80e-4）；lead ORT 对照 12 组合 max_abs ≤5.99e-4。
+>
+> **边界（不得外推）**：仅主机 lowering/interpret 语义，**未真机**、无新 ConvTranspose 内核/ELF/plan/evidence、guard/preflight 未改；不改变 AB2b blocker、loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN、E1 仅纯 VMEM count∈{0,1,2} 等既有边界；Gate M2/M3 未达。本次同步 copied 4 tools（3 更新+1 新增）+ 5 notes（4 更新+1 新增）+ 1 同步记录；root/SDK SHA-256 一致。
+>
+> 终版 **243 tools / 230 notes.md**（`notes/` 233 文件），全 SDK **1,348 文件 / 295,883,049 B**（约 295.9 MB）。详见 `xmnpu/notes/xmnpu-p1-sdk-sync-20261224-convtranspose.md` 与 `xmnpu/notes/xmnpu-convtranspose.md`。
+
+## 2026-12-24 12:35 xmnpu v1.0 Round 15 P1 Gather K>64 单窗真机（历史）
 
 > 最新状态：`tree-5b43cae08116856e`，P1 Gather K>64 冻结单 case
 > `k70_f16_rank4_1x1x1_outer_inner1` 在既有 stock ELF 上唯一真机单窗 PASS（2026-12-24

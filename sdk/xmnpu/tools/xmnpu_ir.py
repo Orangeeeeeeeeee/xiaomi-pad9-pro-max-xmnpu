@@ -409,6 +409,7 @@ REQUIRED_OPS: Tuple[str, ...] = (
 
 EXTRA_OPS: Tuple[str, ...] = (
     "Div",
+    "ConvTranspose",
     "Pow",
     "Sigmoid",
     "Tanh",
@@ -455,6 +456,7 @@ COM_MICROSOFT_OPS: Tuple[str, ...] = ("QLinearAdd", "QLinearGlobalAveragePool")
 #: category used for documentation / reporting
 OP_CATEGORY: Dict[str, str] = {
     "Conv": "conv",
+    "ConvTranspose": "conv",
     "QLinearConv": "quant",
     "QLinearMatMul": "quant",
     "QLinearAdd": "quant",

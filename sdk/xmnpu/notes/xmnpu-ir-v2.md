@@ -11,6 +11,8 @@
 > - `tools/test_xmnpu_ir.py`：本地测试（onnx 包构造模型 + onnxruntime 参考 +
 >   `models/prepared` 真实模型抽查），**34/34 通过**（2026-12-22 增量覆盖 int8
 >   QLinearMatMul/QLinearAdd/QLinearGlobalAveragePool 与 `com.microsoft` 域）。
+> - 2026-12-24 更新：`ConvTranspose` 加入 `EXTRA_OPS`/`OP_CATEGORY`，`IR_OPS`/
+>   `IMPLEMENTED_OPS` 75→76；P1 lowering 复用 Conv 路径（见 `notes/xmnpu-lowering.md` §16）。
 
 ---
 
@@ -169,7 +171,7 @@ bytes_to_array(raw: bytes, dtype: str, shape: Sequence[int] = ()) -> np.ndarray
 
 P0_LOWERABLE_OPS: tuple[str, ...]      # 15 个 legacy P0 前端可降级 op
 REQUIRED_OPS: tuple[str, ...]          # 41 个任务要求覆盖 op
-EXTRA_OPS: tuple[str, ...]             # 34 个附加 op（含 3 个 int8 QLinear* 与 FusedPointwise）
+EXTRA_OPS: tuple[str, ...]             # 35 个附加 op（含 3 个 int8 QLinear*、FusedPointwise 与 ConvTranspose）
 OP_CATEGORY: Dict[str, str]
 IR_OPS: Dict[str, Dict[str, Any]]      # {"lowerable": bool, "category": str}
 op_is_lowerable(op: str) -> bool
@@ -223,7 +225,7 @@ class Graph:
 ```python
 IMPORTER_VERSION = "2.0"
 DEFAULT_FOLD_MAX_ELEMS = 1 << 20
-IMPLEMENTED_OPS: frozenset[str]                 # 75 = 全部 IR_OPS
+IMPLEMENTED_OPS: frozenset[str]                 # 76 = 全部 IR_OPS（2026-12-24 加 ConvTranspose）
 implemented_ops() -> List[str]
 
 parse_shape_spec(shape: Any) -> Dict[str, Tuple[Optional[int], ...]]
@@ -277,13 +279,13 @@ opset 13–17（模型有多个 default-domain opset 且冲突 → `E_MODEL_PARS
 opset 12/18/19 等 → `E_UNSUPPORTED_OPSET`）。`CastLike` 也接受（折叠/分解为 `Cast`，
 不作为 IR op 暴露），`Dropout` 是 `inference` 语义并有训练/seed 诊断。
 
-### 4.1 覆盖算子（75 个 IR op，全部在 `IMPLEMENTED_OPS`）
+### 4.1 覆盖算子（76 个 IR op，全部在 `IMPLEMENTED_OPS`）
 
 | 类别 | 算子 |
 |---|---|
 | elementwise | `Add Sub Mul Div Min Max Pow Neg Abs Sqrt Exp Log Sin Cos Round Ceil Floor Sign Reciprocal Where Clip` |
 | activation | `Relu LeakyRelu Elu Selu Sigmoid Tanh HardSigmoid HardSwish Softplus Softmax` |
-| conv | `Conv QLinearConv` |
+| conv | `Conv ConvTranspose QLinearConv` |
 | matmul | `MatMul Gemm` |
 | movement | `Identity Reshape Flatten Transpose Concat Split Squeeze Unsqueeze Slice Gather Pad Cast Expand Tile DepthToSpace SpaceToDepth Dropout` |
 | pool | `MaxPool AveragePool GlobalAveragePool GlobalMaxPool` |

@@ -7,6 +7,28 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 13:05 P1 ConvTranspose（stride=1）主机 lowering 补同步
+
+- 触发：`tree-49d79c4c09e76b9d`（Round 16，Team task-18 实现 / task-19 独立复核）：
+  ONNX importer→IR→lowering 复用 Conv 通路支持 ConvTranspose stride=1 子集；**纯主机
+  解释验证，无设备操作、无新 ELF/guard 规则/waiver**。
+- `tools/xmnpu_ir.py`：`EXTRA_OPS`/`OP_CATEGORY` 加入 `ConvTranspose`，
+  `IR_OPS`/`IMPLEMENTED_OPS` **75→76**，`P0_LOWERABLE_OPS` 仍 15（sha `1c844fc1…`）。
+- `tools/xmnpu_lowering.py`：CT 等价映射（权重空间翻转 + `effK-1-pad` + 组/dilation/bias；
+  sha `5ffb5f6e…`）；`tools/test_xmnpu_ir.py` 适配（34/34）；新增
+  `tools/test_xmnpu_convtranspose.py`（22 用例：6 数值 + 8 诊断；含 SAME_UPPER/SAME_LOWER）。
+- 主机测试：CT **22/22**、lowering **99/99**、IR **34/34**、compile **28/28**、
+  QA **26/26**（34.2 s）。独立复核 kc-ir PASS（8 组 SAME pads 逐位对照 ORT，
+  max_abs 2.45e-4–2.80e-4；lead ORT 对照 12 组合 max_abs ≤5.99e-4）。
+- copied 4 tools（3 更新+1 新增）+ 5 notes（4 更新+1 新增）+ 同步记录
+  `notes/xmnpu-p1-sdk-sync-20261224-convtranspose.md`；root/SDK SHA-256 一致。
+  终版 **243 tools / 230 notes.md**（`sdk/xmnpu/notes/` 233 文件），全 SDK
+  **1,348 文件 / 295,883,049 B**（约 295.9 MB）。
+- 边界：仅主机 lowering/interpret 语义，**未真机**；拒绝 stride≠1、output_padding≠0、
+  rank≠4、N≠1、动态权重/偏置、权重形状/分组不符、负等效 pad；无新 ConvTranspose 内核/
+  ELF/plan/evidence，guard/preflight 未改；AB2b blocker、loop8/TMA 计数循环冻结、
+  S1f 冻结、S1e NOT RUN、Gate M2/M3 未达均不变。
+
 ## 2026-12-24 12:35 P1 Gather K>64 单窗真机 PASS 补同步
 
 - 触发：`tree-5b43cae08116856e`（Round 15）：冻结单 case

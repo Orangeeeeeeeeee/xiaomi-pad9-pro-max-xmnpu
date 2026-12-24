@@ -1,7 +1,7 @@
 # P1 通用 lowering 引擎（IR v2 → legacy xkg 图）
 
-> 负责人：kc-ir（task-38 / P1-FRONTEND）。最后更新：2026-12-21 16:26。
-> 代码：`tools/xmnpu_lowering.py`（~2010 行）；测试：`tools/test_xmnpu_lowering.py`（55 项）；
+> 负责人：kc-ir（task-38 / P1-FRONTEND）。最后更新：2026-12-24 13:05（§16 追加；实现 kc-lower，复核 kc-ir/lead）。
+> 代码：`tools/xmnpu_lowering.py`（~2010 行）；测试：`tools/test_xmnpu_lowering.py`（99 项）；
 > CLI/API 接入：`tools/xmnpu_compile.py`（`compile_model`，最小 hunk）；
 > 依赖协作模块：`tools/xmnpu_convgen.py`（kc-conv task-40）、`tools/xmnpu_asm_pool.py`（kc-asm task-39）、
 > `tools/xmnpu_layout_ops.py`（kc-elem task-41）、`tools/xmnpu_graph_compiler.py`（等价扩展 `expand_ir`/`interpret`）、
@@ -480,3 +480,38 @@ class TileBackend:
   tools/mlvenv/bin/python tools/test_xmnpu_tilegen.py
   ```
 - guard 状态（待 kc-guard，先不真机）：新 tileir 输出列出**新生成 ELF** `tile_<12hex>.elf`（googlenet `tile_c28ec5ad19bc.elf` 37,144B、densenet `tile_861b64d7bd92.elf` 235,800B，需 `TO.write_tile_elf` 物化）；preflight 报未豁免 `ISA_SYNC_UNVERIFIED`（d60 b5l=1 变体，G-04）与 `ISA_CTRL_UNVERIFIED`（d4c/06，G-03）→ 等 kc-guard 评审/登记；旧 tileir v1 whitelist ELF 仍 PASS。另注意 e2e/bundle 的 `materialize_elfs` 目前不写 `compiled["tile_funcs"]` 的 tile ELF，接入设备前需补。
+
+## 16. ConvTranspose（stride=1）降级接入（2026-12-24 13:05）
+
+> 本节为最新追加；§1 状态表保留 2026-12-21 快照（当时 lowering 测试 55 项、IR 29 项等）。
+> 当前计数：lowering 99/99、IR 34/34、`test_xmnpu_convtranspose.py` 22/22，QA 26/26。
+> 实现 kc-lower（Team task-18），独立只读复核 kc-ir（task-19，PASS 建议合并），文档 lead 回填。
+
+- `tools/xmnpu_ir.py`：`IR_OPS` 增 `ConvTranspose`（75→76），`EXTRA_OPS`；
+  `OP_CATEGORY["ConvTranspose"]="conv"`；`P0_LOWERABLE_OPS` 保持 15 项不变。
+- `tools/xmnpu_lowering.py`：`LOWERING_OPS`/hint 增 `ConvTranspose`；
+  `_conv_weights` 接受 ONNX 权重 `[Cin, OC/G, KH, KW]`，按组 reshape
+  `[G, ICg, OCg, KH, KW]` → transpose(0,2,1,3,4) → 空间翻转 → `[OC, ICg, KH, KW]`；
+  stride=1 等效 pads 为 `effK-1-pad`（`effK=(K-1)*dil+1`，左/右/上/下分别换算），
+  任一侧 <0 报错，不静默截断。校验 rank=4、N=1、f16 计算、常量权重/可选 bias、
+  权重形状/分组、stride=(1,1)、output_padding=(0,0)、直接 IR `auto_pad="NOTSET"`；
+  不满足时给出结构化 `E_LOWERING`/`E_SHAPE_INFER`。`_lower_conv` 分派复用现有
+  Conv 路径；`lower_graph` 分派 `("Conv","ConvTranspose")`。BN 折叠只作用于
+  Conv，不会被误融到 ConvTranspose。
+- ONNX `auto_pad="SAME_UPPER"/"SAME_LOWER"` 由 importer `_op_ConvTranspose` 已有
+  逻辑解析为具体 pads；lowering 不接收 auto_pad 语义，直接 IR 只许 NOTSET。
+- 支持子集：f16、rank-4 N=1、常量通道；stride=1；group≥1、dilation≥1、
+  非对称 pad、1×1/2×2/一般 KH×KW、有/无 bias；pads/auto_pad 解析。
+- 限制：stride≠1、output_padding≠0、rank≠4、N≠1、动态权重/偏置、权重形状/分组不符、
+  负等效 pad 均明确拒绝；**仅主机 lowering/interpret 语义，未生成真实 ConvTranspose
+  内核、无新 ELF/guard 变更、未真机**。
+- 测试：`tools/test_xmnpu_convtranspose.py` **22/22**（6 组数值 + 8 诊断；
+  含 SAME_UPPER/SAME_LOWER、group/dilation/非对称 pad/1×1 bias）；
+  `tools/test_xmnpu_lowering.py` **99/99**；`tools/test_xmnpu_ir.py` **34/34**。
+  lead 独立 ORT CPU f32 对照 12 组合（stride=1；max_abs ≤5.99e-4）；
+  kc-ir 独立复核 PASS（max_abs 2.45e-4–2.80e-4；8 组 SAME pads 对照 ORT 逐位一致）。
+- 非阻断备注（kc-ir 复核）：`tools/xmnpu_onnx_importer.py` 既有
+  `w_shape[1] != w_shape[1]` 恒假条件待以后清理；`_conv_weights` 里仅针对 Conv 的
+  BN 折叠错误文案对 ConvTranspose 不可达。
+- 详情与证据见 `notes/xmnpu-convtranspose.md`；工具链状态见 §71；验收口径已同步
+  `notes/xmnpu-v1-acceptance.md` 顶部更新注与 §0；`notes/xmnpu-ir-v2.md` 算子表已改为 76。

@@ -1623,3 +1623,28 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   indices Gather/Scatter 不在本题；展开节点数随 outer/rank/chunk 增长（最大测试
   213 节点）；**未真机执行 K>64 路径**，不构成 device PASS；guard 仍把任意单
   stock gather 的 K>64 视为错误（前端拆分而非放松 guard）。
+
+## §71 P1 ConvTranspose（stride=1）主机 lowering 落地（2026-12-24 13:05）
+
+- 实现（kc-lower，Team task-18；复核 kc-ir，Team task-19 PASS）：
+  `tools/xmnpu_ir.py` `IR_OPS`/`EXTRA_OPS` 增 `ConvTranspose`（75→76，`OP_CATEGORY=conv`；
+  `P0_LOWERABLE_OPS` 保持 15）；`tools/xmnpu_lowering.py` 识别 ONNX 权重
+  `[Cin, OC/G, KH, KW]`，按组 reshape/转置/空间翻转成 `[OC, ICg, KH, KW]` 后复用 Conv
+  路径；stride=1 时按 `effK=(K-1)*dil+1`、`effPad=effK-1-pad` 换算四侧（任一侧 <0 拒绝）。
+  支持 group、dilation、非对称 pad、1×1/2×2/一般核、bias；ONNX `auto_pad`
+  SAME_UPPER/SAME_LOWER 由 importer 解析为 pads，直接 IR 只接受 NOTSET。
+  明确拒绝 stride≠1、output_padding≠0、动态权重/偏置、rank≠4、N≠1、负等效 pad、权重形状/分组不符。
+  **无新 ELF、无 guard/runner 规则变更、未真机**；只 committed 主机 lowering/interpret 语义。
+- 新增 `tools/test_xmnpu_convtranspose.py`（22 项，6 组数值+8 诊断；
+  含 SAME_UPPER/SAME_LOWER、group2、rect+dilation、1×1 bias、负等效 pad 等）。
+  lead 独立 ORT CPU f32 对照 12 组（stride=1；max_abs ≤5.99e-4）；kc-ir 独立只读复核 PASS：
+  22/22、lowering 99/99、IR 34/34；独立 ORT 对照 max_abs 2.45e-4–2.80e-4；
+  8 组 SAME pads 与 ORT 逐位一致（含 stride2 仅 importer 解析对照，不进 lowering）。
+  非阻断备注：importer 既有 `w_shape[1] != w_shape[1]` 恒假条件；`_conv_weights` 的
+  BN 折叠错误文案对 ConvTranspose 不可达。
+- 本轮回归（2026-12-24 13:06，主机）：`test_xmnpu_convtranspose.py` 22/22、
+  `test_xmnpu_lowering.py` 99/99、`test_xmnpu_ir.py` 34/34、`test_xmnpu_compile.py` 28/28、
+  QA 26/26（34.2 s）；未触设备。
+- 文档：`notes/xmnpu-convtranspose.md`（新）、`notes/xmnpu-lowering.md` §16、
+  `notes/xmnpu-ir-v2.md` 覆盖表 76、`notes/xmnpu-v1-acceptance.md` 顶部更新注/§0、
+  README；SDK 快照随后同步（`notes/xmnpu-p1-sdk-sync-20261224-convtranspose.md`）。
