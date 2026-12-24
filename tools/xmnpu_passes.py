@@ -1531,25 +1531,43 @@ def _pass_simplify(graph: IR.Graph, stats: Dict[str, Any],
                     p2 = _simplify_transpose_perm(nd, rank)
                     if p1 is None or p2 is None:
                         continue
-                    inv = [0] * rank
-                    for i, a in enumerate(p1):
-                        inv[a] = i
-                    if p2 != inv:
-                        continue
                     if yv.dtype != xv.dtype or zv.dtype != xv.dtype:
                         continue
                     if tuple(yv.shape) != tuple(xv.shape[a] for a in p1):
                         continue
                     if tuple(zv.shape) != tuple(yv.shape[a] for a in p2):
                         continue
-                    if tuple(zv.shape) != tuple(xv.shape) or zv.layout != xv.layout:
-                        continue
                 except Exception:
                     continue
-                _replace_uses(graph, out, x)
-                drop(nd, "transpose(transpose_inv(x))")
-                # 若内层 Transpose 的输出没有其它消费者且不是图输出，一并删掉；
-                # 否则保留它（其输出仍是图输出/其它消费者的输入，语义不变）。
+
+                inv = [0] * rank
+                for i, a in enumerate(p1):
+                    inv[a] = i
+                if p2 == inv:
+                    if tuple(zv.shape) != tuple(xv.shape) or zv.layout != xv.layout:
+                        continue
+                    _replace_uses(graph, out, x)
+                    drop(nd, "transpose(transpose_inv(x))")
+                    # 若内层 Transpose 的输出没有其它消费者且不是图输出，
+                    # 一并删掉；否则保留它（其输出仍是图输出/其它消费者的输入，语义不变）。
+                    still_used = False
+                    for other in graph.nodes:
+                        if other is inner or other is nd or id(other) in remove_nodes:
+                            continue
+                        if y in other.inputs:
+                            still_used = True
+                            break
+                    if not still_used and y not in outputs_set and y not in graph.inputs:
+                        drop(inner, "transpose(transpose_inv(x))")
+                    continue
+
+                # 相邻的任意两个 Transpose 也可以复合成一个 Transpose：
+                # y = transpose(x, p1)，z = transpose(y, p2) 等价于
+                # z = transpose(x, [p1[p2[i]] for i])。只有在内层输出 y
+                # 不再被任何其它节点消费、且不是图输出/图输入时才重写，
+                # 避免改变其它消费者的数据来源。
+                if y in outputs_set or y in graph.inputs:
+                    continue
                 still_used = False
                 for other in graph.nodes:
                     if other is inner or other is nd or id(other) in remove_nodes:
@@ -1557,8 +1575,17 @@ def _pass_simplify(graph: IR.Graph, stats: Dict[str, Any],
                     if y in other.inputs:
                         still_used = True
                         break
-                if not still_used and y not in outputs_set and y not in graph.inputs:
-                    drop(inner, "transpose(transpose_inv(x))")
+                if still_used:
+                    continue
+                try:
+                    comp = [p1[p2[i]] for i in range(rank)]
+                    if tuple(zv.shape) != tuple(xv.shape[a] for a in comp):
+                        continue
+                except Exception:
+                    continue
+                nd.inputs[0] = x
+                nd.attrs["perm"] = [int(a) for a in comp]
+                drop(inner, "transpose(transpose_compose)")
                 continue
 
             if op in ("Max", "Min"):

@@ -1995,3 +1995,36 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   既有 AB2b/loop8/S1f/S1e 等冻结状态不变。
 - **文档**：新增 `notes/xmnpu-p1-variadic.md`；`notes/xmnpu-v1-acceptance.md` 与
   `README.md` 加本轮主机状态；SDK 同步见后续同步记录。
+
+## §83 P3 simplify 相邻 Transpose 任意置换复合（2026-12-25 01:43，Round 29；仅主机/离线）
+
+- **范围**：仅修改 `tools/xmnpu_passes.py` 的 opt-in simplify pass 与
+  `tools/test_xmnpu_passes.py`；**未触设备/ADB、无新 ELF/plan、无 guard/preflight
+  规则或 waiver 变更、未做真机验证**。默认 `compile_model` 不启用 simplify，默认输出不变。
+- **实现**：在 `_pass_simplify`（`tools/xmnpu_passes.py:1410`）Transpose 分支中，
+  保留原有 `Transpose(p)∘Transpose(p⁻¹)` 对消（rule `transpose(transpose_inv(x))`），
+  新增任意相邻 Transpose 复合（约 lines 1532–1589）：
+  - 内层/外层均单输入、非自身且未在删除集合；
+  - x/y/z dtype 相同、`y.shape=permute(x,p1)`、`z.shape=permute(y,p2)`；
+  - 内层输出 y 不是图输出/图输入且无其它未删除节点消费；
+  - 计算 `comp=[p1[p2[i]] for i in range(rank)]` 并校验 `z.shape=permute(x,comp)`；
+  - 写 `outer.inputs[0]=x`、`outer.attrs["perm"]=[int(a) for a in comp]`，
+    `drop(inner, "transpose(transpose_compose)")`；metadata/perm/shape 异常保守跳过。
+- **测试**：`tools/test_xmnpu_passes.py` 的 `_eval_graph` 支持 Transpose；
+  新增 `test_simplify_transpose_compose`（两连非逆、缺省 reverse perm、三连链、
+  内层共享消费者负例、内层图输出负例；正例随机 f16 输入比较化简前后 bytes），
+  移除旧的“非逆 perm 不化简”负例（现为合法复合路径）。测试数 28→**29**。
+  `--only simplify -v` 5/5（0.01 s）；全量 29/29（25.05 s）。
+- **回归（2026-12-25 01:40–01:43，全部 rc=0，纯主机/离线）**：
+  IR **35/35**（5.99 s）、lowering **138/138**、passes **29/29**（25.05 s）、
+  compile **30/30**、guard **209/209**（7.804 s）、preflight **65/65**（2.959 s）、
+  robustness **40/40**（`--no-write`）、QA **26/26**（36.4 s）。
+- **复核**：按用户 2026-12-25 指示 iceman 免费模型不稳定、尽量不使用，本轮未依赖
+  该模型复核；由 lead 交叉验证：定向 simplify 5/5、全量 passes 29/29，以及 rank 3/4
+  全置换对 612 组穷举（逆置换对消、非逆置换复合、输出 bytes 一致、`verify_shapes`/
+  `graph.verify` 通过）；详见主笔记 §6。
+- **限制**：仅主机图优化语义；负轴 perm 仍按 ONNX 规范非法并跳过；复合后的单
+  Transpose 仍受后端 lowering 支持的 perm 限制；共享内层输出和图输出被保护；
+  既有 AB2b、loop8/TMA 计数循环、S1f/S1e 与 Gate M2/M3 等冻结/未达状态不变。
+- **文档**：新增 `notes/xmnpu-p3-simplify-compose.md`；`notes/xmnpu-v1-acceptance.md`
+  与 `README.md` 记本轮主机状态；SDK 同步见后续同步记录。

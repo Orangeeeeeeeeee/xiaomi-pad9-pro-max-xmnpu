@@ -7,6 +7,27 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 01:43 Round 29 P3 simplify 相邻 Transpose 任意置换复合补同步
+
+- 触发：Round 29（lead）完成 opt-in `simplify` 的相邻 Transpose 复合（保留逆置换
+  对消；新增 `transpose(transpose_compose)`；内层输出非图输出/图输入且无其它消费者
+  保护；metadata 异常保守跳过）。`tools/test_xmnpu_passes.py` 28→29，定向 simplify
+  5/5、全量 29/29（25.05 s）；主机回归 IR 35/35、lowering 138/138、compile 30/30、
+  guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（36.4 s）；另做 rank 3/4
+  全置换对 612 组穷举验证（逆置换对消/非逆复合、输出 bytes 一致、
+  `verify_shapes`/`graph.verify` 通过）。
+- **按用户 2026-12-25 指示未使用 iceman 模型复核；未触设备/ADB、无新 ELF/plan、
+  无 guard/preflight 规则或 waiver 变更、未真机验证。**
+- 同步：更新 2 tools（`xmnpu_passes.py`、`test_xmnpu_passes.py`）与 3 篇 notes
+  （新增 `xmnpu-p3-simplify-compose.md`、更新 toolchain §83、acceptance 01:43）；
+  新增本文同步记录；SDK 文档同步更新。root/SDK 自动同步范围逐文件 SHA-256 一致；
+  终版 **247 tools / 260 notes.md**（notes/ 263 文件），sdk/xmnpu **1,384 文件 /
+  296486309 B**（约 296.5 MB，含既有 ignored artifacts/out 口径）。
+- 限制：仅主机图优化；负轴 perm 仍按 ONNX 非法跳过；合并后的 perm 仍受后端 lowering
+  支持范围限制；AB2b/loop8/S1f/S1e 等冻结状态与 Gate M2/M3 未达不变。详见
+  `notes/xmnpu-p3-simplify-compose.md`、toolchain §83 与
+  `notes/xmnpu-p3-sdk-sync-20261225-simplify-compose.md`。
+
 ## 2026-12-25 01:20 Round 28 P1 Max/Min 变参（n>=2）主机支持 + 免费模型评估补同步
 
 - 触发：Round 28（lead 实现；free-iceman/free-beam 只读复核）完成 P1 `Max/Min` 变参

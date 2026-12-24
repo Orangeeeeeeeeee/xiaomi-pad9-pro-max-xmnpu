@@ -1,6 +1,24 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步 + P1 Softmax rank-4 通道轴主机 lowering（未真机） + P4 CI 自包含主机回归扩展（3→9 项，未远端触发） + P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等（初审 MEDIUM 已修复） + P1 Max/Min 变参 n>=2 主机支持（Round 28，仅主机、未真机；免费模型复核））
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步 + P1 Softmax rank-4 通道轴主机 lowering（未真机） + P4 CI 自包含主机回归扩展（3→9 项，未远端触发） + P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等（初审 MEDIUM 已修复） + P1 Max/Min 变参 n>=2 主机支持（Round 28，仅主机、未真机；免费模型复核） + P3 simplify 相邻 Transpose 任意置换复合（Round 29，仅主机、未真机））
 
-## 2026-12-25 01:20 P1 Max/Min 变参（n>=2）主机支持补同步（最新）
+## 2026-12-25 01:43 P3 simplify 相邻 Transpose 任意置换复合补同步（最新）
+
+> 最新状态：Round 29（lead；按用户 2026-12-25 指示 iceman 免费模型不稳定、尽量不使用，
+> 本轮未用其复核）完成 P3 `simplify` opt-in 的相邻 Transpose 任意置换复合：内层输出
+> y 非图输出/图输入且无其它消费者时，把 `Transpose(p1)`→`Transpose(p2)` 合并为单
+> Transpose `perm=[p1[p2[i]]]`（rule `transpose(transpose_compose)`），原逆置换对消
+> 保留；共享输出/图输出及 metadata 异常保守跳过。`tools/test_xmnpu_passes.py`
+> **29/29**（25.05 s）、IR **35/35**、lowering **138/138**、compile **30/30**、
+> guard **209/209**、preflight **65/65**、robustness **40/40**、QA **26/26**（36.4 s）；
+> rank 3/4 全置换对 **612 组**穷举交叉验证通过。**仅主机/离线，未触设备/ADB、
+> 无新 ELF/plan、无 guard/preflight 规则或 waiver 变更、未做真机验证。** 同步更新
+> 2 tools（`xmnpu_passes.py`、`test_xmnpu_passes.py`）与 3 篇 notes（新增
+> `xmnpu-p3-simplify-compose.md`、更新 toolchain §83 与 acceptance 01:43），新增同步
+> 记录 `notes/xmnpu-p3-sdk-sync-20261225-simplify-compose.md`；终版
+> **247 tools / 260 notes.md**（notes/ 263 文件），sdk/xmnpu **1,384 文件 /
+> 296486309 B**。详见 `xmnpu-p3-simplify-compose.md`、toolchain §83 与
+> `notes/xmnpu-p3-sdk-sync-20261225-simplify-compose.md`。
+
+## 2026-12-25 01:20 P1 Max/Min 变参（n>=2）主机支持补同步
 
 > 最新状态：Round 28（lead；free-iceman / free-beam 只读复核）完成 P1 `Max/Min`
 > 变参（n>=2）**主机/离线**支持：ONNX 前端校验全部输入 dtype、逐级广播、全常量

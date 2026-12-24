@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 01:20（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 01:43（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§82。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§83。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -254,6 +254,17 @@
 >   robustness 40/40；**未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；
 >   新链未真机验证，非常量跨形广播与 P3 n 元折叠限制不变。见
 >   `notes/xmnpu-p1-variadic.md`、toolchain §82。
+
+> - **2026-12-25 01:43 P3 simplify 相邻 Transpose 任意置换复合（Round 29；仅主机/离线）**：
+>   在 opt-in `simplify` pass 中新增任意相邻 Transpose 复合
+>   （`perm=[p1[p2[i]]]`，rule `transpose(transpose_compose)`）；保留逆置换对消优先路径；
+>   内层输出仍被其它节点消费或作为图输出/图输入时保守跳过，非法 perm/dtype/shape/metadata
+>   一律不改写。`tools/test_xmnpu_passes.py` 新增 1 项（28→**29/29**），覆盖两连非逆、
+>   缺省 reverse perm、三连链、共享消费者负例与内层图输出负例，正例前后输出字节一致。
+>   主机回归：IR 35/35、lowering 138/138、passes 29/29（25.05 s）、compile 30/30、
+>   guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；**未触设备/ADB、
+>   无新 ELF/plan、未改 guard/preflight 规则或 waiver**。复合后的单 Transpose 仍受
+>   后端 lowering 支持的 perm 限制。见 `notes/xmnpu-p3-simplify-compose.md`、toolchain §83。
 
 ---
 

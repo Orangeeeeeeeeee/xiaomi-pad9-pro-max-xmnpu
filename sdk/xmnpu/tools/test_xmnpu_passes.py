@@ -83,6 +83,11 @@ def _eval_graph(g: IR.Graph, env: Dict[str, np.ndarray]) -> Dict[str, np.ndarray
             r = np.clip(args[0], lo, hi).astype(dt)
         elif nd.op in ("Identity", "Dropout"):
             r = args[0]
+        elif nd.op == "Transpose":
+            perm = nd.attrs.get("perm")
+            if perm is None:
+                perm = list(reversed(range(args[0].ndim)))
+            r = np.transpose(args[0], perm)
         else:
             raise AssertionError("test evaluator does not implement %r" % nd.op)
         vals[nd.outputs[0]] = np.asarray(r).astype(dt, copy=False)
@@ -616,21 +621,6 @@ def test_simplify_transpose_inverse_pairs():
     assert r.graph.nodes[0].inputs == ["x"]
     assert r.graph.verify() == []
 
-    # negative: non-inverse permutations are not cancelled
-    g = IR.Graph(name="tpbad")
-    g.add_input("x", "f16", (2, 3, 4))
-    g.add_value("t", "f16", (2, 4, 3))
-    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [0, 2, 1]}, name="t1")
-    g.add_value("u", "f16", (4, 2, 3))
-    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [1, 0, 2]}, name="t2")
-    g.add_value("r", "f16", (4, 2, 3))
-    g.add_node("Relu", ["u"], ["r"], name="relu")
-    g.add_output("r")
-    assert P.verify_shapes(g) == []
-    r = P.algebraic_simplify(g)
-    assert r.stats["simplified_nodes"] == 0, r.stats
-    assert [nd.op for nd in r.graph.nodes] == ["Transpose", "Transpose", "Relu"]
-
     # negative: duplicate perm is invalid and must not be treated as inverse
     g = IR.Graph(name="tpdup")
     g.add_input("x", "i8", (2, 3, 4))
@@ -682,6 +672,118 @@ def test_simplify_transpose_inverse_pairs():
     by_name = {nd.name: nd for nd in r.graph.nodes}
     assert by_name["relu_u"].inputs == ["x"]
     assert by_name["relu_t"].inputs == ["t"]
+    assert r.graph.verify() == []
+
+
+def test_simplify_transpose_compose():
+    # positive: two non-inverse adjacent Transposes compose into one.
+    g = IR.Graph(name="tpcompose")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (3, 4, 2))
+    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [1, 2, 0]}, name="t1")
+    g.add_value("u", "f16", (3, 2, 4))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [0, 2, 1]}, name="t2")
+    g.add_value("r", "f16", (3, 2, 4))
+    g.add_node("Relu", ["u"], ["r"], name="relu")
+    g.add_output("r")
+    assert P.verify_shapes(g) == []
+    rng = np.random.default_rng(20261225)
+    x = rng.standard_normal((2, 3, 4)).astype(np.float16)
+    before = _eval_graph(g, {"x": x})["r"]
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 1, r.stats
+    assert r.stats["rules"].get("transpose(transpose_compose)") == 1, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Transpose", "Relu"], \
+        [nd.op for nd in r.graph.nodes]
+    tn = r.graph.nodes[0]
+    assert tn.inputs == ["x"] and tn.attrs.get("perm") == [1, 0, 2], (tn.inputs, tn.attrs)
+    assert P.verify_shapes(r.graph) == [] and r.graph.verify() == []
+    after = _eval_graph(r.graph, {"x": x})["r"]
+    assert _bits(before) == _bits(after)
+
+    # positive: missing perm uses the ONNX default (reverse) before composition.
+    g = IR.Graph(name="tpdefcomp")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (4, 3, 2))
+    g.add_node("Transpose", ["x"], ["t"], name="t1")
+    g.add_value("u", "f16", (3, 4, 2))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [1, 0, 2]}, name="t2")
+    g.add_value("r", "f16", (3, 4, 2))
+    g.add_node("Relu", ["u"], ["r"], name="relu")
+    g.add_output("r")
+    assert P.verify_shapes(g) == []
+    before = _eval_graph(g, {"x": x})["r"]
+    r = P.algebraic_simplify(g)
+    assert r.stats["rules"].get("transpose(transpose_compose)") == 1, r.stats
+    assert r.stats["simplified_nodes"] == 1, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Transpose", "Relu"]
+    tn = r.graph.nodes[0]
+    assert tn.inputs == ["x"] and tn.attrs.get("perm") == [1, 2, 0], (tn.inputs, tn.attrs)
+    assert P.verify_shapes(r.graph) == [] and r.graph.verify() == []
+    after = _eval_graph(r.graph, {"x": x})["r"]
+    assert _bits(before) == _bits(after)
+
+    # positive: three chained Transposes collapse to one.
+    g = IR.Graph(name="tpchain")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (3, 4, 2))
+    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [1, 2, 0]}, name="t1")
+    g.add_value("u", "f16", (3, 2, 4))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [0, 2, 1]}, name="t2")
+    g.add_value("v", "f16", (4, 3, 2))
+    g.add_node("Transpose", ["u"], ["v"], attrs={"perm": [2, 0, 1]}, name="t3")
+    g.add_value("r", "f16", (4, 3, 2))
+    g.add_node("Relu", ["v"], ["r"], name="relu")
+    g.add_output("r")
+    assert P.verify_shapes(g) == []
+    before = _eval_graph(g, {"x": x})["r"]
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 2, r.stats
+    assert r.stats["rules"].get("transpose(transpose_compose)") == 2, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Transpose", "Relu"], \
+        [nd.op for nd in r.graph.nodes]
+    tn = r.graph.nodes[0]
+    assert tn.inputs == ["x"] and tn.attrs.get("perm") == [2, 1, 0], (tn.inputs, tn.attrs)
+    assert P.verify_shapes(r.graph) == [] and r.graph.verify() == []
+    after = _eval_graph(r.graph, {"x": x})["r"]
+    assert _bits(before) == _bits(after)
+
+    # negative: inner Transpose output has another consumer -> keep both.
+    g = IR.Graph(name="tpcompose_shared")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (3, 4, 2))
+    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [1, 2, 0]}, name="t1")
+    g.add_value("u", "f16", (3, 2, 4))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [0, 2, 1]}, name="t2")
+    g.add_value("r", "f16", (3, 2, 4))
+    g.add_node("Relu", ["u"], ["r"], name="relu_u")
+    g.add_value("s", "f16", (3, 4, 2))
+    g.add_node("Relu", ["t"], ["s"], name="relu_t")
+    g.add_output("r")
+    g.add_output("s")
+    assert P.verify_shapes(g) == []
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Transpose", "Transpose", "Relu", "Relu"]
+    t2 = [nd for nd in r.graph.nodes if nd.name == "t2"][0]
+    assert t2.inputs == ["t"], t2.inputs
+    assert r.graph.verify() == []
+
+    # negative: inner Transpose output is a graph output -> keep both.
+    g = IR.Graph(name="tpcompose_out")
+    g.add_input("x", "f16", (2, 3, 4))
+    g.add_value("t", "f16", (3, 4, 2))
+    g.add_node("Transpose", ["x"], ["t"], attrs={"perm": [1, 2, 0]}, name="t1")
+    g.add_value("u", "f16", (3, 2, 4))
+    g.add_node("Transpose", ["t"], ["u"], attrs={"perm": [0, 2, 1]}, name="t2")
+    g.add_value("r", "f16", (3, 2, 4))
+    g.add_node("Relu", ["u"], ["r"], name="relu")
+    g.add_output("r")
+    g.add_output("t")
+    assert P.verify_shapes(g) == []
+    r = P.algebraic_simplify(g)
+    assert r.stats["simplified_nodes"] == 0, r.stats
+    assert [nd.op for nd in r.graph.nodes] == ["Transpose", "Transpose", "Relu"]
     assert r.graph.verify() == []
 
 
@@ -1463,6 +1565,7 @@ TESTS: List[Callable[[], None]] = [
     test_variadic_max_min_verify_and_fold_skip,
     test_simplify_rules,
     test_simplify_transpose_inverse_pairs,
+    test_simplify_transpose_compose,
     test_simplify_max_min_idempotent,
     test_simplify_abs_idempotent,
     test_identity_elimination,
