@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 15:40（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 16:18（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§75。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§76。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -170,6 +170,17 @@
 >   QA 26/26（34.3 s）；kc-ir 独立复核 Team task-24 **PASS**
 >   （`notes/xmnpu-guard-review-reduceprod.md`）。**无新 ELF/guard 规则/waiver、未触设备**；
 >   ReduceProd 及 Reduce 其余 axes/模式未真机；见 `notes/xmnpu-p1-reduce.md` §5、toolchain §75。
+> - **2026-12-24 16:15 P4 健壮性诊断（Round 22；仅主机/离线）**：
+>   `tools/test_xmnpu_robustness.py` 23→39 例（新增 `--segment-report` 目录负例 + 15 个固定
+>   种子 `0x584D4E5055` 的 ONNX 变异 fuzz：13 `E_MODEL_PARSE`/1 `E_SSA`/1 `E_UNSUPPORTED_OP`），
+>   39/39 PASS（`models/reports/p4_robustness.json`，fuzz 15/15）；`--report`/`--segment-report`
+>   写 OSError 改 `E_REPORT`（`--json` 时错误 JSON 到 stdout）；错误/诊断 JSON 省略值为 None
+>   的可选 `node/op/hint` 键。`test_xmnpu_compile.py` 29/29（加 API 目录断言）、IR 34/34、
+>   guard 209/209、preflight 65/65、QA 26/26（36.4 s）；kc-guard3 独立复核 PASS
+>   （`notes/xmnpu-guard-review-p4-robustness-r22.md`）。无 ELF/guard 规则变化、未触设备。
+>   剩余：out_dir 的 `compile_report.json`/`segmentation.json` 写入仍 best-effort
+>   （`except OSError: pass`，复核 F1）；未做随机 plan/ELF 变异与运行期故障注入；
+>   详见 `notes/xmnpu-p4-robustness.md`、toolchain §76。
 
 ---
 
@@ -192,7 +203,7 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 ---
 
 > **以下 §1–§5 为 2026-12-22 技术/证据快照，保留作历史附录；当前验收口径只以 §0 与
-> `notes/xmnpu-toolchain-status.md` §20–§73 与 §0 顶部更新注为准。**
+> `notes/xmnpu-toolchain-status.md` §20–§76 与 §0 顶部更新注为准。**
 
 ## 1. §0 验收口径 1–4 逐条对照
 
@@ -371,7 +382,7 @@ Gate M3 结论：**部分达成**：1080p 真机与自动分段、regions 内存
 |---|---|---|---|
 | 1. ≥15 真实模型全部编译+真机+报告 | **PASS（15/15）** | 15 模型真机 PASS（§1.1）；报告 `models/reports/m1_*.json`；模型目录 `notes/xmnpu-p4-model-catalog.md`；队列 `p4_device_20261222_100852.json`；18/18 下载校验 | 2 int8 整模型未编译/真机（语义本地 PASS）；tinyyolov3 控制流非目标；报告含历史失败记录文件（`*_history_*`），最终口径以当前 `m1_*.json` 为准 |
 | 2. 性能基准（对手写/ORT CPU/GPU/xnnl，记录瓶颈与优化） | **PARTIAL** | `notes/xmnpu-p4-bench.md`（`models/reports/p4_bench.json`）：15 模型 compile/inst/launch/device 统计（如 efficientnet 单模型 all_steps 83.054s、graph_core 8,867.8ms；tinyyolov2 110.893s；mosaic 35.272s；candy 34.634s；mnist 0.71s）；FSR4 全链真机数字；**主机 ORT CPU 单线程 23 模型基线已补**（`models/reports/ort_cpu_baseline.json`，23/23 ok，2 量化 reference_golden_diff 仅诊断；`notes/xmnpu-ort-baseline.md`） | 已有 ORT CPU f32 基线但**不可与设备 f16 p4_bench 直接比**；仍无 ORT GPU、xnnl、手写/同精度设备基线对照表；无设备 A/B 分离 push/初始化开销；无 1080p 全链 baseline 对比；ORI/GPU 未测 |
-| 3. 健壮性（随机组合、边界 shape、量化边界、错误诊断、超时/恢复） | **PARTIAL** | `tools/test_xmnpu_robustness.py` 23/23 PASS（`p4_robustness.json`）；边界/错误矩阵涵盖解析、opset、动态、未知 op、P1 缺口、SSA/shape、CLI、精度、bundle、坏 plan/ELF；超时/健康检查脚本 `test_xmnpu_int8_slice.py` 等有 timeout/健康 before-after 逻辑 | 未做随机算子组合 fuzz；运行期故障注入未覆盖；少量诊断缺口（报告目录报 E_INTERNAL、部分错误 JSON 字段 null，见 §3.9）；量化边界仅 v480/原型层 |
+| 3. 健壮性（随机组合、边界 shape、量化边界、错误诊断、超时/恢复） | **PARTIAL** | `tools/test_xmnpu_robustness.py` **39/39 PASS**（12-24；`p4_robustness.json`：24 定向负例 + 15 个固定种子 ONNX 变异 fuzz，fuzz 15/15；新增 `--segment-report` 目录、`E_REPORT`、可选键无 null）；边界/错误矩阵涵盖解析、opset、动态、未知 op、P1 缺口、SSA/shape、CLI、精度、bundle、报告、坏 plan/ELF；超时/健康检查脚本 `test_xmnpu_int8_slice.py` 等有 timeout/健康 before-after 逻辑 | 随机 fuzz 仅 ONNX 变异（analyze-only），无随机 plan/ELF 变异或运行期故障注入；out_dir 的 compile_report/segmentation 写失败仍 best-effort（复核 F1）；量化边界仅 v480/原型层 |
 | 4. 打包（CLI/API、README、notes、SDK 清理与版本快照、CI/真机冒烟） | **PARTIAL** | CLI/API 齐备（`xmnpu_compile.py` + `tools/xmnpu_*.py`）；notes 持续记录；本地 QA 26/26、设备冒烟脚本 `artifacts/xmnpu/qa/run_device_smoke.sh`（18 项）；`sdk/xmnpu/` 存在 | **`sdk/xmnpu/` 仍为 2026-12-18 快照**（未同步 P0–P4 新工具/notes/证据，SDK 同步待 lead）；最终 README/final report 待整合（本文件 §4 给草案）；CI 配置未见（仅有本地脚本） |
 | 验收：满足 §0 v1.0 验收 1–4；已知限制清单与复现命令完整 | **PARTIAL** | 验收 1 满足；2/3/4 见 §1；限制清单见 §3；复现命令见 §4 | 差距即 §1.2–§1.4 未达项 + §3 限制 |
 
@@ -580,8 +591,10 @@ Gate M4 结论：**主验收 1 达成，2/3/4 部分达成**；交付文档/SDK 
   `tools/mlvenv/bin/python tools/xmnpu_e2e_model.py --models <id>`（默认设备模式，需窗口）。
 
 ### 3.9 其他已知缺口/说明
-- 健壮性小缺口：`--report-dir` 为目录时报 `E_INTERNAL`（建议专用 E_REPORT_IO）；部分错误 JSON
-  的 hint/node/op 为 null；未知异常默认 E_INTERNAL 无细分；未做随机 fuzz/运行期故障注入。
+- 健壮性小缺口（12-24 复核后）：`--report`/`--segment-report` 目录写失败已报 `E_REPORT`，
+  错误/诊断 JSON 的可选 `node/op/hint` 已省略；仍余 `<out_dir>/compile_report.json` 与
+  自动分段 `<out_dir>/segmentation.json` 写失败被静默忽略（best-effort，复核 F1）、
+  未知异常默认 `E_INTERNAL` 无细分、无随机 plan/ELF 变异与运行期故障注入。
 - TileIR 限制：仅 `loops_mode="expand"`、拒绝 `alu_kernel`；二元右操作数须 leaf、左倾链；
   rows/width ≤65535；宽行 >512 多 tile；`tile_exp` 为 14 节点多项式链（finite 输入与 old 一致，
   ±0/Inf/NaN 语义差异记录在案）；无循环指令；TileIR `TileBackend` 未接所有 lowering ops。

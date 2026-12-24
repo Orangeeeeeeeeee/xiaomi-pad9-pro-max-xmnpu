@@ -1768,3 +1768,37 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 边界：仅主机 lowering/interpret；ReduceProd 及其它 axes/单轴模式未真机；不改变
   ReduceMean 15:14 单窗、AB2b B box8 blocker、loop8/TMA 计数循环冻结、E1 仅纯 VMEM
   count∈{0,1,2}、CT16 单 case 等既有结论。详见 `notes/xmnpu-p1-reduce.md` §5。
+
+## §76 P4 健壮性诊断：E_REPORT / 错误 JSON 去 null / 确定性 fuzz（2026-12-24 16:15，Round 22；仅主机/离线）
+
+- 改动（4 文件）：
+  - `tools/xmnpu_compile.py`：`compile_model` 的 `segment_report` 写入 OSError 与 CLI
+    `--report` 写入 OSError 统一为 `E_REPORT`（原 `E_INTERNAL`）；`--json` 时报告错误以
+    `XmnpuError.to_dict()` JSON 输出 stdout，否则 stderr `[E_REPORT]`。
+  - `tools/xmnpu_ir.py`：`Diagnostic.to_dict()` / `XmnpuError.to_dict()` 仅在非 None 时
+    输出可选 `node`/`op`/`hint` 键；错误 JSON 不再含这些键的 `null`。`DIAGNOSTIC_CODES`
+    12 个 IR 诊断码不变，`E_REPORT` 属 CLI/报告层码（同 `E_INTERNAL`）。
+  - `tools/test_xmnpu_robustness.py`：`--report` 目录用例改为 `--json`+`E_REPORT` 并新增
+    `--segment-report` 目录用例（23→24 定向）；新增固定种子 `0x584D4E5055` 的 15 个 ONNX
+    变异 fuzz（5 截断/拼接 + 10 单字节翻转，`--analyze-only --precision f16 --json`），
+    断言无 traceback、JSON 可解析、rc∈{0,2}、错误 `E_*`/diagnostics 非空/可选键无 null；
+    总 **39** 例，报告顶层 `fuzz{seed,cases,passed}`；`_no_null_optional_fields` 也套用到
+    原负例的 JSON 输出。
+  - `tools/test_xmnpu_compile.py`：新增 `api_segment_report_dir`（编译 API `segment_report`
+    传目录，断言 typed `XmnpuError.code=="E_REPORT"`）；28→29。
+- 实测（2026-12-24 16:07–16:15）：`py_compile` OK；robustness **39/39 PASS**（~24 s；fuzz
+  15/15，13 `E_MODEL_PARSE`、1 `E_SSA`、1 `E_UNSUPPORTED_OP`，全部 rc=2）；
+  `test_xmnpu_compile.py` **29/29**；`test_xmnpu_ir.py` **34/34**（5.77 s）；
+  `test_xmnpu_guard.py` **209/209**；`test_xmnpu_preflight.py` **65/65**（3.089 s）；
+  QA **26/26**（36.4 s）；`models/reports/p4_robustness.json` 更新为 39 例
+  （cases_passed=39，fuzz.passed=15）。无新 ELF/plan、无 guard/preflight/waiver 变化、未触设备。
+- 独立复核：kc-guard3（Team task-25）**PASS**，无 HIGH/MEDIUM；报告
+  `notes/xmnpu-guard-review-p4-robustness-r22.md`（150 行，sha256 `6c56e7c1…`），独立运行
+  compile 29/29、IR 34/34、robustness 39/39。Low 发现：F1 out_dir
+  `compile_report.json`/`segmentation.json` 写入仍 `except OSError: pass`（既有、本轮
+  未扩大范围，已记入 `notes/xmnpu-p4-robustness.md` §3 缺口）；F2 可选键省略是有意
+  schema 变化，外部严格 schema 需同步；F3 旧笔记中 `E_INTERNAL`/`E_REPORT_IO` 表述已在
+  p4-robustness/acceptance 同步；F4 fuzz 未覆盖 rc=0 与 plan/ELF 变异。
+- 边界：仅 CLI/报告错误路径与负例容错，不改 lowering/生成内核/运行期设备协议，不证明
+  随机算子组合正确性，也不替代运行期故障注入。详见 `notes/xmnpu-p4-robustness.md`、
+  `notes/xmnpu-ir-v2.md` §2.4、`notes/xmnpu-v1-acceptance.md` §0/§3.3/§3.9。

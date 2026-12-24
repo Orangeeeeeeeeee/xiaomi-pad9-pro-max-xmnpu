@@ -207,6 +207,16 @@ def main():
     check("cli_missing_exit2", r.returncode == 2 and bool(err7) and err7.get("error", {}).get("code") == "E_MODEL_PARSE",
           f"rc={r.returncode}")
 
+    # 8) API: unwritable segment report is a typed E_REPORT (not E_INTERNAL)
+    seg_dir = os.path.join(tmp, "seg_report_is_dir")
+    os.makedirs(seg_dir, exist_ok=True)
+    try:
+        XC.compile_model(dyn, shape={"x": [1, 16, 8, 8]}, precision="f16",
+                         segment_report=seg_dir)
+        check("api_segment_report_dir", False, "no exception")
+    except XmnpuError as exc:
+        check("api_segment_report_dir", exc.code == "E_REPORT", exc.format())
+
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 

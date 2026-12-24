@@ -729,7 +729,7 @@ def compile_model(
                 with open(os.fspath(segment_report), "w", encoding="utf-8") as f:
                     json.dump(segmentation, f, indent=2, ensure_ascii=False)
             except OSError as exc:
-                raise XmnpuError("E_INTERNAL",
+                raise XmnpuError("E_REPORT",
                                  f"cannot write segmentation report {segment_report!r}: {exc}") from exc
     result.compiled = comp
     result.legacy_ir = ir
@@ -1115,8 +1115,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             with open(args.report, "w", encoding="utf-8") as f:
                 json.dump(res.report, f, indent=2, ensure_ascii=False)
         except OSError as exc:
-            print(XmnpuError("E_INTERNAL", f"cannot write report {args.report!r}: {exc}").format(),
-                  file=sys.stderr)
+            err = XmnpuError("E_REPORT", f"cannot write report {args.report!r}: {exc}")
+            if args.json:
+                print(json.dumps(err.to_dict(), indent=2, ensure_ascii=False))
+            else:
+                print(err.format(), file=sys.stderr)
             return EXIT_ERROR
     if res.out_dir:
         try:

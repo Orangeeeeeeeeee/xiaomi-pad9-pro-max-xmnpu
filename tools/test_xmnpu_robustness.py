@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -147,6 +148,7 @@ def _case(
         try:
             obj = json.loads(r.stdout)
             checks["json_stdout"] = isinstance(obj, (dict, list))
+            checks["no_null_optional_error_fields"] = _no_null_optional_fields(obj)
             if json_ok_false:
                 checks["json_ok_false"] = isinstance(obj, dict) and obj.get("ok") is False
             if expected_codes and isinstance(obj, dict) and ("error" in obj or "ok" in obj):
@@ -160,6 +162,67 @@ def _case(
             checks["json_stdout"] = False
             rec["json_parse_error"] = f"{type(exc).__name__}: {exc}"
     rec["ok"] = bool(all(checks.values()) if checks else True) and bool(checks)
+    return rec
+
+
+def _no_null_optional_fields(obj: Any) -> bool:
+    """Optional diagnostic fields must be omitted rather than serialized as null."""
+    if not isinstance(obj, dict):
+        return True
+    blocks = [obj.get("error")]
+    diags = obj.get("diagnostics")
+    if isinstance(diags, list):
+        blocks.extend(diags)
+    for block in blocks:
+        if isinstance(block, dict) and any(
+            k in block and block[k] is None for k in ("node", "op", "hint")
+        ):
+            return False
+    return True
+
+
+def _fuzz_case(name: str, argv: Sequence[str], mutation: str) -> Dict[str, Any]:
+    """Deterministic malformed-ONNX case: no crash/hang, JSON-only diagnostics."""
+    rec: Dict[str, Any] = {
+        "name": name,
+        "kind": "fuzz",
+        "argv": list(argv),
+        "mutation": mutation,
+        "checks": {},
+    }
+    try:
+        r = _run(argv, timeout=20)
+    except Exception as exc:
+        rec.update(ok=False, error=f"launch failed: {type(exc).__name__}: {exc}")
+        return rec
+    combined = (r.stdout or "") + "\n" + (r.stderr or "")
+    rec.update(
+        rc=r.returncode,
+        stdout_head=(r.stdout or "")[:300],
+        stderr_head=(r.stderr or "")[:300],
+    )
+    checks = rec["checks"]
+    checks["rc_contract"] = r.returncode in (0, 2)
+    checks["no_traceback"] = "Traceback (most recent call last)" not in combined
+    try:
+        obj = json.loads(r.stdout or "")
+        checks["json_stdout"] = isinstance(obj, dict)
+        checks["no_null_optional_error_fields"] = _no_null_optional_fields(obj)
+        if r.returncode == 0 and isinstance(obj, dict):
+            checks["analysis_status"] = obj.get("status") == "analyze_only"
+        elif r.returncode == 2 and isinstance(obj, dict):
+            err = obj.get("error")
+            checks["structured_error"] = (
+                isinstance(err, dict)
+                and isinstance(err.get("code"), str)
+                and err["code"].startswith("E_")
+            )
+            diags = obj.get("diagnostics")
+            checks["diagnostics"] = isinstance(diags, list) and len(diags) > 0
+    except Exception as exc:
+        checks["json_stdout"] = False
+        rec["json_parse_error"] = f"{type(exc).__name__}: {exc}"
+    rec["ok"] = bool(checks) and all(checks.values())
     return rec
 
 
@@ -232,8 +295,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                       "--lowering", "p0", "--tile-backend", "tileir", "--json"),
                   expected_codes=("E_LOWERING",), parse_json_stdout=True),
             _case("report_path_is_directory", C(paths["valid_add"], "--precision", "f16",
-                                                "--report", report_dir),
-                  expected_codes=("E_INTERNAL",)),
+                                                "--report", report_dir, "--json"),
+                  expected_codes=("E_REPORT",), parse_json_stdout=True),
+            _case("segment_report_path_is_directory",
+                  C(paths["valid_add"], "--precision", "f16",
+                    "--segment-report", report_dir, "--json"),
+                  expected_codes=("E_REPORT",), parse_json_stdout=True),
             _case("malformed_plan_preflight", [PY, PREFLIGHT, bad_plan, "--json"],
                   expected_rc=1, expected_codes=("PLAN_PARSE",), parse_json_stdout=True,
                   json_ok_false=True),
@@ -242,11 +309,37 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _case("malformed_elf_guard", [PY, GUARD, "elf", bad_elf, "--json"],
                   expected_rc=1, parse_json_stdout=True, json_ok_false=True),
         ]
+        base = open(paths["valid_add"], "rb").read()
+        rng = random.Random(0x584D4E5055)
+        variants = [
+            ("trunc_50", base[: max(1, len(base) // 2)]),
+            ("trunc_75", base[: max(1, 3 * len(base) // 4)]),
+            ("drop_last_byte", base[:-1]),
+            ("append_ff16", base + b"\xff" * 16),
+            ("append_zero32", base + b"\x00" * 32),
+        ]
+        for i in range(10):
+            buf = bytearray(base)
+            pos = rng.randrange(len(buf))
+            buf[pos] ^= 1 + rng.randrange(255)
+            variants.append((f"flip_{i}_{pos}", bytes(buf)))
+        for i, (nm, data) in enumerate(variants):
+            path = os.path.join(tmp, f"fuzz_{i:02d}_{nm}.onnx")
+            with open(path, "wb") as fh:
+                fh.write(data)
+            rec = _fuzz_case(
+                f"fuzz_{nm}",
+                C(path, "--analyze-only", "--precision", "f16", "--json"),
+                nm,
+            )
+            rec["bytes"] = len(data)
+            cases.append(rec)
     finally:
         if not args.keep:
             shutil.rmtree(tmp, ignore_errors=True)
     passed = sum(1 for c in cases if c.get("ok"))
     failed = [c for c in cases if not c.get("ok")]
+    fuzz_recs = [c for c in cases if c.get("kind") == "fuzz"]
     obj = {
         "schema": "xmnpu.p4_robustness.v1",
         "tool": TOOL,
@@ -257,6 +350,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "cases_passed": passed,
         "cases_failed": len(failed),
         "ok": len(failed) == 0,
+        "fuzz": {
+            "seed": "0x584D4E5055",
+            "cases": len(fuzz_recs),
+            "passed": sum(1 for c in fuzz_recs if c.get("ok")),
+        },
         "cases": cases,
     }
     if not args.no_write:

@@ -4,17 +4,22 @@
   "version": "1.0",
   "kind": "subprocess_negative_diagnostics",
   "device_access": false,
-  "cases_total": 23,
-  "cases_passed": 23,
+  "cases_total": 39,
+  "cases_passed": 39,
   "cases_failed": 0,
   "ok": true,
+  "fuzz": {
+    "seed": "0x584D4E5055",
+    "cases": 15,
+    "passed": 15
+  },
   "cases": [
     {
       "name": "missing_model",
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/missing.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/missing.onnx",
         "--precision",
         "f16",
         "--json"
@@ -29,10 +34,11 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
-      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"model file not found: '/tmp/xmnpu_robust_y561n427/missing.onnx'\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": null\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_MODEL_PARSE\",\n      \"node\": null,\n      \"op\": null,\n      \"message\": \"model ",
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"model file not found: '/tmp/xmnpu_robust_8sbijjyr/missing.onnx'\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_MODEL_PARSE\",\n      \"message\": \"model file not found: '/tmp/xmnpu_robust_8sbijjyr/missing.onnx'\"\n    }\n  ]\n}\n",
       "stderr_head": "",
       "ok": true
     },
@@ -41,7 +47,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/bad.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/bad.onnx",
         "--precision",
         "f16",
         "--json"
@@ -56,10 +62,11 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
-      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-",
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
       "stderr_head": "",
       "ok": true
     },
@@ -68,7 +75,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/empty.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/empty.onnx",
         "--precision",
         "f16",
         "--json"
@@ -83,10 +90,11 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
-      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"empty ONNX model (0 bytes)\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"the file may be truncated or not an ONNX model\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_MODEL_PARSE\",\n      \"node\": null,\n      \"op\": null,\n      \"message\": ",
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"empty ONNX model (0 bytes)\",\n    \"hint\": \"the file may be truncated or not an ONNX model\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_MODEL_PARSE\",\n      \"message\": \"empty ONNX model (0 bytes)\",\n      \"hint\": \"the file may be truncated o",
       "stderr_head": "",
       "ok": true
     },
@@ -95,7 +103,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/opset9.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/opset9.onnx",
         "--precision",
         "f16",
         "--json"
@@ -110,10 +118,11 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
-      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_UNSUPPORTED_OPSET\",\n    \"message\": \"ONNX opset 9 is not supported: importer v2 covers opset 13-17\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"re-export with opset 13-17 (e.g. onnx.version_converter.convert_version(model, 17))\"\n  },\n  \"diagnostics\": [\n    {\n      \"c",
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_UNSUPPORTED_OPSET\",\n    \"message\": \"ONNX opset 9 is not supported: importer v2 covers opset 13-17\",\n    \"hint\": \"re-export with opset 13-17 (e.g. onnx.version_converter.convert_version(model, 17))\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_UNSUPPORTED_OPSET\",\n     ",
       "stderr_head": "",
       "ok": true
     },
@@ -122,7 +131,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--precision",
         "f16",
         "--json"
@@ -137,10 +146,11 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
-      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_DYNAMIC_SHAPE\",\n    \"message\": \"graph input 'x' has unresolved dynamic dimension(s): axis 0 (symbol 'N')\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"bind them with --shape \\\"x=?x3x8x8\\\" or --default-dims \\\"symbol=1\\\" / --default-batch 1\"\n  },\n  \"diagnostics\": [\n   ",
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_DYNAMIC_SHAPE\",\n    \"message\": \"graph input 'x' has unresolved dynamic dimension(s): axis 0 (symbol 'N')\",\n    \"hint\": \"bind them with --shape \\\"x=?x3x8x8\\\" or --default-dims \\\"symbol=1\\\" / --default-batch 1\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_DYNAMIC_SHAPE\"",
       "stderr_head": "",
       "ok": true
     },
@@ -149,7 +159,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/fakeop.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/fakeop.onnx",
         "--precision",
         "f16",
         "--json"
@@ -164,6 +174,7 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
@@ -176,7 +187,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/sin.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/sin.onnx",
         "--precision",
         "f16",
         "--json"
@@ -190,10 +201,11 @@
         "rc_nonzero": true,
         "no_traceback": true,
         "expected_code": true,
-        "json_stdout": true
+        "json_stdout": true,
+        "no_null_optional_error_fields": true
       },
       "rc": 3,
-      "stdout_head": "{\n  \"tool\": \"xmnpu_compile\",\n  \"version\": \"0.2-p1\",\n  \"model\": \"/tmp/xmnpu_robust_y561n427/sin.onnx\",\n  \"precision\": \"f16\",\n  \"precision_note\": \"P0 阶段不做 dtype 转换；计算精度由 lowering/内核决定（现有 P0 lowering: f16/i8）\",\n  \"tile_backend\": \"off\",\n  \"graph\": {\n    \"name\": \"g\",\n    \"ir_version\": null,\n    \"opset\": ",
+      "stdout_head": "{\n  \"tool\": \"xmnpu_compile\",\n  \"version\": \"0.2-p1\",\n  \"model\": \"/tmp/xmnpu_robust_8sbijjyr/sin.onnx\",\n  \"precision\": \"f16\",\n  \"precision_note\": \"P0 阶段不做 dtype 转换；计算精度由 lowering/内核决定（现有 P0 lowering: f16/i8）\",\n  \"tile_backend\": \"off\",\n  \"graph\": {\n    \"name\": \"g\",\n    \"ir_version\": null,\n    \"opset\": ",
       "stderr_head": "",
       "ok": true
     },
@@ -202,7 +214,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/badconv.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/badconv.onnx",
         "--precision",
         "f16",
         "--json"
@@ -217,10 +229,11 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
-      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_SHAPE_INFER\",\n    \"message\": \"Conv kernel_shape attribute [3, 3] does not match weight spatial dims [2, 2]\",\n    \"node\": \"Conv_0\",\n    \"op\": \"Conv\",\n    \"hint\": null\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_SHAPE_INFER\",\n      \"node\": \"Conv_0\",\n      \"op\": \"Conv\",",
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_SHAPE_INFER\",\n    \"message\": \"Conv kernel_shape attribute [3, 3] does not match weight spatial dims [2, 2]\",\n    \"node\": \"Conv_0\",\n    \"op\": \"Conv\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_SHAPE_INFER\",\n      \"node\": \"Conv_0\",\n      \"op\": \"Conv\",\n      \"message\": ",
       "stderr_head": "",
       "ok": true
     },
@@ -229,7 +242,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/ghost.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/ghost.onnx",
         "--precision",
         "f16",
         "--json"
@@ -244,6 +257,7 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
@@ -256,7 +270,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--shape",
         "x=abc",
         "--precision",
@@ -282,7 +296,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--shape",
         "nope=1x3x8x8",
         "--precision",
@@ -308,7 +322,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--shape",
         "x=1x3x8x8",
         "--shape",
@@ -336,7 +350,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--default-dims",
         "N=x",
         "--precision",
@@ -362,7 +376,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--precision",
         "f64"
       ],
@@ -387,9 +401,9 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--out-dir",
-        "/tmp/xmnpu_robust_y561n427"
+        "/tmp/xmnpu_robust_8sbijjyr"
       ],
       "expected_rc": 2,
       "expected_codes": [
@@ -412,7 +426,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--local-only"
       ],
       "expected_rc": 2,
@@ -436,7 +450,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/valid_add.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/valid_add.onnx",
         "--precision",
         "f32",
         "--lowering",
@@ -453,10 +467,11 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
-      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_DTYPE\",\n    \"message\": \"P1 lowering computes in f16 only; --precision 'f32' is unsupported\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"use --precision f16 (or auto) with P1 lowering, or --lowering p0\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_DTYPE\",\n      \"no",
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_DTYPE\",\n    \"message\": \"P1 lowering computes in f16 only; --precision 'f32' is unsupported\",\n    \"hint\": \"use --precision f16 (or auto) with P1 lowering, or --lowering p0\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_DTYPE\",\n      \"message\": \"P1 lowering computes in f",
       "stderr_head": "",
       "ok": true
     },
@@ -465,7 +480,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--shape",
         "x=1x3x8x8",
         "--precision",
@@ -492,7 +507,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/dyn.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/dyn.onnx",
         "--shape",
         "x=1x3x8x8",
         "--precision",
@@ -513,10 +528,11 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_error_code": true
       },
       "rc": 2,
-      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_LOWERING\",\n    \"message\": \"--tile-backend tileir requires P1 lowering (f16)\",\n    \"node\": null,\n    \"op\": null,\n    \"hint\": \"use --lowering p1 (or auto with --precision f16)\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_LOWERING\",\n      \"node\": null,\n      \"op\": null,",
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_LOWERING\",\n    \"message\": \"--tile-backend tileir requires P1 lowering (f16)\",\n    \"hint\": \"use --lowering p1 (or auto with --precision f16)\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_LOWERING\",\n      \"message\": \"--tile-backend tileir requires P1 lowering (f16)\",\n  ",
       "stderr_head": "",
       "ok": true
     },
@@ -525,25 +541,59 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
-        "/tmp/xmnpu_robust_y561n427/valid_add.onnx",
+        "/tmp/xmnpu_robust_8sbijjyr/valid_add.onnx",
         "--precision",
         "f16",
         "--report",
-        "/tmp/xmnpu_robust_y561n427/report_is_dir"
+        "/tmp/xmnpu_robust_8sbijjyr/report_is_dir",
+        "--json"
       ],
       "expected_rc": 2,
       "expected_codes": [
-        "E_INTERNAL"
+        "E_REPORT"
       ],
       "checks": {
         "rc_expected": true,
         "rc_nonzero": true,
         "no_traceback": true,
-        "expected_code": true
+        "expected_code": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "json_error_code": true
       },
       "rc": 2,
-      "stdout_head": "",
-      "stderr_head": "[E_INTERNAL] cannot write report '/tmp/xmnpu_robust_y561n427/report_is_dir': [Errno 21] Is a directory: '/tmp/xmnpu_robust_y561n427/report_is_dir'\n",
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_REPORT\",\n    \"message\": \"cannot write report '/tmp/xmnpu_robust_8sbijjyr/report_is_dir': [Errno 21] Is a directory: '/tmp/xmnpu_robust_8sbijjyr/report_is_dir'\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_REPORT\",\n      \"message\": \"cannot write report '/tmp/xmnpu_robu",
+      "stderr_head": "",
+      "ok": true
+    },
+    {
+      "name": "segment_report_path_is_directory",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/valid_add.onnx",
+        "--precision",
+        "f16",
+        "--segment-report",
+        "/tmp/xmnpu_robust_8sbijjyr/report_is_dir",
+        "--json"
+      ],
+      "expected_rc": 2,
+      "expected_codes": [
+        "E_REPORT"
+      ],
+      "checks": {
+        "rc_expected": true,
+        "rc_nonzero": true,
+        "no_traceback": true,
+        "expected_code": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "json_error_code": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_REPORT\",\n    \"message\": \"cannot write segmentation report '/tmp/xmnpu_robust_8sbijjyr/report_is_dir': [Errno 21] Is a directory: '/tmp/xmnpu_robust_8sbijjyr/report_is_dir'\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_REPORT\",\n      \"message\": \"cannot write segmentati",
+      "stderr_head": "",
       "ok": true
     },
     {
@@ -551,7 +601,7 @@
       "argv": [
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_preflight.py",
-        "/tmp/xmnpu_robust_y561n427/bad.plan",
+        "/tmp/xmnpu_robust_8sbijjyr/bad.plan",
         "--json"
       ],
       "expected_rc": 1,
@@ -564,6 +614,7 @@
         "no_traceback": true,
         "expected_code": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_ok_false": true
       },
       "rc": 1,
@@ -577,7 +628,7 @@
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_guard.py",
         "plan",
-        "/tmp/xmnpu_robust_y561n427/bad.plan",
+        "/tmp/xmnpu_robust_8sbijjyr/bad.plan",
         "--json"
       ],
       "expected_rc": 1,
@@ -587,10 +638,11 @@
         "rc_nonzero": true,
         "no_traceback": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_ok_false": true
       },
       "rc": 1,
-      "stdout_head": "{\n  \"tool\": \"xmnpu_guard\",\n  \"version\": \"1.0\",\n  \"strict\": true,\n  \"waiver\": true,\n  \"ok\": false,\n  \"n_reports\": 1,\n  \"n_errors\": 1,\n  \"n_warnings\": 0,\n  \"n_waived\": 0,\n  \"reports\": [\n    {\n      \"target\": \"/tmp/xmnpu_robust_y561n427/bad.plan\",\n      \"kind\": \"plan\",\n      \"strict\": true,\n      \"sha2",
+      "stdout_head": "{\n  \"tool\": \"xmnpu_guard\",\n  \"version\": \"1.0\",\n  \"strict\": true,\n  \"waiver\": true,\n  \"ok\": false,\n  \"n_reports\": 1,\n  \"n_errors\": 1,\n  \"n_warnings\": 0,\n  \"n_waived\": 0,\n  \"reports\": [\n    {\n      \"target\": \"/tmp/xmnpu_robust_8sbijjyr/bad.plan\",\n      \"kind\": \"plan\",\n      \"strict\": true,\n      \"sha2",
       "stderr_head": "",
       "ok": true
     },
@@ -600,7 +652,7 @@
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
         "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_guard.py",
         "elf",
-        "/tmp/xmnpu_robust_y561n427/bad.elf",
+        "/tmp/xmnpu_robust_8sbijjyr/bad.elf",
         "--json"
       ],
       "expected_rc": 1,
@@ -610,12 +662,418 @@
         "rc_nonzero": true,
         "no_traceback": true,
         "json_stdout": true,
+        "no_null_optional_error_fields": true,
         "json_ok_false": true
       },
       "rc": 1,
-      "stdout_head": "{\n  \"tool\": \"xmnpu_guard\",\n  \"version\": \"1.0\",\n  \"strict\": true,\n  \"waiver\": true,\n  \"ok\": false,\n  \"n_reports\": 1,\n  \"n_errors\": 1,\n  \"n_warnings\": 0,\n  \"n_waived\": 0,\n  \"reports\": [\n    {\n      \"target\": \"/tmp/xmnpu_robust_y561n427/bad.elf\",\n      \"kind\": \"elf\",\n      \"strict\": true,\n      \"sha256",
+      "stdout_head": "{\n  \"tool\": \"xmnpu_guard\",\n  \"version\": \"1.0\",\n  \"strict\": true,\n  \"waiver\": true,\n  \"ok\": false,\n  \"n_reports\": 1,\n  \"n_errors\": 1,\n  \"n_warnings\": 0,\n  \"n_waived\": 0,\n  \"reports\": [\n    {\n      \"target\": \"/tmp/xmnpu_robust_8sbijjyr/bad.elf\",\n      \"kind\": \"elf\",\n      \"strict\": true,\n      \"sha256",
       "stderr_head": "",
       "ok": true
+    },
+    {
+      "name": "fuzz_trunc_50",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_00_trunc_50.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "trunc_50",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 34
+    },
+    {
+      "name": "fuzz_trunc_75",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_01_trunc_75.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "trunc_75",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 51
+    },
+    {
+      "name": "fuzz_drop_last_byte",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_02_drop_last_byte.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "drop_last_byte",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 68
+    },
+    {
+      "name": "fuzz_append_ff16",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_03_append_ff16.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "append_ff16",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 85
+    },
+    {
+      "name": "fuzz_append_zero32",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_04_append_zero32.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "append_zero32",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 101
+    },
+    {
+      "name": "fuzz_flip_0_55",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_05_flip_0_55.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_0_55",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
+    },
+    {
+      "name": "fuzz_flip_1_53",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_06_flip_1_53.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_1_53",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
+    },
+    {
+      "name": "fuzz_flip_2_49",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_07_flip_2_49.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_2_49",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
+    },
+    {
+      "name": "fuzz_flip_3_32",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_08_flip_3_32.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_3_32",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
+    },
+    {
+      "name": "fuzz_flip_4_53",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_09_flip_4_53.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_4_53",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
+    },
+    {
+      "name": "fuzz_flip_5_32",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_10_flip_5_32.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_5_32",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
+    },
+    {
+      "name": "fuzz_flip_6_23",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_11_flip_6_23.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_6_23",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_SSA\",\n    \"message\": \"node 'Add_0' (Add) references undefined value 'x'\",\n    \"node\": \"Add_0\",\n    \"op\": \"Add\",\n    \"hint\": \"every node input must be a graph input, initializer, or a preceding node output\"\n  },\n  \"diagnostics\": [\n    {\n      \"code\": \"E_SSA\",\n      \"node",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
+    },
+    {
+      "name": "fuzz_flip_7_43",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_12_flip_7_43.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_7_43",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
+    },
+    {
+      "name": "fuzz_flip_8_19",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_13_flip_8_19.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_8_19",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_UNSUPPORTED_OP\",\n    \"message\": \"ONNX op 'Adl' is not supported by importer v2 (opset 13-17 subset)\",\n    \"node\": \"Adl_0\",\n    \"op\": \"Adl\",\n    \"hint\": \"supported ops: Abs, Add, AveragePool, BatchNormalization, Cast, Ceil, Clip, Concat, Constant, ConstantOfShape, Conv, ",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
+    },
+    {
+      "name": "fuzz_flip_9_52",
+      "kind": "fuzz",
+      "argv": [
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python",
+        "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/xmnpu_compile.py",
+        "/tmp/xmnpu_robust_8sbijjyr/fuzz_14_flip_9_52.onnx",
+        "--analyze-only",
+        "--precision",
+        "f16",
+        "--json"
+      ],
+      "mutation": "flip_9_52",
+      "checks": {
+        "rc_contract": true,
+        "no_traceback": true,
+        "json_stdout": true,
+        "no_null_optional_error_fields": true,
+        "structured_error": true,
+        "diagnostics": true
+      },
+      "rc": 2,
+      "stdout_head": "{\n  \"error\": {\n    \"code\": \"E_MODEL_PARSE\",\n    \"message\": \"cannot parse ONNX protobuf: DecodeError: Error parsing message with type 'onnx.ModelProto': Wire format was corrupt\",\n    \"hint\": \"verify the file is a valid binary ONNX model (onnx.load) and not a checker-only text or truncated file\"\n  },\n",
+      "stderr_head": "",
+      "ok": true,
+      "bytes": 69
     }
   ]
 }

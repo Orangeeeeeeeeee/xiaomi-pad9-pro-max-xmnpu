@@ -19,6 +19,9 @@ tools/mlvenv/bin/python tools/xmnpu_compile.py model.onnx \
 - `--analyze-only`：只导入/校验/诊断并写 IR（不 lowering）；有未支持算子也退出 0。
 - `--reference`：对成功 lowering 的图额外运行 `interpret`，在报告里记录输出 fnv64（CPU 参考，纯本地）。
 - `--json`：stdout 输出完整 JSON 报告/错误对象；`--report FILE` 另存。
+- 报告落盘：`--report FILE` 与 `--segment-report FILE` 写失败为 `E_REPORT`（退出 2；
+  `--json` 时错误 JSON 到 stdout）；错误/诊断 JSON 的可选 `node`/`op`/`hint` 键在
+  值为 `None` 时省略（2026-12-24 起；`--out` 的 compile_report/segmentation 仍 best-effort）。
 - 退出码：`0` 成功（含 analyze-only）；`2` 导入/IR/shape/属性/诊断错误（输出 `[E_*]` 或 JSON error/diagnostics）；
   `3` IR 合法但尚有算子无 P0 lowering（`status="lowering_unsupported"`，诊断 `E_LOWERING`，`--strict-lowering` 时改为 2）。
 - 不预期异常有兜底 `E_INTERNAL`，不会裸 traceback 退出。

@@ -245,13 +245,15 @@ class Diagnostic:
     hint: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
-            "code": self.code,
-            "node": self.node,
-            "op": self.op,
-            "message": self.message,
-            "hint": self.hint,
-        }
+        out: Dict[str, Any] = {"code": self.code}
+        if self.node is not None:
+            out["node"] = self.node
+        if self.op is not None:
+            out["op"] = self.op
+        out["message"] = self.message
+        if self.hint is not None:
+            out["hint"] = self.hint
+        return out
 
     def __str__(self) -> str:
         s = "[%s]" % self.code
@@ -303,16 +305,14 @@ class XmnpuError(Exception):
         return self.format()
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
-            "error": {
-                "code": self.code,
-                "message": self.message,
-                "node": self.node,
-                "op": self.op,
-                "hint": self.hint,
-            },
-            "diagnostics": [d.to_dict() for d in self.diagnostics],
-        }
+        err: Dict[str, Any] = {"code": self.code, "message": self.message}
+        if self.node is not None:
+            err["node"] = self.node
+        if self.op is not None:
+            err["op"] = self.op
+        if self.hint is not None:
+            err["hint"] = self.hint
+        return {"error": err, "diagnostics": [d.to_dict() for d in self.diagnostics]}
 
     def to_json(self, indent: int = 2) -> str:
         return json.dumps(self.to_dict(), indent=indent, sort_keys=True, ensure_ascii=False)

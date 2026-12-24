@@ -1,6 +1,25 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 39/39）
 
-## 2026-12-24 15:40 P1 ReduceProd 主机 lowering 补同步（最新）
+## 2026-12-24 16:20 P4 健壮性诊断补同步（最新）
+
+> 最新状态：`tree-65740fd06fa97ecf`（Round 22；lead；kc-guard3 Team task-25 只读独立复核 PASS）：
+> `--report`/`--segment-report` 写 OSError 改 `E_REPORT`（`--json` 错误 JSON 到 stdout；非 JSON 走 stderr）；
+> `Diagnostic.to_dict`/`XmnpuError.to_dict` 仅在非 None 时输出 `node/op/hint`（错误/诊断 JSON 无 null 可选键）；
+> `tools/test_xmnpu_robustness.py` **39/39**（24 定向 + 15 固定种子 ONNX 变异 fuzz，fuzz 15/15；
+> 13 `E_MODEL_PARSE`/1 `E_SSA`/1 `E_UNSUPPORTED_OP`）、`tools/test_xmnpu_compile.py` **29/29**
+> （新增 API `segment_report` 目录断言 `E_REPORT`）、IR 34/34、guard 209/209、preflight 65/65、
+> QA 26/26（36.4 s）；`models/reports/p4_robustness.json` 更新为 39/39。**未触设备、无新 ELF/plan、
+> 未改 guard/preflight 规则或 waiver**；独立复核 150 行（sha256 `6c56e7c1…`）。
+>
+> 同步：更新 4 tools + 5 notes、新增 1 篇 review 与同步记录；root/SDK SHA-256 一致；终版
+> **247 tools / 241 notes.md**（notes/ 244 文件），全 SDK **1,363 文件 / 296,163,129 B**
+> （约 296.2 MB）。详见 `notes/xmnpu-p4-sdk-sync-20261224-robustness.md`。
+>
+> 边界：仅 CLI/报告错误路径与负例容错；`<out_dir>/compile_report.json` 与自动分段
+> `<out_dir>/segmentation.json` 写失败仍 best-effort（复核 F1）；无随机 plan/ELF 变异与
+> 运行期故障注入；既有设备结论（ReduceMean/CT16/Gather K>64/E1 纯 VMEM/AB2b blocker/loop8 冻结）不变。
+
+## 2026-12-24 15:40 P1 ReduceProd 主机 lowering 补同步（前一轮）
 
 > 最新状态：`tree-26132a99ff3de43e`（Round 21；lead 实现；kc-ir Team task-24 只读独立复核 PASS）：
 > P1 Reduce 扩展新增 `ReduceProd` 主机 lowering（注册/`_lower_reduce` mode map/dispatch/诊断 hint；

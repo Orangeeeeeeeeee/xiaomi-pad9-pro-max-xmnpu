@@ -131,6 +131,11 @@ class XmnpuError(Exception):
     def from_diagnostics(cls, diagnostics, message=None) -> "XmnpuError"
 ```
 
+`Diagnostic.to_dict()` / `XmnpuError.to_dict()` 仅在字段非 `None` 时输出可选的
+`node`/`op`/`hint` 键（2026-12-24 起；旧版会写 `null`）。`XmnpuError.code` 也可为
+CLI/报告层错误码（如 `E_REPORT`、`E_INTERNAL` 等）；这些不属于下面 12 个 IR
+diagnostic code 枚举，`DIAGNOSTIC_CODES` 保持不变。
+
 `DIAGNOSTIC_CODES`（12 个）：
 
 | code | 含义 |

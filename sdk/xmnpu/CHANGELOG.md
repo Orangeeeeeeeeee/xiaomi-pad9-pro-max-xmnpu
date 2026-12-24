@@ -7,6 +7,31 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 16:20 P4 健壮性诊断补同步
+
+- 触发：`tree-65740fd06fa97ecf`（Round 22；lead 实现；kc-guard3 Team task-25 只读独立复核 PASS）：
+  `--report`/`--segment-report` 写 OSError 改 `E_REPORT`（`--json` 错误 JSON 到 stdout；非 JSON
+  stderr），错误/诊断 JSON 的 `node/op/hint` 改为仅非 None 时输出（去掉 null 可选键）；
+  `test_xmnpu_robustness.py` 23→39 例（24 定向 + 15 固定种子 `0x584D4E5055` ONNX 变异 fuzz；
+  新增 `--segment-report` 目录用例），`test_xmnpu_compile.py` 28→29（API `segment_report`
+  目录断言 typed `E_REPORT`）。**仅主机/离线，无新 ELF/plan、未改 guard/preflight 规则/waiver、
+  未触设备。**
+- 测试（16:07–16:15）：robustness **39/39 PASS**（~24 s；fuzz 15/15，13 `E_MODEL_PARSE`/
+  1 `E_SSA`/1 `E_UNSUPPORTED_OP`，全 rc=2，无 traceback/无 null 可选键）；compile **29/29**；
+  IR **34/34**（5.77 s）；guard **209/209**；preflight **65/65**；QA **26/26**（36.4 s）；
+  `models/reports/p4_robustness.json` 更新为 39/39。
+- 复核：`notes/xmnpu-guard-review-p4-robustness-r22.md`（150 行，sha256
+  `6c56e7c1787c28aea0052d9a8ae9aa51b5faae1b9e12d380912198155b34999a`）PASS；Low 发现
+  F1 out_dir report/segmentation 写失败仍 `except OSError: pass`（best-effort，非本轮引入）、
+  F2 可选键省略的 schema 收敛、F3 旧笔记用词已同步、F4 fuzz 未覆盖 rc=0 与 plan/ELF 变异。
+- 同步：更新 4 tools（`xmnpu_compile.py`、`xmnpu_ir.py`、`test_xmnpu_robustness.py`、
+  `test_xmnpu_compile.py`）与 5 notes（`xmnpu-p4-robustness.md`、`xmnpu-ir-v2.md`、
+  `xmnpu-v1-acceptance.md`、`xmnpu-toolchain-status.md`、`xmnpu-compile-cli.md`），
+  新增 1 篇复核笔记与本同步记录；root/SDK SHA-256 一致；终版 **247 tools / 241 notes.md**
+  （notes/ 244 文件），全 SDK **1,363 文件 / 296,163,129 B**（约 296.2 MB）。
+- 边界：不改变任何既有设备结论（ReduceMean 唯一 case、CT16、Gather K>64 单窗、E1 纯 VMEM、
+  AB2b blocker、loop8/TMA 计数循环冻结）；不替代运行期故障注入或随机 plan/ELF 变异。
+
 ## 2026-12-24 15:40 P1 ReduceProd 主机 lowering 补同步
 
 - 触发：`tree-26132a99ff3de43e`（Round 21；lead 实现；kc-ir Team task-24 只读独立复核 PASS）：
