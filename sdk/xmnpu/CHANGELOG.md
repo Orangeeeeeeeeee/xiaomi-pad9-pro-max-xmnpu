@@ -7,6 +7,14 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 02:25 Round 30 P1 Transpose 通道轴保持 rank-4 置换主机 lowering 补同步
+
+- 触发：Round 30（lead 实现；free-beam 只读复核）完成 `_lower_transpose` 的 rank-4 非 NHWC 通用置换支持（`perm[1]==1`，6 个置换，复用 `xmnpu_layout_ops.transpose`），并加入 dry-run `LO.expand_ir` 预检，把布局展开的 `SystemExit` 转 `E_LOWERING`。
+- 工具：`tools/xmnpu_lowering.py`、`tools/test_xmnpu_lowering.py`（138→**148/148**）；新增 C=5 非 16 倍数正例与 LO 缺失/展开上限负例；旧负例改 `[0,2,1,3]`。
+- 复核：free-beam 144/144 时点通过，6 个 `p[1]==1` 置换与 C=5（误差 0.000854）正确，2 个 Medium 已修；未发现 q 映射/基础输出 bug。按用户指示未使用 iceman。
+- 回归：IR 35/35、lowering 148/148、passes 29/29、compile 30/30、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver。
+- 文档：新增 `notes/xmnpu-p1-transpose-chfixed.md` 与同步记录 `notes/xmnpu-p1-sdk-sync-20261225-transpose-chfixed.md`；更新 toolchain §84、acceptance、README。终版 247 tools / 262 notes.md（notes/ 265 文件），sdk/xmnpu 1,386 文件 / 296516487 B。
+
 ## 2026-12-25 01:43 Round 29 P3 simplify 相邻 Transpose 任意置换复合补同步
 
 - 触发：Round 29（lead）完成 opt-in `simplify` 的相邻 Transpose 复合（保留逆置换

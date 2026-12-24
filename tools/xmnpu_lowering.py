@@ -46,7 +46,9 @@ Lowering strategies (all deterministic):
   GEMM is handled at the GEMM; NCHW->6D reshape + transpose [0,1,4,2,5,3] +
   reshape to ``[N,C_out,H*r,W*r]`` is recognised as pixel shuffle and lowered
   via ``xmnpu_layout_ops.pixel_shuffle_nhwc`` when available, else a gather +
-  copy2d fallback.  Other transposes raise ``E_LOWERING``.
+  copy2d fallback.  Rank-4 permutations that keep the logical channel axis in
+  output position 1 are lowered via ``xmnpu_layout_ops.transpose`` on the
+  physical NHWC buffer.  Other transposes raise ``E_LOWERING``.
 * ``Concat`` (channel axis) uses ``xmnpu_layout_ops.layout_channel_concat``
   when available, else copy2d channel segments (dst zero-init).
 
@@ -147,7 +149,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Pad": {"category": "layout", "strategy": "xmnpu_ops.pad_reflect (reflect) / copy2d into zero-initialized buffer (constant 0)"},
     "Resize": {"category": "layout", "strategy": "xmnpu_ops.resize_nearest (nearest, asymmetric, floor)"},
     "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 channel axis=1, rank3 NLC axis=1 rows / axis=2 channels, rank2 NC axis=1"},
-    "Transpose": {"category": "layout", "strategy": "NHWC<->NCHW [0,2,3,1]/[0,3,1,2] zero-copy view; pixel-shuffle pattern via xmnpu_layout_ops.pixel_shuffle_nhwc else gather+copy2d; other permutations E_LOWERING"},
+    "Transpose": {"category": "layout", "strategy": "NHWC<->NCHW [0,2,3,1]/[0,3,1,2] zero-copy view; rank-4 p[1]==1 via xmnpu_layout_ops.transpose; pixel-shuffle pattern via xmnpu_layout_ops.pixel_shuffle_nhwc else gather+copy2d; other permutations E_LOWERING"},
     "Reshape": {"category": "structural", "strategy": "symbolic view (rank3 NLC<->rank2, NHWC4<->NLC, GEMM flatten, pixel-shuffle)"},
     "Flatten": {"category": "structural", "strategy": "symbolic view (rank3 NLC -> rank2 rows, GEMM flatten)"},
     "BatchNormalization": {"category": "fold", "strategy": "folded into adjacent Conv weights/bias (post- or pre-conv); standalone tile_mul/tile_add"},
@@ -1103,6 +1105,70 @@ class Lowerer:
                 nr["nhwc"] = True
                 nr["logical_shape"] = tuple(out_shape)
                 self.ready[out_name] = nr
+                return
+            p = [int(a) for a in perm]
+            if not r.get("nhwc") and len(p) == 4 and p[1] == 1:
+                # Logical NCHW -> NCHW with the channel axis still at index 1.
+                # Only the physical N/H/W axes move, so channel padding Cp
+                # remains valid and no boundary re-pack is required.
+                in_shape = tuple(int(a) for a in r.get(
+                    "logical_shape", (r["N"], r["C"], r["H"], r["W"])))
+                N, H, W, C, Cp = int(r["N"]), int(r["H"]), int(r["W"]), int(r["C"]), int(r["Cp"])
+                if tuple(in_shape) != (N, C, H, W):
+                    raise _err("E_LOWERING",
+                               "rank-4 Transpose %r input metadata mismatch: logical_shape=%r "
+                               "but NCHW=(%d,%d,%d,%d)" % (out_name, in_shape, N, C, H, W),
+                               node=out_name, op="Transpose")
+                if sorted(p) != [0, 1, 2, 3]:
+                    raise _err("E_LOWERING", "rank-4 Transpose %r has invalid perm=%r"
+                               % (out_name, p), node=out_name, op="Transpose")
+                if tuple(out_shape) != tuple(in_shape[a] for a in p):
+                    raise _err("E_LOWERING",
+                               "rank-4 Transpose %r output shape %r does not match perm=%r of %r"
+                               % (out_name, tuple(out_shape), p, in_shape),
+                               node=out_name, op="Transpose")
+                tr = getattr(LO, "transpose", None) if LO is not None else None
+                exp = getattr(LO, "expand_ir", None) if LO is not None else None
+                if not callable(tr) or not callable(exp):
+                    raise _err("E_LOWERING",
+                               "rank-4 Transpose %r perm=%r requires "
+                               "xmnpu_layout_ops.transpose/expand_ir"
+                               % (out_name, p), node=out_name, op="Transpose",
+                               hint="xmnpu_layout_ops is unavailable or incomplete in this environment")
+                phys = {0: 0, 1: 3, 2: 1, 3: 2}  # logical NCHW index -> physical NHWC index
+                q = [phys[p[0]], phys[p[2]], phys[p[3]], 3]
+                ob = self._out_buf(out_name) if out_name else self._scratch("transpose")
+                # layout_transpose is expanded by LO.expand_ir later in
+                # compile_graph/interpret.  It can reject TMA-incompatible
+                # dims or >4096 copy2d nodes via SystemExit, so dry-run the
+                # expansion here and surface a structured E_LOWERING instead.
+                dry_out = out_name or "transpose_out"
+                try:
+                    exp({"inputs": [{"name": r["buf"]}],
+                         "nodes": [{"op": "layout_transpose",
+                                    "in": [r["buf"]], "out": dry_out,
+                                    "dims": [N, H, W, Cp], "perm": list(q),
+                                    "dtype": "f16"}]})
+                except SystemExit as exc:
+                    raise _err("E_LOWERING",
+                               "rank-4 Transpose %r perm=%r layout expansion rejected: %s"
+                               % (out_name, p, exc), node=out_name, op="Transpose",
+                               hint="reduce tensor dims or use a supported layout view")
+                tr(self, r["buf"], ob, [N, H, W, Cp], q, dtype="f16")
+                nr = dict(r)
+                nr.update({
+                    "buf": ob,
+                    "N": int(in_shape[p[0]]),
+                    "H": int(in_shape[p[2]]),
+                    "W": int(in_shape[p[3]]),
+                    "C": C, "Cp": Cp,
+                    "logical_shape": tuple(out_shape),
+                })
+                self.ready[out_name] = nr
+                self.stats["layout_ops"] += 1
+                self.notes.append(
+                    "rank-4 Transpose %r perm=%r lowered via xmnpu_layout_ops.transpose "
+                    "(physical q=%r)" % (out_name, p, q))
                 return
             self.views[out_name] = {"kind": "chain", "base": inp,
                                     "ops": [("transpose", list(perm))],

@@ -476,6 +476,86 @@ def main():
           and res.io_layout["outputs"]["y"]["channel_pad"] == 1
           and res.io_layout["outputs"]["y"]["physical_layout"] == "NHWC")
 
+    # ------------------------------------------- 6a) rank-4 channel-preserving transpose
+    mp = save_model(tmp, "transpose_r4_hw", [
+        helper.make_node("Transpose", ["x"], ["y"], perm=[0, 1, 3, 2]),
+    ], [("x", TensorProto.FLOAT, [1, 2, 3, 4])],
+        [("y", TensorProto.FLOAT, [1, 2, 4, 3])], {})
+    x = rng.standard_normal((1, 2, 3, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = x.transpose(0, 1, 3, 2)
+    err = maxabs(outs["y"], ref)
+    check("transpose_r4_hw_accuracy", err <= 2e-2, f"max_abs={err:.5g}")
+    check("transpose_r4_hw_notes",
+          any("xmnpu_layout_ops.transpose" in n for n in res.notes), str(res.notes))
+    check("transpose_r4_hw_io",
+          res.io_layout["outputs"]["y"]["logical_shape"] == [1, 2, 4, 3]
+          and res.io_layout["outputs"]["y"]["physical_shape"] == [1, 4, 3, 16]
+          and res.io_layout["outputs"]["y"]["channel_pad"] == 16
+          and res.io_layout["outputs"]["y"]["physical_layout"] == "NHWC")
+
+    # 3-cycle on N/H/W via q=[1,2,0,3], with an internal Relu consumer
+    mp = save_model(tmp, "transpose_r4_cycle_relu", [
+        helper.make_node("Transpose", ["x"], ["t"], perm=[2, 1, 3, 0]),
+        helper.make_node("Relu", ["t"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [2, 3, 4, 5])],
+        [("y", TensorProto.FLOAT, [4, 3, 5, 2])], {})
+    x = rng.standard_normal((2, 3, 4, 5)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.maximum(x.transpose(2, 1, 3, 0), 0.0)
+    err = maxabs(outs["y"], ref)
+    check("transpose_r4_cycle_accuracy", err <= 2e-2, f"max_abs={err:.5g}")
+    check("transpose_r4_cycle_stats",
+          res.stats.get("layout_ops", 0) >= 1
+          and any("xmnpu_layout_ops.transpose" in n for n in res.notes), str(res.stats))
+    check("transpose_r4_cycle_io",
+          res.io_layout["outputs"]["y"]["logical_shape"] == [4, 3, 5, 2]
+          and res.io_layout["outputs"]["y"]["physical_shape"] == [4, 5, 2, 16]
+          and res.io_layout["outputs"]["y"]["physical_layout"] == "NHWC")
+
+    # Channel count outside the 16-alignment: Cp padding must stay consistent.
+    mp = save_model(tmp, "transpose_r4_c5", [
+        helper.make_node("Transpose", ["x"], ["y"], perm=[0, 1, 3, 2]),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3, 4])],
+        [("y", TensorProto.FLOAT, [2, 5, 4, 3])], {})
+    x = rng.standard_normal((2, 5, 3, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], x.transpose(0, 1, 3, 2))
+    check("transpose_r4_c5_accuracy", err <= 2e-2, f"max_abs={err:.5g}")
+    check("transpose_r4_c5_io",
+          res.io_layout["outputs"]["y"]["logical_shape"] == [2, 5, 4, 3]
+          and res.io_layout["outputs"]["y"]["physical_shape"] == [2, 4, 3, 16]
+          and res.io_layout["outputs"]["y"]["channel_pad"] == 16,
+          str(res.io_layout["outputs"]["y"]))
+
+    # Missing layout helper must be a structured E_LOWERING, not AttributeError.
+    _orig_lo = L.LO
+    L.LO = None
+    try:
+        try:
+            L.lower_graph(import_onnx(mp, fold_constants=True))
+            check("transpose_r4_lo_missing_rejected", False, "no exception")
+        except XmnpuError as exc:
+            check("transpose_r4_lo_missing_rejected",
+                  exc.code == "E_LOWERING" and "xmnpu_layout_ops" in str(exc),
+                  exc.format()[:180])
+    finally:
+        L.LO = _orig_lo
+
+    # A layout expansion rejected by LO (TMA stride / node cap) must become
+    # E_LOWERING at lowering time, not a SystemExit later in compile_graph.
+    mp_lim = save_model(tmp, "transpose_r4_lo_limit", [
+        helper.make_node("Transpose", ["x"], ["y"], perm=[0, 1, 3, 2]),
+    ], [("x", TensorProto.FLOAT, [1, 1, 4097, 4097])],
+        [("y", TensorProto.FLOAT, [1, 1, 4097, 4097])], {})
+    try:
+        L.lower_graph(import_onnx(mp_lim, fold_constants=True))
+        check("transpose_r4_lo_limit_rejected", False, "no exception")
+    except XmnpuError as exc:
+        check("transpose_r4_lo_limit_rejected",
+              exc.code == "E_LOWERING" and "layout expansion rejected" in str(exc),
+              exc.format()[:240])
+
     # ------------------------------------------- 6b) p7 smem limit + OC chunking
     sf = L.Lowerer._stock_conv_fits
     # notes/xmnpu-m1-report.md probe results: p5+p6+p7 < 0x80000 is the real
@@ -634,9 +714,9 @@ def main():
 
     # ---------------------------------------------------------------- 7) errors / E_LOWERING
     mp = save_model(tmp, "bad_transpose", [
-        helper.make_node("Transpose", ["x"], ["y"], perm=[0, 1, 3, 2]),
+        helper.make_node("Transpose", ["x"], ["y"], perm=[0, 2, 1, 3]),
     ], [("x", TensorProto.FLOAT, [1, 2, 3, 4])],
-        [("y", TensorProto.FLOAT, [1, 2, 4, 3])], {})
+        [("y", TensorProto.FLOAT, [1, 3, 2, 4])], {})
     try:
         g = import_onnx(mp, fold_constants=True)
         L.lower_graph(g)
@@ -748,11 +828,11 @@ def main():
           str(len(ops_tbl)))
 
     sm_path = os.path.join(tmp, "softmax_small.onnx")
-    sm_node = helper.make_node("Transpose", ["x"], ["y"], perm=[0, 1, 3, 2])
+    sm_node = helper.make_node("Transpose", ["x"], ["y"], perm=[0, 2, 1, 3])
     sm_model = helper.make_model(
         helper.make_graph([sm_node], "sm",
                           [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2, 3, 4])],
-                          [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 2, 4, 3])]),
+                          [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 3, 2, 4])]),
         opset_imports=[helper.make_opsetid("", 13)])
     sm_model.ir_version = 7
     onnx.save(sm_model, sm_path)

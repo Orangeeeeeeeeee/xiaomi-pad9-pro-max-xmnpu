@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 01:43（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 02:13（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§83。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§84。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -265,6 +265,20 @@
 >   guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；**未触设备/ADB、
 >   无新 ELF/plan、未改 guard/preflight 规则或 waiver**。复合后的单 Transpose 仍受
 >   后端 lowering 支持的 perm 限制。见 `notes/xmnpu-p3-simplify-compose.md`、toolchain §83。
+
+> - **2026-12-25 02:13 P1 Transpose 通道轴保持 rank-4 任意置换主机 lowering（Round 30；仅主机/离线）**：
+>   在 `_lower_transpose` 对非 NHWC rank-4 NCHW 输入、`perm[1]==1` 的 6 个置换（含 H/W
+>   交换 `[0,1,3,2]` 与 N/H/W 环换）复用 `xmnpu_layout_ops.transpose` 物化 NHWC 输出，
+>   保持 C/Cp 与逻辑 shape 元数据；`perm[1]!=1`、NHWC 输入、非法 perm/shape 仍
+>   E_LOWERING/拒绝，原 identity、NHWC 视图、pixel-shuffle、rank-5 channel shuffle 不变。
+>   lowering 测试 138→**148/148**（新增 C=5 正例、LO 缺失/展开上限负例；原 2 正例、
+>   负例改 `[0,2,1,3]`）；6 置换附加自检 6/6；`LO.expand_ir` dry-run 将展开失败转
+>   `E_LOWERING`。free-beam 复核完成（144/144 时点；6 置换/C=5 正确、2 Medium 已修）。
+>   主机回归：IR 35/35、lowering 148/148、passes 29/29、compile 30/30、guard 209/209、
+>   preflight 65/65、robustness 40/40、QA 26/26；**未触设备/ADB、无新 ELF/plan、
+>   未改 guard/preflight 规则或 waiver**。仅 f16/rank-4/非 NHWC/通道轴保持；转置为
+>   物化 copy（大 dims 触 LO 上限时在 lowering 阶段 E_LOWERING），复制 Cp padding；
+>   未真机。见 `notes/xmnpu-p1-transpose-chfixed.md`、toolchain §84。
 
 ---
 

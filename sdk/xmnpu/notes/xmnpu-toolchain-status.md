@@ -2028,3 +2028,49 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   既有 AB2b、loop8/TMA 计数循环、S1f/S1e 与 Gate M2/M3 等冻结/未达状态不变。
 - **文档**：新增 `notes/xmnpu-p3-simplify-compose.md`；`notes/xmnpu-v1-acceptance.md`
   与 `README.md` 记本轮主机状态；SDK 同步见后续同步记录。
+
+## §84 P1 Transpose 通道轴保持的 rank-4 任意置换（2026-12-25 02:22，Round 30；仅主机/离线）
+
+- **范围**：仅修改 `tools/xmnpu_lowering.py` 与 `tools/test_xmnpu_lowering.py`；
+  **未触设备/ADB、无新 ELF/plan、无 guard/preflight 规则或 waiver 变更、未做真机验证**。
+  不改默认 lower 支持矩阵以外已有路径：identity、`NHWC<->NCHW` 零拷贝视图、
+  pixel-shuffle 与 rank-5 channel shuffle 行为不变。
+- **实现**：`_lower_transpose`（`tools/xmnpu_lowering.py:1078` 起）在 NHWC 视图分支后、
+  chain fallback 前，对非 NHWC 的 rank-4 NCHW ready 输入且 `perm[1]==1`
+  （逻辑通道轴仍为原 C）的 6 个置换，复用 `xmnpu_layout_ops.transpose`：
+  - 校验 `logical_shape==(N,C,H,W)`、`sorted(perm)==[0,1,2,3]`、
+    `out_shape==permute(in_shape,perm)`；异常抛 `E_LOWERING`；
+  - 物理布局为 NHWC(`Cp`)，`phys={0:0,1:3,2:1,3:2}`，
+    `q=[phys[p[0]],phys[p[2]],phys[p[3]],3]`；
+  - `xmnpu_layout_ops.transpose(self, r["buf"], ob, [N,H,W,Cp], q, dtype="f16")`，
+    输出 buffer（`_out_buf`/`_scratch`），ready 更新 `N=in_shape[p[0]]`、
+    `H=in_shape[p[2]]`、`W=in_shape[p[3]]`、`C`/`Cp` 保持，逻辑 shape 更新；
+  - 调用前对单节点 dry-run `LO.expand_ir`，捕获 `SystemExit`（TMA stride/4096 节点
+    上限等）并转 `E_LOWERING`，不再延迟到 compile_graph/interpret；
+  - `stats["layout_ops"] += 1`；p[1]!=1 仍走原 chain fallback 并最终 `E_LOWERING`。
+  - 支持映射（逻辑 p → 物理 q）：`[0,1,3,2]→[0,2,1,3]`、
+    `[2,1,0,3]→[1,0,2,3]`、`[2,1,3,0]→[1,2,0,3]`、
+    `[3,1,0,2]→[2,0,1,3]`、`[3,1,2,0]→[2,1,0,3]`（identity 走原路径）。
+- **测试**：`tools/test_xmnpu_lowering.py` 新增 `transpose_r4_hw`
+  （`[0,1,3,2]` 最终输出）与 `transpose_r4_cycle_relu`（`[2,1,3,0]` 内部消费+Relu）；
+  原负例用的 `[0,1,3,2]` 改为仍不支持的 `[0,2,1,3]`，保留 bad_transpose 与
+  softmax analyzer 的拒绝断言。另有 C=5 非 16 倍数正例 `transpose_r4_c5`、
+  `LO=None` 与 4097×4097 展开上限两个负例；lowering 测试 138→**148/148**（0 failed）。
+  附加 6 个 `p[1]==1` 置换全量自检 6/6（误差 0）。
+- **回归（2026-12-25 02:20–02:22，全部 rc=0，纯主机/离线）**：
+  IR **35/35**（5.88 s）、lowering **148/0**、passes **29/29**（24.01 s）、
+  compile **30/30**、guard **209/209**（7.800 s）、preflight **65/65**（2.956 s）、
+  robustness **40/40**（`--no-write`）、QA **26/26**（34.6 s）。
+- **复核**：`free-beam` 只读复核（Timeline task `p1-transpose-review`）完成：
+  144/144 时点通过，全部 6 个 `p[1]==1` 置换与 C=5 非 16 倍数正确（误差 0.000854），
+  输出/内部消费/io_layout/拒绝路径/负例改动正确；2 个 Medium（`SystemExit` 未结构化、
+  未预校验 TMA/节点上限）已由 dry-run 修复，补测后 148/148；Low f16 硬编码与更多
+  consumer/NHWC 输入测试留作后续。按用户指示未使用 iceman。
+- **限制**：仅 f16；仅 rank-4 非 NHWC、`perm[1]==1`；通用转置是物化 copy，
+  非零拷贝视图；大张量触及 `xmnpu_layout_ops` 的 `MAX_DIM=65535` /
+  `MAX_TRANSPOSE_NODES=4096` 时经 lowering dry-run 转 `E_LOWERING`（其他 layout op
+  仍可能抛 `SystemExit`）；复制完整 Cp
+  padding 通道，正确性依赖下游只读取逻辑 C 通道；p[1]!=1、NHWC 输入与其他 rank
+  的任意置换仍未支持；既有 AB2b/loop8/TMA、S1f/S1e、Gate M2/M3 冻结/未达状态不变。
+- **文档**：新增 `notes/xmnpu-p1-transpose-chfixed.md`；`notes/xmnpu-v1-acceptance.md`
+  与 `README.md` 记本轮主机状态；SDK 同步见后续同步记录。
