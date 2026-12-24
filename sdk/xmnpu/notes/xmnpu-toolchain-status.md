@@ -1833,3 +1833,44 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 边界：仅 CLI/报告写失败路径，不改 lowering/生成内核/运行期协议；其余 fuzz/运行期缺口见
   `notes/xmnpu-p4-robustness.md` §3。同轮文档更新：`notes/xmnpu-p4-robustness.md`（40 例矩阵）、
   `notes/xmnpu-compile-cli.md`（out_dir 报告错误语义）、`notes/xmnpu-v1-acceptance.md` §0/§3.3。
+
+## §78 P1 ReduceProd 冻结空间 case 唯一真机单窗 PASS（2026-12-24 17:09，Round 24）
+
+- 目标与边界：Round 21 已实现的 ReduceProd 主机 lowering（`_lower_reduce`/`xmnpu_ops.reduce`
+  mode=prod）首次用冻结 case 走单窗；只验证 rank-4 NCHW f16、axes `{2,3}`、keepdims=1、
+  特定 `[1,2,3,5]` 形状/输入，不推广到其他 axes/dtype/keepdims=0/性能。
+- 冻结产物 `artifacts/xmnpu/p1_reduce_static/case_prod_ax23_kd1_f16/`：
+  - model 146 B sha256 `95e8a8b4…`；x `[1,2,3,5]` f32（seed 20261224 uniform(0.7,1.3)
+    cast f16→f32，翻转 `[0,0,1,2]`/`[0,1,2,4]` 符号）→ ReduceProd axes `[2,3]` keepdims=1
+    → y `[1,2,1,1]`；ORT CPU f32 reference。
+  - plan 6,310 B（17 nodes / 22 edges / 20 buffers）sha256
+    `53d908ede2ba5f8b8f9e11e493e3226e2c47af5f6c3ee5aec4b641e733b71664`；
+    `in_x` 4,576 B（payload 480 B，余零），`v_y` 4,096 B（前 32 B 逻辑 f32 输出，
+    其余 tail/padding 不比较）；3 个既有 stock ELF（各 2,600/2,600/9,200 B
+    `dense_cvt`/`demo_add_f32_copy`/`demo_add_f32_mul`），无新 ELF；9 PINNED + 语义 meta。
+  - guard strict `errors=0 warnings=0 infos=0 waived=88`；preflight
+    `targets=1 (plans=1 elfs=3) unwaived=0 waived=88`；waiver 全 3 stock ELF baseline，
+    no-waiver 仍有 88 个 policy-only；无 guard/preflight 规则/waiver 改动。
+- 单窗 runner/tests：`tools/xmnpu_p1_reduce_prod_device.py`（933 行 sha256
+  `c63014fd688e4c6f…84d740`）、`tools/test_xmnpu_p1_reduce_prod_device.py`
+  （617 行、host **35/35** mock-only，sha256 `1914e138f6af87fb…cd589eb`）。
+- 独立复核：kc-guard3 Team task-27 只读 **PASS、无阻断**；
+  `notes/xmnpu-guard-review-reduceprod-device.md`（123 行，sha256
+  `1e339c56036422dc…c08ff`）；7 项 LOW（cleanup.error、flock 等待边界、非默认 art_dir
+  io、uptime 非有限值、远端目录预清理、meta 自述 SHA、open 未关闭），无阻断。
+- 单窗前实测远端 runner：`/data/local/tmp/fsr4_npu/xmnpu/xmnpu_kgraph_run` sha256
+  `ae37d85af7f25167094d3710db9df04b2908f7554603f44238d6fa18001cf50c`
+  （171,072 B，既有已审版本）、root、boot_id `26dedf3e…`、uptime 正常。
+- 单窗结果（2026-12-24 17:09:40–41，
+  `artifacts/xmnpu/p1_reduce_static/evidence_reduce_prod_20261224_170940/`）：
+  `SINGLE-WINDOW REDUCE: PASS`；`attempts=1/retry=false/variant_switch=false/match=true`；
+  out 4,096 B（前 32 B 比较）finite `max_abs=9.956955909729004e-05`（atol/rtol 0.02）；
+  runner rc=0（0.114 s）；health before/after ok、boot_id 未变、uptime 单调、root 保持；
+  cleanup ok、无 FROZEN。`out_v_y.bin` sha256 `21a6373dc91f867b…60de8c`；
+  `result.json` sha256 `7af04b1b509f9f4a…7ac387`。
+- 回归（host）：lowering 117/117、IR 34/34、compile 30/30、guard 209/209、
+  preflight 65/65、robustness 40/40、QA 26/26（35.4 s）、prod runner 35/35。
+- 文档：`notes/xmnpu-p1-reduce-prod-device.md`（新）、`notes/xmnpu-p1-reduce.md` §6、
+  `notes/xmnpu-v1-acceptance.md` 17:10 口径、README/SDK 同步。
+- 不改变：ReduceMean 15:14 仅其冻结 case；CT16 仅其冻结 case；AB2b B box8 blocker、
+  loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN、E1 纯 VMEM 边界；无新增设备结论外推。

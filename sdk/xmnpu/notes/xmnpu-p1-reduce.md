@@ -1,16 +1,13 @@
 # P1 Reduce 扩展（Mean/Sum/Max/Min + 单轴 H/W）主机 lowering
 
-- 日期：2026-12-24 13:48；15:40 补 ReduceProd 主机 lowering（Asia/Shanghai）
+- 日期：2026-12-24 13:48；15:40 补 ReduceProd 主机 lowering；17:09 补 ReduceProd 唯一真机单窗 PASS（Asia/Shanghai）
 - 基线 HEAD：`41236bcebbdc229f210d9a701469ed8113bc939c`
 - Round 21 增量基线 HEAD：`7207d41`（ReduceMean 单窗后；工作区含未提交 ReduceProd 改动）
 - 工作树范围：`tools/xmnpu_lowering.py`（+104/-32）、`tools/test_xmnpu_lowering.py`（+95）；
   `notes/xmnpu-reduce-review.md`（新）；无 `xmnpu_ir.py`/importer/guard/ELF/runner 改动。
 - Timeline：`tree=tree-8abd9d7e670bebba`（Round 17）；lead 实现，kc-ir 独立复核
   （Team task-20 原 PASS+MEDIUM；Team task-21 delta 复核 PASS，MEDIUM 已修）。
-- 状态：**主机 lowering/interpret 验证完成（§1–§4 + §5 ReduceProd）；主机的其他 axes/ops 与 ReduceProd 未真机。
-  2026-12-24 15:14 仅冻结的 ReduceMean 空间 axes case 真机单窗 PASS，见
-  `notes/xmnpu-p1-reduce-device.md`；主机轮未新增 ELF/guard 规则，也不改变
-  既有 AB2b/loop8 冻结结论**。
+- 状态：**主机 lowering/interpret 验证完成（§1–§4 + §5 ReduceProd）。2026-12-24 15:14 冻结的 ReduceMean 空间 axes case、17:09 冻结的 ReduceProd 空间 axes case 各完成唯一真机单窗 PASS；其余 axes/ops/dtype 未真机。ReduceProd 单窗见 §6 与 `notes/xmnpu-p1-reduce-prod-device.md`；两轮主机 lowering 未新增 ELF/guard 规则，也不改变既有 AB2b/loop8 冻结结论**。
 
 ## 1. 支持范围
 
@@ -111,3 +108,51 @@ tools/mlvenv/bin/python tools/test_xmnpu_preflight.py
   `4a76a5c8a2b6c7202171d2a4fd2f199fd604e7ea3b835b86230667da7e201306`。
 - 边界：仅主机 lowering/interpret；ReduceProd 与其它 axes/单轴模式均未真机；
   不改变既有 ReduceMean 单窗、AB2b、loop8/TMA、E1 设备结论。
+
+## 6. 2026-12-24 17:09 ReduceProd 唯一真机单窗 PASS（Round 24）
+
+- 冻结 case（与 Round 21 主机 lowering 语义一致）：`x [1,2,3,5]` f32
+  按 f16 可表示值生成（seed 20261224 `uniform(0.7,1.3)` cast f16→f32，
+  两处符号翻转），`ReduceProd` 空间 axes `{2,3}` keepdims=1 → `y [1,2,1,1]`；
+  编译精度 f16（f32 累乘树，最终 f16）。仅 3 个既有 stock ELF
+  （`dense_cvt.elf`/`demo_add_f32_copy.elf`/`demo_add_f32_mul.elf`）；无新 ELF、
+  无 guard 规则/waiver 变化。
+- 冻结产物 `artifacts/xmnpu/p1_reduce_static/case_prod_ax23_kd1_f16/`（10 文件 = 9 PINNED
+  + 语义 `meta.json`）：plan 6,310 B / 17 nodes / 22 edges / 20 buffers
+  sha256 `53d908ede2ba5f8b8f9e11e493e3226e2c47af5f6c3ee5aec4b641e733b71664`；
+  `in_x` buffer 4,576 B（480 B f16 payload + 零填充），`v_y` buffer 4,096 B
+  （仅前 32 B 为 2 个逻辑 f32 输出；runner 解包比较 32 B）；
+  guard strict `errors=0/warnings=0/infos=0 waived=88`，preflight
+  `targets=1 (plans=1 elfs=3) unwaived=0 waived=88`；waiver 全为 3 个 stock ELF
+  baseline 的 policy-only（`no-waiver` 仍有 88 个未验证项，未增豁免）。
+- host `compile+interpret`：host_y vs ORT CPU reference `max_abs=9.956955909729004e-05`
+  （atol/rtol 0.02）；独立复核还验证 NumPy product vs reference = 0、ORT vs reference = 0。
+- 专用单窗 runner `tools/xmnpu_p1_reduce_prod_device.py`（933 行；sha256
+  `c63014fd688e4c6fb7d454adc39906e0b4873d8d7813637d224946ab7984d740`）与
+  host-only 测试 `tools/test_xmnpu_p1_reduce_prod_device.py`（617 行；**35/35**；
+  sha256 `1914e138f6af87fb738d583b56bb365f63054e1acc841846c5d871e07cd589eb`）。
+  独立只读复核 kc-guard3（Team task-27）**PASS、无阻断**，笔记
+  `notes/xmnpu-guard-review-reduceprod-device.md`（123 行；sha256
+  `1e339c56036422dcd8fbaccc98bd84172096401ce01b09e976ce26b4ee5c08ff`）；7 项 LOW 非阻断
+  （cleanup 顶层 error、flock 等待边界、非默认 art_dir 的 io、uptime 非有限值、远端目录
+  预清理、meta 自述 SHA、open 未 close）。
+- 真机唯一单窗前 lead 在持锁只读下确认：远端
+  `/data/local/tmp/fsr4_npu/xmnpu/xmnpu_kgraph_run` sha256
+  `ae37d85af7f25167094d3710db9df04b2908f7554603f44238d6fa18001cf50c`（171,072 B，
+  既有已审版本）、`uid=0(root)`、boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 未变。
+- 单窗（2026-12-24 17:09:40–41，证据
+  `artifacts/xmnpu/p1_reduce_static/evidence_reduce_prod_20261224_170940/`）：
+  `SINGLE-WINDOW REDUCE: PASS`；`attempts=1`、`retry=false`、`variant_switch=false`；
+  `out_v_y.bin` 4,096 B，前 32 B payload 与 frozen reference `ok=true`、
+  `max_abs=9.956955909729004e-05`（atol/rtol 0.02）、finite；runner rc=0（adb_rc=0，
+  0.114 s）；health_before/after ok，boot_id 未变、uptime 单调、root 保持；
+  cleanup ok；无 FROZEN.json。`out_v_y.bin` sha256
+  `21a6373dc91f867bd882a56100e49cc3b2d828822a6ab14a3e34811f2760de8c`；
+  `result.json` sha256 `7af04b1b509f9f4a13da9479b325aa9d94c5c3834af66615f7d4cac1467ac387`。
+- 测试/回归：runner host 35/35；lowering **117/117**、IR **34/34**、compile **30/30**、
+  guard **209/209**、preflight **65/65**、robustness **40/40**、QA **26/26**
+  （35.4 s）。未再重复真机窗口。
+- 边界：只证明该冻结 ReduceProd（axes `{2,3}`、keepdims=1、NCHW rank-4、f16 计算）
+  单窗正确；不证明其他 axes/单轴、keepdims=0、其他 dtype/rank、性能或运行期通用性；
+  AB2b B box8 blocker、loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN、E1 纯 VMEM 边界
+  均不变。文档索引：`notes/xmnpu-p1-reduce-prod-device.md`、toolchain §78。

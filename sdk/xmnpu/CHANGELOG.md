@@ -7,6 +7,32 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 17:15 P1 ReduceProd 唯一真机单窗补同步
+
+- 触发：Round 24（lead；kc-guard3 Team task-27 只读独立复核 **PASS**、7 项 LOW 非阻断）：
+  `ReduceProd(x[1,2,3,5] f32, axes=[2,3], keepdims=1) → y[1,2,1,1]` 编译 f16；冻结
+  plan 6,310 B（17 nodes/22 edges/20 buffers）；3 个既有 stock ELF；guard strict
+  `errors=0/warnings=0/infos=0 waived=88`、preflight `targets=1 (plans=1 elfs=3) waived=88`；
+  **无新 ELF、无 guard 规则/豁免变更、无设备重试/变体**。
+- 工具：新增 `tools/xmnpu_p1_reduce_prod_device.py`（933 行，sha256 `c63014fd…`）与
+  `tools/test_xmnpu_p1_reduce_prod_device.py`（617 行，host **35/35**，仅 mock）。
+- **唯一真机单窗 PASS**（evidence `artifacts/xmnpu/p1_reduce_static/evidence_reduce_prod_20261224_170940/`；
+  attempts=1、retry=false、variant_switch=false；out 4,096 B 前 32 B 逻辑输出 finite
+  `max_abs=9.956955909729004e-05`，atol/rtol 0.02；runner rc=0（0.114 s）；boot_id
+  `26dedf3e…` 未变、root 保持、uptime 单调、cleanup ok、无 FROZEN）；远端 runner 实测
+  sha256 `ae37d85a…`（171,072 B，已审版本）。
+- 回归（主机）：lowering 117/117、IR 34/34、compile 30/30、guard 209/209、preflight 65/65、
+  robustness 40/40、QA 26/26（35.4 s）。
+- 同步：新增 2 工具、更新 3 篇 notes（`xmnpu-p1-reduce.md` §6、
+  `xmnpu-toolchain-status.md` §78、`xmnpu-v1-acceptance.md` 17:10 口径）、新增 3 篇 notes
+  （`xmnpu-p1-reduce-prod-device.md`、`xmnpu-guard-review-reduceprod-device.md`、本同步记录）；
+  更新 README/CHANGELOG/SDK 文档；root/SDK SHA-256 一致；终版 **247 tools / 246 notes.md**
+  （notes/ 249 文件），全 SDK **1,370 文件 / 296,289,521 B**。
+- 边界：仅此冻结 rank-4 NCHW f16 axes `{2,3}` keepdims=1 case；其他 axes/单轴/keepdims=0/
+  dtype/性能/其他 shape 未真机。既有 AB2b B box8 blocker、loop8/TMA 计数循环冻结、S1f 冻结、
+  S1e NOT RUN、E1 纯 VMEM 边界、CT16 与 ReduceMean 各仅其冻结 case 均不变。
+- 详见 `notes/xmnpu-p1-sdk-sync-20261224-reduceprod-device.md`、`notes/xmnpu-p1-reduce-prod-device.md`。
+
 ## 2026-12-24 16:43 P4 健壮性 F1 收尾补同步
 
 - 触发：Round 23 F1（lead；kc-guard3 Team task-26 只读独立复核 PASS）：`--out` 的

@@ -1,6 +1,28 @@
 # xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步）
 
-## 2026-12-24 16:43 P4 健壮性 F1 收尾补同步（最新）
+## 2026-12-24 17:15 P1 ReduceProd 唯一真机单窗补同步（最新）
+
+> 最新状态：Round 24（lead；kc-guard3 Team task-27 只读独立复核 **PASS**、7 项 LOW 非阻断）：
+> 冻结 `ReduceProd(x[1,2,3,5] f32, axes=[2,3], keepdims=1) → y[1,2,1,1]` 编译 f16；
+> plan 6,310 B（17 nodes/22 edges/20 buffers），3 个既有 stock ELF；guard strict
+> `errors=0/warnings=0/infos=0 waived=88`、preflight `targets=1 (plans=1 elfs=3) waived=88`，
+> 无新 ELF/guard 规则/waiver。新 `tools/xmnpu_p1_reduce_prod_device.py`（933 行，sha256
+> `c63014fd…`）与 `tools/test_xmnpu_p1_reduce_prod_device.py`（617 行，**35/35** host mock）。
+> **唯一真机单窗 PASS**：evidence `artifacts/xmnpu/p1_reduce_static/evidence_reduce_prod_20261224_170940/`；
+> attempts=1、retry=false、variant_switch=false；out 4,096 B 前 32 B 逻辑输出 finite
+> `max_abs=9.956955909729004e-05`（atol/rtol 0.02）；runner rc=0（0.114 s）；boot_id
+> `26dedf3e…` 未变、root 保持、uptime 单调、cleanup ok、无 FROZEN；远端 runner 实测
+> sha256 `ae37d85a…`（171,072 B，已审版本）。主机回归：lowering 117/117、IR 34/34、
+> compile 30/30、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（35.4 s）。
+> 同步新增 2 工具、更新 3 篇 notes、新增 3 篇 notes（设备笔记、独立复核、同步记录）；
+> root/SDK SHA-256 一致；终版 **247 tools / 246 notes.md**（notes/ 249 文件），全 SDK
+> **1,370 文件 / 296,289,521 B**。边界：仅此冻结 rank-4 NCHW f16 axes `{2,3}` keepdims=1
+> case；其他 axes/单轴/keepdims=0/dtype/性能未真机；既有 AB2b B box8 blocker、loop8/TMA
+> 计数循环冻结、S1f 冻结、S1e NOT RUN、E1 纯 VMEM 边界、CT16 与 ReduceMean 各仅其冻结
+> case 均不变。详见 `notes/xmnpu-p1-sdk-sync-20261224-reduceprod-device.md` 与
+> `notes/xmnpu-p1-reduce-prod-device.md`。
+
+## 2026-12-24 16:43 P4 健壮性 F1 收尾补同步（前一轮）
 
 > 最新状态：Round 23 F1（lead；kc-guard3 Team task-26 只读独立复核 PASS）：
 > `--out` 的 `<out_dir>/compile_report.json` 与自动分段 `<out_dir>/segmentation.json` 写 OSError
