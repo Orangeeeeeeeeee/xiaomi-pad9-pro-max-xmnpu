@@ -1598,6 +1598,93 @@ def main():
     check("pad_zero_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
     check("pad_zero_stats", res.stats.get("pad_ops") == 1, str(res.stats))
 
+    # Pad constant zero with batch + channel + spatial pads (four dimensions)
+    mp = save_model(tmp, "pad_zero_all_dims", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [1, 3, 2, 2])], [("y", TensorProto.FLOAT, [4, 6, 3, 5])],
+        {"pads": np.array([1, 2, 1, 1, 2, 1, 0, 2], dtype=np.int64)})
+    x = rng.standard_normal((1, 3, 2, 2)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.pad(x, ((1, 2), (2, 1), (1, 0), (1, 2)), mode="constant")
+    err = maxabs(outs["y"], ref)
+    check("pad_zero_all_dims_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("pad_zero_all_dims_shape", outs["y"].shape == (4, 6, 3, 5)
+          and res.io_layout["outputs"]["y"]["channel_pad"] == 16,
+          f"{outs['y'].shape} {res.io_layout['outputs']['y']}")
+
+    # Channel pad that grows the physical C alignment (input Cp=16 -> output Cp=32)
+    mp = save_model(tmp, "pad_zero_channel_restride", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [1, 16, 2, 2])], [("y", TensorProto.FLOAT, [1, 19, 4, 4])],
+        {"pads": np.array([0, 1, 1, 1, 0, 2, 1, 1], dtype=np.int64)})
+    x = rng.standard_normal((1, 16, 2, 2)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.pad(x, ((0, 0), (1, 2), (1, 1), (1, 1)), mode="constant")
+    err = maxabs(outs["y"], ref)
+    check("pad_zero_channel_restride_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("pad_zero_channel_restride_layout", outs["y"].shape == (1, 19, 4, 4)
+          and res.io_layout["outputs"]["y"]["channel_pad"] == 32,
+          f"{outs['y'].shape} {res.io_layout['outputs']['y']}")
+
+    # Batch-only pads keep the spatial fast copy path
+    mp = save_model(tmp, "pad_zero_batch", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [2, 3, 2, 2])], [("y", TensorProto.FLOAT, [4, 3, 2, 2])],
+        {"pads": np.array([1, 0, 0, 0, 1, 0, 0, 0], dtype=np.int64)})
+    x = rng.standard_normal((2, 3, 2, 2)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.pad(x, ((1, 1), (0, 0), (0, 0), (0, 0)), mode="constant")
+    err = maxabs(outs["y"], ref)
+    check("pad_zero_batch_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("pad_zero_batch_shape", outs["y"].shape == (4, 3, 2, 2), str(outs["y"].shape))
+
+    # Reflect still rejects batch/channel pads instead of silently copying
+    mp = save_model(tmp, "pad_reflect_batch_diag", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="reflect"),
+    ], [("x", TensorProto.FLOAT, [1, 2, 4, 4])], [("y", TensorProto.FLOAT, [2, 2, 4, 4])],
+        {"pads": np.array([1, 0, 0, 0, 0, 0, 0, 0], dtype=np.int64)})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("pad_reflect_batch_diag", pb["supported"] is False
+          and pb["unsupported_ops"] == ["Pad"]
+          and pb["error"]["code"] == "E_LOWERING"
+          and "reflect" in pb["error"]["message"],
+          str(pb.get("error")))
+
+    # Empty tensors are rejected clearly instead of crashing in layout/GC.
+    for nm, shp, pads, oshp in [
+        ("pad_empty_h", [1, 3, 0, 2], [0, 1, 0, 0, 0, 2, 0, 0], [1, 6, 0, 2]),
+        ("pad_empty_n", [0, 3, 2, 2], [1, 0, 0, 0, 1, 0, 0, 0], [2, 3, 2, 2]),
+    ]:
+        mp = save_model(tmp, nm, [
+            helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+        ], [("x", TensorProto.FLOAT, shp)], [("y", TensorProto.FLOAT, oshp)],
+            {"pads": np.array(pads, dtype=np.int64)})
+        pb = L.probe_lowering(import_onnx(mp))
+        check(nm + "_diag", pb["supported"] is False
+              and pb["unsupported_ops"] == ["Pad"]
+              and pb["error"]["code"] == "E_LOWERING"
+              and "empty" in pb["error"]["message"],
+              str(pb.get("error")))
+
+    # Channel pads are limited to N*H <= 4096 copy2d nodes.
+    mp = save_model(tmp, "pad_channel_cap_over", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [1, 1, 4097, 1])], [("y", TensorProto.FLOAT, [1, 2, 4097, 1])],
+        {"pads": np.array([0, 1, 0, 0, 0, 0, 0, 0], dtype=np.int64)})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("pad_channel_cap_over_diag", pb["supported"] is False
+          and pb["unsupported_ops"] == ["Pad"]
+          and pb["error"]["code"] == "E_LOWERING"
+          and "4096" in pb["error"]["message"],
+          str(pb.get("error")))
+    mp = save_model(tmp, "pad_channel_cap_4096", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [1, 1, 4096, 1])], [("y", TensorProto.FLOAT, [1, 2, 4096, 1])],
+        {"pads": np.array([0, 1, 0, 0, 0, 0, 0, 0], dtype=np.int64)})
+    res = L.lower_graph(import_onnx(mp))
+    check("pad_channel_cap_4096_lowers", res.stats.get("legacy_nodes") == 4096
+          and res.stats.get("pad_ops") == 1, str(res.stats))
+
     # Pad reflect
     mp = save_model(tmp, "pad_reflect", [
         helper.make_node("Pad", ["x", "pads"], ["y"], mode="reflect"),

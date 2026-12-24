@@ -160,7 +160,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Split": {"category": "layout", "strategy": "copy2d split: rank4 axes 0..3 (channel/row/batch), rank3 axes 0..2, rank2 axes 0/1"},
     "Slice": {"category": "layout", "strategy": "single-axis copy2d slice (rank-4 N/H/W and rank-3 N/L/rank-2 N support positive step via strided copy2d; channel axis step must be 1; W step=1 copy=length*Cp; explicit strided copy2d calls capped at 4096)"},
     "Gather": {"category": "gather", "strategy": "stock gather axis=0 (constant idx_hex, runtime int32 index input, or runtime int64 index input low-word copy2d->int32; f32/f16 tables compute f16, raw i8/u8 tables keep integer dtype, K<=64)"},
-    "Pad": {"category": "layout", "strategy": "xmnpu_ops.pad_reflect (reflect) / copy2d into zero-initialized buffer (constant 0)"},
+    "Pad": {"category": "layout", "strategy": "rank-4 NCHW; constant 0 pads all dims (batch/channel/spatial) via zero-init buffer + copy2d (spatial fast path; channel-pad shifted pixel copy, N*H<=4096); reflect spatial H/W only (xmnpu_ops.pad_reflect)"},
     "Resize": {"category": "layout", "strategy": "xmnpu_ops.resize_nearest (nearest, asymmetric, floor)"},
     "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 axes 0..3, rank3 axes 0..2, rank2 axes 0/1 (NCHW/non-NHWC; channel padding aligned)"},
     "Transpose": {"category": "layout", "strategy": "NHWC<->NCHW [0,2,3,1]/[0,3,1,2] zero-copy view; channel-last permutations via xmnpu_layout_ops.transpose: rank4 NCHW p[1]==1, NCHW->NHWC p[3]==1, NHWC->NCHW p[1]==3, NHWC->NHWC p[3]==3, rank3 NLC p[2]==2; pixel-shuffle pattern via xmnpu_layout_ops.pixel_shuffle_nhwc else gather+copy2d; other permutations E_LOWERING"},
@@ -2758,39 +2758,43 @@ class Lowerer:
         plist = [int(p) for p in pads]
         if len(plist) == 8:
             b, e = plist[:4], plist[4:]
-            if b[0] or b[1] or e[0] or e[1]:
-                raise _err("E_LOWERING",
-                           "Pad %r: only spatial H/W pads supported (pads=%r)"
-                           % (node.name or out, plist), node=node.name or out, op=node.op,
-                           hint="pad batch/channel dims is not needed by the model library")
-            pt, pl, pb, pr = b[2], b[3], e[2], e[3]
+            pn0, pc0, pt, pl = b
+            pn1, pc1, pb, pr = e
         elif len(plist) == 4:
+            pn0 = pc0 = pn1 = pc1 = 0
             pt, pl, pb, pr = plist
         else:
             raise _err("E_LOWERING", "Pad %r: pads=%r length unsupported"
                        % (node.name or out, plist), node=node.name or out, op=node.op)
-        if min(pt, pl, pb, pr) < 0:
+        all_pads = [pn0, pc0, pt, pl, pn1, pc1, pb, pr]
+        if min(all_pads) < 0:
             raise _err("E_LOWERING", "Pad %r: negative pads %r unsupported"
-                       % (node.name or out, [pt, pl, pb, pr]), node=node.name or out, op=node.op)
+                       % (node.name or out, all_pads), node=node.name or out, op=node.op)
         N, C, H, W = in_shape
         ON, OC, OH, OW = out_shape
-        exp = (N, C, H + pt + pb, W + pl + pr)
+        exp = (N + pn0 + pn1, C + pc0 + pc1, H + pt + pb, W + pl + pr)
         if tuple(out_shape) != exp:
             raise _err("E_SHAPE_INFER", "Pad %r: output shape %r != expected %r"
                        % (node.name or out, list(out_shape), list(exp)),
                        node=node.name or out, op=node.op)
-        if (ON, OC) != (N, C):
-            raise _err("E_SHAPE_INFER", "Pad %r: N/C changed (%r -> %r)"
+        if min(in_shape + out_shape) <= 0:
+            raise _err("E_LOWERING", "Pad %r: empty input/output shape %r -> %r unsupported"
                        % (node.name or out, list(in_shape), list(out_shape)),
-                       node=node.name or out, op=node.op)
+                       node=node.name or out, op=node.op,
+                       hint="zero-sized tensors are not supported by P1 lowering")
         r = self._ensure_ready(xin)
         Cp = int(r["Cp"])
         if r["rank"] != 4 or r.get("nhwc") or r["Cp"] != _align(C) or (r["N"], r["H"], r["W"], r["C"]) != (N, H, W, C):
             raise _err("E_LOWERING", "Pad %r: input layout mismatch" % (node.name or out,),
                        node=node.name or out, op=node.op)
+        Cp_out = int(_align(OC))
         out_buf = self._out_buf(out)
-        if pt or pl or pb or pr:
+        any_pad = any(all_pads)
+        if any_pad:
             if mode == "reflect":
+                if pn0 or pc0 or pn1 or pc1:
+                    raise _err("E_LOWERING", "Pad %r: reflect mode supports spatial H/W pads only (pads=%r)"
+                               % (node.name or out, all_pads), node=node.name or out, op=node.op)
                 if XOPS is None or not hasattr(XOPS, "pad_reflect"):
                     raise _err("E_LOWERING", "Pad %r: reflect requires xmnpu_ops.pad_reflect (unavailable)"
                                % (node.name or out,), node=node.name or out, op=node.op)
@@ -2812,11 +2816,30 @@ class Lowerer:
                                % (node.name or out, cv), node=node.name or out, op=node.op,
                                hint="only zero/reflect pad are lowered in P1")
                 # output buffer is zero-initialized by GC; copy the valid region
-                for n in range(int(N)):
-                    self._copy2d(r["buf"], out_buf, rows=int(H), copy=int(W) * Cp,
-                                 src_row=int(W) * Cp, dst_row=int(OW) * Cp,
-                                 src_off=n * H * W * Cp,
-                                 dst_off=((n * OH + pt) * OW + pl) * Cp)
+                if not (pc0 or pc1):
+                    for n in range(int(N)):
+                        self._copy2d(r["buf"], out_buf, rows=int(H), copy=int(W) * Cp,
+                                     src_row=int(W) * Cp, dst_row=int(OW) * Cp,
+                                     src_off=n * H * W * Cp,
+                                     dst_off=(((n + pn0) * OH + pt) * OW + pl) * Cp)
+                else:
+                    nodes = int(N) * int(H)
+                    if nodes > 4096:
+                        raise _err("E_LOWERING",
+                                   "Pad %r: channel pads need %d copy2d nodes (>4096)"
+                                   % (node.name or out, nodes),
+                                   node=node.name or out, op=node.op)
+                    try:
+                        for n in range(int(N)):
+                            for h in range(int(H)):
+                                self._copy2d(
+                                    r["buf"], out_buf, rows=int(W), copy=int(C),
+                                    src_row=Cp, dst_row=Cp_out,
+                                    src_off=(n * H + h) * W * Cp,
+                                    dst_off=((((n + pn0) * OH + h + pt) * OW + pl) * Cp_out + pc0))
+                    except SystemExit as exc:
+                        raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
+                                   node=node.name or out, op=node.op)
             else:
                 raise _err("E_LOWERING", "Pad %r: mode %r unsupported (constant 0/reflect only)"
                            % (node.name or out, mode), node=node.name or out, op=node.op,
@@ -2824,11 +2847,11 @@ class Lowerer:
         else:
             self._copy2d(r["buf"], out_buf, rows=int(N) * int(H), copy=int(W) * Cp,
                          src_row=int(W) * Cp, dst_row=int(W) * Cp)
-        self.ready[out] = {"buf": out_buf, "rank": 4, "N": int(N), "H": int(OH),
-                           "W": int(OW), "C": int(C), "Cp": Cp, "logical_shape": out_shape}
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": int(ON), "H": int(OH),
+                           "W": int(OW), "C": int(OC), "Cp": Cp_out, "logical_shape": out_shape}
         self.stats["pad_ops"] = self.stats.get("pad_ops", 0) + 1
-        self.notes.append("Pad %r mode=%s pads=[T%d,L%d,B%d,R%d] (NHWC phys Cp=%d)"
-                          % (out, mode, pt, pl, pb, pr, Cp))
+        self.notes.append("Pad %r mode=%s pads=[N%d,C%d,T%d,L%d,N%d,C%d,B%d,R%d] (NHWC phys Cp=%d)"
+                          % (out, mode, pn0, pc0, pt, pl, pn1, pc1, pb, pr, Cp_out))
 
     def _lower_resize(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
