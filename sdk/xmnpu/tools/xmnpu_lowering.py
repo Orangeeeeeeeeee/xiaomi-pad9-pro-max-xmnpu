@@ -1,8 +1,9 @@
 """xmnpu_lowering.py — P1 generic lowering: Graph IR v2 -> legacy xkg graph IR.
 
 The ONNX importer (``xmnpu_onnx_importer``) produces Graph IR v2 whose logical
-tensors are always **NCHW** (rank-4) or **NC** (rank-2) float tensors with a
-logical dtype (f32/f16/f64).  The legacy device graph compiler
+tensors are normally **NCHW** (rank-4) or **NC** (rank-2) float tensors with a
+logical dtype (f32/f16/f64); rank-3 **NLC** tensors are supported by the P1
+paths that accept them explicitly (e.g. Softmax axis=2 and Reduce axis=1).  The legacy device graph compiler
 (``xmnpu_graph_compiler``) knows a small set of primitive nodes (conv, gather,
 tile_*, copy2d, ...) and expects tensors in **NHWC** with the channel dimension
 padded to a multiple of 16 (``Cp = align16(C)``), f16 little-endian bytes.
@@ -141,11 +142,11 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 axes 0..3, rank3 axes 0..2, rank2 axes 0/1 (NCHW/non-NHWC; channel padding aligned)"},
     "Softmax": {"category": "elementwise", "strategy": "xmnpu_ops.softmax_f16 (rank2/rank3 last axis, rank4 NLC channel axis=1; f32 max/exp/sum, f16 out)"},
     "Exp": {"category": "elementwise", "strategy": "xmnpu_ops.tile_exp_f16 (f32 range-reduced Taylor exp, f16 out)"},
-    "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 accumulation"},
-    "ReduceSum": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 sum over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 accumulation"},
-    "ReduceMax": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 max over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f16 max"},
-    "ReduceMin": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 min over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f16 min"},
-    "ReduceProd": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 product over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 multiplication"},
+    "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), or rank-3 NLC axis 1 (keepdims 0/1); f32 accumulation"},
+    "ReduceSum": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 sum over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), or rank-3 NLC axis 1 (keepdims 0/1); f32 accumulation"},
+    "ReduceMax": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 max over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), or rank-3 NLC axis 1 (keepdims 0/1); f16 max"},
+    "ReduceMin": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 min over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), or rank-3 NLC axis 1 (keepdims 0/1); f16 min"},
+    "ReduceProd": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 product over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), or rank-3 NLC axis 1 (keepdims 0/1); f32 multiplication"},
     "InstanceNormalization": {"category": "normalization", "strategy": "xmnpu_ops.instance_norm_f16 (f32 mean/var over H*W, constant f16 scale/bias, f16 out; epsilon>0)"},
     "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
     "Split": {"category": "layout", "strategy": "copy2d split: rank4 axes 0..3 (channel/row/batch), rank3 axes 0..2, rank2 axes 0/1"},
@@ -1871,12 +1872,14 @@ class Lowerer:
         self.ready[out] = rr
 
     def _lower_reduce(self, idx: int, node: Node) -> None:
-        """P1 ReduceMean/Sum/Max/Min/Prod for rank-4 NCHW f16 physical buffers.
+        """P1 ReduceMean/Sum/Max/Min/Prod for rank-4 NCHW / rank-3 NLC f16 buffers.
 
         Supported reductions:
           * axes {2,3}: spatial H*W, keepdims 0/1 (outer=N, D=H*W, inner=Cp);
           * axes {2}: H only, keepdims=1 (outer=N, D=H, inner=W*Cp);
           * axes {3}: W only, keepdims=1 (outer=N*H, D=W, inner=Cp).
+          * rank-3 NLC axis {1} (or -2): sequence L, keepdims 0/1
+            (outer=N, D=L, inner=Cp); keepdims=0 yields a rank-2 (N,C) output.
         Single-axis keepdims=0 produces a rank-3 output whose ONNX NCHW order
         does not match the P1 NLC rank-3 convention, so it is rejected clearly.
         Empty axes with noop_with_empty_axes=1 is an identity view; omitted
@@ -1896,35 +1899,41 @@ class Lowerer:
         xops = self._require_xops(node, op)
         xin = node.inputs[0]
         in_shape = self._shape_of(xin)
-        if len(in_shape) != 4:
-            raise _err("E_LOWERING", "%s %r: only rank-4 input reduce supported, got %r"
+        rank = len(in_shape)
+        if rank not in (3, 4):
+            raise _err("E_LOWERING",
+                       "%s %r: only rank-4 NCHW / rank-3 NLC input reduce supported, got %r"
                        % (op, label, list(in_shape)), node=label, op=op)
         r = self._ensure_ready(xin)
         if r.get("nhwc"):
             raise _err("E_LOWERING", "%s %r: NHWC logical input view is not supported"
                        % (op, label), node=label, op=op)
-        N, C, H, W = (int(d) for d in in_shape)
-        if N <= 0 or C <= 0 or H <= 0 or W <= 0:
+        if rank == 4:
+            N, C, H, W = (int(d) for d in in_shape)
+        else:
+            N, L, C = (int(d) for d in in_shape)
+            H, W = 1, 1
+        if N <= 0 or C <= 0 or H <= 0 or W <= 0 or (rank == 3 and L <= 0):
             raise _err("E_SHAPE_INFER", "%s %r: non-positive input shape %r"
                        % (op, label, list(in_shape)), node=label, op=op)
         axes_raw = node.attrs.get("axes", None)
         if axes_raw is None:
-            axes = list(range(4))
+            axes = list(range(rank))
         elif isinstance(axes_raw, (list, tuple)):
             axes = [int(a) for a in axes_raw]
         else:
             axes = [int(axes_raw)]
         na = set()
         for a in axes:
-            if a < -4 or a >= 4:
-                raise _err("E_ATTR_VALUE", "%s %r: axis %d out of range for rank 4"
-                           % (op, label, a), node=label, op=op)
-            na.add(a + 4 if a < 0 else a)
+            if a < -rank or a >= rank:
+                raise _err("E_ATTR_VALUE", "%s %r: axis %d out of range for rank %d"
+                           % (op, label, a, rank), node=label, op=op)
+            na.add(a + rank if a < 0 else a)
         keep = int(node.attrs.get("keepdims", 1))
         noop = int(node.attrs.get("noop_with_empty_axes", 0))
         if not na:
             if noop != 1:
-                na = set(range(4))
+                na = set(range(rank))
             else:
                 if tuple(out_shape) != tuple(in_shape):
                     raise _err("E_SHAPE_INFER", "%s %r: noop identity output shape %r != input %r"
@@ -1934,34 +1943,53 @@ class Lowerer:
                 self.stats["reduce_noop"] = self.stats.get("reduce_noop", 0) + 1
                 return
         Cp = _align(C)
-        if r.get("rank") != 4 or (r["N"], r["H"], r["W"], r["C"], r["Cp"]) != (N, H, W, C, Cp):
-            raise _err("E_LOWERING", "%s %r: input buffer layout mismatch" % (op, label),
-                       node=label, op=op)
-        if na == {2, 3}:
-            exp_shape = (N, C, 1, 1) if keep else (N, C)
-            outer, D, inner = N, H * W, Cp
+        if rank == 4:
+            if r.get("rank") != 4 or (r["N"], r["H"], r["W"], r["C"], r["Cp"]) != (N, H, W, C, Cp):
+                raise _err("E_LOWERING", "%s %r: input buffer layout mismatch" % (op, label),
+                           node=label, op=op)
+            if na == {2, 3}:
+                exp_shape = (N, C, 1, 1) if keep else (N, C)
+                outer, D, inner = N, H * W, Cp
+                if keep:
+                    ready = {"buf": None, "rank": 4, "N": N, "H": 1, "W": 1,
+                             "C": C, "Cp": Cp}
+                else:
+                    ready = {"buf": None, "rank": 2, "N": N, "H": 1, "W": 1,
+                             "C": C, "Cp": Cp}
+            elif na in ({2}, {3}) and keep == 1:
+                if na == {2}:
+                    exp_shape = (N, C, 1, W)
+                    outer, D, inner = N, H, W * Cp
+                    oH, oW = 1, W
+                else:
+                    exp_shape = (N, C, H, 1)
+                    outer, D, inner = N * H, W, Cp
+                    oH, oW = H, 1
+                ready = {"buf": None, "rank": 4, "N": N, "H": oH, "W": oW,
+                         "C": C, "Cp": Cp}
+            else:
+                raise _err("E_LOWERING",
+                           "%s %r: unsupported axes %r keepdims=%d; P1 supports "
+                           "axes {2,3} (keepdims 0/1) or single axis {2}/{3} (keepdims=1)"
+                           % (op, label, axes, keep), node=label, op=op)
+        else:
+            if (r.get("rank") != 3 or r.get("L") != L
+                    or (r["N"], r["C"], r["Cp"]) != (N, C, Cp)):
+                raise _err("E_LOWERING", "%s %r: input buffer layout mismatch" % (op, label),
+                           node=label, op=op)
+            if na != {1}:
+                raise _err("E_LOWERING",
+                           "%s %r: unsupported rank-3 axes %r keepdims=%d; P1 supports "
+                           "rank-3 NLC axis 1 (keepdims 0/1)"
+                           % (op, label, axes, keep), node=label, op=op)
+            exp_shape = (N, 1, C) if keep else (N, C)
+            outer, D, inner = N, L, Cp
             if keep:
-                ready = {"buf": None, "rank": 4, "N": N, "H": 1, "W": 1,
+                ready = {"buf": None, "rank": 3, "N": N, "L": 1, "H": 1, "W": 1,
                          "C": C, "Cp": Cp}
             else:
                 ready = {"buf": None, "rank": 2, "N": N, "H": 1, "W": 1,
                          "C": C, "Cp": Cp}
-        elif na in ({2}, {3}) and keep == 1:
-            if na == {2}:
-                exp_shape = (N, C, 1, W)
-                outer, D, inner = N, H, W * Cp
-                oH, oW = 1, W
-            else:
-                exp_shape = (N, C, H, 1)
-                outer, D, inner = N * H, W, Cp
-                oH, oW = H, 1
-            ready = {"buf": None, "rank": 4, "N": N, "H": oH, "W": oW,
-                     "C": C, "Cp": Cp}
-        else:
-            raise _err("E_LOWERING",
-                       "%s %r: unsupported axes %r keepdims=%d; P1 supports "
-                       "axes {2,3} (keepdims 0/1) or single axis {2}/{3} (keepdims=1)"
-                       % (op, label, axes, keep), node=label, op=op)
         if tuple(out_shape) != exp_shape:
             raise _err("E_SHAPE_INFER", "%s %r: keepdims=%d output shape %r != expected %r"
                        % (op, label, keep, list(out_shape), list(exp_shape)),
@@ -4153,7 +4181,7 @@ class Lowerer:
                                  "BatchNormalization(fused), Relu/Clip/LeakyRelu, "
                                  "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "
-                                 "ReduceMean/Sum/Max/Min/Prod(spatial {2,3}, single-axis H/W keepdims=1), "
+                                 "ReduceMean/Sum/Max/Min/Prod(spatial {2,3}, single-axis H/W keepdims=1, rank-3 NLC axis 1 keepdims 0/1), "
                                  "Concat/Split/Slice, Gather(axis=0), Softmax, "
                                  "Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Cast(f16<->f32)/Transpose(NHWC view/pixel-shuffle)")
             except XmnpuError:

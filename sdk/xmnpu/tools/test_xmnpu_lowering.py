@@ -1075,6 +1075,64 @@ def main():
     err = maxabs(outs["y"], ref)
     check("reduce_prod_w_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
     check("reduce_prod_w_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # rank-3 NLC ReduceSum over L axis (axis 1) keepdims=1, and ReduceMean
+    # over axis -2 keepdims=0 (output rank-2 NC)
+    x3 = rng.standard_normal((2, 5, 3)).astype(np.float32)
+    mp = save_model(tmp, "rsum_nlc_axis1", [
+        helper.make_node("ReduceSum", ["x", "axes"], ["y"], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3])],
+        [("y", TensorProto.FLOAT, [2, 1, 3])],
+        {"axes": np.array([1], dtype=np.int64)})
+    res, _c, outs = run_lowered(mp, {"x": x3})
+    err = maxabs(outs["y"], x3.sum(axis=1, keepdims=True))
+    check("reduce_sum_nlc_axis1_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_sum_nlc_axis1_stats", res.stats.get("reduce_ops") == 1
+          and res.stats.get("reduce_noop", 0) == 0, str(res.stats))
+
+    mp = save_model(tmp, "rmean_nlc_nokeep", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[-2], keepdims=0),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3])],
+        [("y", TensorProto.FLOAT, [2, 3])], {})
+    res, _c, outs = run_lowered(mp, {"x": x3})
+    err = maxabs(outs["y"], x3.mean(axis=1))
+    check("reduce_mean_nlc_axis1_nokeep_accuracy", err <= 2e-2,
+          f"max_abs={err:.6g}")
+    check("reduce_mean_nlc_axis1_nokeep_stats", res.stats.get("reduce_ops") == 1,
+          str(res.stats))
+
+    mp = save_model(tmp, "rsum_nlc_noop", [
+        helper.make_node("ReduceSum", ["x", "axes"], ["y"], keepdims=1,
+                         noop_with_empty_axes=1),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3])],
+        [("y", TensorProto.FLOAT, [2, 5, 3])],
+        {"axes": np.array([], dtype=np.int64)})
+    res, _c, outs = run_lowered(mp, {"x": x3})
+    err = maxabs(outs["y"], x3)
+    check("reduce_sum_nlc_noop_identity", err <= 2e-3
+          and res.stats.get("reduce_noop") == 1
+          and res.stats.get("reduce_ops", 0) == 0,
+          f"max_abs={err:.6g} stats={res.stats}")
+
+    mp = save_model(tmp, "rsum_nlc_empty_reject", [
+        helper.make_node("ReduceSum", ["x", "axes"], ["y"], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3])],
+        [("y", TensorProto.FLOAT, [1, 1, 1])],
+        {"axes": np.array([], dtype=np.int64)})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("reduce_nlc_empty_axes_diag", pb["supported"] is False
+          and pb["error"]["code"] == "E_LOWERING",
+          str(pb.get("error")))
+
+    mp = save_model(tmp, "rmax_nlc_axis0", [
+        helper.make_node("ReduceMax", ["x"], ["y"], axes=[0], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3])],
+        [("y", TensorProto.FLOAT, [1, 5, 3])], {})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("reduce_nlc_axis0_diag", pb["supported"] is False
+          and pb["error"]["code"] == "E_LOWERING"
+          and "rank-3" in pb["error"]["message"], str(pb.get("error")))
+
     mp = save_model(tmp, "rh_inner_limit", [
         helper.make_node("ReduceMax", ["x"], ["y"], axes=[2], keepdims=1),
     ], [("x", TensorProto.FLOAT, [1, 1024, 2, 64])],

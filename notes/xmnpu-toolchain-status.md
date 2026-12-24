@@ -2191,3 +2191,13 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   const_alias 仅物化 2D/3D/4D；未扩展 arbitrary Transpose/Cast/量化布局；
   复核残余：随机差分 probe 未纳入仓库测试。
 - **文档**：新增 `notes/xmnpu-p1-layout-axes.md`；同步记录 `notes/xmnpu-p1-sdk-sync-20261225-layout-axes.md`；acceptance/README/SDK 已同步（247 tools / 268 notes.md、notes/ 271 文件、sdk/xmnpu 1,392 文件 / 296603181 B）。
+
+## §88 P1 Reduce rank-3 NLC 轴 1 支持（2026-12-25 04:07，Round 34；仅主机/离线）
+
+- **范围**：Round 34（lead 实现、free-beam 只读复核）在 `tools/xmnpu_lowering.py::_lower_reduce` 增加 rank-3 NLC（`(N,L,C)`）ReduceMean/Sum/Max/Min/Prod 的 axis 1（含 -2）支持，`keepdims=0/1`；复用现有 `xmnpu_ops.reduce`（`outer=N`、`D=L`、`inner=Cp`；`keepdims=1` ready `(N,1,C)` rank-3，`keepdims=0` ready `(N,C)` rank-2 NC）。修复空 axes 非 noop 的全轴集合为 `range(rank)`；rank-4 既有支持集合与行为不变；rank-3 其它 axes/全轴/rank-2/NHWC 仍拒绝。仅改 lowering、测试与文档；**未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver、未真机**。
+- **实现**：`_lower_reduce`（约 line 1873）rank 允许 3/4；axes 按 rank 归一化越界 `E_ATTR_VALUE`；rank-3 分支仅 `{1}`，输入 ready 校验 `rank==3` 与 `L/N/C/Cp`；输出 shape 校验 `(N,1,C)` / `(N,C)`；空 axes 非 noop 归约全轴；`LOWERING_OPS` 5 个 Reduce 策略文本、unsupported hint 与模块 docstring 同步。
+- **测试**：`tools/test_xmnpu_lowering.py` 172→**179/179**（新增 7 check：rank-3 ReduceSum axes input keepdims=1、ReduceMean axes[-2] keepdims=0、空 axes noop identity、空 axes 非 noop 拒绝、axis0 拒绝；C=5、N=2）。lead 临时探针覆盖 Max/Min/Prod C=5 keepdims 0/1、Softmax(rank-3 axis=2)→ReduceSum(chain) keepdims 0/1，误差 4.1e-4–7.3e-3；未入库。
+- **回归**（`/tmp/round34_regress.log`，2026-12-25 04:02–04:04，EXIT=0）：IR 35/35（5.88 s）、lowering **179/179**、passes 29/29（27.34 s）、compile 32/32、guard 209/209（7.787 s）、preflight 65/65（3.044 s）、robustness 40/40（`--no-write`）、QA 26/26（36.6 s）。
+- **复核**：free-beam 只读复核完成（Timeline task `p1-reduce-nlc-review`；报告 `/tmp/free_eval/beam_r34/review.md`；未改仓库）：本轮 lowering 179/179（6.304 s）；独立探针 22/22（Max/Min/Prod、C=5、N=2、keepdims 0/1、Softmax→ReduceSum、诊断负例），PASS、无阻断 bug。残余风险：keepdims/noop/重复 axes 依赖 importer 校验、outer/D 上限依赖内核、rank-3 keepdims=0 输出 rank-2 NC、空 axes 非 noop fail-closed；未使用 iceman（按用户指示）。
+- **限制**：仅 rank-3 NLC axis 1（-2）；rank-3 其它 axes、全轴、rank-4 batch/channel、rank-2、NHWC 逻辑视图、rank-4 单轴 keepdims=0 仍拒绝；输出 rank-3 NLC/rank-2 NC 物理 Cp 对齐；未真机；不改变 P2/P3 冻结项。
+- **文档**：新增 `notes/xmnpu-p1-reduce-nlc.md` 与同步记录 `notes/xmnpu-p1-sdk-sync-20261225-reduce-nlc.md`；工具/测试同步进 SDK；终版 247 tools / 270 notes.md（notes/ 273 文件）、sdk/xmnpu 1,394 文件 / 296627478 B。

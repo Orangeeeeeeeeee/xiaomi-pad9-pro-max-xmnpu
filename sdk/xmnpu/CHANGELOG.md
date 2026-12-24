@@ -7,6 +7,13 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 04:07 Round 34 P1 Reduce rank-3 NLC 轴 1 主机 lowering 补同步
+
+- 触发：Round 34（lead 实现；free-beam 只读复核）在 `_lower_reduce` 增加 rank-3 NLC `(N,L,C)` 的 `ReduceMean/Sum/Max/Min/Prod` 轴 1（含 -2）支持，keepdims=0/1；复用 `xmnpu_ops.reduce(outer=N,D=L,inner=Cp)`，keep=1 ready `(N,1,C)` rank-3，keep=0 ready `(N,C)` rank-2 NC；空 axes 非 noop 全轴集合修正为 `range(rank)`；rank-4 既有支持集不变，rank-3 其它 axes/全轴/rank-2/NHWC 仍拒绝；未改 parser/importer/passes/guard/preflight/内核/runner。
+- 测试：`tools/test_xmnpu_lowering.py` 172→**179/179**（新增 7 check：ReduceSum axes[1] keep=1、ReduceMean axes[-2] keep=0、空 axes noop identity、空 axes 非 noop E_LOWERING、rank-3 axis0 E_LOWERING；C=5、N=2）。
+- 复核：free-beam 只读复核完成（179/179、独立探针 22/22、PASS 无阻断 bug；报告不入库）；按用户指示未使用 iceman。主机回归 IR 35/35、lowering 179/179、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；日志 `/tmp/round34_regress.log`。仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver。
+- 文档/同步：新增 `notes/xmnpu-p1-reduce-nlc.md` 与同步记录 `notes/xmnpu-p1-sdk-sync-20261225-reduce-nlc.md`；更新 toolchain §88、acceptance、README；终版 **247 tools / 270 notes.md**（notes/ 273 文件），sdk/xmnpu **1,394 文件 / 296627478 B**。
+
 ## 2026-12-25 03:48 Round 33 P1 layout 全轴 Concat/Split 与 Slice H/W 主机 lowering 补同步
 
 - 触发：Round 33（lead 实现；free-beam 只读复核）补齐 P1 布局类：修复 `_lower_slice` 的 W 切片 copy2d 宽度（`copy=length*Cp`，原漏乘 Cp）；`_lower_concat` 支持 rank-4 N/H/W/C 全 4 轴、rank-3 N/L/C 全 3 轴；`_lower_split` 支持 rank-4 全 4 轴、rank-3 全 3 轴、rank-2 双轴；`_lower_split` rank-4/rank-3 逻辑与 `LOWERING_OPS` 策略字符串同步更新。复核后加固：零尺寸输入/输出拒绝、Slice/Concat axis 越界 `E_ATTR_VALUE`、`_ensure_ready` 支持 const_alias 物化、`_finish` 对 `Cp > MAX_DIM` fail-closed（`Cp=65536` 不再静默产生非法布局）。
