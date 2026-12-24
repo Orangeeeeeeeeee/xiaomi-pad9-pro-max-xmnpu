@@ -1802,3 +1802,34 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 边界：仅 CLI/报告错误路径与负例容错，不改 lowering/生成内核/运行期设备协议，不证明
   随机算子组合正确性，也不替代运行期故障注入。详见 `notes/xmnpu-p4-robustness.md`、
   `notes/xmnpu-ir-v2.md` §2.4、`notes/xmnpu-v1-acceptance.md` §0/§3.3/§3.9。
+
+## §77 P4 健壮性 F1 关闭：out_dir 报告写失败 E_REPORT（2026-12-24 16:38，Round 23；仅主机/离线）
+
+- 改动（3 文件）：
+  - `tools/xmnpu_compile.py`：`compile_model` 自动分段 `segmentation.json` 写失败（716–724）
+    不再是 `except OSError: pass`，改抛 `XmnpuError("E_REPORT", ...)`；CLI
+    `<out_dir>/compile_report.json` 写失败（1123–1140）改经 `_emit_report_error(err, args.json)`
+    （`--json` 输出错误 JSON 到 stdout，文本模式 stderr `[E_REPORT]`）；helper 位于 981–987。
+    编译失败分支的 `--report` 写失败仍 best-effort（主错误优先）。
+  - `tools/test_xmnpu_robustness.py`：新增 `compile_report_path_is_directory`
+    （`--out` 目录内预建 `compile_report.json/` 目录，`--json` 断言 `E_REPORT`、JSON stdout、
+    无 traceback）；总 39→**40**（25 定向 + 15 fuzz）；`models/reports/p4_robustness.json`
+    更新为 `cases_passed=40`、`fuzz.passed=15`。
+  - `tools/test_xmnpu_compile.py`：新增 `api_segmentation_summary_dir`（monkeypatch
+    `compute_plan_segmentation` 使 `triggered=True`，预建 `segmentation.json/` 目录，断言
+    typed `XmnpuError.code=="E_REPORT"`）；29→**30**。
+- 实测（2026-12-24 16:30–16:35）：`py_compile` OK；robustness **40/40 PASS**（~24 s；fuzz
+  15/15）、compile **30/30**、IR **34/34**、lowering **117/117**、guard **209/209**、
+  preflight **65/65**、QA **26/26**（37.3 s）；`models/reports/p4_robustness.json` 重生成。
+  无新 ELF/plan、无 guard/preflight/waiver 变化、未触设备。
+- 独立复核：kc-guard3（Team task-26）**PASS，无阻断**；
+  `notes/xmnpu-guard-review-p4-robustness-f1.md`（112 行，sha256
+  `0cc25e13ff351d3d21db0e03fc1fba54ba8ce1dca76f0c6b5249a11c7d7f5f39`），独立运行
+  py_compile、compile 30/30、robustness 40/40（`--no-write`）、IR 34/34；手工复现
+  `--out` compile_report 目录、真实 `--out --split-nodes 1` 触发 segmentation 目录、文本
+  `--report` 目录均 rc=2/`E_REPORT`。非阻断备注：编译失败时 `--report` 写失败仍被吞；
+  分段失败前 `ir_v2.json` 可能已写入（out_dir 残留部分产物）；新增报告用例为 JSON/API 模式，
+  文本模式暂仅手工验证（建议后续补非 JSON case）。
+- 边界：仅 CLI/报告写失败路径，不改 lowering/生成内核/运行期协议；其余 fuzz/运行期缺口见
+  `notes/xmnpu-p4-robustness.md` §3。同轮文档更新：`notes/xmnpu-p4-robustness.md`（40 例矩阵）、
+  `notes/xmnpu-compile-cli.md`（out_dir 报告错误语义）、`notes/xmnpu-v1-acceptance.md` §0/§3.3。

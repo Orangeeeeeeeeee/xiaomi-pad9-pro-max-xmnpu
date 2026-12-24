@@ -7,6 +7,25 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 16:43 P4 健壮性 F1 收尾补同步
+
+- 触发：Round 23 F1（lead；kc-guard3 Team task-26 只读独立复核 PASS）：`--out` 的
+  `<out_dir>/compile_report.json` 与自动分段 `<out_dir>/segmentation.json` 写失败由
+  best-effort 改 `E_REPORT`（`--json` 错误 JSON 到 stdout，非 JSON 到 stderr）；
+  `test_xmnpu_robustness.py` 39→40（新增 `compile_report_path_is_directory`），
+  `test_xmnpu_compile.py` 29→30（新增 API `segmentation_summary_dir`）。**仅主机/离线，
+  无新 ELF/plan、未改 guard/preflight 规则/waiver、未触设备。**
+- 测试（16:39–16:41）：robustness **40/40**、compile **30/30**、IR 34/34、lowering 117/117、
+  guard 209/209、preflight 65/65、QA 26/26（37.3 s）；`models/reports/p4_robustness.json`
+  更新为 40/40（fuzz 15/15）。
+- 独立复核：PASS、无阻断（`notes/xmnpu-guard-review-p4-robustness-f1.md`，112 行，
+  sha256 `0cc25e13…`）；备注：编译失败路径 `--report` 仍 best-effort、部分 out_dir 残留。
+- 同步：更新 3 tools（`xmnpu_compile.py`、`test_xmnpu_robustness.py`、`test_xmnpu_compile.py`）
+  + 4 notes（`xmnpu-p4-robustness.md`、`xmnpu-compile-cli.md`、`xmnpu-toolchain-status.md`、
+  `xmnpu-v1-acceptance.md`），新增 review 笔记与本同步记录；root/SDK SHA-256 一致；
+  终版 **247 tools / 243 notes.md**（notes/ 246 文件），全 SDK **1,365 文件 /
+  296,184,927 B**。详见 `notes/xmnpu-p4-sdk-sync-20261224-robustness-f1.md`。
+
 ## 2026-12-24 16:20 P4 健壮性诊断补同步
 
 - 触发：`tree-65740fd06fa97ecf`（Round 22；lead 实现；kc-guard3 Team task-25 只读独立复核 PASS）：

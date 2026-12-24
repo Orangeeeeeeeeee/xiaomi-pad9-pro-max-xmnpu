@@ -1,6 +1,22 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 39/39）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步）
 
-## 2026-12-24 16:20 P4 健壮性诊断补同步（最新）
+## 2026-12-24 16:43 P4 健壮性 F1 收尾补同步（最新）
+
+> 最新状态：Round 23 F1（lead；kc-guard3 Team task-26 只读独立复核 PASS）：
+> `--out` 的 `<out_dir>/compile_report.json` 与自动分段 `<out_dir>/segmentation.json` 写 OSError
+> 由 best-effort 改为 `E_REPORT`（新增 `_emit_report_error`；`--json` 错误 JSON 到 stdout，非 JSON 到 stderr）；
+> `tools/test_xmnpu_robustness.py` **40/40**（新增 `compile_report_path_is_directory`）、
+> `tools/test_xmnpu_compile.py` **30/30**（新增 API `segmentation_summary_dir` 断言）。
+> 主机（16:39–16:41）：robustness 40/40、compile 30/30、IR 34/34、lowering 117/117、
+> guard 209/209、preflight 65/65、QA 26/26（37.3 s）；独立复核无阻断
+> （`notes/xmnpu-guard-review-p4-robustness-f1.md`，112 行，sha256 `0cc25e13…`），
+> 记录编译失败路径 `--report` 仍 best-effort、部分 out_dir 残留；**未触设备、
+> 无新 ELF/plan、未改 guard/preflight 规则或 waiver**。
+> 同步更新 3 tools + 4 notes，新增 1 篇 review 与同步记录；root/SDK SHA-256 一致；
+> 终版 **247 tools / 243 notes.md**（notes/ 246 文件），全 SDK **1,365 文件 / 296,184,927 B**。
+> 详见 `notes/xmnpu-p4-sdk-sync-20261224-robustness-f1.md`。
+
+## 2026-12-24 16:20 P4 健壮性诊断补同步（前一轮）
 
 > 最新状态：`tree-65740fd06fa97ecf`（Round 22；lead；kc-guard3 Team task-25 只读独立复核 PASS）：
 > `--report`/`--segment-report` 写 OSError 改 `E_REPORT`（`--json` 错误 JSON 到 stdout；非 JSON 走 stderr）；

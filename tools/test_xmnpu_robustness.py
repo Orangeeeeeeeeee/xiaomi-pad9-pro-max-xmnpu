@@ -245,6 +245,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f.write(b"NOT_AN_ELF\x00\xff\n")
         report_dir = os.path.join(tmp, "report_is_dir")
         os.makedirs(report_dir, exist_ok=True)
+        report_out_dir = os.path.join(tmp, "report_out_dir")
+        os.makedirs(os.path.join(report_out_dir, "compile_report.json"), exist_ok=True)
         C = lambda *a: [PY, COMPILE, *a]
         cases: List[Dict[str, Any]] = [
             _case("missing_model", C(paths["missing"], "--precision", "f16", "--json"),
@@ -300,6 +302,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _case("segment_report_path_is_directory",
                   C(paths["valid_add"], "--precision", "f16",
                     "--segment-report", report_dir, "--json"),
+                  expected_codes=("E_REPORT",), parse_json_stdout=True),
+            _case("compile_report_path_is_directory",
+                  C(paths["valid_add"], "--precision", "f16", "--out",
+                    report_out_dir, "--json"),
                   expected_codes=("E_REPORT",), parse_json_stdout=True),
             _case("malformed_plan_preflight", [PY, PREFLIGHT, bad_plan, "--json"],
                   expected_rc=1, expected_codes=("PLAN_PARSE",), parse_json_stdout=True,

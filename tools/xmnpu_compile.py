@@ -719,8 +719,9 @@ def compile_model(
                 with open(seg_path, "w", encoding="utf-8") as f:
                     json.dump(segmentation, f, indent=2, ensure_ascii=False)
                 report["segmentation"]["file"] = seg_path
-            except OSError:
-                pass
+            except OSError as exc:
+                raise XmnpuError("E_REPORT",
+                                 f"cannot write segmentation summary {seg_path!r}: {exc}") from exc
         if segment_report:
             try:
                 parent = os.path.dirname(os.path.abspath(os.fspath(segment_report)))
@@ -977,6 +978,15 @@ def _print_human(res: CompileResult, as_json: bool) -> None:
     print(f"  elapsed: {rep.get('elapsed_s')} s")
 
 
+def _emit_report_error(err: XmnpuError, as_json: bool) -> int:
+    """Print a report/IO error consistently for --json and text CLI modes."""
+    if as_json:
+        print(json.dumps(err.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        print(err.format(), file=sys.stderr)
+    return EXIT_ERROR
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(
         prog="xmnpu_compile",
@@ -1115,18 +1125,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             with open(args.report, "w", encoding="utf-8") as f:
                 json.dump(res.report, f, indent=2, ensure_ascii=False)
         except OSError as exc:
-            err = XmnpuError("E_REPORT", f"cannot write report {args.report!r}: {exc}")
-            if args.json:
-                print(json.dumps(err.to_dict(), indent=2, ensure_ascii=False))
-            else:
-                print(err.format(), file=sys.stderr)
-            return EXIT_ERROR
+            return _emit_report_error(
+                XmnpuError("E_REPORT", f"cannot write report {args.report!r}: {exc}"),
+                args.json)
     if res.out_dir:
+        compile_report = os.path.join(res.out_dir, "compile_report.json")
         try:
-            with open(os.path.join(res.out_dir, "compile_report.json"), "w", encoding="utf-8") as f:
+            with open(compile_report, "w", encoding="utf-8") as f:
                 json.dump(res.report, f, indent=2, ensure_ascii=False)
-        except OSError:
-            pass
+        except OSError as exc:
+            return _emit_report_error(
+                XmnpuError("E_REPORT",
+                           f"cannot write compile report {compile_report!r}: {exc}"),
+                args.json)
     _print_human(res, args.json)
     if args.bundle_dir and res.status == "ok" and res.runtime_bundle is None:
         err = XmnpuError("E_BUNDLE",

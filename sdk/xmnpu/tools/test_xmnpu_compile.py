@@ -217,6 +217,25 @@ def main():
     except XmnpuError as exc:
         check("api_segment_report_dir", exc.code == "E_REPORT", exc.format())
 
+    # 9) API: auto-segmentation summary write failure is a typed E_REPORT
+    out_seg = os.path.join(tmp, "out_seg_fail")
+    os.makedirs(os.path.join(out_seg, "segmentation.json"), exist_ok=True)
+    orig_seg = XC.compute_plan_segmentation
+    try:
+        XC.compute_plan_segmentation = lambda plan_text, split_nodes=0: {
+            "schema": XC.PLAN_SEGMENTATION_SCHEMA, "triggered": True,
+            "split_nodes": int(split_nodes or 0), "segment_count": 1,
+            "plan_nodes": 1, "segments": [],
+        }
+        try:
+            XC.compile_model(dyn, shape={"x": [1, 16, 8, 8]}, precision="f16",
+                             out_dir=out_seg)
+            check("api_segmentation_summary_dir", False, "no exception")
+        except XmnpuError as exc:
+            check("api_segmentation_summary_dir", exc.code == "E_REPORT", exc.format())
+    finally:
+        XC.compute_plan_segmentation = orig_seg
+
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 
