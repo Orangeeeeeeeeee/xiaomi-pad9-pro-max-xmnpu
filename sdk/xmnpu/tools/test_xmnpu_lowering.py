@@ -1120,6 +1120,101 @@ def main():
     err = maxabs(outs["y"], np.concatenate([a, b], axis=1))
     check("concat_ch_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
 
+    # Slice single axis: batch / height / width (multi-channel, Cp=16)
+    x = rng.standard_normal((2, 3, 4, 6)).astype(np.float32)
+    for tag, axis, st, en in (
+            ("slice_n", 0, 1, 2), ("slice_h", 2, 1, 3), ("slice_w", 3, 1, 5)):
+        oshp = list(x.shape)
+        oshp[axis] = en - st
+        mp = save_model(tmp, tag, [
+            helper.make_node("Slice", ["x", "st", "en", "ax", "sp"], ["y"]),
+        ], [("x", TensorProto.FLOAT, list(x.shape))], [("y", TensorProto.FLOAT, oshp)],
+            {"st": np.array([st], dtype=np.int64), "en": np.array([en], dtype=np.int64),
+             "ax": np.array([axis], dtype=np.int64), "sp": np.array([1], dtype=np.int64)})
+        res, _c, outs = run_lowered(mp, {"x": x})
+        sl = [slice(None)] * 4
+        sl[axis] = slice(st, en)
+        err = maxabs(outs["y"], x[tuple(sl)])
+        check(f"{tag}_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+        check(f"{tag}_stats", res.stats.get("slice_ops") == 1, str(res.stats))
+
+    # Concat rank-4 axes 0 (N), 2 (H), 3 (W)
+    for tag, axis, sha, shb in (
+            ("concat_n", 0, (1, 3, 2, 2), (2, 3, 2, 2)),
+            ("concat_h", 2, (2, 3, 1, 2), (2, 3, 2, 2)),
+            ("concat_w", 3, (2, 3, 2, 1), (2, 3, 2, 3))):
+        oshp = list(sha)
+        oshp[axis] += shb[axis]
+        mp = save_model(tmp, tag, [
+            helper.make_node("Concat", ["a", "b"], ["y"], axis=axis),
+        ], [("a", TensorProto.FLOAT, list(sha)), ("b", TensorProto.FLOAT, list(shb))],
+            [("y", TensorProto.FLOAT, oshp)], {})
+        a = rng.standard_normal(sha).astype(np.float32)
+        b = rng.standard_normal(shb).astype(np.float32)
+        res, _c, outs = run_lowered(mp, {"a": a, "b": b})
+        err = maxabs(outs["y"], np.concatenate([a, b], axis=axis))
+        check(f"{tag}_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+
+    # Split rank-4 axes 0 (N), 2 (H), 3 (W) (uneven splits where applicable)
+    x = rng.standard_normal((2, 3, 4, 6)).astype(np.float32)
+    for tag, axis, split in (
+            ("split_n", 0, [1, 1]), ("split_h", 2, [1, 3]), ("split_w", 3, [2, 4])):
+        oshps = []
+        for part in split:
+            oshp = list(x.shape)
+            oshp[axis] = part
+            oshps.append(oshp)
+        mp = save_model(tmp, tag, [
+            helper.make_node("Split", ["x", "s"], ["y0", "y1"], axis=axis),
+        ], [("x", TensorProto.FLOAT, list(x.shape))],
+            [("y0", TensorProto.FLOAT, oshps[0]), ("y1", TensorProto.FLOAT, oshps[1])],
+            {"s": np.array(split, dtype=np.int64)})
+        res, _c, outs = run_lowered(mp, {"x": x})
+        refs = np.split(x, np.cumsum(split)[:-1], axis=axis)
+        errs = [maxabs(outs[f"y{i}"], refs[i]) for i in range(2)]
+        check(f"{tag}_accuracy", max(errs) <= 1e-3, f"max_abs={errs}")
+        check(f"{tag}_stats", res.stats.get("split_ops") == 1, str(res.stats))
+
+    # Rank-3 concat axis 0 and split axes 0/1; rank-2 split axis 0
+    a = rng.standard_normal((1, 2, 3)).astype(np.float32)
+    b = rng.standard_normal((2, 2, 3)).astype(np.float32)
+    mp = save_model(tmp, "concat_r3_n", [
+        helper.make_node("Concat", ["a", "b"], ["y"], axis=0),
+    ], [("a", TensorProto.FLOAT, [1, 2, 3]), ("b", TensorProto.FLOAT, [2, 2, 3])],
+        [("y", TensorProto.FLOAT, [3, 2, 3])], {})
+    res, _c, outs = run_lowered(mp, {"a": a, "b": b})
+    err = maxabs(outs["y"], np.concatenate([a, b], axis=0))
+    check("concat_r3_n_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+
+    x3 = rng.standard_normal((2, 4, 3)).astype(np.float32)
+    for tag, axis, split in (
+            ("split_r3_n", 0, [1, 1]), ("split_r3_l", 1, [1, 3])):
+        oshps = []
+        for part in split:
+            oshp = list(x3.shape)
+            oshp[axis] = part
+            oshps.append(oshp)
+        mp = save_model(tmp, tag, [
+            helper.make_node("Split", ["x", "s"], ["y0", "y1"], axis=axis),
+        ], [("x", TensorProto.FLOAT, list(x3.shape))],
+            [("y0", TensorProto.FLOAT, oshps[0]), ("y1", TensorProto.FLOAT, oshps[1])],
+            {"s": np.array(split, dtype=np.int64)})
+        res, _c, outs = run_lowered(mp, {"x": x3})
+        refs = np.split(x3, np.cumsum(split)[:-1], axis=axis)
+        errs = [maxabs(outs[f"y{i}"], refs[i]) for i in range(2)]
+        check(f"{tag}_accuracy", max(errs) <= 1e-3, f"max_abs={errs}")
+
+    x2 = rng.standard_normal((4, 3)).astype(np.float32)
+    mp = save_model(tmp, "split_r2_n", [
+        helper.make_node("Split", ["x", "s"], ["y0", "y1"], axis=0),
+    ], [("x", TensorProto.FLOAT, [4, 3])],
+        [("y0", TensorProto.FLOAT, [1, 3]), ("y1", TensorProto.FLOAT, [3, 3])],
+        {"s": np.array([1, 3], dtype=np.int64)})
+    res, _c, outs = run_lowered(mp, {"x": x2})
+    e0 = maxabs(outs["y0"], x2[:1])
+    e1 = maxabs(outs["y1"], x2[1:])
+    check("split_r2_n_accuracy", max(e0, e1) <= 1e-3, f"max_abs={e0:.6g},{e1:.6g}")
+
     # ShuffleNet channel shuffle (Reshape->Transpose[0,2,1,3,4]->Reshape)
     mp = save_model(tmp, "channel_shuffle", [
         helper.make_node("Reshape", ["x", "s5"], ["r5"]),
@@ -1432,6 +1527,44 @@ def main():
               exc.code == "E_LOWERING"
               and any(d.op == "Cast" for d in exc.diagnostics),
               exc.format()[:200])
+
+    # Zero-sized Concat must fail closed with a structured diagnostic instead
+    # of handing illegal copy2d geometry (rows/copy/src_row=0) to the compiler.
+    try:
+        mp = save_model(tmp, "concat_zero_input_rejected", [
+            helper.make_node("Concat", ["a", "b"], ["y"], axis=3),
+        ], [("a", TensorProto.FLOAT, [1, 2, 2, 0]),
+            ("b", TensorProto.FLOAT, [1, 2, 2, 3])],
+            [("y", TensorProto.FLOAT, [1, 2, 2, 3])], {})
+        run_lowered(mp, {
+            "a": np.zeros((1, 2, 2, 0), dtype=np.float32),
+            "b": rng.standard_normal((1, 2, 2, 3)).astype(np.float32),
+        })
+        check("concat_zero_input_rejected", False, "no exception")
+    except XmnpuError as exc:
+        check("concat_zero_input_rejected",
+              exc.code == "E_SHAPE_INFER"
+              and any(d.op == "Concat" for d in exc.diagnostics),
+              exc.format()[:200])
+
+    # fold_constants=False keeps constants as IR values; a Reshaped constant
+    # is a const_alias view and must be materializable by layout consumers.
+    arr = np.arange(8, dtype=np.float32).reshape(2, 2, 2)
+    mp = save_model(tmp, "fold_false_const_alias", [
+        helper.make_node("Reshape", ["x", "sh"], ["r"]),
+        helper.make_node("Slice", ["r", "st", "en", "ax", "sp"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [2, 2, 2])],
+        [("y", TensorProto.FLOAT, [2, 1, 2])],
+        {"x": arr, "sh": np.array([2, 2, 2], dtype=np.int64),
+         "st": np.array([0], dtype=np.int64), "en": np.array([1], dtype=np.int64),
+         "ax": np.array([1], dtype=np.int64), "sp": np.array([1], dtype=np.int64)})
+    try:
+        g = import_onnx(mp, fold_constants=False)
+        res = L.lower_graph(g)
+        check("fold_false_const_alias_materialized", True,
+              f"legacy_nodes={res.stats.get('legacy_nodes')}")
+    except XmnpuError as exc:
+        check("fold_false_const_alias_materialized", False, exc.format()[:200])
 
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1

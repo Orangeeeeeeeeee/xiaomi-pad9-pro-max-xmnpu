@@ -138,7 +138,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Unsqueeze": {"category": "structural", "strategy": "symbolic view"},
     "Constant": {"category": "structural", "strategy": "folded by importer; materialized only if kept"},
     "Shape": {"category": "structural", "strategy": "folded by importer into int constants"},
-    "Concat": {"category": "layout", "strategy": "xmnpu_layout_ops.layout_channel_concat (NHWC channel axis) or copy2d segments"},
+    "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 axes 0..3, rank3 axes 0..2, rank2 axes 0/1 (NCHW/non-NHWC; channel padding aligned)"},
     "Softmax": {"category": "elementwise", "strategy": "xmnpu_ops.softmax_f16 (rank2/rank3 last axis, rank4 NLC channel axis=1; f32 max/exp/sum, f16 out)"},
     "Exp": {"category": "elementwise", "strategy": "xmnpu_ops.tile_exp_f16 (f32 range-reduced Taylor exp, f16 out)"},
     "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 accumulation"},
@@ -148,12 +148,12 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "ReduceProd": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 product over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 multiplication"},
     "InstanceNormalization": {"category": "normalization", "strategy": "xmnpu_ops.instance_norm_f16 (f32 mean/var over H*W, constant f16 scale/bias, f16 out; epsilon>0)"},
     "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
-    "Split": {"category": "layout", "strategy": "channel-axis copy2d split (rank4 axis=1 / rank2 axis=1)"},
-    "Slice": {"category": "layout", "strategy": "single-axis copy2d slice (channel / row / batch axes; step=1)"},
+    "Split": {"category": "layout", "strategy": "copy2d split: rank4 axes 0..3 (channel/row/batch), rank3 axes 0..2, rank2 axes 0/1"},
+    "Slice": {"category": "layout", "strategy": "single-axis copy2d slice (batch/channel/row/width axes; step=1; W copy=length*Cp)"},
     "Gather": {"category": "gather", "strategy": "stock gather axis=0 (constant idx_hex, runtime int32 index input, or runtime int64 index input low-word copy2d->int32; f32/f16 tables compute f16, raw i8/u8 tables keep integer dtype, K<=64)"},
     "Pad": {"category": "layout", "strategy": "xmnpu_ops.pad_reflect (reflect) / copy2d into zero-initialized buffer (constant 0)"},
     "Resize": {"category": "layout", "strategy": "xmnpu_ops.resize_nearest (nearest, asymmetric, floor)"},
-    "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 channel axis=1, rank3 NLC axis=1 rows / axis=2 channels, rank2 NC axis=1"},
+    "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 axes 0..3, rank3 axes 0..2, rank2 axes 0/1 (NCHW/non-NHWC; channel padding aligned)"},
     "Transpose": {"category": "layout", "strategy": "NHWC<->NCHW [0,2,3,1]/[0,3,1,2] zero-copy view; rank-4 p[1]==1 via xmnpu_layout_ops.transpose; pixel-shuffle pattern via xmnpu_layout_ops.pixel_shuffle_nhwc else gather+copy2d; other permutations E_LOWERING"},
     "Reshape": {"category": "structural", "strategy": "symbolic view (rank3 NLC<->rank2, NHWC4<->NLC, GEMM flatten, pixel-shuffle)"},
     "Flatten": {"category": "structural", "strategy": "symbolic view (rank3 NLC -> rank2 rows, GEMM flatten)"},
@@ -750,6 +750,39 @@ class Lowerer:
                     "logical_shape": tuple(shape)}
         raise ValueError("unsupported rank")
 
+    def _materialize_const_ready(self, name: str, arr: np.ndarray,
+                                 shape: Tuple[int, ...]) -> Dict[str, Any]:
+        """Materialize a (possibly reshape-aliased) constant as a ready buffer."""
+        if len(shape) == 4:
+            N, C, H, W = shape
+            Cp = _align(C)
+            phys = np.zeros((N, H, W, Cp), dtype=np.float16)
+            phys[..., :C] = np.asarray(arr).transpose(0, 2, 3, 1).astype(np.float16)
+            buf = self._hex_buf(phys.tobytes(), "k")
+            r = {"buf": buf, "rank": 4, "N": int(N), "H": int(H), "W": int(W),
+                 "C": int(C), "Cp": Cp, "logical_shape": tuple(shape)}
+        elif len(shape) == 2:
+            N, C = shape
+            Cp = _align(C)
+            phys = np.zeros((N, Cp), dtype=np.float16)
+            phys[:, :C] = np.asarray(arr).astype(np.float16)
+            buf = self._hex_buf(phys.tobytes(), "k")
+            r = {"buf": buf, "rank": 2, "N": int(N), "H": 1, "W": 1,
+                 "C": int(C), "Cp": Cp, "logical_shape": tuple(shape)}
+        elif len(shape) == 3:
+            N, L, C = shape
+            Cp = _align(C)
+            phys = np.zeros((N * L, Cp), dtype=np.float16)
+            phys[:, :C] = np.asarray(arr).reshape(N * L, C).astype(np.float16)
+            buf = self._hex_buf(phys.tobytes(), "k")
+            r = {"buf": buf, "rank": 3, "N": int(N), "L": int(L), "H": 1,
+                 "W": 1, "C": int(C), "Cp": Cp, "logical_shape": tuple(shape)}
+        else:
+            raise _err("E_LOWERING", "cannot materialize constant %r of rank %d"
+                       % (name, len(shape)), node=name)
+        self.ready[name] = r
+        return r
+
     def _ensure_ready(self, name: str, align: bool = True) -> Dict[str, Any]:
         orig = name
         name = self._resolve(name)
@@ -758,41 +791,16 @@ class Lowerer:
         v = self.views.get(name)
         if v is None:
             if self._is_const(name):
-                arr = self._const_array(name)
-                shape = self._shape_of(name)
-                # materialize a constant as a ready buffer (rare path)
-                if len(shape) == 4:
-                    N, C, H, W = shape
-                    Cp = _align(C)
-                    phys = np.zeros((N, H, W, Cp), dtype=np.float16)
-                    phys[..., :C] = arr.transpose(0, 2, 3, 1).astype(np.float16)
-                    buf = self._hex_buf(phys.tobytes(), "k")
-                    r = {"buf": buf, "rank": 4, "N": N, "H": H, "W": W, "C": C, "Cp": Cp,
-                         "logical_shape": shape}
-                elif len(shape) == 2:
-                    N, C = shape
-                    Cp = _align(C)
-                    phys = np.zeros((N, Cp), dtype=np.float16)
-                    phys[:, :C] = arr.astype(np.float16)
-                    buf = self._hex_buf(phys.tobytes(), "k")
-                    r = {"buf": buf, "rank": 2, "N": N, "H": 1, "W": 1, "C": C, "Cp": Cp,
-                         "logical_shape": shape}
-                elif len(shape) == 3:
-                    N, L, C = shape
-                    Cp = _align(C)
-                    phys = np.zeros((N * L, Cp), dtype=np.float16)
-                    phys[:, :C] = np.asarray(arr).reshape(N * L, C).astype(np.float16)
-                    buf = self._hex_buf(phys.tobytes(), "k")
-                    r = {"buf": buf, "rank": 3, "N": N, "L": L, "C": C, "Cp": Cp,
-                         "logical_shape": shape}
-                else:
-                    raise _err("E_LOWERING", "cannot materialize constant %r of rank %d" % (name, len(shape)))
-                self.ready[name] = r
-                return r
+                return self._materialize_const_ready(name, self._const_array(name),
+                                                      self._shape_of(name))
             raise _err("E_LOWERING",
                        "value %r is not materialized (no lowering rule produced a buffer)"
                        % (orig,), node=orig)
         kind = v["kind"]
+        if kind == "const_alias":
+            return self._materialize_const_ready(
+                name, self._const_array(name),
+                tuple(int(d) for d in v["logical_shape"]))
         if kind == "gap":
             self._materialize_gap(name, v)
             return self.ready[name]
@@ -811,6 +819,10 @@ class Lowerer:
                        "MatMul/Gemm flatten fusion; generic materialization is not implemented"
                        % (orig, ops), node=v.get("node", orig), op=v.get("op"),
                        hint="byte-level transpose/strided permutation requires xmnpu_layout_ops support")
+        if kind == "alias":
+            raise _err("E_LOWERING",
+                       "alias view %r cannot be materialized because its source %r is not ready"
+                       % (orig, v.get("parent")), node=v.get("node", orig))
         raise _err("E_LOWERING", "unknown view kind %r for value %r" % (kind, orig), node=orig)
 
     def _register_ready(self, name: str, r: Dict[str, Any]) -> None:
@@ -2086,6 +2098,22 @@ class Lowerer:
         axis = int(node.attrs.get("axis", 0))
         if axis < 0:
             axis += rank
+        if axis < 0 or axis >= rank:
+            raise _err("E_ATTR_VALUE", "Split %r: axis=%d out of range for rank %d"
+                       % (node.name or node.outputs[0], axis, rank),
+                       node=node.name or node.outputs[0], op=node.op)
+        if any(int(d) <= 0 for d in in_shape):
+            raise _err("E_SHAPE_INFER",
+                       "Split %r: zero-sized input shape %r unsupported"
+                       % (node.name or outs[0], list(in_shape)),
+                       node=node.name or outs[0], op=node.op)
+        for oname in outs:
+            shp = self._shape_of(oname)
+            if any(int(d) <= 0 for d in shp):
+                raise _err("E_SHAPE_INFER",
+                           "Split %r: zero-sized output %r shape %r unsupported"
+                           % (node.name or outs[0], oname, list(shp)),
+                           node=node.name or outs[0], op=node.op)
         r = self._ensure_ready(xin)
         split = node.attrs.get("split")
         if split is None:
@@ -2154,9 +2182,101 @@ class Lowerer:
                              src_row=r["Cp"], dst_row=Cp_o, src_off=off, dst_off=0)
                 chunks.append((oname, ob, (N, part), Cp_o))
                 off += part
+        elif rank == 4 and axis in (0, 2, 3):
+            N, C, H, W = in_shape
+            if r["rank"] != 4 or r.get("nhwc") or r["Cp"] != _align(C):
+                raise _err("E_LOWERING", "Split %r: input layout mismatch" % (node.name or outs[0],),
+                           node=node.name or outs[0], op=node.op)
+            dim = {0: int(N), 2: int(H), 3: int(W)}[axis]
+            if sum(split) != dim:
+                raise _err("E_SHAPE_INFER", "Split %r: split sum %d != axis %d dim=%d"
+                           % (node.name or outs[0], sum(split), axis, dim),
+                           node=node.name or outs[0], op=node.op)
+            cp = int(r["Cp"])
+            off = 0
+            for oname, part in zip(outs, split):
+                if part <= 0:
+                    raise _err("E_LOWERING", "Split %r: zero-size split parts unsupported"
+                               % (node.name or outs[0],), node=node.name or outs[0], op=node.op)
+                ob = self._out_buf(oname)
+                if axis == 0:
+                    self._copy2d(r["buf"], ob, rows=part * H * W, copy=cp,
+                                 src_row=cp, dst_row=cp,
+                                 src_off=off * H * W * cp, dst_off=0)
+                    chunks.append((oname, ob, (part, C, H, W), cp))
+                elif axis == 2:
+                    for n in range(N):
+                        self._copy2d(r["buf"], ob, rows=part * W, copy=cp,
+                                     src_row=cp, dst_row=cp,
+                                     src_off=(n * H + off) * W * cp,
+                                     dst_off=n * part * W * cp)
+                    chunks.append((oname, ob, (N, C, part, W), cp))
+                else:  # axis == 3
+                    if part * cp > 65535 or W * cp > 65535:
+                        raise _err("E_LOWERING",
+                                   "Split %r: W split copy/row stride copy=%d/src_row=%d > 65535"
+                                   % (node.name or outs[0], part * cp, W * cp),
+                                   node=node.name or outs[0], op=node.op)
+                    for n in range(N):
+                        self._copy2d(r["buf"], ob, rows=H, copy=part * cp,
+                                     src_row=W * cp, dst_row=part * cp,
+                                     src_off=(n * H * W + off) * cp,
+                                     dst_off=n * H * part * cp)
+                    chunks.append((oname, ob, (N, C, H, part), cp))
+                off += part
+        elif rank == 3 and axis in (0, 1):
+            N, L, C = in_shape
+            if r["rank"] != 3 or r.get("nhwc") or r["Cp"] != _align(C):
+                raise _err("E_LOWERING", "Split %r: input layout mismatch" % (node.name or outs[0],),
+                           node=node.name or outs[0], op=node.op)
+            dim = int(N) if axis == 0 else int(L)
+            if sum(split) != dim:
+                raise _err("E_SHAPE_INFER", "Split %r: split sum %d != axis %d dim=%d"
+                           % (node.name or outs[0], sum(split), axis, dim),
+                           node=node.name or outs[0], op=node.op)
+            cp = int(r["Cp"])
+            off = 0
+            for oname, part in zip(outs, split):
+                if part <= 0:
+                    raise _err("E_LOWERING", "Split %r: zero-size split parts unsupported"
+                               % (node.name or outs[0],), node=node.name or outs[0], op=node.op)
+                ob = self._out_buf(oname)
+                if axis == 0:
+                    self._copy2d(r["buf"], ob, rows=part * L, copy=cp,
+                                 src_row=cp, dst_row=cp,
+                                 src_off=off * L * cp, dst_off=0)
+                    chunks.append((oname, ob, (part, L, C), cp))
+                else:
+                    for n in range(N):
+                        self._copy2d(r["buf"], ob, rows=part, copy=cp,
+                                     src_row=cp, dst_row=cp,
+                                     src_off=(n * L + off) * cp,
+                                     dst_off=n * part * cp)
+                    chunks.append((oname, ob, (N, part, C), cp))
+                off += part
+        elif rank == 2 and axis == 0:
+            N, C = in_shape
+            if r["rank"] != 2 or r["Cp"] != _align(C):
+                raise _err("E_LOWERING", "Split %r: input layout mismatch" % (node.name or outs[0],),
+                           node=node.name or outs[0], op=node.op)
+            if sum(split) != int(N):
+                raise _err("E_SHAPE_INFER", "Split %r: split sum %d != N=%d"
+                           % (node.name or outs[0], sum(split), N),
+                           node=node.name or outs[0], op=node.op)
+            cp = int(r["Cp"])
+            off = 0
+            for oname, part in zip(outs, split):
+                if part <= 0:
+                    raise _err("E_LOWERING", "Split %r: zero-size split parts unsupported"
+                               % (node.name or outs[0],), node=node.name or outs[0], op=node.op)
+                ob = self._out_buf(oname)
+                self._copy2d(r["buf"], ob, rows=part, copy=cp, src_row=cp, dst_row=cp,
+                             src_off=off * cp, dst_off=0)
+                chunks.append((oname, ob, (part, C), cp))
+                off += part
         else:
             raise _err("E_LOWERING",
-                       "Split %r: rank=%d axis=%d unsupported (rank-4 channel axis=1 / rank-3 axis=2 / rank-2 axis=1)"
+                       "Split %r: rank=%d axis=%d unsupported (rank-4 axes 0..3 / rank-3 axes 0..2 / rank-2 axes 0/1)"
                        % (node.name or outs[0], rank, axis), node=node.name or outs[0], op=node.op)
         for oname, ob, oshp, Cp_o in chunks:
             if len(oshp) == 4:
@@ -2197,6 +2317,17 @@ class Lowerer:
             raise _err("E_LOWERING", "Slice %r: steps=%r unsupported (only step=1)"
                        % (node.name or out, steps), node=node.name or out, op=node.op)
         axis = axes[0] + rank if axes[0] < 0 else axes[0]
+        if axis < 0 or axis >= rank:
+            raise _err("E_ATTR_VALUE",
+                       "Slice %r: axis=%d out of range for rank %d"
+                       % (node.name or out, axes[0], rank),
+                       node=node.name or out, op=node.op)
+        for role, shp in (("input", in_shape), ("output", out_shape)):
+            if any(int(d) <= 0 for d in shp):
+                raise _err("E_SHAPE_INFER",
+                           "Slice %r: zero-sized %s shape %r unsupported"
+                           % (node.name or out, role, list(shp)),
+                           node=node.name or out, op=node.op)
         dim = int(in_shape[axis])
         st, en = starts[0], ends[0]
         if st < 0:
@@ -2239,8 +2370,13 @@ class Lowerer:
                     self._copy2d(r["buf"], out_buf, rows=rows, copy=Cp, src_row=Cp, dst_row=Cp,
                                  src_off=((n * H) + st) * W * Cp, dst_off=n * length * W * Cp)
             elif axis == 3:
+                if W * Cp > 65535 or length * Cp > 65535:
+                    raise _err("E_LOWERING",
+                               "Slice %r: W slice row stride src_row=%d/dst_row=%d > 65535"
+                               % (node.name or out, W * Cp, length * Cp),
+                               node=node.name or out, op=node.op)
                 for n in range(N):
-                    self._copy2d(r["buf"], out_buf, rows=H, copy=length,
+                    self._copy2d(r["buf"], out_buf, rows=H, copy=length * Cp,
                                  src_row=W * Cp, dst_row=length * Cp,
                                  src_off=(n * H * W + st) * Cp, dst_off=n * H * length * Cp)
             else:
@@ -2451,11 +2587,28 @@ class Lowerer:
         if rank not in (2, 3, 4):
             raise _err("E_LOWERING", "Concat %r: rank-%d output unsupported" % (node.name or out, rank),
                        node=node.name or out, op=node.op)
+        if axis < 0 or axis >= rank:
+            raise _err("E_ATTR_VALUE",
+                       "Concat %r: axis=%d out of range for rank %d"
+                       % (node.name or out, int(node.attrs.get("axis", 0)), rank),
+                       node=node.name or out, op=node.op)
+        if any(int(d) <= 0 for d in out_shape):
+            raise _err("E_SHAPE_INFER",
+                       "Concat %r: zero-sized output shape %r unsupported"
+                       % (node.name or out, list(out_shape)),
+                       node=node.name or out, op=node.op)
+        for src in node.inputs:
+            shp = self._shape_of(self._resolve(src))
+            if any(int(d) <= 0 for d in shp):
+                raise _err("E_SHAPE_INFER",
+                           "Concat %r: zero-sized input %r shape %r unsupported"
+                           % (node.name or out, src, list(shp)),
+                           node=node.name or out, op=node.op)
         out_buf = self._out_buf(out)
         if rank == 4:
-            if axis != 1:
+            if axis not in (0, 1, 2, 3):
                 raise _err("E_LOWERING",
-                           "Concat %r: rank-4 Concat supports channel axis=1 only, got axis=%d shape=%r"
+                           "Concat %r: rank-4 axis=%d unsupported (axes 0..3), shape=%r"
                            % (node.name or out, axis, list(out_shape)), node=node.name or out, op=node.op)
             N, C, H, W = out_shape
             Cp = _align(C)
@@ -2464,40 +2617,130 @@ class Lowerer:
             for src in node.inputs:
                 sr = self._ensure_ready(src)
                 shp = self._shape_of(self._resolve(src))
-                if sr["rank"] != 4 or len(shp) != 4 or (sr["N"], sr["H"], sr["W"]) != (N, H, W):
+                if sr["rank"] != 4 or len(shp) != 4 or sr.get("nhwc"):
                     raise _err("E_SHAPE_INFER",
                                "Concat %r: input %r shape %r incompatible with output %r"
                                % (node.name or out, src, list(shp), list(out_shape)),
                                node=node.name or out, op=node.op)
-                ci = int(shp[1])
-                if sr["Cp"] != _align(ci):
-                    raise _err("E_LOWERING", "Concat input %r channel layout mismatch" % (src,))
-                total += ci
-                self._copy2d(sr["buf"], out_buf, rows=N * H * W, copy=ci,
-                             src_row=sr["Cp"], dst_row=Cp, src_off=0, dst_off=off)
-                off += ci
-            if total != C:
-                raise _err("E_SHAPE_INFER", "Concat %r: sum C=%d != output C=%d"
-                           % (node.name or out, total, C), node=node.name or out, op=node.op)
+                sn, sc, sh, sw = (int(d) for d in shp)
+                if axis == 1:
+                    if (sn, sh, sw) != (N, H, W):
+                        raise _err("E_SHAPE_INFER",
+                                   "Concat %r: input %r shape %r incompatible with output %r"
+                                   % (node.name or out, src, list(shp), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                    ci = sc
+                    if sr["Cp"] != _align(ci):
+                        raise _err("E_LOWERING", "Concat input %r channel layout mismatch" % (src,))
+                    total += ci
+                    self._copy2d(sr["buf"], out_buf, rows=N * H * W, copy=ci,
+                                 src_row=sr["Cp"], dst_row=Cp, src_off=0, dst_off=off)
+                    off += ci
+                    continue
+                if sc != C or sr["Cp"] != Cp:
+                    raise _err("E_LOWERING",
+                               "Concat %r (axis=%d): input %r channel layout mismatch"
+                               % (node.name or out, axis, src),
+                               node=node.name or out, op=node.op)
+                if axis == 0:
+                    if (sh, sw) != (H, W):
+                        raise _err("E_SHAPE_INFER",
+                                   "Concat %r: input %r shape %r incompatible with output %r"
+                                   % (node.name or out, src, list(shp), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                    ni = sn
+                    self._copy2d(sr["buf"], out_buf, rows=ni * H * W, copy=Cp,
+                                 src_row=Cp, dst_row=Cp, src_off=0,
+                                 dst_off=off * H * W * Cp)
+                    off += ni
+                    total += ni
+                elif axis == 2:
+                    if (sn, sw) != (N, W):
+                        raise _err("E_SHAPE_INFER",
+                                   "Concat %r: input %r shape %r incompatible with output %r"
+                                   % (node.name or out, src, list(shp), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                    hi = sh
+                    for n in range(N):
+                        self._copy2d(sr["buf"], out_buf, rows=hi * W, copy=Cp,
+                                     src_row=Cp, dst_row=Cp,
+                                     src_off=n * hi * W * Cp,
+                                     dst_off=(n * H + off) * W * Cp)
+                    off += hi
+                    total += hi
+                else:  # axis == 3
+                    if (sn, sh) != (N, H):
+                        raise _err("E_SHAPE_INFER",
+                                   "Concat %r: input %r shape %r incompatible with output %r"
+                                   % (node.name or out, src, list(shp), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                    wi = sw
+                    if wi * Cp > 65535 or W * Cp > 65535:
+                        raise _err("E_LOWERING",
+                                   "Concat %r: W concat row stride src_row=%d/dst_row=%d > 65535"
+                                   % (node.name or out, wi * Cp, W * Cp),
+                                   node=node.name or out, op=node.op)
+                    for n in range(N):
+                        self._copy2d(sr["buf"], out_buf, rows=H, copy=wi * Cp,
+                                     src_row=wi * Cp, dst_row=W * Cp,
+                                     src_off=n * H * wi * Cp,
+                                     dst_off=n * H * W * Cp + off * Cp)
+                    off += wi
+                    total += wi
+            expect = {0: N, 1: C, 2: H, 3: W}[axis]
+            if total != expect:
+                raise _err("E_SHAPE_INFER",
+                           "Concat %r: sum axis %d=%d != output dim=%d"
+                           % (node.name or out, axis, total, expect),
+                           node=node.name or out, op=node.op)
             self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
                                "C": C, "Cp": Cp, "logical_shape": out_shape}
             return
         if rank == 3:
             N, L, C = out_shape
-            if axis == 1:
-                # concat along L (rows of the NLC layout), keep channel width Cp
-                Cp = _align(C)
-                off = 0
-                total = 0
-                for src in node.inputs:
-                    sr = self._ensure_ready(src)
-                    shp = self._shape_of(self._resolve(src))
-                    if sr["rank"] != 3 or len(shp) != 3 or sr["N"] != N or int(shp[2]) != C:
+            if axis not in (0, 1, 2):
+                raise _err("E_LOWERING", "Concat %r: rank-3 axis=%d unsupported (axes 0/1/2)"
+                           % (node.name or out, axis), node=node.name or out, op=node.op)
+            Cp = _align(C)
+            off = 0
+            total = 0
+            for src in node.inputs:
+                sr = self._ensure_ready(src)
+                shp = self._shape_of(self._resolve(src))
+                if sr["rank"] != 3 or len(shp) != 3:
+                    raise _err("E_SHAPE_INFER",
+                               "Concat %r (axis=%d): input %r shape %r incompatible with output %r"
+                               % (node.name or out, axis, src, list(shp), list(out_shape)),
+                               node=node.name or out, op=node.op)
+                sn, sl, sc = (int(d) for d in shp)
+                if axis == 0:
+                    if (sl, sc) != (L, C):
+                        raise _err("E_SHAPE_INFER",
+                                   "Concat %r (axis=0): input %r shape %r incompatible with output %r"
+                                   % (node.name or out, src, list(shp), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                    ni = sn
+                    if sr["Cp"] != Cp:
+                        raise _err("E_LOWERING",
+                                   "Concat %r (axis=0): input %r channel layout mismatch"
+                                   % (node.name or out, src), node=node.name or out, op=node.op)
+                    self._copy2d(sr["buf"], out_buf, rows=ni * L, copy=Cp,
+                                 src_row=Cp, dst_row=Cp, src_off=0,
+                                 dst_off=off * L * Cp)
+                    off += ni
+                    total += ni
+                elif axis == 1:
+                    # concat along L (rows of the NLC layout), keep channel width Cp
+                    if sn != N or sc != C:
                         raise _err("E_SHAPE_INFER",
                                    "Concat %r (axis=1): input %r shape %r incompatible with output %r"
                                    % (node.name or out, src, list(shp), list(out_shape)),
                                    node=node.name or out, op=node.op)
-                    li = int(shp[1])
+                    li = sl
+                    if sr["Cp"] != Cp:
+                        raise _err("E_LOWERING",
+                                   "Concat %r (axis=1): input %r channel layout mismatch"
+                                   % (node.name or out, src), node=node.name or out, op=node.op)
                     for n in range(N):
                         self._copy2d(sr["buf"], out_buf, rows=li, copy=sr["Cp"],
                                      src_row=sr["Cp"], dst_row=sr["Cp"],
@@ -2505,40 +2748,29 @@ class Lowerer:
                                      dst_off=(n * L + off) * Cp)
                     off += li
                     total += li
-                if total != L:
-                    raise _err("E_SHAPE_INFER", "Concat %r: sum L=%d != output L=%d"
-                               % (node.name or out, total, L), node=node.name or out, op=node.op)
-                self.ready[out] = {"buf": out_buf, "rank": 3, "N": N, "L": L, "H": 1, "W": 1,
-                                   "C": C, "Cp": Cp, "logical_shape": out_shape}
-                return
-            if axis == 2:
-                # channel concat of rank-3 NLC tensors
-                Cp = _align(C)
-                off = 0
-                total = 0
-                for src in node.inputs:
-                    sr = self._ensure_ready(src)
-                    shp = self._shape_of(self._resolve(src))
-                    if sr["rank"] != 3 or len(shp) != 3 or sr["N"] != N or int(shp[1]) != L:
+                else:  # axis == 2
+                    # channel concat of rank-3 NLC tensors
+                    if sn != N or sl != L:
                         raise _err("E_SHAPE_INFER",
                                    "Concat %r (axis=2): input %r shape %r incompatible with output %r"
                                    % (node.name or out, src, list(shp), list(out_shape)),
                                    node=node.name or out, op=node.op)
-                    ci = int(shp[2])
+                    ci = sc
                     if sr["Cp"] != _align(ci):
                         raise _err("E_LOWERING", "Concat input %r channel layout mismatch" % (src,))
                     self._copy2d(sr["buf"], out_buf, rows=N * L, copy=ci,
                                  src_row=sr["Cp"], dst_row=Cp, src_off=0, dst_off=off)
                     off += ci
                     total += ci
-                if total != C:
-                    raise _err("E_SHAPE_INFER", "Concat %r: sum C=%d != output C=%d"
-                               % (node.name or out, total, C), node=node.name or out, op=node.op)
-                self.ready[out] = {"buf": out_buf, "rank": 3, "N": N, "L": L, "H": 1, "W": 1,
-                                   "C": C, "Cp": Cp, "logical_shape": out_shape}
-                return
-            raise _err("E_LOWERING", "Concat %r: rank-3 axis=%d unsupported (axes 1/2)"
-                       % (node.name or out, axis), node=node.name or out, op=node.op)
+            expect = N if axis == 0 else (L if axis == 1 else C)
+            if total != expect:
+                raise _err("E_SHAPE_INFER",
+                           "Concat %r: sum axis %d=%d != output dim=%d"
+                           % (node.name or out, axis, total, expect),
+                           node=node.name or out, op=node.op)
+            self.ready[out] = {"buf": out_buf, "rank": 3, "N": N, "L": L, "H": 1, "W": 1,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            return
         # rank 2
         N, C = out_shape
         Cp = _align(C)
@@ -3932,6 +4164,13 @@ class Lowerer:
 
     def _finish(self) -> LoweringResult:
         g = self.graph
+        max_dim = int(getattr(XOPS, "MAX_DIM", 65535)) if XOPS is not None else 65535
+        for nm, rr in self.ready.items():
+            cp = rr.get("Cp")
+            if cp is not None and int(cp) > max_dim:
+                raise _err("E_LOWERING",
+                           "lowering: channel padding Cp=%d exceeds MAX_DIM=%d (value %r)"
+                           % (int(cp), max_dim, nm), node=nm)
         io_out: Dict[str, Any] = {}
         outputs: List[str] = []
         for name in g.outputs:

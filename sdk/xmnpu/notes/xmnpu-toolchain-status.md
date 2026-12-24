@@ -2136,3 +2136,58 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   语义依赖 P1 内部恒 f16 与 float io 已输出 f16 的既有约定，未做真机验证。
 - **文档**：新增 `notes/xmnpu-p1-cast-float.md`；本状态 §86、acceptance、README 与 SDK
   同步见后续提交。
+
+## §87 P1 布局搬运全轴：Concat/Split 全轴 + Slice W 修复（2026-12-25 03:47，Round 33；仅主机/离线）
+
+- **范围**：修改 `tools/xmnpu_lowering.py` 与 `tools/test_xmnpu_lowering.py`；
+  **未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver、未新增依赖**；
+  P2/P3 冻结与未达状态不变。
+- **触发**：
+  - `_lower_slice` 旧 axis=3（W）分支 `copy=length` 漏乘通道对齐宽度 `Cp`，对 C>1 或
+    `Cp>1` 会只复制每行前 `length` 字节；同时未在进入 copy2d 前检查 W 行步长上限。
+  - `_lower_concat` rank-4 只有 axis=1、rank-3 只有 axis=1/2；`_lower_split` rank-4 只有
+    axis=1、rank-3 只有 axis=2、rank-2 没有 axis=0；其它轴在 P1 lowering 直接
+    `E_LOWERING`。
+- **实现**（`tools/xmnpu_lowering.py`，行号为本轮工作树大致位置）：
+  - `_lower_split`（line ~2091）：增加 `axis` 越界 E_ATTR_VALUE；rank-4 新增
+    axis=0（rows=part*H*W, copy=cp）、axis=2（每 n 行 part*W）、axis=3（每 n 行 H,
+    copy=part*cp, src_row=W*cp, dst_row=part*cp，检查 `part*cp`/`W*cp`≤65535）；
+    rank-3 新增 axis=0（rows=part*L）与 axis=1（每 n 行 part）；rank-2 新增 axis=0
+    （rows=part, copy=cp）；新增 split 求和/shape/零尺寸分段诊断。
+  - `_lower_slice`（line ~2296）：axis=3 改为 `copy=length*cp`，并在 copy 前检查
+    `W*cp`/`length*cp`≤65535；N/H 分支公式不变；新增 axis 越界 E_ATTR_VALUE 与零尺寸拒绝。
+  - `_lower_concat`（line ~2580）：rank-4 支持 axis 0/1/2/3（axis=1 保持旧通道拼接；
+    axis=0 连续 N 块、axis=2 每 n 按 H 行、axis=3 每 n 按 H 行以 `wi*cp`→`W*cp` 行步长
+    拼接，W 步长≤65535）；rank-3 统一处理 axis 0/1/2；新轴路径拒绝 NHWC 标记输入，
+    新增输入 shape/channel 布局与输出维求和校验；新增 axis 越界 E_ATTR_VALUE 与零尺寸拒绝。
+  - 复核加固：`_ensure_ready`/新增 `_materialize_const_ready`（约 lines 753–788）物化
+    `const_alias` 常量视图（2D/3D/4D）并对 `alias` 明确报 E_LOWERING；`_finish`（约 line 4165）
+    对所有 ready 值检查 `Cp <= XOPS.MAX_DIM(65535)`，超限 E_LOWERING fail-closed；
+    Concat/Slice/Split 均拒绝零尺寸输入/输出。
+  - `LOWERING_OPS` 的 Concat（两处）、Split、Slice 策略文本同步支持矩阵；未改 parser /
+    importer / passes / guard / preflight / graph compiler / 内核 / runner。
+- **测试**：`tools/test_xmnpu_lowering.py` 151→**172/172**（新增 19 个 check，约 lines
+  1122–1216）：Slice N/H/W、Concat rank-4 N/H/W、Split rank-4 N/H/W（含非均匀
+  `[1,3]`、`[2,4]`）、rank-3 `concat_r3_n`/`split_r3_n`/`split_r3_l`、rank-2
+  `split_r2_n`；C=3 非 16 倍数，slice/split stats 断言。首轮 170 passed, 0 failed；
+  复核后新增 2 个 check（约 lines 1534–1567：零尺寸 Concat 抛 E_SHAPE_INFER；
+  `fold_constants=False` 的 Reshape 常量 const_alias + Slice 可 lower）后 **172/172**。
+- **回归**（最终 `/tmp/round33_regress2.log`，2026-12-25 03:44–03:46，全部 rc=0）：
+  IR **35/35**（5.87 s）、lowering **172/0**、passes **29/29**（24.85 s）、
+  compile **32/32**、guard **209/209**（7.798 s）、preflight **65/65**（2.955 s）、
+  robustness **40/40**（`--no-write`）、QA **26/26**（34.3 s）。
+  `models/reports/p4_robustness.json` 未写；未触设备/ADB。
+- **复核**：free-beam 只读复核完成（Timeline task `p1-layout-axes-review`，只写
+  `/tmp/free_eval/beam_r33/`，报告 `review.md`；未改仓库）：复核时点 170/170；随机差分
+  rank-4 60 + rank-3 40 + rank-2 30、0 失败；W*Cp 65535 接受/65536 拒绝、H slice 40000
+  行通过/131070 行拒绝、split H 2×20000 行通过；公式审计未发现 q 映射/基础输出 bug。
+  Medium #1 零尺寸 Concat 已改 E_SHAPE_INFER 并加回归 check；Medium #3 const_alias 已支持
+  物化并加回归 check；Medium #2 NHWC fail-closed 保留为明确限制；Low 项已处理 alias 报错、
+  Slice/Concat axis E_ATTR_VALUE、Cp>MAX_DIM fail-closed、Slice 行数限制表述澄清。
+  未使用 iceman（按用户最新口径）。
+- **限制**：仅主机/离线；新 Concat/Split 轴路径仅支持非 NHWC rank-4/3/2；
+  Split 零尺寸分段仍拒绝；W 轴（axis=3）显式检查 65535 上限，N/H 轴仍依赖
+  `xmnpu_ops._copy2d` 现有分带/限制，`Cp > 65535` 已全局 fail-closed；
+  const_alias 仅物化 2D/3D/4D；未扩展 arbitrary Transpose/Cast/量化布局；
+  复核残余：随机差分 probe 未纳入仓库测试。
+- **文档**：新增 `notes/xmnpu-p1-layout-axes.md`；同步记录 `notes/xmnpu-p1-sdk-sync-20261225-layout-axes.md`；acceptance/README/SDK 已同步（247 tools / 268 notes.md、notes/ 271 文件、sdk/xmnpu 1,392 文件 / 296603181 B）。

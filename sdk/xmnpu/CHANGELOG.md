@@ -7,6 +7,15 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 03:48 Round 33 P1 layout 全轴 Concat/Split 与 Slice H/W 主机 lowering 补同步
+
+- 触发：Round 33（lead 实现；free-beam 只读复核）补齐 P1 布局类：修复 `_lower_slice` 的 W 切片 copy2d 宽度（`copy=length*Cp`，原漏乘 Cp）；`_lower_concat` 支持 rank-4 N/H/W/C 全 4 轴、rank-3 N/L/C 全 3 轴；`_lower_split` 支持 rank-4 全 4 轴、rank-3 全 3 轴、rank-2 双轴；`_lower_split` rank-4/rank-3 逻辑与 `LOWERING_OPS` 策略字符串同步更新。复核后加固：零尺寸输入/输出拒绝、Slice/Concat axis 越界 `E_ATTR_VALUE`、`_ensure_ready` 支持 const_alias 物化、`_finish` 对 `Cp > MAX_DIM` fail-closed（`Cp=65536` 不再静默产生非法布局）。
+- 测试：`tools/test_xmnpu_lowering.py` 151→**172/172**（新增 19 check：Slice N/H/W、Concat N/H/W 全轴、Split N/H/W、rank3 Concat N / Split N、rank2 Split N；复核新增 2 check：零尺寸 Concat E_SHAPE_INFER、const_alias Reshape→Slice 成功；Concat H/W 改 N=2 覆盖多 batch）。
+- 回归：IR 35/35、lowering 172/172、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；日志 `/tmp/round33_regress2.log`。仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver。
+- 复核：free-beam 只读复核（task `p1-layout-axes-review`）复核时点 lowering 170/170、随机差分 130 组 0 失败；Medium #1（零尺寸触发下游 copy2d SystemExit）、#3（const_alias 视图物化失败）已修；Medium #2（conv_affine 对非 4D NHWC 输入静默忽略）按 fail-closed 原则保留为限制；按用户指示未使用 iceman。
+- 文档：新增任务笔记 `notes/xmnpu-p1-layout-axes.md` 与同步记录 `notes/xmnpu-p1-sdk-sync-20261225-layout-axes.md`；更新 toolchain §87、acceptance、README。
+- 计数：终版 247 tools / 268 notes.md（notes/ 271 文件），sdk/xmnpu 1,392 文件 / 296603181 B。
+
 ## 2026-12-25 03:18 Round 32 P1 Cast 浮点 f16↔f32 主机 lowering 补同步
 
 - 触发：Round 32（lead 实现；free-beam 只读复核）补齐 P1 Cast 浮点别名支持（仅主机/离线，无新 ELF/plan、未触设备/ADB、未改 guard/preflight 规则或 waiver）。

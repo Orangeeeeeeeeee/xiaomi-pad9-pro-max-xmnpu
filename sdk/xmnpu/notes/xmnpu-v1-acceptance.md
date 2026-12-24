@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 03:00（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 03:48（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§86。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§87。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -292,6 +292,18 @@
 >   **未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；仅 f16/f32，
 >   未做真机验证；free-beam 只读复核完成（151/151、32/32；无阻断性 bug，仅 Low 级补测建议）。
 >   见 `notes/xmnpu-p1-cast-float.md`、toolchain §86。
+
+> - **2026-12-25 03:48 P1 布局搬运全轴：Concat/Split 全轴 + Slice W 修复（Round 33；仅主机/离线）**：
+>   `_lower_slice` W 轴旧 `copy=length` 漏乘 `Cp` 的 bug 修复为 `length*Cp` 并加 W 行步长上限检查；
+>   rank-4 `Concat` 扩展 axes 0..3、rank-3 axes 0..2；rank-4 `Split` axes 0..3、rank-3 axes 0..2、
+>   rank-2 axis 0；新轴路径拒绝 NHWC 输入并校验 shape/layout；复核加固零尺寸输入/输出拒绝、
+>   Slice/Concat 越界 axis E_ATTR_VALUE、const_alias 物化、Cp>MAX_DIM fail-closed。
+>   lowering 测试 151→**172/172**（新增 19 + 复核回归 2 check）；主机回归 IR 35/35、
+>   lowering 172/172、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、
+>   robustness 40/40、QA 26/26；**未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或
+>   waiver**；free-beam 只读复核完成（随机差分 130 组 0 失败；Medium #1/#3 已修、#2 为明确
+>   NHWC fail-closed 限制）；未做真机验证。
+>   见 `notes/xmnpu-p1-layout-axes.md`、toolchain §87。
 
 ---
 
