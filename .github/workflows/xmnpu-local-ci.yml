@@ -75,6 +75,13 @@ jobs:
           python tools/test_xmnpu_onnx_gather_k64.py
           python tools/test_xmnpu_onnx_slice.py
           python tools/test_xmnpu_onnx_groupconv.py
+          python tools/test_xmnpu_layout_ops.py
+          python tools/test_xmnpu_convtranspose.py
+          python tools/test_xmnpu_pool.py
+          python tools/test_xmnpu_bcast.py
+          python tools/test_xmnpu_ops_kernels.py
+          python tools/test_xmnpu_tileir_loop.py
+          python tools/test_xmnpu_p2_tmaloop.py
 
       - name: P0 compile CLI + model library tests (only with untracked assets)
         run: |

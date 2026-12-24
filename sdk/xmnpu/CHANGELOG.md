@@ -7,6 +7,12 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 06:30 Round 40 P4 CI 自包含主机回归 10→17 项与 ops 测试修复补同步
+
+- 触发：Round 40（lead 实现；free-beam 只读复核 PASS）将 `.github/workflows/xmnpu-local-ci.yml` self-contained 主机回归扩为 **17 项**（新增 `test_xmnpu_layout_ops.py` 30/30、`test_xmnpu_convtranspose.py` 22/0、`test_xmnpu_pool.py` 13、`test_xmnpu_bcast.py` 16、`test_xmnpu_ops_kernels.py` 8/8、`test_xmnpu_tileir_loop.py` 15/15、`test_xmnpu_p2_tmaloop.py` 237）；修复 `tools/test_xmnpu_ops_kernels.py` 中 Round 34 后过期的 `mode="prod"` 拒绝用例与 docstring；workflow 仅根仓库，不进 SDK。
+- 验证：干净归档（`git archive HEAD` 2039c6f + overlay 两工作树文件；无 artifacts/prepared/golden）**17/17 命令 rc=0**、PyYAML OK；free-beam 独立复核 PASS（17/17、ops_kernels 8/8 + 21 rejection diagnostics、tmaloop 237，无 g++/adb/device/NDK/未入库资产依赖；未使用 iceman）。主机回归 IR 35/35、lowering 248/248、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（`/tmp/round40_regress.log`，EXIT=0）；仅 CI/测试/文档，未触设备/ADB、无新 ELF/plan、未改编译器/guard/preflight 规则或 waiver。
+- 同步：更新 `tools/test_xmnpu_ops_kernels.py`、`notes/xmnpu-p4-ci-passes-selfcontained.md`、toolchain（§94）、acceptance，新增 `notes/xmnpu-p4-ci-expand.md` 与本记录；终版 **247 tools / 282 notes.md**（notes/ 285 文件）、sdk/xmnpu **1,406 文件 / 296792827 B**。详见 `notes/xmnpu-p4-ci-expand.md`、`notes/xmnpu-p4-sdk-sync-20261225-ci-expand.md`。
+
 ## 2026-12-25 06:05 Round 39 P1 Softmax rank-4 NHWC 最后一轴主机 lowering 补同步
 
 - 触发：Round 39（lead 实现；free-beam 只读复核）在 `_lower_softmax` 增加 rank-4 逻辑 NHWC `[N,H,W,C]`（物理 `[N,H,W,Cp]`）的最后一轴 `axis=3/-1` 支持：校验 ready 的 NHWC shape 与 C/Cp，复用 `xmnpu_ops.softmax_f16`（`rows=N*H*W, cols=C, cp=Cp`），输出保持 NHWC 逻辑布局并由既有 `unpack_output` 解包；空张量 `rows<=0`/`cols<=0` 以 `E_LOWERING` 拒绝，`rows>60000` 原行上限保留；NCHW `axis=1`、rank-2/rank-3 旧路径不变，NHWC 非末轴仍拒绝。仅改 lowering/测试/文档，未改 importer/passes/guard/preflight/内核/runner。

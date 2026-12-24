@@ -4,7 +4,7 @@
 Covers the operators in ``tools/xmnpu_ops.py`` (expanded by
 ``xmnpu_graph_compiler.compile_graph``/``interpret``):
 
-  reduce_f16          {op,in:[x],out,outer,D,inner,mode=sum|mean|max|min,dtype=f16}
+  reduce_f16          {op,in:[x],out,outer,D,inner,mode=sum|mean|max|min|prod,dtype=f16}
   pad_reflect_f16     {op,in:[x],out,N,H,W,C,pads=[pt,pl,pb,pr]|pt/pl/pb/pr,dtype=f16}
   resize_nearest_f16  {op,in:[x],out,N,H,W,C,OH,OW[,scale_h,scale_w],dtype=f16}
   tile_div_bcast_f16  {op,in:[a],out,len,scalar}   f16(f32(a)*f32(1/scalar))
@@ -577,8 +577,6 @@ def test_rejections():
           "scalar": float("inf")}, "scalar must be finite"),
         ({"op": "tile_div_bcast_f16", "in": ["x"], "out": "y", "len": 4},
          "missing scalar"),
-        ({"op": "reduce_f16", "in": ["x"], "out": "y", "mode": "prod",
-          "outer": 1, "D": 4, "inner": 1}, "mode must be"),
         ({"op": "reduce_f16", "in": ["x"], "out": "y", "mode": "mean",
           "outer": 1, "D": 4, "inner": 4}, "multiple of 8"),
         ({"op": "pad_reflect_f16", "in": ["x"], "out": "y", "N": 1, "H": 4,

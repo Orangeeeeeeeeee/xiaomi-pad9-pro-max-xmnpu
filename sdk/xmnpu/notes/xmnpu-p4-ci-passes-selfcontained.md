@@ -2,6 +2,10 @@
 
 > 2026-12-25 02:45（Asia/Shanghai）· lead · **仅 CI/测试基建与文档，不改编译器、lowering、passes 语义、
 > guard/preflight 规则或 waiver；未触设备/ADB；无新 ELF/plan。**
+>
+> **后续（2026-12-25 06:25，Round 40）**：自包含步骤已由 10 项扩至 **17 项**（新增 layout_ops、convtranspose、
+> pool、bcast、ops_kernels、tileir_loop、p2_tmaloop；并修复 ops_kernels 过期 prod 拒绝用例），详见
+> `notes/xmnpu-p4-ci-expand.md`。本文保留 Round 31 时点记录。
 
 ## 1. 变更
 
