@@ -1,6 +1,42 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min 主机 lowering（未真机））
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS）
 
-## 2026-12-24 13:54 xmnpu v1.0 Round 17 P1 Reduce Mean/Sum/Max/Min 主机 lowering（最新）
+## 2026-12-24 14:38 P1 ConvTranspose CT16 唯一单窗真机 PASS 补同步（最新）
+
+> 最新状态：`tree-0660ddd2eb4d0074` 的 `p1-ct`（lead 实现/验证、kc-guard3 Team task-22 只读独立复核）：
+> P1 ConvTranspose（stride=1，rank-4 NCHW f16、N=1、常量权重/偏置）在既有主机 lowering + IR 登记
+> 基础上完成冻结 **CT16** 单 case 真机验证：f16 3×3 stride1 pad1 C=OC=16
+> `x[1,16,16,16]→y[1,16,16,16]`。
+>
+> **唯一真机单窗 PASS（2026-12-24 14:34:57，仅此一次）**：evidence
+> `artifacts/xmnpu/p1_convtranspose_static/evidence_ct16_20261224_143457/`；attempts=1、retry=false、
+> variant_switch=false；runner/adb rc=0、elapsed 0.129 s；out 8192 B sha256
+> `31a475aed7942247eef467c9dc282aa0e33834289b7ba1e4116fa734ad344d6a`；全量
+> NHWC→NCHW f16→f32 对比 max_abs=0.0036273003、atol/rtol=0.02、finite/shape 正确；
+> health 前后 root、boot_id `26dedf3e…` 不变、uptime 单调；cleanup ok、无 FROZEN。
+>
+> 前置：冻结 10 个 PINNED（meta 语义检查）；guard strict `PASS errors=0 warnings=0 infos=0
+> waived=42`（9 CTRL_UNCONFIRMED + 3 CTRL_UNVERIFIED + 30 SYNC_UNVERIFIED，全部既有 stock
+> baseline：conv 31 + demo_add 11）；preflight `PASS targets=1 plans=1 elfs=2 unwaived=0 waived=42`；
+> 无新 ELF、无 guard 规则/waiver 变化。独立复核（`notes/xmnpu-guard-review-convtranspose-ct16.md`，
+> sha256 `c90df44bcc88ea4b389b7d066eb60afa8bd73261a53b5b32a22c4c963b823348`）：host 35/35（1.105 s）、
+> --check/preflight PASS、PINNED 10/10 重现、ORT 对照 max_abs=0.003627300262451172、6 项 Low/Nit
+> （cleanup 失败时 result.error、meta 无 pin、跨 timestamp 无全局冻结检查、host 侧操作在 flock 外、
+> uptime nan/inf、open 未关闭）记录为已知风险，未运行设备/adb。
+>
+> 新增 `tools/xmnpu_p1_convtranspose_device.py`（39567 B / sha `2dc6db6d…`）与
+> `tools/test_xmnpu_p1_convtranspose_device.py`（28132 B / sha `e6ed5c77…`，35/35 host tests）；
+> 回归：CT 22/22、lowering 114/114、IR 34/34、compile 28/28、CT runner 35/35、guard 209/209、
+> preflight 65/65、QA 26/26（34.8 s）。
+>
+> 边界：只证明此 f16 rank4 stride1 N=1 单 case；不证明 stride>1、output_padding>0、rank≠4、
+> N>1、动态权重/偏置、其它 shape/dtype、性能、生成内核或 Gate M2/M3；AB2b B box8 blocker、
+> loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN、E1 仅纯 VMEM count∈{0,1,2} 等既有边界不变。
+> copied 2 tools（新增）+ 5 notes（3 更新 + 1 新复核笔记 + 同步记录）；root/SDK SHA-256 一致；
+> 终版 **245 tools / 235 notes.md**（notes/ 238 文件），全 SDK **1,355 文件 / 296,019,137 B**
+> （约 295.9 MB）。详见 `notes/xmnpu-p1-sdk-sync-20261224-convtranspose-device.md` 与
+> `notes/xmnpu-convtranspose.md` §6。
+
+## 2026-12-24 13:54 P1 Reduce Mean/Sum/Max/Min 主机 lowering（前一轮）
 
 > 最新状态：`tree-8abd9d7e670bebba`（Round 17；实现 lead，独立复核 kc-ir Team task-20/21）：
 > `tools/xmnpu_lowering.py:_lower_reduce` 支持 `ReduceMean/ReduceSum/ReduceMax/ReduceMin`

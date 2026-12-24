@@ -1,8 +1,9 @@
 # P1 ConvTranspose（stride=1）前端到 lowering 落地
 
-> 日期：2026-12-24 13:05（Asia/Shanghai）· 实现：kc-lower（Team task-18）· 复核：kc-ir（Team task-19）
-> 状态：**主机本地 PASS（importer → IR v2 verify → P1 lowering → compile_graph → interpret）**；
-> 未新增 ELF、未改 guard/设备运行时、**未上真机**。
+> 日期：2026-12-24 13:05 主机落地；14:35 CT16 真机单窗 · 实现：kc-lower（task-18）· 主机复核：kc-ir（task-19）
+> · CT16 独立复核：kc-guard3（task-22）
+> 状态：**主机本地 PASS（§1–§5） + CT16 f16 唯一真机单窗 PASS（§6；仅一个 16×16×16 case，性能/其它几何未测）**；
+> CT16 未新增 ELF、未改 guard/设备运行时；其余 shape/stride 未上机。
 
 ## 1. 结果
 
@@ -68,8 +69,8 @@ ONNX `auto_pad` 的 SAME_UPPER/SAME_LOWER 不进入 lowering：importer 已将�
   - 非阻断备注：pre-existing `xmnpu_onnx_importer.py` 的
     `w_shape[1] != w_shape[1]` 恒假条件待以后清理；`_conv_weights` 中针对 Conv 的
     BN 折叠错误文案对 ConvTranspose 不可达（`_analyze_bn` 只处理 Conv）。
-- 本笔记证据均为主机本地；无设备调用，无新 ELF/guard 变更。仓库回归结果见
-  `notes/xmnpu-toolchain-status.md` §71。
+- §1–§5 证据均为主机本地，无设备调用，无新 ELF/guard 变更；CT16 唯一真机单窗见 §6，
+  基础回归见 `notes/xmnpu-toolchain-status.md` §71，CT16 回归见 §73。
 
 ## 5. 回归与边界
 
@@ -79,8 +80,38 @@ ONNX `auto_pad` 的 SAME_UPPER/SAME_LOWER 不进入 lowering：importer 已将�
   tools/mlvenv/bin/python tools/test_xmnpu_lowering.py
   tools/mlvenv/bin/python tools/test_xmnpu_ir.py
   ```
-- 边界：本实现是**主机语义 lowering**，性能/生成内核/真机均未验证；不新增
+- 边界：§1–§5 为本实现的主机证据；CT16 只验证 f16、3×3、stride=1、pad=1、
+  C=OC=16 的唯一单窗（§6），性能/生成内核/其它几何/其它精度仍未做真机；不新增
   `P0_LOWERABLE_OPS`。stride>1、output_padding>0、动态权重、rank-3/5、N>1 仍
-  拒绝。是否真机化、性能与真实模型覆盖需另立任务（上机前必须过 guard 与单窗守则）。
+  拒绝。其它几何与性能须另立任务（上机前必须过 guard 与单窗守则）。
 - 文档：`notes/xmnpu-lowering.md` §16、`notes/xmnpu-ir-v2.md` §4.1、
   `notes/xmnpu-toolchain-status.md` §71、`notes/xmnpu-v1-acceptance.md` 顶部更新。
+
+## 6. CT16 真机单窗（2026-12-24 14:35，P1）
+
+- **Case**：ONNX ConvTranspose，f16，3×3，stride=(1,1)，pad=(1,1,1,1)，C=OC=16，
+  x `[1,16,16,16]` → y `[1,16,16,16]`（常量权重+bias；主机与 ORT 1.32 CPU f32
+  `max_abs=0.0036273003`，atol/rtol=0.02）。冻结目录
+  `artifacts/xmnpu/p1_convtranspose_static/case16x16x16_f16/`（11 文件，10 个 PINNED）。
+- **Plan/runner**：plan `9388dc0e…`，仅 2 节点/1 边（stock `convSplitHW`
+  `1c11d990…` → stock `DemoAddKernel` `1a7f6db2…`），5 buffers；无新 ELF、无 guard 改动。
+  新 runner `tools/xmnpu_p1_convtranspose_device.py` 与 host-only 测试
+  `tools/test_xmnpu_p1_convtranspose_device.py`（35/35）由 lead 编写；独立复核
+  kc-guard3 PASS，报告 `notes/xmnpu-guard-review-convtranspose-ct16.md`
+  （sha256 `c90df44b…`）。`--check`：guard strict PASS errors=0 waived=42
+  （9 CTRL_UNCONFIRMED + 3 CTRL_UNVERIFIED + 30 SYNC_UNVERIFIED，均为既有 stock
+  baseline policy），preflight targets=1/plans=1/elfs=2、unwaived=0 waived=42。
+- **唯一真机窗口**：evidence
+  `artifacts/xmnpu/p1_convtranspose_static/evidence_ct16_20261224_143457/`；
+  单 case、attempts=1、retry=false、variant_switch=false；远端
+  `/data/local/tmp/fsr4_npu/xmnpu/p1_ct16_20261224_143457`（已清理）；
+  runner/adb rc=0、elapsed 0.129 s，graph launch 1.058 ms；输出 8192 B
+  （sha256 `31a475ae…`）全量 NHWC→NCHW f16→f32 比较通过，max_abs 0.0036273003，
+  finite、shape `[1,16,16,16]`；health before/after 均 root、boot_id
+  `26dedf3e…` 不变、uptime 单调；cleanup ok、无 FROZEN.json。
+- **边界**：只证明该冻结 f16 case 的编译结果可加载执行且数值在声明容差内；不证明
+  stride>1/output_padding>0/rank≠4/N>1/动态权重/其它形状与精度、生成内核、性能或
+  通用 ConvTranspose 真机覆盖，也不构成 Gate M2/M3。复核有 6 项 Low/Nit（cleanup
+  失败时 result.error 为 None、meta.json 未纳入 PINNED、跨 timestamp 无全局 no-retry
+  检查、host 侧设备操作不在 flock 内、uptime 未拒 nan/inf、File 未显式关闭），均已
+  记录为已知风险；单次窗口由流程强制，不复用该 case 时间戳重跑。详见 toolchain §73。

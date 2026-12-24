@@ -1677,3 +1677,34 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 文档：`notes/xmnpu-p1-reduce.md`（新专题）、`notes/xmnpu-reduce-review.md`（复核）、
   `notes/xmnpu-lowering.md` §17、`notes/xmnpu-v1-acceptance.md` 顶部与 P1 归约行、README；
   SDK 快照随后同步（`notes/xmnpu-p1-sdk-sync-20261224-reduce.md`）。
+
+## §73 P1 ConvTranspose stride1：CT16 唯一真机单窗 PASS（2026-12-24 14:35）
+
+- case（冻结 `artifacts/xmnpu/p1_convtranspose_static/case16x16x16_f16/`，11 文件/10 PINNED）：
+  ONNX ConvTranspose f16 3×3、stride=(1,1)、pad=(1,1,1,1)、C=OC=16，
+  x `[1,16,16,16]`→y `[1,16,16,16]`，常量权重+bias；host vs ORT f32
+  `max_abs=0.0036273003`（atol/rtol=0.02）。plan `9388dc0e…` 仅 2 节点/1 边
+  （stock convSplitHW `1c11d990…` → DemoAddKernel `1a7f6db2…`），5 buffers，
+  无新 ELF、无 guard 改动。
+- 工具：新 runner `tools/xmnpu_p1_convtranspose_device.py`、
+  `tools/test_xmnpu_p1_convtranspose_device.py`（35/35，host-only/mock adb）；
+  `--check` guard strict PASS errors=0 warnings=0 infos=0 waived=42（9 CTRL_UNCONFIRMED +
+  3 CTRL_UNVERIFIED + 30 SYNC_UNVERIFIED，均既有 stock baseline）；
+  preflight targets=1/plans=1/elfs=2、unwaived=0 waived=42。
+- 独立复核：kc-guard3（Team task-22）PASS，报告
+  `notes/xmnpu-guard-review-convtranspose-ct16.md`（sha256 `c90df44b…`）；
+  6 项 Low/Nit（cleanup 失败时 result.error 缺失、meta.json 无 pin、跨 timestamp 无全局
+  FROZEN 检查、host 侧设备操作在 flock 外、uptime nan/inf、File 未关闭）记录为已知风险，
+  不改已复核代码；单次窗口由流程强制。
+- 真机唯一窗口：evidence
+  `artifacts/xmnpu/p1_convtranspose_static/evidence_ct16_20261224_143457/`；
+  attempts=1/retry=false/variant_switch=false；runner/adb rc0、elapsed 0.129 s、
+  2-node graph launch 1.058 ms；8192 B out sha256 `31a475ae…` 全量 NHWC→NCHW
+  f16→f32 比较 max_abs 0.0036273003、allclose .02、finite/shape 正确；
+  health before/after root、boot_id `26dedf3e…` 不变、uptime 单调；
+  cleanup ok、无 FROZEN.json。
+- 回归（2026-12-24 14:37）：CT 22/22、lowering 114/114、IR 34/34、compile 28/28、
+  CT runner 35/35、guard 209/209、preflight 65/65、CT16 --check PASS、QA 26/26（34.8 s）。
+- 边界：仅此冻结 f16 case 端到端 PASS；stride>1、output_padding>0、rank≠4、N>1、
+  动态权重、其它 shape/dtype、性能、生成内核、Gate M2/M3 均未达；不得重跑本 case。
+  文档/SDK 同步随后（`notes/xmnpu-p1-sdk-sync-20261224-convtranspose-device.md`）。

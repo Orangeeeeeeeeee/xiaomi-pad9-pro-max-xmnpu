@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 13:48（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 14:38（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§72。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§73。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -75,16 +75,22 @@
 >   只证明该单 case；其他 K>64 shape/i8 与运行时 Gather 未真机；K>65535 或
 >   非末轴 rank>5 不支持；无新 ELF/guard 规则/waiver；
 >   运行时索引 Gather/Scatter 与通用 GEMM 不在本结果内。
-> - **P1 ConvTranspose（stride=1，主机语义 lowering；未真机）**：ONNX ConvTranspose
->   （rank-4 N=1 f16、常量权重/bias、stride=(1,1)、output_padding=(0,0)）现可经
->   `import_onnx(verify=True)` 并在 `lower_graph` 复用 Conv 路径；支持 group、dilation、
->   非对称 pad、1×1/2×2/一般核与无 bias；ONNX `auto_pad` 由 importer 解析为 pads
->   （直接 IR 仅 `NOTSET`）。`IR_OPS`/`IMPLEMENTED_OPS` 75→76（`EXTRA_OPS`/类别同步）；
->   `test_xmnpu_convtranspose.py` 22/22、`test_xmnpu_lowering.py` 99/99、
->   `test_xmnpu_ir.py` 34/34；独立复核 PASS（ORT 对照 max_abs 2.45e-4–2.80e-4）。
->   明确拒绝 stride≠1、output_padding≠0、动态权重、rank≠4、N≠1、负等效 pad。
->   **无新 ELF/guard 变更、未上机**；`P0_LOWERABLE_OPS` 仍为 15；
->   详见 `notes/xmnpu-convtranspose.md` 与 toolchain §71。
+> - **P1 ConvTranspose（stride=1；主机 lowering + CT16 唯一真机单窗 PASS）**：
+>   ONNX ConvTranspose（rank-4 N=1 f16、常量权重/bias、stride=(1,1)、
+>   output_padding=(0,0)）可经 `import_onnx(verify=True)` 并在 `lower_graph` 复用 Conv
+>   路径；支持 group、dilation、非对称 pad、1×1/2×2/一般核与无 bias；ONNX `auto_pad`
+>   由 importer 解析为 pads（直接 IR 仅 `NOTSET`）。`IR_OPS`/`IMPLEMENTED_OPS` 75→76
+>   （`EXTRA_OPS`/类别同步）；主机 `test_xmnpu_convtranspose.py` 22/22、独立复核 PASS
+>   （ORT 对照 max_abs 2.45e-4–2.80e-4）。明确拒绝 stride≠1、output_padding≠0、
+>   动态权重、rank≠4、N≠1、负等效 pad。
+>   **CT16 真机唯一单窗（14:35）PASS**：冻结 f16 3×3 stride1 pad1 C=OC=16 16×16×16
+>   case，plan `9388dc0e…`（stock convSplitHW + DemoAdd，无新 ELF/guard 改动），
+>   guard strict waived=42（既有 stock baseline）；新 runner/host 测试 35/35、独立复核
+>   PASS（`notes/xmnpu-guard-review-convtranspose-ct16.md`）；attempts=1/retry=false，
+>   8192 B 全量比较 max_abs 0.0036273（atol/rtol .02），boot_id 不变、无 FROZEN；
+>   evidence `artifacts/xmnpu/p1_convtranspose_static/evidence_ct16_20261224_143457/`。
+>   **仅此单 case**，其它几何/精度/性能/生成内核未真机；`P0_LOWERABLE_OPS` 仍 15；
+>   详见 `notes/xmnpu-convtranspose.md` §6、toolchain §73。
 > - **E0 loop8 语义补齐（离线；loop8 仍冻结）**：`notes/xmnpu-p2-loop8-e0.md`
 >   （227 行，sha256 `d91a034d…`，tree-68568ca40b3dca2a）确认 d44 为 TMA A 通路必需
 >   但精确条件/副作用未解，d4c 谓词仅推断 s250!=0、zero-trip 未证，d02/13 的 0/满/异常
@@ -138,6 +144,9 @@
 >   kc-ir 独立复核（Team task-20/21）最终 PASS（`notes/xmnpu-reduce-review.md`）。
 >   **无新 ELF/plan、无 guard 规则变化、未真机**；详见 `notes/xmnpu-p1-reduce.md`、
 >   toolchain §72。
+> - **2026-12-24 14:37 CT16 轮回归**：CT 22/22、lowering 114/114、IR 34/34、
+>   compile 28/28、CT runner 35/35、guard 209/209、preflight 65/65、CT16 --check PASS、
+>   QA 26/26（34.8 s）；未再触设备。
 
 ---
 
@@ -148,7 +157,7 @@
 | 1. ≥15 真实模型编译+真机运行 | **PASS** | 15/15 f16 模型真机 PASS（`mode=device`、`fail_count=0`）；另有 int8 **2 个整模型**真机 PASS（mobile/shuffle，diff=0）；P4 非 CNN 5 模型独立真机门禁 5/5（合成测试，不计入 15/18）；注册表统一 **23 模型** |
 | 2. 正确性（浮点容差、量化按约定逐位） | **PARTIAL（主路径 PASS）** | 15 f16 模型 `fail_count=0`（逐模型 atol/rtol）；FSR4 1080p R2 与 R1c cache-flush 均 **14/14 逐位**；int8 两整模型 **diff=0/max_abs=0**；P4 非 CNN 主机 5/5、真机 5/5（M1 atol=rtol=0.02，wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断）；严格 ≤2 ULP 全量矩阵、通用量化/融合边界未覆盖 |
 | 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段、R2/R2M/R1c 均真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；`--memplan-regions` 5.03× 设计真机 FAIL（默认关闭）；**主机 ORT CPU 单线程 23 模型 f32 基线已补**（23/23 ok；2 量化仅 ReferenceEvaluator golden 诊断；见 notes/xmnpu-ort-baseline.md），但 CPU f32 与设备 p4_bench f16 不可直接比，仍缺 ORT GPU/xnnl/手写/同精度设备 A/B、异步流水与常驻 runner，Gate M2 未达 |
-| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，TMA cfg-decode 复核 996 引用/992 可定位后维持，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；E0 离线补齐 loop8 语义（d44 必需但条件未解、d4c 谓词/zero-trip 未证、d02/13 0/满/异常未证）；纯 VMEM E1 guard 登记后 count 0/1/2 三次单窗 PASS（仅 stock copyKernel 纯 VMEM，不外推 TMA 计数循环）；loop8/TMA 计数循环仍冻结；P1 ConvTranspose(stride1) 已主机 lowering+独立复核（未真机）；P1 Reduce Mean/Sum/Max/Min 扩展（空间/单轴 H/W keepdims、noop 恒等，主机 114/114、独立复核 PASS、未真机，`notes/xmnpu-p1-reduce.md`），通用 GEMM/Scatter 等缺口仍在，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
+| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，TMA cfg-decode 复核 996 引用/992 可定位后维持，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；E0 离线补齐 loop8 语义（d44 必需但条件未解、d4c 谓词/zero-trip 未证、d02/13 0/满/异常未证）；纯 VMEM E1 guard 登记后 count 0/1/2 三次单窗 PASS（仅 stock copyKernel 纯 VMEM，不外推 TMA 计数循环）；loop8/TMA 计数循环仍冻结；P1 ConvTranspose(stride1) 主机 lowering+独立复核，CT16 f16 16×16×16 唯一单窗 PASS（8192 B 全量 max_abs 0.0036273，guard waived=42 基线；其余几何未真机）；P1 Reduce Mean/Sum/Max/Min 扩展（空间/单轴 H/W keepdims、noop 恒等，主机 114/114、独立复核 PASS、未真机，`notes/xmnpu-p1-reduce.md`），通用 GEMM/Scatter 等缺口仍在，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
 
 **v1.0 总体判断（诚实口径）**：验收 1 达成；验收 2 的主路径（15 f16、FSR4 全链逐位、int8 两整模型）
 达成，但全量算子/严格 ULP/量化配置边界未完成；验收 3 的 1080p 自动分段与默认 memplan 4.11× 已达成，
@@ -160,7 +169,7 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 ---
 
 > **以下 §1–§5 为 2026-12-22 技术/证据快照，保留作历史附录；当前验收口径只以 §0 与
-> `notes/xmnpu-toolchain-status.md` §20–§72 与 §0 顶部更新注为准。**
+> `notes/xmnpu-toolchain-status.md` §20–§73 与 §0 顶部更新注为准。**
 
 ## 1. §0 验收口径 1–4 逐条对照
 

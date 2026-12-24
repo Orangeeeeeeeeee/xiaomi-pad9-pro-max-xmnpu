@@ -7,6 +7,33 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 14:38 P1 ConvTranspose CT16 唯一真机单窗 PASS 补同步
+
+- 触发：`tree-0660ddd2eb4d0074` 的 `p1-ct` 收尾（lead；kc-guard3 Team task-22 只读独立复核）；
+  仅 P1 ConvTranspose（stride=1）冻结 f16 CT16 单 case，不改变其它几何/模式边界。
+- 新增 2 工具：`tools/xmnpu_p1_convtranspose_device.py`（39567 B，sha256 `2dc6db6d…`）与
+  `tools/test_xmnpu_p1_convtranspose_device.py`（28132 B，sha256 `e6ed5c77…`，35/35 host/mock）；
+  新增 1 篇复核笔记 `notes/xmnpu-guard-review-convtranspose-ct16.md`（sha256 `c90df44b…`）；
+  更新 `notes/xmnpu-convtranspose.md` §6、`notes/xmnpu-toolchain-status.md` §73、
+  `notes/xmnpu-v1-acceptance.md` 14:38 与 §0 行；本同步记录。
+- 唯一真机单窗 PASS：evidence `artifacts/xmnpu/p1_convtranspose_static/evidence_ct16_20261224_143457/`；
+  attempts=1、retry=false、variant=false；runner/adb rc=0，0.129 s；out 8192 B 全量比较
+  max_abs=0.0036273003（atol/rtol=0.02）；guard waived=42/preflight 均既有 stock baseline；
+  无新 ELF/guard 规则/waiver；boot_id `26dedf3e…` 未变、cleanup ok、无 FROZEN。
+- 独立复核 PASS（未运行设备/adb）：35/35、--check strict PASS（waived=42）、preflight PASS、
+  10 pins 重现；host ORT 对照 max_abs=0.003627300262451172 allclose(0.02)=True；6 项 Low/Nit 记录
+  （cleanup 失败时 result.error、meta 无 pin、跨 timestamp 无全局冻结、flock 外 host 操作、
+  uptime nan/inf、open 未关闭）。
+- 回归：CT 22/22、lowering 114/114、IR 34/34、compile 28/28、CT runner 35/35、guard 209/209、
+  preflight 65/65、QA 26/26（34.8 s）。
+- 计数：同步前 243 tools / 233 notes.md（236 notes 文件）/ 1,351 全 SDK 文件 / 295,923,869 B；
+  复制 2 tools + 5 notes（3 更新 + 1 新复核 + 本同步记录）；同步后
+  **245 tools / 235 notes.md**（238 notes 文件）/ **1,355 文件 / 296,019,137 B**（约 295.9 MB）；
+  root/SDK SHA-256 一致；无 artifacts/__pycache__ 入 SDK。
+- 边界：仅此 f16 rank4 stride1 N=1 单 case 端到端 PASS；stride>1、output_padding、rank≠4、N>1、
+  动态权重/偏置、性能、生成内核与 Gate M2/M3 未达；AB2b blocker、loop8/TMA 计数循环冻结、
+  S1f 冻结、S1e NOT RUN、E1 边界不变。
+
 ## 2026-12-24 13:54 P1 Reduce Mean/Sum/Max/Min 主机 lowering 补同步
 
 - 触发：`tree-8abd9d7e670bebba`（Round 17；lead 实现，kc-ir Team task-20/21 独立复核）：
