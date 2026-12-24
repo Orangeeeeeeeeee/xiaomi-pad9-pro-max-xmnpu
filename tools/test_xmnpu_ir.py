@@ -512,6 +512,73 @@ def test_import_broadcast_elementwise() -> None:
 
 
 @case
+def test_import_variadic_max_min() -> None:
+    # Max over three runtime inputs with Numpy broadcasting.
+    g = check_shape(
+        "Max3", [helper.make_node("Max", ["x", "y", "z"], ["o"])],
+        [vi("x", "f32", [2, 1, 4]), vi("y", "f32", [1, 3, 1]),
+         vi("z", "f32", [1, 1, 4])],
+        [vi("o", "f32", [2, 3, 4])])
+    nd = next(n for n in g.nodes if n.op == "Max")
+    assert list(nd.inputs) == ["x", "y", "z"]
+    assert tuple(g.value("o").shape) == (2, 3, 4)
+
+    # Min over three runtime inputs + one constant.
+    init_val = np.array([[[0.1, -0.2, 0.3, 0.4]]], dtype=np.float32)
+    g = check_shape(
+        "Min4", [helper.make_node("Min", ["x", "y", "z", "c"], ["o"])],
+        [vi("x", "f32", [2, 1, 4]), vi("y", "f32", [1, 3, 1]),
+         vi("z", "f32", [1, 1, 4])],
+        [vi("o", "f32", [2, 3, 4])], [init("c", init_val)])
+    nd = next(n for n in g.nodes if n.op == "Min")
+    assert list(nd.inputs) == ["x", "y", "z", "c"]
+
+    # Dtype mismatch on a later input is rejected.
+    e = expect_error(
+        lambda: IM.import_onnx(model_bytes(mk_model(
+            [helper.make_node("Max", ["x", "y", "z"], ["o"])],
+            [vi("x", "f32", [2, 3]), vi("y", "i32", [2, 3]),
+             vi("z", "f32", [2, 3])],
+            [vi("o", "f32", [2, 3])]))),
+        "E_DTYPE", contains="must have the same dtype")
+    assert e.op == "Max"
+
+    # Broadcast failure involving a later input.
+    expect_error(
+        lambda: IM.import_onnx(model_bytes(mk_model(
+            [helper.make_node("Max", ["x", "y", "z"], ["o"])],
+            [vi("x", "f32", [2, 3]), vi("y", "f32", [3]),
+             vi("z", "f32", [2])],
+            [vi("o", "f32", [2, 3])]))),
+        "E_SHAPE_INFER", contains="broadcast")
+
+    # A single-input Max/Min stays rejected (importer contract: 2+ inputs).
+    expect_error(
+        lambda: IM.import_onnx(model_bytes(mk_model(
+            [helper.make_node("Max", ["x"], ["o"])],
+            [vi("x", "f32", [2, 3])], [vi("o", "f32", [2, 3])]))),
+        "E_GRAPH", contains="at least 2")
+
+    # All-constant variadic Max folds over every input (not just the first two).
+    a = np.array([[1.0, 5.0], [3.0, 2.0]], dtype=np.float32)
+    b = np.array([[-2.0, 4.0]], dtype=np.float32)
+    c = np.array([[7.0], [0.0]], dtype=np.float32)
+    raw, _ = _const_model(
+        [helper.make_node("Max", ["a", "b", "c"], ["o"])],
+        [("o", "f32", [2, 2])], [init("a", a), init("b", b), init("c", c)])
+    g_fold = IM.import_onnx(raw, fold_constants=True)
+    assert not [n for n in g_fold.nodes if n.op == "Max"]
+    want = np.maximum(np.maximum(a, b), c).astype(np.float32)
+    np.testing.assert_array_equal(val_array(g_fold, "o"), want)
+
+    # fold_constants=False keeps the 3-input Max node.
+    g_keep = IM.import_onnx(raw, fold_constants=False)
+    kept = next(n for n in g_keep.nodes if n.op == "Max")
+    assert list(kept.inputs) == ["a", "b", "c"]
+    assert g_keep.verify() == []
+
+
+@case
 def test_import_constant_folding_arithmetic_and_shapes() -> None:
     rng = np.random.default_rng(1234)
     a = rng.standard_normal((2, 3)).astype(np.float32)

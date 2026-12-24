@@ -471,6 +471,40 @@ def test_fold_unsafe_skips():
     assert r.graph.values["o"].const is None
 
 
+def test_variadic_max_min_verify_and_fold_skip():
+    # 3-input Max: the shape verifier must check every input (not only the
+    # first two), and the binary-only constant folder must skip it rather
+    # than silently drop inputs[2:].
+    a = np.array([[1.0, 5.0], [3.0, 2.0]], dtype=np.float16)
+    b = np.array([[-2.0, 4.0]], dtype=np.float16)
+    c = np.array([[7.0], [0.0]], dtype=np.float16)
+    g = IR.Graph(name="varmax")
+    g.add_const("a", "f16", a.shape, a)
+    g.add_const("b", "f16", b.shape, b)
+    g.add_const("c", "f16", c.shape, c)
+    g.add_value("o", "f16", (2, 2))
+    g.add_node("Max", ["a", "b", "c"], ["o"])
+    g.add_value("out", "f16", (2, 2))
+    g.add_node("Relu", ["o"], ["out"])
+    g.add_output("out")
+    assert P.verify_shapes(g) == []
+    r = P.fold_constants(g)
+    assert r.stats["folded_nodes"] == 0, r.stats
+    assert r.graph.values["o"].const is None
+    assert [nd.op for nd in r.graph.nodes] == ["Max", "Relu"]
+    assert P.verify_shapes(r.graph) == []
+    # A mismatch on the third input is diagnosed by the shape verifier.
+    g_bad = IR.Graph(name="varmaxbad")
+    g_bad.add_const("a", "f16", (2, 2), a)
+    g_bad.add_const("b", "f16", (2, 2), a)
+    g_bad.add_const("c", "f32", (2, 2), a.astype(np.float32))
+    g_bad.add_value("o", "f16", (2, 2))
+    g_bad.add_node("Max", ["a", "b", "c"], ["o"])
+    g_bad.add_output("o")
+    codes = [d.code for d in P.verify_shapes(g_bad)]
+    assert "E_DTYPE" in codes, codes
+
+
 def test_simplify_rules():
     g = IR.Graph(name="simp")
     g.add_input("x", "f16", (4,))
@@ -1426,6 +1460,7 @@ TESTS: List[Callable[[], None]] = [
     test_fold_structural_ops,
     test_fold_f16_bit_exact_rounding,
     test_fold_unsafe_skips,
+    test_variadic_max_min_verify_and_fold_skip,
     test_simplify_rules,
     test_simplify_transpose_inverse_pairs,
     test_simplify_max_min_idempotent,

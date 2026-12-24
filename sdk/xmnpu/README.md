@@ -1,6 +1,29 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步 + P1 Softmax rank-4 通道轴主机 lowering（未真机） + P4 CI 自包含主机回归扩展（3→9 项，未远端触发） + P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等（初审 MEDIUM 已修复））
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步 + P1 Softmax rank-4 通道轴主机 lowering（未真机） + P4 CI 自包含主机回归扩展（3→9 项，未远端触发） + P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等（初审 MEDIUM 已修复） + P1 Max/Min 变参 n>=2 主机支持（Round 28，仅主机、未真机；免费模型复核））
 
-## 2026-12-24 18:59 P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等规则补同步（最新）
+## 2026-12-25 01:20 P1 Max/Min 变参（n>=2）主机支持补同步（最新）
+
+> 最新状态：Round 28（lead；free-iceman / free-beam 只读复核）完成 P1 `Max/Min`
+> 变参（n>=2）**主机/离线**支持：ONNX 前端校验全部输入 dtype、逐级广播、全常量
+> 按输入顺序折叠（n<2 仍 E_GRAPH）；lowering 按输入顺序左折叠二元 tile 链
+> （legacy/TileIR，2 输入行为不变）；`verify_shapes` 校验全部输入；P3 二元常量
+> folder 跳过 n 元输入以免丢输入。`tools/test_xmnpu_ir.py` **35/35**、
+> `tools/test_xmnpu_lowering.py` **138/138**、`tools/test_xmnpu_passes.py` **28/28**
+> （24.34s）；主机回归 compile 30/30、guard 209/209、preflight 65/65、
+> robustness 40/40、QA 26/26（34.6s）。**未触设备/ADB、无新 ELF/plan、
+> 无 guard/preflight 规则或 waiver 变更、未做真机验证。**
+> 免费模型 `free-iceman` 复核 P3 simplify 27/27、`free-beam` 复核 P1 逐点
+> lowering 135/135，均未发现新的错改 bug；±0 tie-break、Neg padding、负轴 perm、
+> bf16 等为既有边界。详见 `xmnpu-p1-variadic.md`、
+> `xmnpu-free-model-eval-20261225.md`、toolchain §82 与
+> `notes/xmnpu-p1-sdk-sync-20261225-variadic.md`。
+> 同步更新 6 个工具、4 篇 notes（2 新增 + 2 更新），新增同步记录 1 篇；
+> root/SDK 自动同步范围 SHA-256 一致；终版 **247 tools / 258 notes.md**
+> （notes/ 261 文件），sdk/xmnpu **1,382 文件 / 296459929 B**（约 296.4 MB，
+> 统计含既有 ignored artifacts/out）。边界：变参仅主机、未真机；非常量跨形广播
+> 限制不变；P3 不做 n 元常量折叠；simplify 幂等仍二元；AB2b/loop8/S1f/S1e
+> 冻结件与 Gate M2/M3 未达不变。
+
+## 2026-12-24 18:59 P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等规则补同步（历史）
 
 > 最新状态：Round 27（lead / kc-lower / kc-ir / kc-guard3 / kc-model）完成两项主机侧增量：
 > （1）`tools/xmnpu_lowering.py` 逐点扩展 `Max`/`Min`/`Neg`/`Abs`（复用 stock `tile_max_f16`、

@@ -73,9 +73,10 @@ def save_model(tmp, name, nodes, inputs, outputs, inits, opset=13):
 
 def run_lowered(model_path, feeds, **imp_kw):
     """ONNX -> IR v2 -> P1 lowering -> legacy compile -> interpret with real inputs."""
+    tile_backend = imp_kw.pop("tile_backend", None)
     g = import_onnx(model_path, fold_constants=imp_kw.pop("fold_constants", True),
                     verify=True, **imp_kw)
-    res = L.lower_graph(g, precision="f16")
+    res = L.lower_graph(g, precision="f16", tile_backend=tile_backend)
     ir = copy.deepcopy(res.legacy_ir)
     for name, arr in feeds.items():
         ent = res.io_layout["inputs"][name]
@@ -340,6 +341,44 @@ def main():
     except XmnpuError as exc:
         max_bcast_diag = exc.code == "E_LOWERING" and "does not match output shape" in str(exc)
     check("max_nonconst_broadcast_diag", max_bcast_diag)
+
+    # variadic Max/Min (2+ inputs) -> left-to-right binary tile chain
+    xv = rng.standard_normal((1, 4, 2, 3)).astype(np.float32)
+    yv = rng.standard_normal((1, 4, 2, 3)).astype(np.float32)
+    zv = rng.standard_normal((1, 4, 2, 3)).astype(np.float32)
+    cv = rng.standard_normal((2, 3)).astype(np.float32)
+    mp = save_model(tmp, "variadic_max_min", [
+        helper.make_node("Max", ["x", "y", "z", "c"], ["mx"]),
+        helper.make_node("Min", ["x", "y", "c"], ["mn"]),
+    ], [("x", TensorProto.FLOAT, [1, 4, 2, 3]),
+        ("y", TensorProto.FLOAT, [1, 4, 2, 3]),
+        ("z", TensorProto.FLOAT, [1, 4, 2, 3])],
+        [("mx", TensorProto.FLOAT, [1, 4, 2, 3]),
+         ("mn", TensorProto.FLOAT, [1, 4, 2, 3])], {"c": cv})
+    x16 = xv.astype(np.float16).astype(np.float32)
+    y16 = yv.astype(np.float16).astype(np.float32)
+    z16 = zv.astype(np.float16).astype(np.float32)
+    c16 = np.broadcast_to(cv.astype(np.float16).astype(np.float32), x16.shape)
+    ref_mx = np.maximum(np.maximum(np.maximum(x16, y16), z16), c16)
+    ref_mn = np.minimum(np.minimum(x16, y16), c16)
+    res, comp, outs = run_lowered(mp, {"x": xv, "y": yv, "z": zv})
+    err_mx = maxabs(outs["mx"], ref_mx)
+    err_mn = maxabs(outs["mn"], ref_mn)
+    check("variadic_max_min_accuracy",
+          err_mx == 0.0 and err_mn == 0.0,
+          f"max_abs mx={err_mx:.5f} mn={err_mn:.5f}")
+    check("variadic_max_min_chain_stats",
+          res.stats.get("tile_ops", 0) >= 5 and res.stats.get("legacy_nodes", 0) >= 5,
+          str(res.stats))
+    res_t, comp_t, outs_t = run_lowered(mp, {"x": xv, "y": yv, "z": zv},
+                                        tile_backend="tileir")
+    err_mx_t = maxabs(outs_t["mx"], ref_mx)
+    err_mn_t = maxabs(outs_t["mn"], ref_mn)
+    check("variadic_max_min_tileir_accuracy",
+          err_mx_t == 0.0 and err_mn_t == 0.0
+          and res_t.stats.get("tileir_ops", 0) >= 5
+          and res_t.stats.get("tileir_fallback", 0) == 0,
+          f"max_abs mx={err_mx_t:.5f} mn={err_mn_t:.5f} stats={res_t.stats}")
 
     # ---------------------------------------------------------------- 3) conv (dense + depthwise)
     w = (rng.standard_normal((4, 3, 3, 3)) * 0.2).astype(np.float32)

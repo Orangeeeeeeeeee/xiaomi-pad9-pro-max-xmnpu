@@ -154,8 +154,8 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Add": {"category": "elementwise", "strategy": "tile_add_f16 (broadcast via hex/copy2d materialization)"},
     "Sub": {"category": "elementwise", "strategy": "tile_sub_f16"},
     "Mul": {"category": "elementwise", "strategy": "tile_mul_f16"},
-    "Max": {"category": "elementwise", "strategy": "tile_max_f16 (binary; broadcast via hex/copy2d materialization)"},
-    "Min": {"category": "elementwise", "strategy": "tile_min_f16 (binary; broadcast via hex/copy2d materialization)"},
+    "Max": {"category": "elementwise", "strategy": "tile_max_f16 (n>=2 inputs, left-folded; broadcast via hex/copy2d materialization)"},
+    "Min": {"category": "elementwise", "strategy": "tile_min_f16 (n>=2 inputs, left-folded; broadcast via hex/copy2d materialization)"},
     "Neg": {"category": "elementwise", "strategy": "tile_mul_f16(x, -1) (f16)"},
     "Abs": {"category": "elementwise", "strategy": "tile_max_f16(x, tile_mul_f16(x, -1)) + tile_add_f16(0) (f16, canonical +0)"},
     "Div": {"category": "elementwise", "strategy": "constant denominator only: dense_f16_f32 + tile_mul_f32(1/c broadcast) + dense_f32_f16"},
@@ -1295,7 +1295,14 @@ class Lowerer:
     def _lower_elementwise(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
         out_shape = self._shape_of(out)
-        a_name, b_name = node.inputs[0], node.inputs[1]
+        in_names = list(node.inputs)
+        if node.op in ("Max", "Min"):
+            if len(in_names) < 2:
+                raise _err("E_LOWERING", "elementwise %s requires at least 2 inputs" % node.op,
+                           node=node.name or out, op=node.op)
+        elif len(in_names) != 2:
+            raise _err("E_LOWERING", "elementwise %s requires exactly 2 inputs, got %d"
+                       % (node.op, len(in_names)), node=node.name or out, op=node.op)
         if len(out_shape) == 4:
             N, C, H, W = out_shape
             L = 1
@@ -1316,7 +1323,7 @@ class Lowerer:
             raise _err("E_LOWERING", "elementwise %s output %r rank=%d unsupported"
                        % (node.op, out, len(out_shape)), node=node.name or out, op=node.op)
         bufs = []
-        for operand in (a_name, b_name):
+        for operand in in_names:
             if self._is_const(operand) and self._resolve(operand) not in self.ready and self._resolve(operand) not in self.views:
                 arr = self._const_array(operand)
                 try:
@@ -1355,14 +1362,20 @@ class Lowerer:
             bufs.append(buf)
         out_buf = self._out_buf(out)
         op_name = ELEMENTWISE[node.op]
-        tns = self._tile_nodes("binary", op_name, bufs[0], bufs[1], out_buf,
-                               int(n_el), "f16")
-        if tns is not None:
-            self._emit_tile_nodes(tns)
-        else:
-            op = "tile_%s_f16" % op_name
-            self._emit(op, [bufs[0], bufs[1]], out_buf, len=int(n_el))
-            self.stats["tile_ops"] += 1
+        prev = bufs[0]
+        last = len(bufs) - 1
+        for bi in range(1, len(bufs)):
+            dst = out_buf if bi == last else self._scratch(
+                "bcast_%s_%d" % (_sanitize(out), bi))
+            tns = self._tile_nodes("binary", op_name, prev, bufs[bi], dst,
+                                   int(n_el), "f16")
+            if tns is not None:
+                self._emit_tile_nodes(tns)
+            else:
+                op = "tile_%s_f16" % op_name
+                self._emit(op, [prev, bufs[bi]], dst, len=int(n_el))
+                self.stats["tile_ops"] += 1
+            prev = dst
         self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
                            "C": C, "Cp": Cp, "logical_shape": out_shape}
         if len(out_shape) == 3:

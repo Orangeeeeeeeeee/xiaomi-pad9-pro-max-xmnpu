@@ -1963,3 +1963,35 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   `notes/xmnpu-p3-simplify-ext.md`（§4/§5）、`notes/xmnpu-p3-simplify-review.md`、
   `notes/xmnpu-lowering.md` §19、`notes/xmnpu-v1-acceptance.md`（18:59 注）、
   `README.md` 与本文件；SDK 同步见后续同步记录。
+
+## §82 P1 Max/Min 变参（n>=2）主机支持（2026-12-25 01:20，Round 28；仅主机/离线）
+
+- **范围**：仅改主机前端/图 lowering/优化校验与 3 个测试文件，**未触设备/ADB、
+  无新 ELF/plan、无 guard/preflight 规则或 waiver 变更、未做真机验证**。
+- **实现**：
+  - `tools/xmnpu_onnx_importer.py`：新增 `_variadic_minmax_ctx`（约 line 841），
+    `Max`/`Min` 支持 `n>=2` 输入，严格要求所有输入 dtype 一致（`E_DTYPE`）、
+    逐级 NumPy 广播（失败 `E_SHAPE_INFER`）、全常量按输入次序 `np.maximum/minimum`
+    折叠；1 输入仍 `E_GRAPH` 拒绝。
+  - `tools/xmnpu_lowering.py`：`_lower_elementwise` 对 `Max/Min` 检查 n>=2，
+    输入按序左折叠为二元 tile 链（legacy/TileIR 均可），中间结果用 scratch 缓冲，
+    最后写输出缓冲；`tile_ops` 按实际二元步数递增。2 输入路径保持原行为。
+  - `tools/xmnpu_passes.py`：`verify_shapes` 的 `Min/Max` 分支检查**全部**输入
+    dtype 与广播形状；`_eval_fold_node` 的二元 folder 跳过 `len(inputs)!=2` 的
+    `Max/Min`，避免 P3 常量折叠只算前两个输入而静默丢输入（全常量 n 元由导入器折叠）。
+  - `tools/test_xmnpu_ir.py`、`tools/test_xmnpu_lowering.py`、
+    `tools/test_xmnpu_passes.py` 增加覆盖并注册新 pass 测试。
+- **回归（合并后主仓，01:20 左右）**：IR **35/35**（5.92 s）、lowering **138/138**、
+  passes **28/28**（24.34 s）、compile **30/30**、guard **209/209**、
+  preflight **65/65**（2.94 s）、QA **26/26**（34.6 s）、robustness **40/40**；
+  全部 rc=0，纯主机/离线。逐项命令与覆盖见 `notes/xmnpu-p1-variadic.md` §3。
+- **独立复核**：免费模型 `free-iceman` 在只读工作目录自写探针复核 P3 simplify
+  规则（基线 27/27）：逆 Transpose 边界、Max/Min 幂等（f16/f32/f64/i32/u8，
+  跳过 fp8/bool）、多输出 Abs 守卫不触发、三连转置语义保留均正常；发现既有边界
+  「负轴 perm 未规范化且 verify_shapes 报 E_ATTR_VALUE」「bf16 实测未化简」，
+  未发现新错改 bug。该复核由 lead 复跑关键项和主回归交叉验证。
+- **限制**：未进行真机验证；非常量跨形广播仍受既有 lowering 限制；P3 不做
+  n 元常量折叠；`Max/Min(x,x)` simplify 仍二元。无新 guard 规则/ELF/waiver。
+  既有 AB2b/loop8/S1f/S1e 等冻结状态不变。
+- **文档**：新增 `notes/xmnpu-p1-variadic.md`；`notes/xmnpu-v1-acceptance.md` 与
+  `README.md` 加本轮主机状态；SDK 同步见后续同步记录。

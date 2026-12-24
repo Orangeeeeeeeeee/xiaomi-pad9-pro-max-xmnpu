@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 18:59（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 01:20（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§81。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§82。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -243,6 +243,17 @@
 >   `notes/xmnpu-p1-elementwise-ext.md`、`notes/xmnpu-p1-elementwise-review.md`、
 >   `notes/xmnpu-p3-simplify-ext.md`、`notes/xmnpu-p3-simplify-review.md`、
 >   `notes/xmnpu-lowering.md` §19、toolchain §81。
+
+> - **2026-12-25 01:20 P1 Max/Min 变参 n>=2 主机支持（Round 28；仅主机/离线）**：
+>   ONNX 前端 `Max/Min` 支持 n>=2 输入并检查全输入 dtype/广播（1 输入仍 E_GRAPH），
+>   lowering 左折叠为二元 tile 链（legacy/TileIR，恒等保持 2 输入路径），
+>   `verify_shapes` 检查全部输入，P3 二元常量 folder 跳过 n 元节点以免丢输入；
+>   独立免费模型 `free-iceman` 只读复核 simplify 边界未发现新 bug（负轴 perm
+>   规范化与 bf16 未覆盖为既有边界）。合并后主仓回归：IR 35/35、lowering 138/138、
+>   passes 28/28、compile 30/30、guard 209/209、preflight 65/65、QA 26/26、
+>   robustness 40/40；**未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；
+>   新链未真机验证，非常量跨形广播与 P3 n 元折叠限制不变。见
+>   `notes/xmnpu-p1-variadic.md`、toolchain §82。
 
 ---
 

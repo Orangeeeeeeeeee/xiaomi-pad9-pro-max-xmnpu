@@ -7,6 +7,28 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 01:20 Round 28 P1 Max/Min 变参（n>=2）主机支持 + 免费模型评估补同步
+
+- 触发：Round 28（lead 实现；free-iceman/free-beam 只读复核）完成 P1 `Max/Min` 变参
+  n>=2 **主机/离线**支持：ONNX 前端新增 `_variadic_minmax_ctx`（全输入 dtype 一致、
+  逐级广播、全常量按输入顺序折叠、n<2 仍 E_GRAPH）；lowering 左折叠为二元 tile 链
+  （legacy/TileIR，2 输入行为不变）；`verify_shapes` 校验全输入；P3 二元常量 folder
+  跳过 n 元输入，避免只算前两个输入丢输入；新增 IR/lowering/passes 测试。
+- **未触设备/ADB、无新 ELF/plan、无 guard/preflight 规则或 waiver 变更、未真机验证。**
+  合并后主仓主机回归：IR 35/35、lowering 138/138、passes 28/28（24.34s）、
+  compile 30/30、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（34.6s）。
+- 同步：更新 6 tools（`xmnpu_onnx_importer.py`、`xmnpu_lowering.py`、`xmnpu_passes.py`、
+  `test_xmnpu_ir.py`、`test_xmnpu_lowering.py`、`test_xmnpu_passes.py`）与 2 篇既有
+  notes（toolchain §82、acceptance 01:20）；新增 2 篇 notes
+  （`xmnpu-p1-variadic.md`、`xmnpu-free-model-eval-20261225.md`）与本文同步记录；
+  SDK 文档同步更新。root/SDK 自动同步范围逐文件 SHA-256 一致；终版
+  **247 tools / 258 notes.md**（notes/ 261 文件），sdk/xmnpu **1,382 文件 /
+  296459929 B**（约 296.4 MB，含既有 ignored artifacts/out 口径）。
+- 限制：变参仅主机、未真机；非常量跨形广播受既有 lowering 限制；P3 不做 n 元常量
+  折叠；simplify 幂等仍二元；AB2b/loop8/S1f/S1e 等冻结状态与 Gate M2/M3 未达不变。
+  详见 `notes/xmnpu-p1-variadic.md`、`notes/xmnpu-free-model-eval-20261225.md`、
+  toolchain §82 与 `notes/xmnpu-p1-sdk-sync-20261225-variadic.md`。
+
 ## 2026-12-24 18:59 Round 27 P1 逐点 Max/Min/Neg/Abs 主机 lowering + P3 simplify 逆 Transpose/幂等补同步
 
 - 触发：Round 27（lead；kc-guard3/kc-model 独立复核）完成两项**仅主机**增量：

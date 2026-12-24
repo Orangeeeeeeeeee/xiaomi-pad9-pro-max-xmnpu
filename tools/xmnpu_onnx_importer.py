@@ -838,11 +838,56 @@ class _HandlersMixin:
     def _op_Pow(self, ctx: _Ctx) -> _OpResult:
         return self._binary_ctx(ctx, "Pow")
 
+    def _variadic_minmax_ctx(self, ctx: _Ctx, op: str) -> _OpResult:
+        """ONNX Max/Min accept two or more inputs (opset 13-17).
+
+        All inputs must share one arithmetic dtype; the output shape is the
+        left-to-right Numpy broadcast of every input.  The IR node keeps all
+        inputs and P1 lowering folds it into a binary tile chain.
+        """
+        ctx.check_attrs(())
+        ctx.check_nouts({1})
+        n = len(ctx.node.input)
+        if n < 2:
+            ctx.fail("E_GRAPH", f"{op} expects at least 2 input(s), got {n}")
+        names: List[str] = []
+        dts: List[str] = []
+        shapes: List[Tuple[int, ...]] = []
+        for i in range(n):
+            nm = ctx.iname(i, what="data_%d" % i)
+            names.append(nm)
+            dt = ctx.dtype(nm)
+            self._require_dtype(ctx, dt, ARITH_DTYPES, f"{op} input {nm!r}")
+            dts.append(dt)
+            shapes.append(ctx.shape(nm))
+        for nm, dt in zip(names[1:], dts[1:]):
+            if dt != dts[0]:
+                ctx.fail("E_DTYPE",
+                         f"{op} inputs {names[0]!r} ({dts[0]}) and {nm!r} ({dt}) "
+                         "must have the same dtype")
+        out_shape = shapes[0]
+        for nm, sh in zip(names[1:], shapes[1:]):
+            try:
+                out_shape = _broadcast_shapes(out_shape, sh)
+            except ValueError as exc:
+                ctx.fail("E_SHAPE_INFER", f"{op} broadcast failed: {exc}")
+                raise
+
+        def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+            arrs = [get(nm) for nm in names]
+            with np.errstate(all="ignore"):
+                r = arrs[0]
+                for arr in arrs[1:]:
+                    r = np.maximum(r, arr) if op == "Max" else np.minimum(r, arr)
+            return [r]
+
+        return _OpResult([(dts[0], out_shape)], names, {}, fold)
+
     def _op_Min(self, ctx: _Ctx) -> _OpResult:
-        return self._binary_ctx(ctx, "Min")
+        return self._variadic_minmax_ctx(ctx, "Min")
 
     def _op_Max(self, ctx: _Ctx) -> _OpResult:
-        return self._binary_ctx(ctx, "Max")
+        return self._variadic_minmax_ctx(ctx, "Max")
 
     def _op_Where(self, ctx: _Ctx) -> _OpResult:
         ctx.check_attrs(())

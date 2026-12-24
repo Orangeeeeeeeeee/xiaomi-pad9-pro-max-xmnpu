@@ -401,7 +401,23 @@ def verify_shapes(graph: IR.Graph, *, check_graph: bool = True,
                                 add("E_SHAPE_INFER",
                                     "Clip bound input %d must be scalar, got shape %r"
                                     % (k, tuple(ins[k].shape)), nd, idx)
-            elif op in ("Add", "Sub", "Mul", "Div", "Pow", "Min", "Max"):
+            elif op in ("Min", "Max"):
+                if len(ins) < 2 or any(v is None for v in ins):
+                    add("E_GRAPH", "%s node %r requires at least 2 non-empty inputs, got %d"
+                        % (op, _node_label(nd, idx), len(ins)), nd, idx)
+                else:
+                    first = ins[0]
+                    for k, v in enumerate(ins[1:], 1):
+                        if v.dtype != first.dtype:
+                            add("E_DTYPE", "%s input %d dtype %s != input 0 dtype %s"
+                                % (op, k, v.dtype, first.dtype), nd, idx)
+                    bs = _broadcast_many([v.shape for v in ins])
+                    if bs is None:
+                        add("E_SHAPE_INFER", "%s inputs %r are not broadcastable"
+                            % (op, [tuple(v.shape) for v in ins]), nd, idx)
+                    else:
+                        expect(nd, idx, o0, shape=bs, dtype=first.dtype)
+            elif op in ("Add", "Sub", "Mul", "Div", "Pow"):
                 if need_inputs(2):
                     a, b = ins[0], ins[1]
                     if a.dtype != b.dtype:
@@ -1076,7 +1092,9 @@ def _eval_fold_node(graph: IR.Graph, nd: IR.Node, ops: Dict[str, Any],
         return [arrs[0].copy()]
 
     if op in _FOLD_BINARY:
-        if len(arrs) < 2 or arrs[0] is None or arrs[1] is None:
+        # Variadic Max/Min (3+ inputs) must not be folded by this binary-only
+        # evaluator: the code below would silently ignore inputs[2:].
+        if len(arrs) != 2 or arrs[0] is None or arrs[1] is None:
             return None
         a, b = arrs[0], arrs[1]
         if a.dtype != b.dtype:
