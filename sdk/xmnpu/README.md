@@ -1,6 +1,25 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步 + P1 Softmax rank-4 通道轴主机 lowering（未真机））
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步 + P1 Softmax rank-4 通道轴主机 lowering（未真机） + P4 CI 自包含主机回归扩展（3→9 项，未远端触发））
 
-## 2026-12-24 17:55 P1 Softmax rank-4 通道轴主机 lowering 补同步（最新）
+## 2026-12-24 18:05 P4 CI 自包含主机回归扩展补同步（最新）
+
+> 最新状态：Round 26（lead）仅更新 `.github/workflows/xmnpu-local-ci.yml` 的 host-local
+> “Self-contained compiler regressions”，从 3 项扩为 **9 项**：新增 `test_xmnpu_ir.py` 34/34、
+> `test_xmnpu_onnx_conv.py` 9/9、`test_xmnpu_onnx_gather.py` 12/12、
+> `test_xmnpu_onnx_gather_k64.py` 13/13 + 诊断、`test_xmnpu_onnx_slice.py` 8/8、
+> `test_xmnpu_onnx_groupconv.py` 8/8；连同 robustness 40/40、conv_guard 11/11、
+> e2e_registry 3/3。所有测试不依赖 artifacts/、18 模型 baseline、prepared golden 或网络。
+> 以 `git archive e16c61f` 生成的无 artifacts/prepared/golden 干净树逐项运行，9 项全部 rc=0
+> （合计约 55 s；robustness 约 27 s，其余每项 ≤5 s）；PyYAML `safe_load` 通过；
+> **未在 GitHub 远端实际触发**。workflow 仅根仓库不同步到 SDK；同步更新 3 篇 notes
+> （p4-noncnn §8、toolchain §80、acceptance 18:05 口径）与本文档/SDK 文档，新增同步记录。
+> 未新增工具/内核/ELF/plan、未改 guard/preflight 规则或 waiver、**未触设备/ADB**；
+> 终版 **247 tools / 250 notes.md**（notes/ 253 文件），全 SDK **1,374 文件 / 296,338,253 B**。
+> 边界：`test_xmnpu_lowering.py` 需要未入库 MNIST golden，未纳入自包含步骤；
+> `test_xmnpu_compile.py` 等仍按 artifacts 条件跳过；未验证 GitHub Actions 远端或 self-hosted
+> runner/device-smoke。既有真机冻结边界全部不变，详见
+> `notes/xmnpu-p4-sdk-sync-20261224-ci-host.md`。
+
+## 2026-12-24 17:55 P1 Softmax rank-4 通道轴主机 lowering 补同步（历史）
 
 > 最新状态：Round 25（lead；kc-ir Team task-28/29 只读独立复核 PASS；唯一 MEDIUM NHWC-flag 问题修复后 delta PASS）：
 > `tools/xmnpu_lowering.py::_lower_softmax` 为 rank-4 NCHW 增加通道轴 `axis=1`（含归一化 `axis=-3`）：

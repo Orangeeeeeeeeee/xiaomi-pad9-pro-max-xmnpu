@@ -240,6 +240,15 @@ G3/G4 仍是限制；G5 已于 2026-12-24 修复（见 §10 第 4 条）。
   （矩阵改口径后）重跑。当前开发机 17:50 复核 52/52。`device-smoke` 仅作为人工触发的
   占位骨架，未在本机验证 runner。
 
+- **2026-12-24 18:05 后续更新**：`host-local` 的“Self-contained compiler regressions”步骤从
+  3 项扩为 **9 项**：在 robustness、conv_guard、e2e registry 之外，新增
+  `test_xmnpu_ir.py`（34/34）、`test_xmnpu_onnx_conv.py`（9/9）、`test_xmnpu_onnx_gather.py`
+  （12/12）、`test_xmnpu_onnx_gather_k64.py`（13/13 + 诊断）、`test_xmnpu_onnx_slice.py`
+  （8/8）、`test_xmnpu_onnx_groupconv.py`（8/8）。这些测试不依赖 `artifacts/`、18 模型
+  baseline 或设备。PyYAML `safe_load` 校验通过；以 `git archive e16c61f` 生成的干净树
+  （无 artifacts/、无 prepared/golden）逐条运行 9 项全部 rc=0（robustness 40/40，
+  合计约 55 s）；**未在 GitHub 远端实际触发**。`device-smoke` 与其余条件步骤不变。
+
 ## 9. 复现命令与结果
 
 在仓库根目录：

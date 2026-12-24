@@ -68,6 +68,12 @@ jobs:
           python tools/test_xmnpu_robustness.py
           python tools/test_xmnpu_conv_guard.py
           python tools/test_xmnpu_e2e_registry.py
+          python tools/test_xmnpu_ir.py
+          python tools/test_xmnpu_onnx_conv.py
+          python tools/test_xmnpu_onnx_gather.py
+          python tools/test_xmnpu_onnx_gather_k64.py
+          python tools/test_xmnpu_onnx_slice.py
+          python tools/test_xmnpu_onnx_groupconv.py
 
       - name: P0 compile CLI + model library tests (only with untracked assets)
         run: |

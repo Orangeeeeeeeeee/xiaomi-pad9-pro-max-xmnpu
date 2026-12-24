@@ -7,6 +7,23 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 18:05 P4 CI 自包含主机回归扩展补同步
+
+- 触发：Round 26（lead）仅修改 `.github/workflows/xmnpu-local-ci.yml` 的 host-local
+  “Self-contained compiler regressions” 步骤，自包含主机回归 3→**9 项**：
+  新增 IR 34/34、ONNX conv 9/9、gather 12/12、gather_k64 13/13 + 诊断、
+  slice 8/8、groupconv 8/8（加既有 robustness 40/40、conv_guard 11/11、e2e registry 3/3）；
+  均不依赖 artifacts/、18 模型 baseline、prepared golden 或网络。
+- 验证：`git archive e16c61f` 的无 artifacts/prepared/golden 干净树逐项运行 9 项全部 rc=0
+  （约 55 s），PyYAML `safe_load` 通过；**未在 GitHub 远端触发**；workflow 仅根仓库，
+  不同步到 SDK；未触设备/ADB，未改工具/内核/ELF/plan/guard/preflight 规则或 waiver。
+- 同步：更新 3 篇 notes（`xmnpu-p4-noncnn.md` §8、`xmnpu-toolchain-status.md` §80、
+  `xmnpu-v1-acceptance.md` 18:05 口径），新增本同步记录（本文）；更新 README/CHANGELOG/SDK 文档；
+  root/SDK SHA-256 一致；终版 **247 tools / 250 notes.md**（notes/ 253 文件），
+  全 SDK **1,374 文件 / 296,338,253 B**。
+- 边界：`test_xmnpu_lowering.py` 需要未入库 MNIST golden，未纳入自包含步骤；未验证 GitHub
+  Actions 远端或 self-hosted runner/device-smoke；既有真机冻结边界不变。
+
 ## 2026-12-24 17:55 P1 Softmax rank-4 通道轴主机 lowering 补同步
 
 - 触发：Round 25（lead；kc-ir Team task-28/29 只读独立复核 PASS；唯一 MEDIUM NHWC-flag 问题修复后 delta PASS）：

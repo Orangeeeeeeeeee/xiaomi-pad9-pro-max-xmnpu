@@ -1905,3 +1905,22 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   物理 padding 不参与归一化。详见 `notes/xmnpu-p1-softmax-rank4.md`、
   `notes/xmnpu-lowering.md` §18；SDK 同步记录
   `notes/xmnpu-p1-sdk-sync-20261224-softmax-r4.md`。
+
+## 80. 2026-12-24 18:05 P4 CI 自包含主机回归扩展（Round 26；仅 CI 配置/文档）
+
+- **范围**：仅修改 `.github/workflows/xmnpu-local-ci.yml` 的 host-local
+  “Self-contained compiler regressions”步骤，并在 notes 中记录；无编译器代码、无新
+  ELF/plan、无 guard/preflight 规则变化、**未触设备/ADB、未在 GitHub 远端触发**。
+- **新增 6 项自包含测试**（不依赖 `artifacts/`、18 模型 baseline、prepared/golden 或网络；
+  GitHub workflow 已安装 numpy/onnx/onnxruntime/pyyaml）：
+  `test_xmnpu_ir.py` 34/34、`test_xmnpu_onnx_conv.py` 9/9、`test_xmnpu_onnx_gather.py`
+  12/12、`test_xmnpu_onnx_gather_k64.py` 13/13 + 诊断、`test_xmnpu_onnx_slice.py` 8/8、
+  `test_xmnpu_onnx_groupconv.py` 8/8。与既有 robustness 40/40、conv_guard 11/11、
+  e2e_registry 3/3 合计 9 项。
+- **验证**：PyYAML `safe_load` 解析通过；`git archive e16c61f` 干净树（无 artifacts/、
+  无 prepared/golden、无 __pycache__）逐条运行 9 项全部 rc=0（合计约 55 s；
+  robustness 27 s、其余每项 ≤5 s）。未做 GitHub Actions 实际运行；不改变
+  `test_xmnpu_compile.py`（需 `elf22_DemoAddKernel.elf` 条件跳过）与
+  `test_xmnpu_model_lib.py`（需 18 模型资产条件跳过）的既有边界。
+- **限制**：`test_xmnpu_lowering.py` 等仍依赖未入库 MNIST/golden 的测试不在本次
+  自包含步骤；CI 的 workflows 远端触发与 self-hosted device job 仍未验证。
