@@ -1124,14 +1124,105 @@ def main():
           and pb["error"]["code"] == "E_LOWERING",
           str(pb.get("error")))
 
-    mp = save_model(tmp, "rmax_nlc_axis0", [
+    # Batch-axis reductions: rank-4 {0}, {0,2}, {0,2,3} keepdims=1
+    xb = rng.uniform(0.5, 1.5, (2, 3, 2, 2)).astype(np.float32)
+    mp = save_model(tmp, "rmean_batch", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[0], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 3, 2, 2])],
+        [("y", TensorProto.FLOAT, [1, 3, 2, 2])], {})
+    res, _c, outs = run_lowered(mp, {"x": xb})
+    err = maxabs(outs["y"], xb.mean(axis=0, keepdims=True))
+    check("reduce_mean_batch_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_mean_batch_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    mp = save_model(tmp, "rsum_batch_h", [
+        helper.make_node("ReduceSum", ["x", "axes"], ["y"], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 3, 2, 2])],
+        [("y", TensorProto.FLOAT, [1, 3, 1, 2])],
+        {"axes": np.array([0, 2], dtype=np.int64)})
+    res, _c, outs = run_lowered(mp, {"x": xb})
+    err = maxabs(outs["y"], xb.sum(axis=(0, 2), keepdims=True))
+    check("reduce_sum_batch_h_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_sum_batch_h_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    mp = save_model(tmp, "rprod_batch_hw", [
+        helper.make_node("ReduceProd", ["x"], ["y"], axes=[0, 2, 3], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 3, 2, 2])],
+        [("y", TensorProto.FLOAT, [1, 3, 1, 1])], {})
+    res, _c, outs = run_lowered(mp, {"x": xb})
+    ref = np.prod(xb.astype(np.float32), axis=(0, 2, 3), keepdims=True)
+    err = maxabs(outs["y"], ref)
+    check("reduce_prod_batch_hw_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_prod_batch_hw_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # rank-3 NLC batch axis 0 (keepdims 0/1) and {0,1} keepdims=1
+    xn3 = (-rng.uniform(0.5, 2.0, (2, 5, 3))).astype(np.float32)
+    mp = save_model(tmp, "rmax_nlc_batch", [
         helper.make_node("ReduceMax", ["x"], ["y"], axes=[0], keepdims=1),
     ], [("x", TensorProto.FLOAT, [2, 5, 3])],
         [("y", TensorProto.FLOAT, [1, 5, 3])], {})
+    res, _c, outs = run_lowered(mp, {"x": xn3})
+    err = maxabs(outs["y"], xn3.max(axis=0, keepdims=True))
+    check("reduce_max_nlc_batch_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("reduce_max_nlc_batch_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    mp = save_model(tmp, "rmean_nlc_batch_nokeep", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[0], keepdims=0),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3])],
+        [("y", TensorProto.FLOAT, [5, 3])], {})
+    res, _c, outs = run_lowered(mp, {"x": x3})
+    err = maxabs(outs["y"], x3.mean(axis=0))
+    check("reduce_mean_nlc_batch_nokeep_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_mean_nlc_batch_nokeep_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    mp = save_model(tmp, "rsum_nlc_batch_l", [
+        helper.make_node("ReduceSum", ["x", "axes"], ["y"], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3])],
+        [("y", TensorProto.FLOAT, [1, 1, 3])],
+        {"axes": np.array([0, 1], dtype=np.int64)})
+    res, _c, outs = run_lowered(mp, {"x": x3})
+    err = maxabs(outs["y"], x3.sum(axis=(0, 1), keepdims=True))
+    check("reduce_sum_nlc_batch_l_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_sum_nlc_batch_l_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # rank-2 NC batch axis 0 keepdims=1
+    x2 = rng.uniform(-1.0, 1.0, (4, 3)).astype(np.float32)
+    mp = save_model(tmp, "rmean_nc_batch", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[0], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [4, 3])],
+        [("y", TensorProto.FLOAT, [1, 3])], {})
+    res, _c, outs = run_lowered(mp, {"x": x2})
+    err = maxabs(outs["y"], x2.mean(axis=0, keepdims=True))
+    check("reduce_mean_nc_batch_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_mean_nc_batch_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # Remaining unsupported batch/channel combinations raise clear diagnostics
+    mp = save_model(tmp, "rmax_nlc_axis02", [
+        helper.make_node("ReduceMax", ["x"], ["y"], axes=[0, 2], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3])],
+        [("y", TensorProto.FLOAT, [1, 5, 1])], {})
     pb = L.probe_lowering(import_onnx(mp))
-    check("reduce_nlc_axis0_diag", pb["supported"] is False
+    check("reduce_nlc_axis02_diag", pb["supported"] is False
           and pb["error"]["code"] == "E_LOWERING"
-          and "rank-3" in pb["error"]["message"], str(pb.get("error")))
+          and "unsupported rank-3 axes" in pb["error"]["message"], str(pb.get("error")))
+
+    mp = save_model(tmp, "rmean_batch_nokeep", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[0], keepdims=0),
+    ], [("x", TensorProto.FLOAT, [2, 3, 2, 2])],
+        [("y", TensorProto.FLOAT, [3, 2, 2])], {})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("reduce_batch_nokeep_diag", pb["supported"] is False
+          and pb["error"]["code"] == "E_LOWERING"
+          and "keepdims=1" in pb["error"]["message"], str(pb.get("error")))
+
+    mp = save_model(tmp, "rmean_nc_channel", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[1], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [4, 3])],
+        [("y", TensorProto.FLOAT, [4, 1])], {})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("reduce_nc_channel_diag", pb["supported"] is False
+          and pb["error"]["code"] == "E_LOWERING"
+          and "unsupported rank-2" in pb["error"]["message"], str(pb.get("error")))
 
     mp = save_model(tmp, "rh_inner_limit", [
         helper.make_node("ReduceMax", ["x"], ["y"], axes=[2], keepdims=1),
@@ -1139,6 +1230,15 @@ def main():
         [("y", TensorProto.FLOAT, [1, 1024, 1, 64])], {})
     pb = L.probe_lowering(import_onnx(mp))
     check("reduce_inner_limit_diag", pb["supported"] is False
+          and pb["error"]["code"] == "E_LOWERING"
+          and "MAX_DIM" in pb["error"]["message"], str(pb.get("error")))
+
+    mp = save_model(tmp, "rmean_batch_inner_limit", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[0], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 1, 256, 65])],
+        [("y", TensorProto.FLOAT, [1, 1, 256, 65])], {})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("reduce_batch_inner_limit_diag", pb["supported"] is False
           and pb["error"]["code"] == "E_LOWERING"
           and "MAX_DIM" in pb["error"]["message"], str(pb.get("error")))
 

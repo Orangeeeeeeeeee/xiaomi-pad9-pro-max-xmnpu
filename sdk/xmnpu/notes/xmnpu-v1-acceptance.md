@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 04:07（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 04:31（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§88。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§89。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -315,6 +315,17 @@
 >   guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；**未触设备/ADB、无新 ELF/plan、
 >   未改 guard/preflight 规则或 waiver**；free-beam 只读复核 PASS（179/179、22/22 探针，
 >   无阻断 bug；仅主机/离线，未真机验证）。见 `notes/xmnpu-p1-reduce-nlc.md`、toolchain §88。
+
+> - **2026-12-25 04:31 P1 Reduce batch/rank-2 轴延伸（Round 35；仅主机/离线）**：
+>   `_lower_reduce` 增加 rank-4 `{0}/{0,2}/{0,2,3}` keepdims=1、rank-3 `{0}` keepdims 0/1 与
+>   `{0,1}` keepdims=1、rank-2 `{0}` keepdims=1 的 ReduceMean/Sum/Max/Min/Prod
+>   （outer=1、D=N/N*H/N*H*W/N*L、inner=H*W*Cp/W*Cp/Cp/L*Cp/Cp）；既有 rank-4 空间轴、
+>   rank-3 轴 1 与空 axes noop 语义不变；channel/全轴/其它多轴组合与 NHWC 仍拒绝。
+>   lowering 测试 179→**196/196**（新增 17 个 check）；主机回归 IR 35/35、lowering 196/196、
+>   passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；
+>   **未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；free-beam 只读复核
+>   PASS（196/196、62/62 探针，无阻断 bug）；仅主机/离线，未真机验证。
+>   见 `notes/xmnpu-p1-reduce-batch.md`、toolchain §89。
 
 ---
 

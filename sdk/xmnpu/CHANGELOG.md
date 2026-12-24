@@ -7,6 +7,13 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 04:31 Round 35 P1 Reduce batch/rank-2 轴延伸主机 lowering 补同步
+
+- 触发：Round 35（lead 实现；free-beam 只读复核）在 `_lower_reduce` 增加 rank-4 NCHW batch 轴组合 `{0}/{0,2}/{0,2,3}` keepdims=1、rank-3 NLC `{0}` keepdims 0/1 与 `{0,1}` keepdims=1、rank-2 NC `{0}` keepdims=1 的 ReduceMean/Sum/Max/Min/Prod；复用 `xmnpu_ops.reduce`（outer=1，D=N/N*H/N*H*W/N*L，inner=H*W*Cp/W*Cp/Cp/L*Cp/Cp）；既有 rank-4 空间轴、rank-3 轴 1、空 axes noop 语义保持；未改 parser/importer/passes/guard/preflight/内核/runner。
+- 测试/复核：`tools/test_xmnpu_lowering.py` 179→**196/196**（新增 17 check：rank-4/rank-3/rank-2 正例与负例）；free-beam 只读复核 PASS（196/196、独立探针 62/62）；按用户指示未使用 iceman。
+- 回归：IR 35/35、lowering 196/196、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（`/tmp/round35_regress.log`，仅主机/离线）。**未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**。
+- 文档：新增 `notes/xmnpu-p1-reduce-batch.md`、同步记录 `notes/xmnpu-p1-sdk-sync-20261225-reduce-batch.md`；更新 toolchain §89/acceptance/README；终版 247 tools / 272 notes.md（notes/ 275 文件）、sdk/xmnpu 1,396 文件 / 296656648 B。
+
 ## 2026-12-25 04:07 Round 34 P1 Reduce rank-3 NLC 轴 1 主机 lowering 补同步
 
 - 触发：Round 34（lead 实现；free-beam 只读复核）在 `_lower_reduce` 增加 rank-3 NLC `(N,L,C)` 的 `ReduceMean/Sum/Max/Min/Prod` 轴 1（含 -2）支持，keepdims=0/1；复用 `xmnpu_ops.reduce(outer=N,D=L,inner=Cp)`，keep=1 ready `(N,1,C)` rank-3，keep=0 ready `(N,C)` rank-2 NC；空 axes 非 noop 全轴集合修正为 `range(rank)`；rank-4 既有支持集不变，rank-3 其它 axes/全轴/rank-2/NHWC 仍拒绝；未改 parser/importer/passes/guard/preflight/内核/runner。
