@@ -7,6 +7,28 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 13:54 P1 Reduce Mean/Sum/Max/Min 主机 lowering 补同步
+
+- 触发：`tree-8abd9d7e670bebba`（Round 17；lead 实现，kc-ir Team task-20/21 独立复核）：
+  `tools/xmnpu_lowering.py:_lower_reduce` 支持 `ReduceMean/ReduceSum/ReduceMax/ReduceMin`
+  （rank-4 NCHW f16）：空间 axes `{2,3}` keepdims 0/1、单轴 `{2}`/`{3}` keepdims=1、
+  空 axes+`noop_with_empty_axes=1` alias 输入；其余 axes、单轴 keepdims=0、`ReduceProd`、
+  NHWC view 清晰拒绝。**纯主机解释验证，无设备操作、无新 ELF/plan、无 guard 规则/waiver 变更**。
+- `tools/xmnpu_lowering.py`：实现扩展（sha `bdd51694…`）；`tools/test_xmnpu_lowering.py`：
+  99→**114/114**（新增 spatial Sum keep0、Max/Min 全负 keep1、W-mean/H-sum keep1、noop、
+  axes/单轴 keep0/Prod、inner 上限诊断；sha `1d53b778…`）。`xmnpu_ops.reduce` 未改：
+  sum/mean f32 树形累加（mean 乘 `1/D`），max/min f16 树形；`inner>MAX_DIM(65535)` 预检
+  （独立复核 MEDIUM 发现后加入，合法边界 65520 通过/65536 拒绝，delta PASS）。
+- 主机测试：lowering **114/114**、IR 34/34、compile 28/28、guard 209/209、preflight 65/65、
+  QA 26/26（36.1 s）。独立复核 kc-ir 最终 PASS（numpy 84/84、ORT 16/16、边界探针；
+  `notes/xmnpu-reduce-review.md`，sha `7de5a12b…`）。同步 updated notes：`xmnpu-p1-reduce.md`、
+  `xmnpu-lowering.md` §17、`xmnpu-toolchain-status.md` §72、`xmnpu-v1-acceptance.md` 13:48；
+  新增同步记录 `notes/xmnpu-p1-sdk-sync-20261224-reduce.md`。
+- 同步后：**243 tools / 233 notes.md**（`notes/` 236 文件），全 SDK **1,351 文件 /
+  295,923,869 B**。边界：仅主机 lowering/interpret；不改变 AB2b blocker、loop8/TMA 计数循环冻结、
+  S1f 冻结、S1e NOT RUN、E1 边界与 Gate M2/M3 未达；`artifacts/`、ELF/plan/evidence 与
+  `models/` 不随 SDK 同步。
+
 ## 2026-12-24 13:05 P1 ConvTranspose（stride=1）主机 lowering 补同步
 
 - 触发：`tree-49d79c4c09e76b9d`（Round 16，Team task-18 实现 / task-19 独立复核）：
@@ -117,7 +139,7 @@
   **不可直接相除算加速比**；报告 `models/reports/ort_cpu_baseline.json`（213,212 B，
   sha `6b21ade4…`，generated_at 02:59:49Z）不入 SDK；仍缺 ORT GPU/xnnl/手写/同精度设备 A/B。
 - 终版 **239 tools / 223 notes.md**（notes/ 226 文件），全 SDK **1,337 文件 / 295,730,043 B**
-  （约 296.0 MB）；无 `__pycache__`/大二进制；本任务未触及 S1f 冻结、AB2b blocker、
+  （约 295.9 MB）；无 `__pycache__`/大二进制；本任务未触及 S1f 冻结、AB2b blocker、
   loop8/TMA 计数循环冻结与 E1 边界。离线验证：ORT 26/26、`--check` 23/23；
   其余沿用 10:39 全量回归（QA 26/26、guard 209/209、preflight 65/65、E1 271/271+17/17 等）。
 

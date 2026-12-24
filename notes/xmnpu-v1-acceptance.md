@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 13:05（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 13:48（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§71。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§72。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -127,6 +127,17 @@
 > - **2026-12-24 13:06 ConvTranspose 轮回归**：`test_xmnpu_convtranspose.py` 22/22、
 >   `test_xmnpu_lowering.py` 99/99、`test_xmnpu_ir.py` 34/34、`test_xmnpu_compile.py`
 >   28/28、QA 26/26（34.2 s）；未触设备。
+> - **2026-12-24 13:48 P1 Reduce 扩展（主机 lowering，未真机）**：
+>   `tools/xmnpu_lowering.py:_lower_reduce` 支持 `ReduceMean/ReduceSum/ReduceMax/ReduceMin`
+>   （rank-4 NCHW f16、NLC 对齐物理缓冲）：空间 axes `{2,3}` keepdims 0/1；单轴
+>   `{2}`/`{3}` keepdims=1；空 axes + `noop_with_empty_axes=1` alias 输入（`reduce_noop`）。
+>   缺省/全轴、其他 axes、单轴 keepdims=0、`ReduceProd`、NHWC view 均清晰拒绝。
+>   `xmnpu_ops.reduce` 的 sum/mean 用 f32 树形累加（mean 乘 `1/D`），max/min 用 f16；
+>   `inner > MAX_DIM(65535)` 预检（复审 MEDIUM 修复）。`test_xmnpu_lowering.py` **114/114**
+>   （99→114）、IR 34/34、compile 28/28、guard 209/209、preflight 65/65、QA 26/26（36.1 s）；
+>   kc-ir 独立复核（Team task-20/21）最终 PASS（`notes/xmnpu-reduce-review.md`）。
+>   **无新 ELF/plan、无 guard 规则变化、未真机**；详见 `notes/xmnpu-p1-reduce.md`、
+>   toolchain §72。
 
 ---
 
@@ -137,7 +148,7 @@
 | 1. ≥15 真实模型编译+真机运行 | **PASS** | 15/15 f16 模型真机 PASS（`mode=device`、`fail_count=0`）；另有 int8 **2 个整模型**真机 PASS（mobile/shuffle，diff=0）；P4 非 CNN 5 模型独立真机门禁 5/5（合成测试，不计入 15/18）；注册表统一 **23 模型** |
 | 2. 正确性（浮点容差、量化按约定逐位） | **PARTIAL（主路径 PASS）** | 15 f16 模型 `fail_count=0`（逐模型 atol/rtol）；FSR4 1080p R2 与 R1c cache-flush 均 **14/14 逐位**；int8 两整模型 **diff=0/max_abs=0**；P4 非 CNN 主机 5/5、真机 5/5（M1 atol=rtol=0.02，wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断）；严格 ≤2 ULP 全量矩阵、通用量化/融合边界未覆盖 |
 | 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段、R2/R2M/R1c 均真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；`--memplan-regions` 5.03× 设计真机 FAIL（默认关闭）；**主机 ORT CPU 单线程 23 模型 f32 基线已补**（23/23 ok；2 量化仅 ReferenceEvaluator golden 诊断；见 notes/xmnpu-ort-baseline.md），但 CPU f32 与设备 p4_bench f16 不可直接比，仍缺 ORT GPU/xnnl/手写/同精度设备 A/B、异步流水与常驻 runner，Gate M2 未达 |
-| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，TMA cfg-decode 复核 996 引用/992 可定位后维持，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；E0 离线补齐 loop8 语义（d44 必需但条件未解、d4c 谓词/zero-trip 未证、d02/13 0/满/异常未证）；纯 VMEM E1 guard 登记后 count 0/1/2 三次单窗 PASS（仅 stock copyKernel 纯 VMEM，不外推 TMA 计数循环）；loop8/TMA 计数循环仍冻结；P1 ConvTranspose(stride1) 已主机 lowering+独立复核（未真机），通用 GEMM/Scatter 等缺口仍在，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
+| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，TMA cfg-decode 复核 996 引用/992 可定位后维持，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；E0 离线补齐 loop8 语义（d44 必需但条件未解、d4c 谓词/zero-trip 未证、d02/13 0/满/异常未证）；纯 VMEM E1 guard 登记后 count 0/1/2 三次单窗 PASS（仅 stock copyKernel 纯 VMEM，不外推 TMA 计数循环）；loop8/TMA 计数循环仍冻结；P1 ConvTranspose(stride1) 已主机 lowering+独立复核（未真机）；P1 Reduce Mean/Sum/Max/Min 扩展（空间/单轴 H/W keepdims、noop 恒等，主机 114/114、独立复核 PASS、未真机，`notes/xmnpu-p1-reduce.md`），通用 GEMM/Scatter 等缺口仍在，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
 
 **v1.0 总体判断（诚实口径）**：验收 1 达成；验收 2 的主路径（15 f16、FSR4 全链逐位、int8 两整模型）
 达成，但全量算子/严格 ULP/量化配置边界未完成；验收 3 的 1080p 自动分段与默认 memplan 4.11× 已达成，
@@ -149,7 +160,7 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 ---
 
 > **以下 §1–§5 为 2026-12-22 技术/证据快照，保留作历史附录；当前验收口径只以 §0 与
-> `notes/xmnpu-toolchain-status.md` §20–§66 与 §0 顶部更新注为准。**
+> `notes/xmnpu-toolchain-status.md` §20–§72 与 §0 顶部更新注为准。**
 
 ## 1. §0 验收口径 1–4 逐条对照
 
@@ -285,7 +296,7 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 | 1. 通用 Conv/DWConv | **PARTIAL** | `tools/xmnpu_convgen.py` 生成 f16 conv（zero-pad、group/dwconv→零块对角稠密展开、dilation→零插 taps、stride 下采样、非方核按 max(KH,KW) 补方形权重左上、非对称 pad；行带+halo 切分、OC 分块、可选 bias；15 模型覆盖）；`xmnpu_lowering.py` 宽对齐修复（方核 K≥1 且 OW%16!=0 右 pad 到 16）；efficientnet depthwise fallback（4 模型本地） | stock `convSplitHW` 仍限 stride1/dilation1/group1/方核/对称 pad/OC≤511 且 512%OC==0/f16；**ConvTranspose 未支持**；stride>1 走全分辨率 conv+copy2d 下采样（MAC ×sh×sw）；group/dwconv 为稠密零权重展开（plan/权重膨胀）；无通用 conv 生成器的 i8/fp8 |
 | 2. GEMM/MatMul（bias/激活融合） | **PARTIAL** | 1x1 conv/MatMul→1x1 conv 路径；`xmnpu_p2-reduce-gemm-design.md` 仅设计/原型；M1 内 MLP（mnist）真机 PASS | 无通用分块 GEMM 内核/生成后端；无 TileIR GEMM；bias/激活融合仅局部（P3 conv_affine opt-in 为 BN/scale） |
 | 3. 布局与数据搬移（Transpose/Concat/Pad/Split/Slice/Gather/Scatter、copy2d） | **PARTIAL** | lowering 支持 Transpose（2D/4D/5D channel shuffle 等）、Concat 任意轴、Pad（rank-4 NCHW spatial pad；constant 0 或 reflect）、Split/Slice、Gather（K≤64）；Resize（rank-4 NCHW、nearest/asymmetric/floor）；copy2d/phase 内核真机验证（FSR4 链）；15 模型覆盖；12-24 前端 Gather K>64 多段化（主机逐字节 13/13+诊断、13/13 plan guard strict PASS；12-24 12:22 冻结 K=70 f16 单 case 真机单窗 PASS，既有 stock ELF，25/25 runner 测试，无新 waiver） | 单 stock gather 仍硬限 K≤64（`E_GATHER_THREADS`）；前端 K>64 已拆分并完成 **1 个 K=70 f16 单窗**（其余 shape/i8/运行时索引未真机）、K>65535 或非末轴 rank>5 不支持且展开节点数随 outer/chunk 增长；**Scatter 未支持**；Pad 仅 rank-4/spatial/零或 reflect（非零 constant 拒绝）；Resize 仅 nearest/asymmetric；Transpose 经 layout ops 非 TileIR 原生、无性能数据；Arbitrary 轴/大 dtype 组合未全测 |
-| 4. 广播逐点与归约（elementwise、Reduce、Softmax/LN/BN） | **PARTIAL** | 广播逐点/Relu/Clip/LeakyRelu/Exp 等经 lowering/tileir；Reduce：tile_reduce v1/v2 sum/max/min/mean 真机 23/23（仅 512-lane 行内，rows×512=n）；任意 D 行归约 reduce_anyd **行带化后 8/8 真机 PASS**（2026-12-22 18:37；本地 406/406；受 TMA u16 行跨度限制；12-24 注：此前为本地 360/360 候选）；Softmax（rank-2 NC / rank-3 NLC last-axis，rows≤60000）、LRN、InstanceNorm、BatchNormalization（折入 Conv 或独立 tile_mul/add）在 M1 模型真机通过；conv_affine（Conv+BN/scale+bias 融合）opt-in 本地 PASS | 通用任意轴/ONNX 自动 Reduce 未落地（任意 D 行 helper reduce_anyd 已 8/8 真机，受 TMA u16 行跨度/图级组合限制）；无 softmax/LN 专用融合核；无 tiled GEMM reduce 后端 |
+| 4. 广播逐点与归约（elementwise、Reduce、Softmax/LN/BN） | **PARTIAL** | 广播逐点/Relu/Clip/LeakyRelu/Exp 等经 lowering/tileir；Reduce：tile_reduce v1/v2 sum/max/min/mean 真机 23/23（仅 512-lane 行内，rows×512=n）；任意 D 行归约 reduce_anyd **行带化后 8/8 真机 PASS**（2026-12-22 18:37；本地 406/406；受 TMA u16 行跨度限制；12-24 注：此前为本地 360/360 候选）；Softmax（rank-2 NC / rank-3 NLC last-axis，rows≤60000）、LRN、InstanceNorm、BatchNormalization（折入 Conv 或独立 tile_mul/add）在 M1 模型真机通过；P1 ONNX ReduceMean/Sum/Max/Min 主机 lowering（空间 `{2,3}` 与单轴 H/W）**114/114**、独立复核 PASS（未真机，`notes/xmnpu-p1-reduce.md`）；conv_affine（Conv+BN/scale+bias 融合）opt-in 本地 PASS | 任意轴组合/全轴 ONNX Reduce 仍未落地；ONNX 自动 Reduce 仅支持 Mean/Sum/Max/Min 空间 `{2,3}` keepdims 0/1 与单轴 `{2}`/`{3}` keepdims=1（未真机）；任意 D 行 helper reduce_anyd 已 8/8 真机（受 TMA u16 行跨度/图级组合限制）；无 softmax/LN 专用融合核；无 tiled GEMM reduce 后端 |
 | 5. 量化/类型（QDQ、Cast、per-axis、f16↔f32↔i8/u8、饱和） | **PARTIAL** | IR/importer 支持 QDQ/QLinear*；`xmnpu_onnx_int8.py` 语义 lowering + numpy interpret 对 golden 逐位 0/1000；QLinearAdd DD 穷举 0/786,432；**v480 真机垂直切片 PASS**；FP8 decode/quant 内核与 FSR4 fp8 链有真机记录；f16/f32/i8/u8 CVT 内核本地/真机（`test_xmnpu_dense_cvt.py`） | 整模型 int8（QAdd/QGAP/QDQ/Shuffle/QMM）未落地；无通用 per-axis/int8 图编译路径；fp8 仅专用链，非通用 ONNX fp8 量化图 |
 | 6. ONNX 前端 v2 | PASS | `tools/xmnpu_onnx_importer.py`（opset 13–17、com.microsoft 域白名单、shape/type 规则表、广播、简单常量折叠、initializer/Constant、E_* 诊断）；`test_xmnpu_ir.py` 34/34；17/18 可导入 | Loop/If 等控制流清晰拒绝（v1 非目标）；动态维需显式静态化 |
 | 验收：新增算子/形状有本地+真机测试；3–5 真实 CNN/MLP 全链真机；无手写 plan JSON | **PASS（范围超出 3–5：15 个）** | 15 模型真机 PASS（表 §1.1）；各算子/原语有本地/真机测试（QA 26/26 + 各 `test_xmnpu_*`）；M1 5/5 | 但 P1 任务 1–5 的完整算子矩阵未全部真机（见上各行）；「每个新增算子都有真机误差表」对部分新算子仅本地/离线 |

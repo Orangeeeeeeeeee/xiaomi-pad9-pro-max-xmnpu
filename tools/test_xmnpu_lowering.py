@@ -690,6 +690,101 @@ def main():
     check("reduce_mean_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
     check("reduce_mean_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
 
+    # ReduceSum spatial [2,3] keepdims=0 (opset-13 axes input)
+    mp = save_model(tmp, "rsum_spatial", [
+        helper.make_node("ReduceSum", ["x", "axes"], ["y"], keepdims=0),
+    ], [("x", TensorProto.FLOAT, [1, 3, 6, 5])], [("y", TensorProto.FLOAT, [1, 3])],
+        {"axes": np.array([2, 3], dtype=np.int64)})
+    x = rng.uniform(-1.0, 1.0, (1, 3, 6, 5)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], x.sum(axis=(2, 3)))
+    check("reduce_sum_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_sum_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # ReduceMax/Min spatial [2,3] keepdims=1; all-negative data catches a
+    # padded-zero leak (outputs must never be clamped to zero).
+    xneg = (-rng.uniform(0.5, 4.0, (1, 3, 4, 5))).astype(np.float32)
+    for rop, ref in (("ReduceMax", xneg.max(axis=(2, 3), keepdims=True)),
+                     ("ReduceMin", xneg.min(axis=(2, 3), keepdims=True))):
+        mp = save_model(tmp, rop.lower() + "_neg", [
+            helper.make_node(rop, ["x"], ["y"], axes=[2, 3], keepdims=1),
+        ], [("x", TensorProto.FLOAT, [1, 3, 4, 5])],
+            [("y", TensorProto.FLOAT, [1, 3, 1, 1])], {})
+        res, _c, outs = run_lowered(mp, {"x": xneg})
+        err = maxabs(outs["y"], ref)
+        check(rop.lower() + "_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+        check(rop.lower() + "_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # Single-axis W ReduceMean keepdims=1 (outer=N*H, D=W, inner=Cp)
+    mp = save_model(tmp, "rmean_w", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[-1], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [1, 3, 4, 5])],
+        [("y", TensorProto.FLOAT, [1, 3, 4, 1])], {})
+    x = rng.uniform(-1.0, 1.0, (1, 3, 4, 5)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], x.mean(axis=3, keepdims=True))
+    check("reduce_mean_w_accuracy", err <= 1e-2, f"max_abs={err:.6g}")
+    check("reduce_mean_w_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # Single-axis H ReduceSum keepdims=1 (outer=N, D=H, inner=W*Cp)
+    mp = save_model(tmp, "rsum_h", [
+        helper.make_node("ReduceSum", ["x", "axes"], ["y"], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [1, 3, 4, 5])],
+        [("y", TensorProto.FLOAT, [1, 3, 1, 5])],
+        {"axes": np.array([2], dtype=np.int64)})
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], x.sum(axis=2, keepdims=True))
+    check("reduce_sum_h_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_sum_h_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # Empty axes + noop_with_empty_axes=1 -> identity view, no reduce kernel
+    mp = save_model(tmp, "rsum_noop", [
+        helper.make_node("ReduceSum", ["x", "axes"], ["y"], keepdims=1,
+                         noop_with_empty_axes=1),
+    ], [("x", TensorProto.FLOAT, [1, 3, 4, 5])],
+        [("y", TensorProto.FLOAT, [1, 3, 4, 5])],
+        {"axes": np.array([], dtype=np.int64)})
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], x)
+    check("reduce_noop_identity", err <= 2e-3
+          and res.stats.get("reduce_noop") == 1
+          and res.stats.get("reduce_ops", 0) == 0,
+          f"max_abs={err:.6g} stats={res.stats}")
+
+    # Unsupported reductions raise clear lowering diagnostics
+    mp = save_model(tmp, "rmean_axes", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[1, 2], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [1, 2, 3, 4])],
+        [("y", TensorProto.FLOAT, [1, 1, 1, 4])], {})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("reduce_axes_diag", pb["supported"] is False
+          and pb["error"]["code"] == "E_LOWERING"
+          and "unsupported axes" in pb["error"]["message"], str(pb.get("error")))
+    mp = save_model(tmp, "rmax_w_nk", [
+        helper.make_node("ReduceMax", ["x"], ["y"], axes=[3], keepdims=0),
+    ], [("x", TensorProto.FLOAT, [1, 2, 3, 4])],
+        [("y", TensorProto.FLOAT, [1, 2, 3])], {})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("reduce_single_nokeep_diag", pb["supported"] is False
+          and pb["error"]["code"] == "E_LOWERING"
+          and "keepdims=1" in pb["error"]["message"], str(pb.get("error")))
+    mp = save_model(tmp, "rprod", [
+        helper.make_node("ReduceProd", ["x"], ["y"], axes=[2, 3], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [1, 2, 3, 4])],
+        [("y", TensorProto.FLOAT, [1, 2, 1, 1])], {})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("reduce_prod_diag", pb["supported"] is False
+          and pb["error"]["code"] == "E_LOWERING"
+          and "ReduceProd" in pb["error"]["message"], str(pb.get("error")))
+    mp = save_model(tmp, "rh_inner_limit", [
+        helper.make_node("ReduceMax", ["x"], ["y"], axes=[2], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [1, 1024, 2, 64])],
+        [("y", TensorProto.FLOAT, [1, 1024, 1, 64])], {})
+    pb = L.probe_lowering(import_onnx(mp))
+    check("reduce_inner_limit_diag", pb["supported"] is False
+          and pb["error"]["code"] == "E_LOWERING"
+          and "MAX_DIM" in pb["error"]["message"], str(pb.get("error")))
+
     # Split channel axis (uneven [3,5])
     mp = save_model(tmp, "split_ch", [
         helper.make_node("Split", ["x", "s"], ["y0", "y1"], axis=1),

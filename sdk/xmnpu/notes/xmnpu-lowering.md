@@ -1,7 +1,7 @@
 # P1 通用 lowering 引擎（IR v2 → legacy xkg 图）
 
-> 负责人：kc-ir（task-38 / P1-FRONTEND）。最后更新：2026-12-24 13:05（§16 追加；实现 kc-lower，复核 kc-ir/lead）。
-> 代码：`tools/xmnpu_lowering.py`（~2010 行）；测试：`tools/test_xmnpu_lowering.py`（99 项）；
+> 负责人：kc-ir（task-38 / P1-FRONTEND）。最后更新：2026-12-24 13:48（§17 Reduce 追加；实现/复核 lead+kc-ir）。
+> 代码：`tools/xmnpu_lowering.py`（~2120 行）；测试：`tools/test_xmnpu_lowering.py`（114 项）；
 > CLI/API 接入：`tools/xmnpu_compile.py`（`compile_model`，最小 hunk）；
 > 依赖协作模块：`tools/xmnpu_convgen.py`（kc-conv task-40）、`tools/xmnpu_asm_pool.py`（kc-asm task-39）、
 > `tools/xmnpu_layout_ops.py`（kc-elem task-41）、`tools/xmnpu_graph_compiler.py`（等价扩展 `expand_ir`/`interpret`）、
@@ -515,3 +515,28 @@ class TileBackend:
   BN 折叠错误文案对 ConvTranspose 不可达。
 - 详情与证据见 `notes/xmnpu-convtranspose.md`；工具链状态见 §71；验收口径已同步
   `notes/xmnpu-v1-acceptance.md` 顶部更新注与 §0；`notes/xmnpu-ir-v2.md` 算子表已改为 76。
+
+## 17. P1 Reduce 扩展（Mean/Sum/Max/Min + 单轴 H/W）（2026-12-24 13:48）
+
+> 本节为最新追加；§1 状态表保留 2026-12-21 快照。当前 lowering 测试 **114 项**。
+> 来源：`notes/xmnpu-p1-reduce.md`；独立复核 `notes/xmnpu-reduce-review.md`。
+
+- `tools/xmnpu_lowering.py`：`_lower_reduce_mean` 泛化为 `_lower_reduce`，支持
+  `ReduceMean/ReduceSum/ReduceMax/ReduceMin`；`LOWERING_OPS`/hint 增加 4 个 Reduce 类别。
+  rank-4 NCHW f16 输入（物理 NLC `[N,H,W,Cp]`）：axes `{2,3}` keepdims=0/1；
+  axes `{2}` keepdims=1（`outer=N,D=H,inner=W*Cp`）；axes `{3}` keepdims=1
+  （`outer=N*H,D=W,inner=Cp`）。
+- 空 axes + `noop_with_empty_axes=1` 校验输出 shape 后 alias 输入，不建节点；
+  `stats["reduce_noop"]` 计数。缺省/全轴、其他 axes 集合、单轴 keepdims=0、
+  `ReduceProd`、NHWC view、rank≠4 明确拒绝，不静默降级。
+- 后端：`xmnpu_ops.reduce`；sum/mean 用 f32 树形累加并转 f16，mean 乘 `1/D`；
+  max/min 用 f16 树形归约。`inner > xops.MAX_DIM (65535)` 预检（`E_LOWERING`）。
+- 测试：`tools/test_xmnpu_lowering.py` **114/114**（新增 15 check：spatial Sum keep0、
+  Max/Min 全负 keep1、W-mean/ H-sum keep1、noop identity、axes/单轴 keep0/Prod/
+  inner 上限诊断）；`test_xmnpu_ir.py` 34/34、`test_xmnpu_compile.py` 28/28、
+  `test_xmnpu_guard.py` 209/209、`test_xmnpu_preflight.py` 65/65、QA 26/26（36.1 s）。
+  独立复核 PASS（`notes/xmnpu-reduce-review.md`；numpy 84/84、ORT 16/16、边界探针）。
+- 边界：**仅主机 lowering/interpret 语义，未真机、无新 ELF/plan、无 guard 变更**；
+  未支持任意轴组合、rank≠4、单轴 keepdims=0、ReduceProd、动态 axes、f32/i8。
+  文档同步：`notes/xmnpu-toolchain-status.md` §72、`notes/xmnpu-v1-acceptance.md`、
+  `notes/xmnpu-p1-reduce.md`、README。

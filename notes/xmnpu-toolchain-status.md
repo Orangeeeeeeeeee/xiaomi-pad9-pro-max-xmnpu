@@ -1648,3 +1648,32 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 文档：`notes/xmnpu-convtranspose.md`（新）、`notes/xmnpu-lowering.md` §16、
   `notes/xmnpu-ir-v2.md` 覆盖表 76、`notes/xmnpu-v1-acceptance.md` 顶部更新注/§0、
   README；SDK 快照随后同步（`notes/xmnpu-p1-sdk-sync-20261224-convtranspose.md`）。
+
+## §72 P1 Reduce 扩展（Mean/Sum/Max/Min + 单轴 H/W）主机 lowering（2026-12-24 13:48）
+
+- 实现：`tools/xmnpu_lowering.py` 以 `Lowerer._lower_reduce` 支持
+  `ReduceMean/ReduceSum/ReduceMax/ReduceMin`（rank-4 NCHW f16 输入、NLC 对齐缓冲）：
+  空间 axes `{2,3}` keepdims 0/1（`outer=N, D=H*W, inner=Cp`）；
+  单轴 `{2}`/`{3}` keepdims=1（分别为 `outer=N,D=H,inner=W*Cp` 与
+  `outer=N*H,D=W,inner=Cp`）；空 axes 且 `noop_with_empty_axes=1` 直接 alias 输入
+  （`reduce_noop` 统计，无新节点），空 axes 且 noop=0 按全轴拒绝。
+  缺省/全轴、其他 axes 集合、单轴 keepdims=0、`ReduceProd`、NHWC logical view 均给
+  结构化 `E_LOWERING`/`E_ATTR_VALUE` 诊断，不静默降级。
+- 数值路径：`xmnpu_ops.reduce`，sum/mean 先用 f32 树形累加（mean 乘 `1/D` 再转 f16），
+  max/min 用 f16 树形归约；全负数据测试确认无零 padding 泄漏。
+- 边界：`inner > xops.MAX_DIM (65535)` 在调 `xops.reduce` 前报 `E_LOWERING`
+  （TMA row-stride 限制；H-only `W*Cp` 与空间 `H*W*Cp` 均覆盖；合法边界 65520 通过）。
+  该点由独立复核 MEDIUM 发现，已修复并 delta 复验。
+- 测试：`tools/test_xmnpu_lowering.py` **114/114**（新增 15 check）、
+  `test_xmnpu_ir.py` 34/34、`test_xmnpu_compile.py` 28/28、
+  `test_xmnpu_guard.py` 209/209、`test_xmnpu_preflight.py` 65/65、QA 26/26（36.1 s）。
+  kc-ir 独立复核（Team task-20/21）最终 PASS；独立 numpy 84/84、ORT 16/16、
+  lowering 114/114、IR 34/34、guard 209/209、compile 28/28、preflight 65/65；
+  报告 `notes/xmnpu-reduce-review.md`（sha256 `7de5a12b…`）。
+- 限制：仅主机 lowering/interpret；**无新 ELF/plan、无 guard/runner 规则变化、未真机**；
+  未支持任意 axes 组合、rank≠4、单轴 keepdims=0、ReduceProd、f32/i8 或动态 axes；
+  直接 IR 重复 axes / keepdims 非 0/1 未校验（importer 已拦截，仅直接 IR 边界）；
+  importer 缺省 axes+noop=1 的既有低风险差异未改（安全拒绝，不产错 plan）。
+- 文档：`notes/xmnpu-p1-reduce.md`（新专题）、`notes/xmnpu-reduce-review.md`（复核）、
+  `notes/xmnpu-lowering.md` §17、`notes/xmnpu-v1-acceptance.md` 顶部与 P1 归约行、README；
+  SDK 快照随后同步（`notes/xmnpu-p1-sdk-sync-20261224-reduce.md`）。

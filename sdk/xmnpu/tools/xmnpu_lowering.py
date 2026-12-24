@@ -134,7 +134,10 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Concat": {"category": "layout", "strategy": "xmnpu_layout_ops.layout_channel_concat (NHWC channel axis) or copy2d segments"},
     "Softmax": {"category": "elementwise", "strategy": "xmnpu_ops.softmax_f16 (rank2/rank3 last axis; f32 max/exp/sum, f16 out)"},
     "Exp": {"category": "elementwise", "strategy": "xmnpu_ops.tile_exp_f16 (f32 range-reduced Taylor exp, f16 out)"},
-    "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (global mean; keepdims 0/1)"},
+    "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 accumulation"},
+    "ReduceSum": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 sum over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 accumulation"},
+    "ReduceMax": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 max over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f16 max"},
+    "ReduceMin": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 min over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f16 min"},
     "InstanceNormalization": {"category": "normalization", "strategy": "xmnpu_ops.instance_norm_f16 (f32 mean/var over H*W, constant f16 scale/bias, f16 out; epsilon>0)"},
     "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
     "Split": {"category": "layout", "strategy": "channel-axis copy2d split (rank4 axis=1 / rank2 axis=1)"},
@@ -1700,45 +1703,113 @@ class Lowerer:
             rr["L"] = int(L)
         self.ready[out] = rr
 
-    def _lower_reduce_mean(self, idx: int, node: Node) -> None:
+    def _lower_reduce(self, idx: int, node: Node) -> None:
+        """P1 ReduceMean/Sum/Max/Min for rank-4 NCHW f16 physical buffers.
+
+        Supported reductions:
+          * axes {2,3}: spatial H*W, keepdims 0/1 (outer=N, D=H*W, inner=Cp);
+          * axes {2}: H only, keepdims=1 (outer=N, D=H, inner=W*Cp);
+          * axes {3}: W only, keepdims=1 (outer=N*H, D=W, inner=Cp).
+        Single-axis keepdims=0 produces a rank-3 output whose ONNX NCHW order
+        does not match the P1 NLC rank-3 convention, so it is rejected clearly.
+        Empty axes with noop_with_empty_axes=1 is an identity view; omitted
+        axes (ONNX all-axis reduction) and other axis sets are not lowered.
+        """
+        op = node.op
+        modes = {"ReduceMean": "mean", "ReduceSum": "sum",
+                 "ReduceMax": "max", "ReduceMin": "min"}
+        mode = modes.get(op)
         out = node.outputs[0]
+        label = node.name or out
+        if mode is None:
+            raise _err("E_LOWERING", "%s %r: unsupported reduce op" % (op, label),
+                       node=label, op=op)
         out_shape = self._shape_of(out)
-        xops = self._require_xops(node, "ReduceMean")
-        axes_raw = node.attrs.get("axes", [2, 3])
-        axes = [int(a) for a in (axes_raw if isinstance(axes_raw, (list, tuple)) else [axes_raw])]
+        xops = self._require_xops(node, op)
         xin = node.inputs[0]
         in_shape = self._shape_of(xin)
         if len(in_shape) != 4:
-            raise _err("E_LOWERING", "ReduceMean %r: only rank-4 input spatial mean supported, got %r"
-                       % (node.name or out, list(in_shape)), node=node.name or out, op=node.op)
+            raise _err("E_LOWERING", "%s %r: only rank-4 input reduce supported, got %r"
+                       % (op, label, list(in_shape)), node=label, op=op)
         r = self._ensure_ready(xin)
         if r.get("nhwc"):
-            raise _err("E_LOWERING", "ReduceMean %r: NHWC logical input view is not supported"
-                       % (node.name or out,), node=node.name or out, op=node.op)
-        N, C, H, W = in_shape
-        na = set(a + 4 if a < 0 else a for a in axes)
-        if na != {2, 3}:
-            raise _err("E_LOWERING", "ReduceMean %r: only spatial axes [2,3] supported, got %r"
-                       % (node.name or out, axes), node=node.name or out, op=node.op)
-        keep = int(node.attrs.get("keepdims", 1))
-        exp_shape = (N, C, 1, 1) if keep else (N, C)
-        if tuple(out_shape) != exp_shape:
-            raise _err("E_SHAPE_INFER", "ReduceMean %r: keepdims=%d output shape %r != expected %r"
-                       % (node.name or out, keep, list(out_shape), list(exp_shape)),
-                       node=node.name or out, op=node.op)
-        Cp = _align(C)
-        if r["rank"] != 4 or (r["N"], r["H"], r["W"], r["C"], r["Cp"]) != (N, H, W, C, Cp):
-            raise _err("E_LOWERING", "ReduceMean %r: input buffer layout mismatch" % (node.name or out,),
-                       node=node.name or out, op=node.op)
-        out_buf = self._out_buf(out)
-        xops.reduce(self, r["buf"], out_buf, "mean", int(N), int(H * W), int(Cp), dtype="f16")
-        self.stats["reduce_ops"] = self.stats.get("reduce_ops", 0) + 1
-        if keep:
-            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": 1,
-                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            raise _err("E_LOWERING", "%s %r: NHWC logical input view is not supported"
+                       % (op, label), node=label, op=op)
+        N, C, H, W = (int(d) for d in in_shape)
+        if N <= 0 or C <= 0 or H <= 0 or W <= 0:
+            raise _err("E_SHAPE_INFER", "%s %r: non-positive input shape %r"
+                       % (op, label, list(in_shape)), node=label, op=op)
+        axes_raw = node.attrs.get("axes", None)
+        if axes_raw is None:
+            axes = list(range(4))
+        elif isinstance(axes_raw, (list, tuple)):
+            axes = [int(a) for a in axes_raw]
         else:
-            self.ready[out] = {"buf": out_buf, "rank": 2, "N": N, "H": 1, "W": 1,
-                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            axes = [int(axes_raw)]
+        na = set()
+        for a in axes:
+            if a < -4 or a >= 4:
+                raise _err("E_ATTR_VALUE", "%s %r: axis %d out of range for rank 4"
+                           % (op, label, a), node=label, op=op)
+            na.add(a + 4 if a < 0 else a)
+        keep = int(node.attrs.get("keepdims", 1))
+        noop = int(node.attrs.get("noop_with_empty_axes", 0))
+        if not na:
+            if noop != 1:
+                na = set(range(4))
+            else:
+                if tuple(out_shape) != tuple(in_shape):
+                    raise _err("E_SHAPE_INFER", "%s %r: noop identity output shape %r != input %r"
+                               % (op, label, list(out_shape), list(in_shape)),
+                               node=label, op=op)
+                self.ready[out] = dict(r, logical_shape=tuple(int(d) for d in out_shape))
+                self.stats["reduce_noop"] = self.stats.get("reduce_noop", 0) + 1
+                return
+        Cp = _align(C)
+        if r.get("rank") != 4 or (r["N"], r["H"], r["W"], r["C"], r["Cp"]) != (N, H, W, C, Cp):
+            raise _err("E_LOWERING", "%s %r: input buffer layout mismatch" % (op, label),
+                       node=label, op=op)
+        if na == {2, 3}:
+            exp_shape = (N, C, 1, 1) if keep else (N, C)
+            outer, D, inner = N, H * W, Cp
+            if keep:
+                ready = {"buf": None, "rank": 4, "N": N, "H": 1, "W": 1,
+                         "C": C, "Cp": Cp}
+            else:
+                ready = {"buf": None, "rank": 2, "N": N, "H": 1, "W": 1,
+                         "C": C, "Cp": Cp}
+        elif na in ({2}, {3}) and keep == 1:
+            if na == {2}:
+                exp_shape = (N, C, 1, W)
+                outer, D, inner = N, H, W * Cp
+                oH, oW = 1, W
+            else:
+                exp_shape = (N, C, H, 1)
+                outer, D, inner = N * H, W, Cp
+                oH, oW = H, 1
+            ready = {"buf": None, "rank": 4, "N": N, "H": oH, "W": oW,
+                     "C": C, "Cp": Cp}
+        else:
+            raise _err("E_LOWERING",
+                       "%s %r: unsupported axes %r keepdims=%d; P1 supports "
+                       "axes {2,3} (keepdims 0/1) or single axis {2}/{3} (keepdims=1)"
+                       % (op, label, axes, keep), node=label, op=op)
+        if tuple(out_shape) != exp_shape:
+            raise _err("E_SHAPE_INFER", "%s %r: keepdims=%d output shape %r != expected %r"
+                       % (op, label, keep, list(out_shape), list(exp_shape)),
+                       node=label, op=op)
+        if int(inner) > int(xops.MAX_DIM):
+            raise _err("E_LOWERING", "%s %r: reduction row stride inner=%d exceeds "
+                       "MAX_DIM=%d (TMA row-stride limit); reduce over a smaller "
+                       "axis or split/transpose the reduction first"
+                       % (op, label, int(inner), int(xops.MAX_DIM)),
+                       node=label, op=op)
+        out_buf = self._out_buf(out)
+        xops.reduce(self, r["buf"], out_buf, mode, int(outer), int(D), int(inner), dtype="f16")
+        self.stats["reduce_ops"] = self.stats.get("reduce_ops", 0) + 1
+        ready["buf"] = out_buf
+        ready["logical_shape"] = out_shape
+        self.ready[out] = ready
 
     def _lower_instance_norm(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
@@ -3600,8 +3671,8 @@ class Lowerer:
                 if op == "Softmax":
                     self._lower_softmax(idx, node)
                     continue
-                if op == "ReduceMean":
-                    self._lower_reduce_mean(idx, node)
+                if op in ("ReduceMean", "ReduceSum", "ReduceMax", "ReduceMin"):
+                    self._lower_reduce(idx, node)
                     continue
                 if op == "InstanceNormalization":
                     self._lower_instance_norm(idx, node)
@@ -3655,7 +3726,8 @@ class Lowerer:
                                  "BatchNormalization(fused), Relu/Clip/LeakyRelu, "
                                  "Add/Sub/Mul/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "
-                                 "ReduceMean(spatial), Concat/Split/Slice, Gather(axis=0), Softmax, "
+                                 "ReduceMean/Sum/Max/Min(spatial {2,3}, single-axis H/W keepdims=1), "
+                                 "Concat/Split/Slice, Gather(axis=0), Softmax, "
                                  "Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Transpose(NHWC view/pixel-shuffle)")
             except XmnpuError:
                 raise

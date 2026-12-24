@@ -1,6 +1,34 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）主机 lowering（未真机））
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min 主机 lowering（未真机））
 
-## 2026-12-24 13:05 xmnpu v1.0 Round 16 P1 ConvTranspose（stride=1）主机 lowering（最新）
+## 2026-12-24 13:54 xmnpu v1.0 Round 17 P1 Reduce Mean/Sum/Max/Min 主机 lowering（最新）
+
+> 最新状态：`tree-8abd9d7e670bebba`（Round 17；实现 lead，独立复核 kc-ir Team task-20/21）：
+> `tools/xmnpu_lowering.py:_lower_reduce` 支持 `ReduceMean/ReduceSum/ReduceMax/ReduceMin`
+> （rank-4 NCHW f16、NLC 对齐物理缓冲）：空间 axes `{2,3}` keepdims 0/1；
+> 单轴 `{2}`/`{3}` keepdims=1；空 axes + `noop_with_empty_axes=1` alias 输入
+> （`reduce_noop`，不建节点）。缺省/全轴、其他 axes 集合、单轴 keepdims=0、
+> `ReduceProd`、NHWC view、`inner > MAX_DIM(65535)` 均给结构化 `E_LOWERING`/`E_ATTR_VALUE`，
+> 不静默降级。
+>
+> 数值：`xmnpu_ops.reduce` sum/mean 先 f32 树形累加（mean 乘 `1/D` 再转 f16），max/min 用
+> f16 树形归约；全负测试确认无零 padding 泄漏。`inner > xops.MAX_DIM(65535)` 预检来自独立
+> 复核 MEDIUM，已修复并 delta 复验（合法边界 65520 通过，65536 拒绝）。
+>
+> 工具：`tools/xmnpu_lowering.py`（新增 P1 Reduce 扩展）、`tools/test_xmnpu_lowering.py`
+> （99→**114/114**）。主机测试：`test_xmnpu_lowering.py` **114/114**、`test_xmnpu_ir.py` 34/34、
+> `test_xmnpu_compile.py` 28/28、`test_xmnpu_guard.py` 209/209、`test_xmnpu_preflight.py` 65/65、
+> QA 26/26（36.1 s）；kc-ir 独立复核最终 PASS（`notes/xmnpu-reduce-review.md`，numpy 84/84、
+> ORT 16/16、边界探针）。
+>
+> **边界（不得外推）**：仅主机 lowering/interpret 语义，**未真机**、无新 ELF/plan、无 guard/preflight
+> 规则/waiver 变更；不改变 AB2b blocker、loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN、
+> E1 仅纯 VMEM count∈{0,1,2} 等既有边界；Gate M2/M3 未达。本次同步 copied 2 tools（更新）+
+> 5 notes（3 更新 + 2 新增）+ 1 同步记录；root/SDK SHA-256 一致。
+>
+> 终版 **243 tools / 233 notes.md**（`notes/` 236 文件），全 SDK **1,351 文件 / 295,923,869 B**（约 295.9 MB）。
+> 详见 `xmnpu/notes/xmnpu-p1-sdk-sync-20261224-reduce.md` 与 `xmnpu/notes/xmnpu-p1-reduce.md`。
+
+## 2026-12-24 13:05 xmnpu v1.0 Round 16 P1 ConvTranspose（stride=1）主机 lowering（历史）
 
 > 最新状态：`tree-49d79c4c09e76b9d`（Team task-18 实现 / task-19 独立复核；kc-lower + kc-ir）：**纯主机 importer→IR→lowering/interpret**，无设备操作、无新 ELF/plan/guard 规则/waiver。ONNX ConvTranspose 子集（rank-4 N=1 f16、stride=(1,1)、output_padding=0、group≥1、dilation≥1、非对称 pad/auto_pad 由 importer 解析、常量权重/偏置、1×1/一般 KH×KW）等价映射到既有 Conv 通路（权重空间翻转 + `effK-1-pad`，复用 Conv 的 dilation/group/padding/bias）；stride≠1、output_padding≠0、rank≠4、N≠1、动态权重/偏置、权重形状/分组不符、负等效 pad 明确拒绝（`E_UNSUPPORTED_OP`/`E_ATTR_VALUE`/`E_SHAPE_INFER` 对应诊断）。
 >
