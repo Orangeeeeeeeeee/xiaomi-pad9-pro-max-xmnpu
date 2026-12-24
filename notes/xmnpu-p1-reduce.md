@@ -1,12 +1,13 @@
 # P1 Reduce 扩展（Mean/Sum/Max/Min + 单轴 H/W）主机 lowering
 
-- 日期：2026-12-24 13:48（Asia/Shanghai）
+- 日期：2026-12-24 13:48；15:40 补 ReduceProd 主机 lowering（Asia/Shanghai）
 - 基线 HEAD：`41236bcebbdc229f210d9a701469ed8113bc939c`
+- Round 21 增量基线 HEAD：`7207d41`（ReduceMean 单窗后；工作区含未提交 ReduceProd 改动）
 - 工作树范围：`tools/xmnpu_lowering.py`（+104/-32）、`tools/test_xmnpu_lowering.py`（+95）；
   `notes/xmnpu-reduce-review.md`（新）；无 `xmnpu_ir.py`/importer/guard/ELF/runner 改动。
 - Timeline：`tree=tree-8abd9d7e670bebba`（Round 17）；lead 实现，kc-ir 独立复核
   （Team task-20 原 PASS+MEDIUM；Team task-21 delta 复核 PASS，MEDIUM 已修）。
-- 状态：**主机 lowering/interpret 验证完成（§1–§4）；主机的其他 axes/ops 未真机。
+- 状态：**主机 lowering/interpret 验证完成（§1–§4 + §5 ReduceProd）；主机的其他 axes/ops 与 ReduceProd 未真机。
   2026-12-24 15:14 仅冻结的 ReduceMean 空间 axes case 真机单窗 PASS，见
   `notes/xmnpu-p1-reduce-device.md`；主机轮未新增 ELF/guard 规则，也不改变
   既有 AB2b/loop8 冻结结论**。
@@ -17,19 +18,20 @@
 
 | ONNX op | axes | keepdims | outer / D / inner | 输出 logical |
 |---|---|---:|---|---|
-| ReduceMean/Sum/Max/Min | `{2,3}` | 0 | `N / H*W / Cp` | `(N,C)`，物理 `(N,Cp)` |
+| ReduceMean/Sum/Max/Min/Prod | `{2,3}` | 0 | `N / H*W / Cp` | `(N,C)`，物理 `(N,Cp)` |
 | 同上 | `{2,3}` | 1 | `N / H*W / Cp` | `(N,C,1,1)` |
 | 同上 | `{2}` | 1 | `N / H / W*Cp` | `(N,C,1,W)` |
 | 同上 | `{3}` | 1 | `N*H / W / Cp` | `(N,C,H,1)` |
 
-- 四个 op 统一走 `Lowerer._lower_reduce` → `xmnpu_ops.reduce(..., mode=...)`。
+- 五个 op 统一走 `Lowerer._lower_reduce` → `xmnpu_ops.reduce(..., mode=...)`。
 - `sum/mean`：`xmnpu_ops._expand_reduce` 以 `dense_f16_f32` 转 f32 后树形 `tile_add_f32`；
-  `mean` 再乘 `float(np.float32(1/D))`，最后转 f16。`max/min` 为 f16 树形 `tile_max/min`；
-  全负输入（零填充不参与）已覆盖。
+  `mean` 再乘 `float(np.float32(1/D))`，最后转 f16。`max/min` 为 f16 树形 `tile_max/min`
+  （全负输入/零填充不参与已覆盖）。`prod` 用 f32 树形 `tile_mul_f32`（无 `1/D`），
+  同样最后转 f16。
 - 空 `axes` 且 `noop_with_empty_axes=1`：校验输出 shape 与输入一致后直接 alias 输入缓冲，
   不建节点，`stats["reduce_noop"]++`；空 axes 且 noop=0 按 all-axis 处理并拒绝。
 - 显式拒绝（清晰诊断，无未受控异常）：缺省/全轴、其他 axes 集合、单轴 `keepdims=0`
-  （会产出 rank-3 NCHW，与 P1 NLC rank-3 约定不一致）、`ReduceProd`、NHWC logical view、
+  （会产出 rank-3 NCHW，与 P1 NLC rank-3 约定不一致）、NHWC logical view、
   rank≠4、负/非正 shape。
 - 边界修复（复审 MEDIUM）：`inner > xops.MAX_DIM (65535)` 在进入 `xops.reduce` 前报
   `E_LOWERING`（TMA row-stride 限制）。H-only 的 `inner=W*Cp` 可触发（如 `[1,1024,2,64]`,
@@ -39,7 +41,7 @@
 
 ## 2. 已知限制（未在本次实现，不静默降级）
 
-- 未支持：任意 axes 组合、全轴 reduce、单轴 `keepdims=0`、`ReduceProd`、rank-2/3/5 输入、
+- 未支持：任意 axes 组合、全轴 reduce、单轴 `keepdims=0`、rank-2/3/5 输入、
   NHWC logical view、f32/f64/i8/u8/fp8 输入、动态输入 shape/运行时 axes。
 - 直接 IR 边界（无 ONNX importer 校验时）：重复 axes 目前经 set 去重接受；`keepdims`
   经 `int(...)` 转换（1.0/True 等价于 1）。ONNX importer 已拦截这些非法属性。
@@ -84,3 +86,28 @@ tools/mlvenv/bin/python tools/test_xmnpu_preflight.py
 关联：`notes/xmnpu-reduce-review.md`；`notes/xmnpu-toolchain-status.md` §72；
 `notes/xmnpu-lowering.md` §17；`notes/xmnpu-v1-acceptance.md` 顶部与当前缺口；README。
 设备安全：本轮全程未调用 adb / 未写设备、未改 guard/ELF/plan。
+
+## 5. 2026-12-24 15:40 增补：ReduceProd 主机 lowering（Round 21）
+
+- 范围：`tools/xmnpu_lowering.py` 注册 `ReduceProd`（`LOWERING_OPS`、`_lower_reduce`
+  mode map、dispatch、诊断 hint）；`tools/xmnpu_ops.py` `reduce_f16` 支持 `mode=prod`，
+  sum/mean/prod 统一 f32 累加，prod 用 `tile_mul_f32` 配对树（无 `1/D`），max/min 仍 f16；
+  `tools/test_xmnpu_lowering.py` 将 `reduce_prod_diag` 改为 spatial `{2,3}` keepdims=1
+  与单轴 W 负值两个数值用例（4 个 PASS）。
+- 支持边界与既有 Reduce 一致：rank-4 NCHW f16；axes `{2,3}` keepdims 0/1；单轴
+  `{2}`/`{3}` keepdims=1；空 axes+noop 恒等；其他 axes/全轴/单轴 keepdims=0/NHWC view
+  仍受控 `E_LOWERING`。未新增 ELF/guard/waiver，未触设备。
+- 测试（2026-12-24 15:40，`tools/mlvenv/bin/python`）：`tools/test_xmnpu_lowering.py`
+  **117/117**（114→117；`tools/xmnpu_ops.py --selftest` OK）；`test_xmnpu_ir.py` 34/34、
+  `test_xmnpu_compile.py` 28/28、`test_xmnpu_guard.py` 209/209、
+  `test_xmnpu_preflight.py` 65/65、`artifacts/xmnpu/qa/run_local_tests.py` 26/26（34.3 s）。
+- 独立复核：kc-ir（Team task-24）**PASS**，无 HIGH/MEDIUM；自写 11/11 边界探针
+  （奇 D、负值、零、keepdims=0、受控负例、既有 Mean/Sum/Max/Min），报告
+  `notes/xmnpu-guard-review-reduceprod.md`（78 行，sha256
+  `ac2d18b95a76be75cbeb839a76e30f32a5c02b782a51d17a78c627b7cf05a629`）。
+- 当前改动文件 sha256：lowering
+  `b7954b18cde11064a2822c98d4bbfb701613660ccbf4a62651e66b126689beb4`、ops
+  `a6e097287ba7054edb938fe3afb0744c9966496f879ecddf5cd679dec62713c1`、test
+  `4a76a5c8a2b6c7202171d2a4fd2f199fd604e7ea3b835b86230667da7e201306`。
+- 边界：仅主机 lowering/interpret；ReduceProd 与其它 axes/单轴模式均未真机；
+  不改变既有 ReduceMean 单窗、AB2b、loop8/TMA、E1 设备结论。

@@ -138,6 +138,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "ReduceSum": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 sum over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 accumulation"},
     "ReduceMax": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 max over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f16 max"},
     "ReduceMin": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 min over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f16 min"},
+    "ReduceProd": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 product over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 multiplication"},
     "InstanceNormalization": {"category": "normalization", "strategy": "xmnpu_ops.instance_norm_f16 (f32 mean/var over H*W, constant f16 scale/bias, f16 out; epsilon>0)"},
     "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
     "Split": {"category": "layout", "strategy": "channel-axis copy2d split (rank4 axis=1 / rank2 axis=1)"},
@@ -1704,7 +1705,7 @@ class Lowerer:
         self.ready[out] = rr
 
     def _lower_reduce(self, idx: int, node: Node) -> None:
-        """P1 ReduceMean/Sum/Max/Min for rank-4 NCHW f16 physical buffers.
+        """P1 ReduceMean/Sum/Max/Min/Prod for rank-4 NCHW f16 physical buffers.
 
         Supported reductions:
           * axes {2,3}: spatial H*W, keepdims 0/1 (outer=N, D=H*W, inner=Cp);
@@ -1717,7 +1718,8 @@ class Lowerer:
         """
         op = node.op
         modes = {"ReduceMean": "mean", "ReduceSum": "sum",
-                 "ReduceMax": "max", "ReduceMin": "min"}
+                 "ReduceMax": "max", "ReduceMin": "min",
+                 "ReduceProd": "prod"}
         mode = modes.get(op)
         out = node.outputs[0]
         label = node.name or out
@@ -3671,7 +3673,8 @@ class Lowerer:
                 if op == "Softmax":
                     self._lower_softmax(idx, node)
                     continue
-                if op in ("ReduceMean", "ReduceSum", "ReduceMax", "ReduceMin"):
+                if op in ("ReduceMean", "ReduceSum", "ReduceMax", "ReduceMin",
+                          "ReduceProd"):
                     self._lower_reduce(idx, node)
                     continue
                 if op == "InstanceNormalization":
@@ -3726,7 +3729,7 @@ class Lowerer:
                                  "BatchNormalization(fused), Relu/Clip/LeakyRelu, "
                                  "Add/Sub/Mul/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "
-                                 "ReduceMean/Sum/Max/Min(spatial {2,3}, single-axis H/W keepdims=1), "
+                                 "ReduceMean/Sum/Max/Min/Prod(spatial {2,3}, single-axis H/W keepdims=1), "
                                  "Concat/Split/Slice, Gather(axis=0), Softmax, "
                                  "Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Transpose(NHWC view/pixel-shuffle)")
             except XmnpuError:

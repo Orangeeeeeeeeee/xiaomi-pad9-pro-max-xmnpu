@@ -19,10 +19,11 @@ scale_f32 / bcast), so no new ELF is required for these ops:
       OW/W); requires C%8==0.  Expanded to gather + copy2d.
   reduce_f16          {op,in:[x],out,outer,D,inner,mode,dtype="f16"}
       x logical [outer,D,inner] -> out [outer,inner] f16.
-      mode in sum|mean|max|min; sum/mean accumulate in f32; mean multiplies
-      the f32 sum by f32(1/D) before the final f16 RNE conversion.
-      Implementation: pairwise tree using copy2d + tile_{add_f32,max_f16,
-      min_f16} (+ dense_f16_f32/dense_f32_f16/scale_f32 for sum/mean).  This
+      mode in sum|mean|prod|max|min; sum/mean/prod accumulate in f32; mean
+      multiplies the f32 sum by f32(1/D) before the final f16 RNE conversion.
+      Implementation: pairwise tree using copy2d + tile_{add_f32,mul_f32,
+      max_f16,min_f16} (+ dense_f16_f32/dense_f32_f16/scale_f32 for
+      sum/mean/prod).  This
       keeps O(log D) kernel launches and arbitrary D (not limited to 512).
       Requirements: outer>=1, D>=1, inner>=1; inner>1 requires inner%8==0
       (16B-aligned f16 row stride for copy2d).  inner==1 is reduced per flat
@@ -415,7 +416,7 @@ def _reduce_flat_rows(nd, nodes, used, x, out, outer, D, mode, use_f32,
     total_out_bytes = outer * 2
     row_dt = "f32" if use_f32 else "f16"
     row_src = x32_all if use_f32 else x
-    t_op = "tile_add_f32" if use_f32 else (
+    t_op = ("tile_mul_f32" if mode == "prod" else "tile_add_f32") if use_f32 else (
         "tile_max_f16" if mode == "max" else "tile_min_f16")
     if D == 1:
         _copy2d(nodes, x, out, "f16", outer, 1, 1, outer, 0, 0,
@@ -494,7 +495,7 @@ def _reduce_rows_inner(nd, nodes, used, x, out, outer, D, inner, mode,
     if use_f32:
         cur = x32_all
         cur_dt = "f32"
-        t_op = "tile_add_f32"
+        t_op = "tile_mul_f32" if mode == "prod" else "tile_add_f32"
     else:
         cur = x
         cur_dt = "f16"
@@ -546,12 +547,12 @@ def _expand_reduce(nd, nodes, used):
     out = _out(nd)
     _dtype(nd)
     mode = str(nd.get("mode", nd.get("reduce", ""))).lower()
-    if mode not in ("sum", "mean", "max", "min"):
-        _err(nd, "mode must be sum|mean|max|min, got %r" % (mode,))
+    if mode not in ("sum", "mean", "prod", "max", "min"):
+        _err(nd, "mode must be sum|mean|prod|max|min, got %r" % (mode,))
     outer = _pos(nd, "outer")
     D = _pos(nd, "D")
     inner = _pos(nd, "inner")
-    use_f32 = mode in ("sum", "mean")
+    use_f32 = mode in ("sum", "mean", "prod")
     if inner == 1:
         x32_all = None
         if use_f32:
@@ -1456,6 +1457,10 @@ def selftest():
                "D": 13, "inner": 1, "mode": "mean"})
     n = check({"op": "reduce_f16", "in": ["x"], "out": "y", "outer": 1,
                "D": 13, "inner": 8, "mode": "max"})
+    n = check({"op": "reduce_f16", "in": ["x"], "out": "y", "outer": 1,
+               "D": 13, "inner": 1, "mode": "prod"})
+    n = check({"op": "reduce_f16", "in": ["x"], "out": "y", "outer": 1,
+               "D": 13, "inner": 8, "mode": "prod"})
     n = check({"op": "tile_exp_f16", "in": ["x"], "out": "y", "len": 16})
     n = check({"op": "softmax_f16", "in": ["x"], "out": "y", "rows": 2,
                "cols": 4, "cp": 8})

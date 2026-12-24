@@ -768,14 +768,29 @@ def main():
     check("reduce_single_nokeep_diag", pb["supported"] is False
           and pb["error"]["code"] == "E_LOWERING"
           and "keepdims=1" in pb["error"]["message"], str(pb.get("error")))
-    mp = save_model(tmp, "rprod", [
+    # ReduceProd spatial [2,3] keepdims=1 (f32 pairwise product)
+    mp = save_model(tmp, "rprod_spatial", [
         helper.make_node("ReduceProd", ["x"], ["y"], axes=[2, 3], keepdims=1),
     ], [("x", TensorProto.FLOAT, [1, 2, 3, 4])],
         [("y", TensorProto.FLOAT, [1, 2, 1, 1])], {})
-    pb = L.probe_lowering(import_onnx(mp))
-    check("reduce_prod_diag", pb["supported"] is False
-          and pb["error"]["code"] == "E_LOWERING"
-          and "ReduceProd" in pb["error"]["message"], str(pb.get("error")))
+    x = rng.uniform(0.7, 1.3, (1, 2, 3, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.prod(x.astype(np.float32), axis=(2, 3), keepdims=True)
+    err = maxabs(outs["y"], ref)
+    check("reduce_prod_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_prod_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
+
+    # ReduceProd single-axis W keepdims=1 (negative values, D=5, inner=Cp)
+    mp = save_model(tmp, "rprod_w", [
+        helper.make_node("ReduceProd", ["x"], ["y"], axes=[3], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [1, 2, 3, 5])],
+        [("y", TensorProto.FLOAT, [1, 2, 3, 1])], {})
+    x = rng.uniform(-1.2, -0.5, (1, 2, 3, 5)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.prod(x.astype(np.float32), axis=3, keepdims=True)
+    err = maxabs(outs["y"], ref)
+    check("reduce_prod_w_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("reduce_prod_w_stats", res.stats.get("reduce_ops") == 1, str(res.stats))
     mp = save_model(tmp, "rh_inner_limit", [
         helper.make_node("ReduceMax", ["x"], ["y"], axes=[2], keepdims=1),
     ], [("x", TensorProto.FLOAT, [1, 1024, 2, 64])],

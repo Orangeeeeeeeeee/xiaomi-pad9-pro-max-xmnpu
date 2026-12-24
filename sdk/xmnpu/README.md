@@ -1,6 +1,29 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS）
 
-## 2026-12-24 15:20 P1 ReduceMean 空间 axes 唯一真机单窗 PASS 补同步（最新）
+## 2026-12-24 15:40 P1 ReduceProd 主机 lowering 补同步（最新）
+
+> 最新状态：`tree-26132a99ff3de43e`（Round 21；lead 实现；kc-ir Team task-24 只读独立复核 PASS）：
+> P1 Reduce 扩展新增 `ReduceProd` 主机 lowering（注册/`_lower_reduce` mode map/dispatch/诊断 hint；
+> `tools/xmnpu_ops.py` 增加 `mode=prod`，sum/mean/prod 统一 f32 累加、prod 用 `tile_mul_f32`
+> 配对树无 `1/D`，max/min 仍 f16；`test_xmnpu_lowering.py` 的 `reduce_prod_diag` 改为空间
+> `{2,3}` 与单轴 W 负值两个数值用例）。支持边界与既有 Reduce 一致：rank-4 NCHW f16 空间
+> `{2,3}` keepdims 0/1、单轴 `{2}`/`{3}` keepdims=1、noop 恒等；其他 axes/全轴/单轴
+> keepdims=0/NHWC 仍清晰拒绝。
+>
+> 主机（2026-12-24 15:40）：`xmnpu_ops --selftest` OK；lowering **117/117**；IR 34/34；
+> compile 28/28；guard 209/209；preflight 65/65；QA 26/26（34.3 s）；`git diff --check` 干净。
+> **未触设备、未新增 ELF、未改 guard/preflight 规则或 waiver**；kc-ir 独立复核 **PASS**
+> （无 HIGH/MEDIUM；11/11 边界探针），见 `notes/xmnpu-guard-review-reduceprod.md`。
+>
+> 同步：更新 3 tools + 3 notes，新增复核笔记与本同步记录；root/SDK SHA-256 一致；终版
+> **247 tools / 239 notes.md**（notes/ 242 文件），全 SDK **1,361 文件 / 296,131,774 B**
+> （约 296.1 MB）。详见 `notes/xmnpu-p1-sdk-sync-20261224-reduceprod.md`。
+>
+> 边界：仅主机 lowering/interpret，ReduceProd 及 Reduce 其余 axes/模式均未真机；既有 ReduceMean
+> 15:14 唯一单窗（仅此 case）、AB2b B box8 blocker、loop8/TMA 计数循环冻结、S1f 冻结、
+> S1e NOT RUN、E1 仅纯 VMEM count∈{0,1,2}、CT16 单 case 边界均不变。
+
+## 2026-12-24 15:20 P1 ReduceMean 空间 axes 唯一真机单窗 PASS 补同步（前一轮）
 
 > 最新状态：`tree-07d640e0c828e652` 在 P1 Reduce 主机 lowering 基础上只验证一个冻结 case：
 > `ReduceMean(x[1,3,6,6] f32, axes=[2,3], keepdims=1)` 编译 f16 → `y[1,3,1,1]`。

@@ -7,6 +7,26 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 15:40 P1 ReduceProd 主机 lowering 补同步
+
+- 触发：`tree-26132a99ff3de43e`（Round 21；lead 实现；kc-ir Team task-24 只读独立复核 PASS）：
+  P1 Reduce 扩展新增 `ReduceProd` 主机 lowering（`tools/xmnpu_lowering.py` 注册/`_lower_reduce`
+  mode map/dispatch/hint；`tools/xmnpu_ops.py` `reduce_f16` 增加 `mode=prod`，sum/mean/prod
+  统一 f32 累加、prod 用 `tile_mul_f32` 配对树无 `1/D`，max/min 仍 f16）。
+- 支持边界与既有 Reduce 一致：rank-4 NCHW f16 空间 `{2,3}` keepdims 0/1、单轴 `{2}`/`{3}`
+  keepdims=1、空 axes+noop 恒等；其他 axes/全轴/单轴 keepdims=0/NHWC 仍清晰拒绝。**仅主机
+  lowering/interpret，未真机；未新增 ELF/guard 规则/waiver。**
+- 测试（15:40）：`xmnpu_ops.py --selftest` OK；`test_xmnpu_lowering.py` **117/117**（114→117）；
+  IR 34/34；compile 28/28；guard 209/209；preflight 65/65；QA 26/26（34.3 s）。独立复核
+  `notes/xmnpu-guard-review-reduceprod.md`（PASS，无 HIGH/MEDIUM，11/11 边界探针）。
+- 同步：更新 3 tools（`xmnpu_lowering.py`、`xmnpu_ops.py`、`test_xmnpu_lowering.py`）与
+  3 notes（`xmnpu-p1-reduce.md`、`xmnpu-toolchain-status.md` §75、`xmnpu-v1-acceptance.md`
+  15:40），新增本复核笔记与本同步记录；终版 **247 tools / 239 notes.md**（notes/ 242 文件），
+  全 SDK **1,361 文件 / 296,131,774 B**（约 296.1 MB）。
+- 边界：ReduceProd 及 Reduce 其余 axes/模式未真机；既有 ReduceMean 15:14 唯一单窗（仅此 case）、
+  AB2b B box8 blocker、loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN、E1 仅纯 VMEM
+  count∈{0,1,2}、CT16 单 case 边界不变。
+
 ## 2026-12-24 15:20 P1 ReduceMean 空间 axes 唯一真机单窗 PASS 补同步
 
 - 触发：`tree-07d640e0c828e652` 的 ReduceMean 单窗收尾（lead；kc-guard3 Team task-23 只读独立复核）；

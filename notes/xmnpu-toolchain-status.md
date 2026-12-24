@@ -1745,3 +1745,26 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   任意 axes/多轴/全轴、ReduceProd、NHWC view、N>1/其它 shape、性能、生成内核/
   Gate M2/M3 未达；`notes/xmnpu-p1-reduce-device.md`；SDK 同步
   `notes/xmnpu-p1-sdk-sync-20261224-reduce-device.md`。
+
+## §75 P1 ReduceProd 主机 lowering（2026-12-24 15:40，Round 21；仅主机/离线）
+
+- 范围：`tools/xmnpu_lowering.py` 注册 `ReduceProd`（`LOWERING_OPS`、`_lower_reduce`
+  mode map、dispatch、错误 hint）；`tools/xmnpu_ops.py` `reduce_f16` 支持 `mode=prod`
+  （sum/mean/prod 统一 f32 累加；prod 用 `tile_mul_f32` 配对树、无 `1/D`；max/min 仍 f16）；
+  `tools/test_xmnpu_lowering.py` 将 `reduce_prod_diag` 改为两个数值用例。未新增 ELF、
+  未改 guard/preflight 规则或 waiver、未触设备。
+- 支持边界与既有 P1 Reduce 一致：rank-4 NCHW f16，空间 axes `{2,3}` keepdims 0/1，
+  单轴 `{2}`/`{3}` keepdims=1，空 axes+noop 恒等；其他 axes/全轴/单轴 keepdims=0/
+  NHWC view 仍受控 `E_LOWERING`。
+- 回归（2026-12-24 15:40）：`tools/xmnpu_ops.py --selftest` OK；
+  `test_xmnpu_lowering.py` **117/117**（114→117）；`test_xmnpu_ir.py` 34/34（5.77 s）；
+  `test_xmnpu_compile.py` 28/28；`test_xmnpu_guard.py` 209/209；`test_xmnpu_preflight.py`
+  65/65（2.945 s）；QA 26/26（34.3 s）。
+- 独立复核：kc-ir（Team task-24）**PASS**（无 HIGH/MEDIUM；自写 11/11 边界探针，
+  奇 D/负值/零/keepdims=0/受控负例/既有四 Reduce），报告
+  `notes/xmnpu-guard-review-reduceprod.md`（78 行，sha256
+  `ac2d18b95a76be75cbeb839a76e30f32a5c02b782a51d17a78c627b7cf05a629`）。
+- 当前改动文件 sha256：lowering `b7954b18…`、ops `a6e09728…`、test `4a76a5c8…`。
+- 边界：仅主机 lowering/interpret；ReduceProd 及其它 axes/单轴模式未真机；不改变
+  ReduceMean 15:14 单窗、AB2b B box8 blocker、loop8/TMA 计数循环冻结、E1 仅纯 VMEM
+  count∈{0,1,2}、CT16 单 case 等既有结论。详见 `notes/xmnpu-p1-reduce.md` §5。
