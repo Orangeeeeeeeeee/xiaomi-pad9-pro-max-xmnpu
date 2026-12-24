@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 04:57（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 05:28（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§90。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§91。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -326,6 +326,18 @@
 >   **未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；free-beam 只读复核
 >   PASS（196/196、62/62 探针，无阻断 bug）；仅主机/离线，未真机验证。
 >   见 `notes/xmnpu-p1-reduce-batch.md`、toolchain §89。
+
+> - **2026-12-25 05:28 P1 Transpose 通道轴保持布局扩展（Round 37；仅主机/离线）**：
+>   `_lower_transpose` 扩展 rank-4 NHWC 逻辑输入/输出（NHWC→NCHW `p[1]==3`、NCHW→NHWC
+>   `p[3]==1`、NHWC→NHWC `p[3]==3`）与 rank-3 NLC `p[2]==2` 的通道轴保持置换，复用
+>   `xmnpu_layout_ops.transpose` + dry-run，将 expand_ir/材化 `SystemExit` 转 `E_LOWERING`；
+>   既有 NCHW `p[1]==1` 统一 helper；修复 `unpack_output` 的 NHWC 4D 解包 bug；通道轴被置换
+>   的 rank-4/rank-3 仍拒绝。lowering 测试 218→**231/231**→**232/232**（+13 布局/io/边界
+>   checks、+1 材化 SystemExit check）；free-beam 只读复核 PASS（复核时点 231/231；独立探针
+>   24 置换/13 支持路径 max abs ≤ 8.13e-4；Medium/Low 已修；未使用 iceman）。主机回归
+>   IR 35/35、lowering 232/232、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、
+>   robustness 40/40、QA 26/26；**未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；
+>   仅主机/离线，未真机验证。见 `notes/xmnpu-p1-transpose-channel-last.md`、toolchain §91。
 
 > - **2026-12-25 04:57 P1 Slice 非通道轴正步长（Round 36；仅主机/离线）**：
 >   `_lower_slice` 支持单轴正步长（`step>1`）：rank-4 NCHW 的 N/H/W、rank-3 NLC 的 N/L、

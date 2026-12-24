@@ -186,6 +186,14 @@ def main():
     back = L.unpack_output(ent4, raw4)
     check("unpack_roundtrip4", back.shape == (1, 3, 2, 2)
           and np.array_equal(back, arr4.astype(np.float16).astype(np.float32)))
+    ent_nhwc = {"logical_shape": [1, 2, 3, 5], "channel_pad": 16,
+                "logical_layout": "NHWC"}
+    arr_nhwc = np.arange(30, dtype=np.float32).reshape(1, 2, 3, 5) / 8.0
+    raw_nhwc = L.pack_input(ent_nhwc, arr_nhwc)
+    back_nhwc = L.unpack_output(ent_nhwc, raw_nhwc)
+    check("unpack_nhwc_roundtrip",
+          back_nhwc.shape == arr_nhwc.shape
+          and np.array_equal(back_nhwc, arr_nhwc.astype(np.float16).astype(np.float32)))
     ent2 = {"logical_shape": [2, 5], "channel_pad": 16}
     arr2 = np.arange(10, dtype=np.float32).reshape(2, 5) + 0.5
     raw2 = L.pack_input(ent2, arr2)
@@ -528,6 +536,96 @@ def main():
           and res.io_layout["outputs"]["y"]["channel_pad"] == 16,
           str(res.io_layout["outputs"]["y"]))
 
+    # NCHW logical input -> NHWC layout through a non-view perm: the channel
+    # moves to the logical last axis while the physical buffer keeps Cp.
+    mp = save_model(tmp, "transpose_nchw_to_nhwc", [
+        helper.make_node("Transpose", ["x"], ["nh"], perm=[0, 3, 2, 1]),
+        helper.make_node("Transpose", ["nh"], ["t"], perm=[0, 3, 1, 2]),
+        helper.make_node("Relu", ["t"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [2, 5, 3, 4])],
+        [("y", TensorProto.FLOAT, [2, 5, 4, 3])], {})
+    x = rng.standard_normal((2, 5, 3, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], np.maximum(x.transpose(0, 1, 3, 2), 0.0))
+    check("transpose_nchw_to_nhwc_accuracy", err <= 2e-2, f"max_abs={err:.5g}")
+    check("transpose_nchw_to_nhwc_stats",
+          res.stats.get("layout_ops", 0) >= 1
+          and any("xmnpu_layout_ops.transpose" in n for n in res.notes), str(res.stats))
+
+    # NHWC logical input -> NCHW non-view perm (channel at output axis 1).
+    mp = save_model(tmp, "transpose_nhwc_to_nchw", [
+        helper.make_node("Transpose", ["x"], ["xnchw"], perm=[0, 3, 1, 2]),
+        helper.make_node("Transpose", ["xnchw"], ["xnhwc"], perm=[0, 2, 3, 1]),
+        helper.make_node("Transpose", ["xnhwc"], ["t"], perm=[0, 3, 2, 1]),
+        helper.make_node("Relu", ["t"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [2, 3, 4, 5])],
+        [("y", TensorProto.FLOAT, [2, 5, 4, 3])], {})
+    x = rng.standard_normal((2, 3, 4, 5)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], np.maximum(x.transpose(0, 3, 2, 1), 0.0))
+    check("transpose_nhwc_to_nchw_accuracy", err <= 2e-2, f"max_abs={err:.5g}")
+    check("transpose_nhwc_to_nchw_stats",
+          res.stats.get("layout_ops", 0) >= 1
+          and any("xmnpu_layout_ops.transpose" in n for n in res.notes), str(res.stats))
+    check("transpose_nhwc_to_nchw_io",
+          res.io_layout["outputs"]["y"]["logical_shape"] == [2, 5, 4, 3]
+          and res.io_layout["outputs"]["y"]["physical_shape"] == [2, 4, 3, 16],
+          str(res.io_layout["outputs"]["y"]))
+
+    # NHWC logical input -> NHWC logical output (H/W swapped), emitted as a
+    # graph output so the NHWC io_layout branch is exercised.
+    mp = save_model(tmp, "transpose_nhwc_swap", [
+        helper.make_node("Transpose", ["x"], ["xnchw"], perm=[0, 3, 1, 2]),
+        helper.make_node("Transpose", ["xnchw"], ["xnhwc"], perm=[0, 2, 3, 1]),
+        helper.make_node("Transpose", ["xnhwc"], ["y"], perm=[0, 2, 1, 3]),
+    ], [("x", TensorProto.FLOAT, [2, 3, 4, 5])],
+        [("y", TensorProto.FLOAT, [2, 4, 3, 5])], {})
+    x = rng.standard_normal((2, 3, 4, 5)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], x.transpose(0, 2, 1, 3))
+    check("transpose_nhwc_swap_accuracy", err <= 2e-2, f"max_abs={err:.5g}")
+    check("transpose_nhwc_swap_stats",
+          res.stats.get("layout_ops", 0) >= 1
+          and any("xmnpu_layout_ops.transpose" in n for n in res.notes), str(res.stats))
+    check("transpose_nhwc_swap_io",
+          res.io_layout["outputs"]["y"]["logical_shape"] == [2, 4, 3, 5]
+          and res.io_layout["outputs"]["y"]["physical_shape"] == [2, 4, 3, 16]
+          and res.io_layout["outputs"]["y"]["physical_layout"] == "NHWC",
+          str(res.io_layout["outputs"]["y"]))
+
+    # Rank-3 NLC with a channel-last perm (the only rank-3 family supported).
+    mp = save_model(tmp, "transpose_nlc_nl", [
+        helper.make_node("Transpose", ["x"], ["y"], perm=[1, 0, 2]),
+    ], [("x", TensorProto.FLOAT, [2, 3, 8])],
+        [("y", TensorProto.FLOAT, [3, 2, 8])], {})
+    x = rng.standard_normal((2, 3, 8)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    err = maxabs(outs["y"], x.transpose(1, 0, 2))
+    check("transpose_nlc_nl_accuracy", err <= 2e-2, f"max_abs={err:.5g}")
+    check("transpose_nlc_nl_stats",
+          res.stats.get("layout_ops", 0) >= 1
+          and any("xmnpu_layout_ops.transpose" in n for n in res.notes), str(res.stats))
+    check("transpose_nlc_nl_io",
+          res.io_layout["outputs"]["y"]["logical_shape"] == [3, 2, 8]
+          and res.io_layout["outputs"]["y"]["physical_shape"] == [3, 2, 16]
+          and res.io_layout["outputs"]["y"].get("channel_pad") == 16,
+          str(res.io_layout["outputs"]["y"]))
+
+    # Rank-3 permutations that move the channel off the last axis stay
+    # unsupported (no physical NHWC buffer can represent them here).
+    mp = save_model(tmp, "transpose_nlc_bad", [
+        helper.make_node("Transpose", ["x"], ["y"], perm=[0, 2, 1]),
+    ], [("x", TensorProto.FLOAT, [2, 3, 8])],
+        [("y", TensorProto.FLOAT, [2, 8, 3])], {})
+    try:
+        L.lower_graph(import_onnx(mp, fold_constants=True))
+        check("transpose_nlc_nonlast_rejected", False, "no exception")
+    except XmnpuError as exc:
+        check("transpose_nlc_nonlast_rejected",
+              exc.code == "E_LOWERING"
+              and any(d.op == "Transpose" for d in exc.diagnostics),
+              exc.format()[:200])
+
     # Missing layout helper must be a structured E_LOWERING, not AttributeError.
     _orig_lo = L.LO
     L.LO = None
@@ -555,6 +653,28 @@ def main():
         check("transpose_r4_lo_limit_rejected",
               exc.code == "E_LOWERING" and "layout expansion rejected" in str(exc),
               exc.format()[:240])
+
+    # A SystemExit during actual layout materialisation (after a successful
+    # dry-run) must also surface as a structured E_LOWERING, not escape.
+    mp_mat = save_model(tmp, "transpose_r4_lo_materialise", [
+        helper.make_node("Transpose", ["x"], ["y"], perm=[0, 1, 3, 2]),
+    ], [("x", TensorProto.FLOAT, [1, 1, 2, 2])],
+        [("y", TensorProto.FLOAT, [1, 1, 2, 2])], {})
+    _orig_transpose = L.LO.transpose
+    try:
+        def _raise_system_exit(*_a, **_k):
+            raise SystemExit("simulated layout materialisation rejection")
+        L.LO.transpose = _raise_system_exit
+        try:
+            L.lower_graph(import_onnx(mp_mat, fold_constants=True))
+            check("transpose_r4_lo_materialise_rejected", False, "no exception")
+        except XmnpuError as exc:
+            check("transpose_r4_lo_materialise_rejected",
+                  exc.code == "E_LOWERING"
+                  and "layout materialisation rejected" in str(exc),
+                  exc.format()[:240])
+    finally:
+        L.LO.transpose = _orig_transpose
 
     # ------------------------------------------- 6b) p7 smem limit + OC chunking
     sf = L.Lowerer._stock_conv_fits

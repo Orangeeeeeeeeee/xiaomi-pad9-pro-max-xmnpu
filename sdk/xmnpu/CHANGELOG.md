@@ -7,7 +7,15 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 05:28 Round 37 P1 Transpose 通道轴保持布局扩展主机 lowering 补同步
+
+- 触发：Round 37（lead 实现；free-beam 只读复核）扩展 `_lower_transpose` 的通道轴保持布局族：rank-4 NHWC→NCHW `p[1]==3`、NCHW→NHWC `p[3]==1`、NHWC→NHWC `p[3]==3` 与 rank-3 NLC `p[2]==2`；复用 `xmnpu_layout_ops.transpose` + dry-run，NCHW `p[1]==1` 统一 helper，expand_ir/材化 `SystemExit` 转 E_LOWERING；修复 `unpack_output` 的 NHWC 4D 解包 bug；其它置换/通道轴被置换仍拒绝。未改 importer/passes/guard/preflight/内核/runner。
+- 测试/复核：`tools/test_xmnpu_lowering.py` 218→**231/231**→**232/232**；free-beam 只读复核 PASS（231/231、独立探针 24 置换/13 支持路径 max abs ≤ 8.13e-4，Low/Medium 已修；未使用 iceman）。
+- 回归：IR 35/35、lowering 232/232、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（`/tmp/round37_regress2.log`）；仅主机/离线，**未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**。
+- 文档：新增 `notes/xmnpu-p1-transpose-channel-last.md`、同步记录 `notes/xmnpu-p1-sdk-sync-20261225-transpose-channel-last.md`；更新 toolchain §91/acceptance/README；终版 247 tools / 276 notes.md（notes/ 279 文件）、sdk/xmnpu 1,400 文件 / 296724553 B。
+
 ## 2026-12-25 04:56 Round 36 P1 Slice 非通道轴正步长主机 lowering 补同步
+
 
 - 触发：Round 36（lead 实现；free-beam 只读复核）在 `tools/xmnpu_lowering.py::_lower_slice` 增加单轴正步长（`step>1`）支持：rank-4 NCHW 的 N/H/W、rank-3 NLC 的 N/L、rank-2 NC 的 N；通道轴 step 须为 1，负步长/多轴/NHWC/空结果/shape 不符仍拒绝；新增长度 `ceil((end-start)/step)` 与输出 shape 校验；复核后新增 `_MAX_STRIDED_SLICE_COPIES=4096` 与六个 strided 分支的显式 copy2d 调用数 fail-closed 上限；未改 importer/passes/guard/preflight/内核/runner。
 - 测试/复核：`tools/test_xmnpu_lowering.py` 196→**212/212**（核心新增 16 checks）→**218/218**（复核后 6 个上限拒绝用例）；随机 f16 差分 32/32 位级一致；free-beam 只读复核 PASS（复核时点 212/212、独立探针 51/51，无阻断 bug）；未使用 iceman。
