@@ -1,7 +1,7 @@
 # P1 通用 lowering 引擎（IR v2 → legacy xkg 图）
 
-> 负责人：kc-ir（task-38 / P1-FRONTEND）。最后更新：2026-12-24 13:48（§17 Reduce 追加；实现/复核 lead+kc-ir）。
-> 代码：`tools/xmnpu_lowering.py`（~2120 行）；测试：`tools/test_xmnpu_lowering.py`（114 项）；
+> 负责人：kc-ir（task-38 / P1-FRONTEND）。最后更新：2026-12-24 17:45（§18 Softmax rank-4 通道轴追加；实现/复核 lead+kc-ir）。
+> 代码：`tools/xmnpu_lowering.py`（~2110 行）；测试：`tools/test_xmnpu_lowering.py`（122 项）；
 > CLI/API 接入：`tools/xmnpu_compile.py`（`compile_model`，最小 hunk）；
 > 依赖协作模块：`tools/xmnpu_convgen.py`（kc-conv task-40）、`tools/xmnpu_asm_pool.py`（kc-asm task-39）、
 > `tools/xmnpu_layout_ops.py`（kc-elem task-41）、`tools/xmnpu_graph_compiler.py`（等价扩展 `expand_ir`/`interpret`）、
@@ -518,7 +518,7 @@ class TileBackend:
 
 ## 17. P1 Reduce 扩展（Mean/Sum/Max/Min + 单轴 H/W）（2026-12-24 13:48）
 
-> 本节为最新追加；§1 状态表保留 2026-12-21 快照。当前 lowering 测试 **114 项**。
+> 本节为 Round 14 追加（其后 §18 续更）；§1 状态表保留 2026-12-21 快照。本节时 lowering 测试 114 项。
 > 来源：`notes/xmnpu-p1-reduce.md`；独立复核 `notes/xmnpu-reduce-review.md`。
 
 - `tools/xmnpu_lowering.py`：`_lower_reduce_mean` 泛化为 `_lower_reduce`，支持
@@ -540,3 +540,33 @@ class TileBackend:
   未支持任意轴组合、rank≠4、单轴 keepdims=0、ReduceProd、动态 axes、f32/i8。
   文档同步：`notes/xmnpu-toolchain-status.md` §72、`notes/xmnpu-v1-acceptance.md`、
   `notes/xmnpu-p1-reduce.md`、README。
+
+## 18. P1 Softmax rank-4 通道轴（axis=1/-3）主机 lowering（2026-12-24 17:45）
+
+> 本节为最新追加；§1 状态表保留 2026-12-21 快照。当前 lowering 测试 **122 项**。
+> 来源：`notes/xmnpu-p1-softmax-rank4.md`；独立复核 `notes/xmnpu-softmax-rank4-review.md`
+> （kc-ir，Team task-28/29；含 NHWC-flag MEDIUM 修复与 Delta PASS）。
+
+- `tools/xmnpu_lowering.py::_lower_softmax`：
+  - rank-4 NCHW 增加 **axis=1（含归一化 axis=-3）** 通道轴：物理 NLC `[N,H,W,Cp]`，
+    `rows=N*H*W`、`cols=C`、`cp=align16(C)`，复用既有 `xmnpu_ops.softmax_f16`
+    （f32 max/exp/sum，f16 输出）；无需新内核/ELF。
+  - 输出 ready metadata：`rank=4, N, H=out_shape[2], W=out_shape[3], C, Cp,
+    logical_shape`；NCHW 逻辑输出，不带 `nhwc`。rank-2/rank-3 最后一轴语义不变。
+  - 拒绝（`E_LOWERING`）：rank-4 非通道轴（例如 axis=3/W；默认 axis=-1 归一化为 3 亦拒绝）、
+    rank-4 带 NHWC-flag 的输入视图、其他秩、rows>60000。
+  - NHWC guard（独立复核 MEDIUM 后修）：`_operand_ready_same` 取得 ready 结果后，
+    若 `r.get("nhwc")` 立即 `E_LOWERING`；防止 NHWC 逻辑视图被静默当作 NCHW 按 C 归一化。
+  - 限制：仅主机 lowering/interpret；未新增 guard 规则/豁免、无新 ELF、未触设备。
+    不覆盖 H/W 等非通道轴的 Softmax、NHWC 逻辑视图、任意 axes/rank-5、f32/i8/fp8 通用
+    Softmax；不改变既有物理 padding 通道不参与归一化的事实。
+- 测试：`tools/test_xmnpu_lowering.py` **122/122**（原 117；新增 5 checks：`softmax_r4`
+  `[2,7,3,4]` axis=1 非对齐 C、`softmax_r4_c1`、`softmax_r4_axis_neg3`、
+  `softmax_r4_axis3_rejected`、`softmax_r4_nhwc_flag_rejected`）。
+  回归：IR 34/34、compile 30/30、guard 209/209、preflight 65/65、robustness 40/40、
+  QA 26/26（35.7 s）；未触设备。
+- 独立复核：kc-ir task-28 主功能 PASS（独立 probe 17/17），发现 MEDIUM
+  （NHWC-flag 反例 `[1,8,8,8]` + dead Transpose perm=[0,3,1,2] 静默错，max_abs 0.26595）；
+  lead 修复并加负例后 task-29 delta PASS（原反例报 `E_LOWERING`，NCHW `[2,7,3,4]`
+  max_abs 2.91e-4 正常）。复核笔记 `notes/xmnpu-softmax-rank4-review.md`
+  sha256 `ecf4a392…`；详情 `notes/xmnpu-p1-softmax-rank4.md`，工具链 §79。

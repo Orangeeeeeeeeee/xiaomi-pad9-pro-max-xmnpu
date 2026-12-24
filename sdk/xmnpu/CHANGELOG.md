@@ -7,6 +7,31 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 17:55 P1 Softmax rank-4 通道轴主机 lowering 补同步
+
+- 触发：Round 25（lead；kc-ir Team task-28/29 只读独立复核 PASS；唯一 MEDIUM NHWC-flag 问题修复后 delta PASS）：
+  rank-4 NCHW `Softmax(axis=1/-3)` 主机 lowering；物理 NLC `[N,H,W,Cp]`、`rows=N*H*W`、`cols=C`、
+  `cp=align16(C)`，复用既有 `xmnpu_ops.softmax_f16`（f32 max/exp/sum，f16 输出）；输出 ready 带逻辑 shape、
+  NCHW 输出、无 `nhwc`；非通道轴（H/W，含默认 axis=-1）、NHWC-flag 输入视图、其他秩与 rows>60000 报 `E_LOWERING`。
+  **仅主机/离线，未触设备、无新 ELF/plan、未改 guard/preflight 规则或 waiver。**
+- 工具：更新 `tools/xmnpu_lowering.py`、`tools/test_xmnpu_lowering.py`（117→**122/122**，新增 5 checks）。
+- 复核：kc-ir task-28 主功能 PASS（独立 probe 17/17）；发现 MEDIUM（`[1,8,8,8]` + dead
+  `Transpose(perm=[0,3,1,2])` 被当 NCHW 静默按 C 归一化，max_abs 0.26595）；lead 在
+  `_operand_ready_same` 后加 `if r.get("nhwc"): raise _err("E_LOWERING", ...)` 并加负例，
+  task-29 delta PASS（原反例报 `E_LOWERING`；NCHW `[2,7,3,4]` max_abs 2.91e-4）。
+  复核报告 `notes/xmnpu-softmax-rank4-review.md` sha256 `ecf4a392…`（181 行）。
+- 回归（主机）：lowering **122/122**、IR 34/34、compile 30/30、guard 209/209、preflight 65/65、
+  robustness 40/40、QA 26/26（35.7 s）；未触设备/ADB。
+- 同步：更新 2 工具 + 3 篇 notes（`xmnpu-lowering.md` §18、`xmnpu-toolchain-status.md` §79、
+  `xmnpu-v1-acceptance.md` 17:50 口径），新增 2 篇 notes（`xmnpu-p1-softmax-rank4.md`、
+  `xmnpu-softmax-rank4-review.md` + 本同步记录）；更新 README/CHANGELOG/SDK 文档；root/SDK SHA-256 一致；
+  终版 **247 tools / 249 notes.md**（notes/ 252 文件），全 SDK **1,373 文件 / 296,328,113 B**
+  （旧 296,289,521 B）。
+- 边界：仅主机 Softmax rank-4 通道轴；其他 axes/rank、NHWC 逻辑视图、f32/i8/fp8、性能与
+  Gate M2/M3 未达；既有 ReduceMean 15:14/ReduceProd 17:09 各仅冻结 case、CT16、Gather K>64、
+  E1 纯 VMEM、AB2b B box8 blocker、loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN 不变。
+- 详见 `notes/xmnpu-p1-sdk-sync-20261224-softmax-r4.md`、`notes/xmnpu-p1-softmax-rank4.md`。
+
 ## 2026-12-24 17:15 P1 ReduceProd 唯一真机单窗补同步
 
 - 触发：Round 24（lead；kc-guard3 Team task-27 只读独立复核 **PASS**、7 项 LOW 非阻断）：

@@ -1,6 +1,28 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min/Prod 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS + P4 健壮性 40/40 + F1 out_dir E_REPORT 补同步 + P1 Softmax rank-4 通道轴主机 lowering（未真机））
 
-## 2026-12-24 17:15 P1 ReduceProd 唯一真机单窗补同步（最新）
+## 2026-12-24 17:55 P1 Softmax rank-4 通道轴主机 lowering 补同步（最新）
+
+> 最新状态：Round 25（lead；kc-ir Team task-28/29 只读独立复核 PASS；唯一 MEDIUM NHWC-flag 问题修复后 delta PASS）：
+> `tools/xmnpu_lowering.py::_lower_softmax` 为 rank-4 NCHW 增加通道轴 `axis=1`（含归一化 `axis=-3`）：
+> 物理 NLC `[N,H,W,Cp]`，`rows=N*H*W`、`cols=C`、`cp=align16(C)`，复用既有 `xmnpu_ops.softmax_f16`
+> （f32 max/exp/sum，f16 输出）；输出 ready 带 `rank=4,N,H,W,C,Cp,logical_shape`、NCHW 逻辑输出、无 `nhwc`。
+> 拒绝（`E_LOWERING`）：rank-4 非通道轴（H/W，含默认 axis=-1 归一化为 3）、NHWC-flag 输入视图、
+> 其他秩与 `rows>60000`；rank-2/3 末轴路径不变。
+> `tools/test_xmnpu_lowering.py` 117→**122/122**（new checks: `softmax_r4` `[2,7,3,4]` C 非对齐、
+> `softmax_r4_c1`、`softmax_r4_axis_neg3`、`softmax_r4_axis3_rejected`、`softmax_r4_nhwc_flag_rejected`）。
+> 主机回归：lowering 122/122、IR 34/34、compile 30/30、guard 209/209、preflight 65/65、
+> robustness 40/40、QA 26/26（35.7 s）。独立复核报告 `notes/xmnpu-softmax-rank4-review.md`
+> sha256 `ecf4a392…`（181 行）；NHWC-flag 反例（`[1,8,8,8]` + dead Transpose perm=[0,3,1,2]）旧版
+> 静默按 C 归一化 max_abs 0.26595，修复后报 `E_LOWERING`，NCHW `[2,7,3,4]` max_abs 2.91e-4。
+> 同步更新 2 工具 + 3 篇 notes，新增 2 篇 notes（主笔记、独立复核）+ 同步记录；root/SDK SHA-256 一致；
+> 终版 **247 tools / 249 notes.md**（notes/ 252 文件），全 SDK **1,373 文件 / 296,328,113 B**。
+> **未触设备、无新 ELF/plan、无 guard/preflight 规则/waiver 变更**。边界：仅主机 Softmax rank-4 通道轴；
+> 其他 axes/rank、NHWC 逻辑视图、f32/i8/fp8、性能与 Gate M2/M3 未真机/未达；既有 ReduceMean 15:14 /
+> ReduceProd 17:09 各仅冻结 case、CT16、Gather K>64、E1 纯 VMEM、AB2b B box8 blocker、loop8/TMA
+> 计数循环冻结、S1f 冻结、S1e NOT RUN 不变。详见 `notes/xmnpu-p1-sdk-sync-20261224-softmax-r4.md`、
+> `notes/xmnpu-p1-softmax-rank4.md`、`notes/xmnpu-softmax-rank4-review.md`、`notes/xmnpu-lowering.md` §18、toolchain §79。
+
+## 2026-12-24 17:15 P1 ReduceProd 唯一真机单窗补同步（前一轮）
 
 > 最新状态：Round 24（lead；kc-guard3 Team task-27 只读独立复核 **PASS**、7 项 LOW 非阻断）：
 > 冻结 `ReduceProd(x[1,2,3,5] f32, axes=[2,3], keepdims=1) → y[1,2,1,1]` 编译 f16；

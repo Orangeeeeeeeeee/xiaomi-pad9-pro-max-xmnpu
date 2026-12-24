@@ -132,7 +132,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Constant": {"category": "structural", "strategy": "folded by importer; materialized only if kept"},
     "Shape": {"category": "structural", "strategy": "folded by importer into int constants"},
     "Concat": {"category": "layout", "strategy": "xmnpu_layout_ops.layout_channel_concat (NHWC channel axis) or copy2d segments"},
-    "Softmax": {"category": "elementwise", "strategy": "xmnpu_ops.softmax_f16 (rank2/rank3 last axis; f32 max/exp/sum, f16 out)"},
+    "Softmax": {"category": "elementwise", "strategy": "xmnpu_ops.softmax_f16 (rank2/rank3 last axis, rank4 NLC channel axis=1; f32 max/exp/sum, f16 out)"},
     "Exp": {"category": "elementwise", "strategy": "xmnpu_ops.tile_exp_f16 (f32 range-reduced Taylor exp, f16 out)"},
     "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 accumulation"},
     "ReduceSum": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 sum over spatial axes [2,3] (keepdims 0/1) or single axis {2}/{3} (keepdims=1); f32 accumulation"},
@@ -1643,22 +1643,38 @@ class Lowerer:
                 raise _err("E_LOWERING", "Softmax %r: rank-3 (NLC) supports last axis=2 only, got axis=%d"
                            % (node.name or out, axis), node=node.name or out, op=node.op)
             rows, cols = int(N * L), int(C)
+        elif rank == 4:
+            N, C, H, W = out_shape
+            if axis != 1:
+                raise _err("E_LOWERING",
+                           "Softmax %r: rank-4 NCHW supports channel axis=1 only, got axis=%d"
+                           % (node.name or out, axis), node=node.name or out, op=node.op,
+                           hint="physical NLC keeps only C contiguous; transpose non-channel axes explicitly")
+            rows, cols = int(N * H * W), int(C)
         else:
             raise _err("E_LOWERING",
-                       "Softmax %r: rank-%d output unsupported (rank-2 NC / rank-3 NLC last axis only)"
+                       "Softmax %r: rank-%d output unsupported (rank-2 NC / rank-3 NLC last axis / rank-4 NCHW channel axis only)"
                        % (node.name or out, rank), node=node.name or out, op=node.op)
         if rows > 60000:
             raise _err("E_LOWERING", "Softmax %r: rows=%d exceeds kernel row limit 60000"
                        % (node.name or out, rows), node=node.name or out, op=node.op)
         cp = _align(cols)
         r = self._operand_ready_same(node, node.inputs[0], out_shape, cp)
+        if r.get("nhwc"):
+            raise _err("E_LOWERING",
+                       "Softmax %r: NHWC logical input view is not supported for rank-%d"
+                       % (node.name or out, rank), node=node.name or out, op=node.op,
+                       hint="transpose the NHWC-flagged tensor to NCHW logical order before Softmax")
         out_buf = self._out_buf(out)
         xops.softmax_f16(self, r["buf"], out_buf, rows=rows, cols=cols, cp=cp, dtype="f16")
         self.stats["softmax_ops"] = self.stats.get("softmax_ops", 0) + 1
-        rr = {"buf": out_buf, "rank": rank, "N": int(r["N"]), "H": 1, "W": 1,
+        rr = {"buf": out_buf, "rank": rank, "N": int(out_shape[0]), "H": 1, "W": 1,
               "C": cols, "Cp": cp, "logical_shape": out_shape}
         if rank == 3:
-            rr["L"] = int(r["L"])
+            rr["L"] = int(out_shape[1])
+        elif rank == 4:
+            rr["H"] = int(out_shape[2])
+            rr["W"] = int(out_shape[3])
         self.ready[out] = rr
 
     def _lower_exp(self, idx: int, node: Node) -> None:

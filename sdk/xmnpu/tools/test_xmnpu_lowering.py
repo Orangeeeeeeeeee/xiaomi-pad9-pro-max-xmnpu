@@ -669,6 +669,56 @@ def main():
     check("softmax_r2_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
     check("softmax_r2_stats", res.stats.get("softmax_ops") == 1, str(res.stats))
 
+    # Softmax rank-4 NCHW channel axis=1 (physical NLC returns per-pixel C)
+    mp = save_model(tmp, "softmax4", [
+        helper.make_node("Softmax", ["x"], ["y"], axis=1),
+    ], [("x", TensorProto.FLOAT, [2, 7, 3, 4])], [("y", TensorProto.FLOAT, [2, 7, 3, 4])], {})
+    x4 = rng.standard_normal((2, 7, 3, 4)).astype(np.float32) * 1.5
+    res, _c, outs = run_lowered(mp, {"x": x4})
+    xf = x4.astype(np.float64)
+    ex = np.exp(xf - xf.max(axis=1, keepdims=True))
+    ref = ex / ex.sum(axis=1, keepdims=True)
+    err = maxabs(outs["y"], ref)
+    check("softmax_r4_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("softmax_r4_stats",
+          res.stats.get("softmax_ops") == 1 and outs["y"].shape == (2, 7, 3, 4),
+          f"stats={res.stats} shape={outs['y'].shape}")
+    # negative axis -3 resolves to channel axis=1
+    mp_neg = save_model(tmp, "softmax4_negaxis", [
+        helper.make_node("Softmax", ["x"], ["y"], axis=-3),
+    ], [("x", TensorProto.FLOAT, [1, 5, 2, 2])], [("y", TensorProto.FLOAT, [1, 5, 2, 2])], {})
+    x4n = rng.standard_normal((1, 5, 2, 2)).astype(np.float32)
+    res, _c, outs = run_lowered(mp_neg, {"x": x4n})
+    xf = x4n.astype(np.float64)
+    ex = np.exp(xf - xf.max(axis=1, keepdims=True))
+    ref = ex / ex.sum(axis=1, keepdims=True)
+    check("softmax_r4_negaxis_accuracy", maxabs(outs["y"], ref) <= 2e-2,
+          f"max_abs={maxabs(outs['y'], ref):.6g}")
+    # non-channel rank-4 axis remains a controlled E_LOWERING
+    mp_bad = save_model(tmp, "softmax4_axis3", [
+        helper.make_node("Softmax", ["x"], ["y"], axis=3),
+    ], [("x", TensorProto.FLOAT, [1, 4, 2, 2])], [("y", TensorProto.FLOAT, [1, 4, 2, 2])], {})
+    try:
+        run_lowered(mp_bad, {"x": rng.standard_normal((1, 4, 2, 2)).astype(np.float32)})
+        check("softmax_r4_axis3_rejected", False)
+    except XmnpuError as exc:
+        check("softmax_r4_axis3_rejected",
+              exc.code == "E_LOWERING" and "axis=1" in str(exc),
+              exc.format()[:200])
+    # NHWC-flagged input from the layout heuristic must not be silently read as NCHW
+    mp_nhwc = save_model(tmp, "softmax4_nhwc_flag", [
+        helper.make_node("Transpose", ["x"], ["t"], perm=[0, 3, 1, 2]),
+        helper.make_node("Softmax", ["x"], ["y"], axis=1),
+    ], [("x", TensorProto.FLOAT, [1, 8, 8, 8])],
+        [("y", TensorProto.FLOAT, [1, 8, 8, 8])], {})
+    try:
+        run_lowered(mp_nhwc, {"x": rng.standard_normal((1, 8, 8, 8)).astype(np.float32)})
+        check("softmax_r4_nhwc_flag_rejected", False)
+    except XmnpuError as exc:
+        check("softmax_r4_nhwc_flag_rejected",
+              exc.code == "E_LOWERING" and "NHWC logical input" in str(exc),
+              exc.format()[:200])
+
     # Exp (rank-2)
     mp = save_model(tmp, "exp2", [
         helper.make_node("Exp", ["x"], ["y"]),

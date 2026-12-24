@@ -1874,3 +1874,34 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   `notes/xmnpu-v1-acceptance.md` 17:10 口径、README/SDK 同步。
 - 不改变：ReduceMean 15:14 仅其冻结 case；CT16 仅其冻结 case；AB2b B box8 blocker、
   loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN、E1 纯 VMEM 边界；无新增设备结论外推。
+
+## 79. 2026-12-24 17:45 P1 Softmax rank-4 通道轴主机 lowering（Round 25；仅主机）
+
+- **范围**：补齐 ONNX rank-4 NCHW Softmax 的通道轴 `axis=1`（含归一化 `axis=-3`）。
+  物理缓冲仍为 NLC `[N,H,W,Cp]`；通道 C 连续且 `Cp=align16(C)`，复用既有
+  `xmnpu_ops.softmax_f16`（f32 max/exp/sum，f16 输出），**无新内核/ELF、无 guard/
+  preflight 规则/豁免变化、未触设备**。
+- **实现**（`tools/xmnpu_lowering.py::_lower_softmax`）：rank-4 要求归一化 axis=1，
+  `rows=N*H*W, cols=C, cp=align16(C)`；输出 ready 带 `rank=4,N,H,W,C,Cp,logical_shape`
+  （NCHW 逻辑输出、无 `nhwc` 标记）。非通道轴（含默认 axis=-1 归一化为 3）报
+  `E_LOWERING` 并提示显式 transpose；`rows>60000` 拒绝；rank2/3 最后一轴路径不变。
+  独立复核 MEDIUM 后补：`_operand_ready_same` 后若 `r.get("nhwc")` 立即 `E_LOWERING`
+  （防止 NHWC 逻辑视图被当作 NCHW 静默按 C 归一化）。
+- **测试**：`tools/test_xmnpu_lowering.py` **122/122**（原 117；新增 `softmax_r4`
+  `[2,7,3,4]` C 非对齐、`softmax_r4_c1`、`softmax_r4_axis_neg3`、
+  `softmax_r4_axis3_rejected`、`softmax_r4_nhwc_flag_rejected`）。
+  回归：IR 34/34、compile 30/30、guard 209/209、preflight 65/65、robustness 40/40、
+  QA 26/26（35.7 s）；无设备/ADB 操作。
+- **独立复核**：kc-ir Team task-28 PASS（独立 probe 17/17；C=7/1/17、axis=-3、下游
+  ReduceMean+Conv1x1、rows 60000/60200、rank2/3 metadata）；发现 MEDIUM：
+  `[1,8,8,8]` + dead `Transpose(perm=[0,3,1,2])` 触发 NHWC 启发式后，
+  `Softmax(axis=1)` 旧路径静默按 C 归一化（max_abs 0.26595）。lead 加 guard/负例后
+  task-29 delta PASS（原反例 `E_LOWERING`，NCHW `[2,7,3,4]` max_abs 2.91e-4 正常）。
+  复核笔记 `notes/xmnpu-softmax-rank4-review.md` 最新 sha256
+  `ecf4a3925a7576267d51fb6049d6e98602feefac62998ea20330bb272571452e`
+  （原 task-28 正文 + Delta 段）。
+- **边界**：仅主机 lowering/interpret；不覆盖 H/W 等非通道轴 Softmax、NHWC 逻辑视图、
+  任意 axes/rank-5、f32/i8/fp8 通用 Softmax、真机 Softmax；不改变 rank2/3 既有语义与
+  物理 padding 不参与归一化。详见 `notes/xmnpu-p1-softmax-rank4.md`、
+  `notes/xmnpu-lowering.md` §18；SDK 同步记录
+  `notes/xmnpu-p1-sdk-sync-20261224-softmax-r4.md`。
