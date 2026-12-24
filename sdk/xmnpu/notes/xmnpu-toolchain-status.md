@@ -1708,3 +1708,40 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 边界：仅此冻结 f16 case 端到端 PASS；stride>1、output_padding>0、rank≠4、N>1、
   动态权重、其它 shape/dtype、性能、生成内核、Gate M2/M3 均未达；不得重跑本 case。
   文档/SDK 同步随后（`notes/xmnpu-p1-sdk-sync-20261224-convtranspose-device.md`）。
+
+## §74 P1 ReduceMean 主机 lowering 单窗真机 PASS（2026-12-24 15:14，4 stock ELF baseline）
+
+- 背景：§72 已把 ONNX `ReduceMean/Sum/Max/Min` 的主机 lowering 扩到 rank4 NCHW
+  空间 `axes={2,3}` 与单轴 H/W keepdims=1；本轮只冻结一个 ReduceMean 空间 axes case
+  做端到端设备验证，**不改 lowering/IR/guard，不新增 ELF**。
+- case：ONNX opset13 `ReduceMean(x[1,3,6,6] f32, axes=[2,3], keepdims=1)`
+  → y `[1,3,1,1]`，编译 `precision=f16`；物理 x NHWC `[1,6,6,16]`（payload 1152 B，
+  plan buffer 5248 B 零尾），y 逻辑 NCHW `[1,3,1,1]`（`v_y` 4096 B，仅前 32 B 有效）。
+  plan `be9142d3…` 7077 B，20 nodes/25 edges/29 bufs；4 个既有 stock ELF
+  （`dense_cvt.elf` `efb5ffeb…`、`demo_add_f32_copy.elf` `5913d2c3…`、
+  `demo_add_f32_add.elf` `fdb457e0…`、`asm_param.elf` `953ad27f…`）。
+  主机 ORT f32 vs f16 interpret `max_abs=1.0173767805099487e-5`，atol/rtol=0.02。
+- guard/preflight：`xmnpu_guard.py plan --summary --elf-root ...` strict **PASS**
+  errors=0 waived=88（16×ISA_CTRL_UNVERIFIED + 72×ISA_SYNC_UNVERIFIED，均为既有
+  stock baseline；`ELF_BASELINES` 无 diff、无新 waiver/规则）；
+  preflight `targets=1 plans=1 elfs=4 unwaived=0 waived=88 refs=20 missing=0` PASS。
+- runner/复核：新增 `tools/xmnpu_p1_reduce_device.py`（sha `dee2e86d…`）及
+  `tools/test_xmnpu_p1_reduce_device.py`（sha `0ed4cb48…`，host 35/35）；kc-guard3
+  Team task-23 独立复核 PASS（`--check` PASS、PINNED 10/10、mock 测试、独立 ORT 值
+  一致）。7 项 Low/Nit 已记录在 `notes/xmnpu-p1-reduce-device.md`（cleanup 错误字段、
+  meta 非 PINNED、无全局 FROZEN、flock 范围、uptime nan、art_dir 未传、ResourceWarning），
+  不阻断默认冻结路径；窗口前未改文件。
+- 唯一窗口：`--run --confirm-window`，evidence
+  `artifacts/xmnpu/p1_reduce_static/evidence_reduce_20261224_151450/`。
+  `attempts=1/retry=false/variant_switch=false`；runner/adb rc0、elapsed 0.118 s；
+  runner 日志 instantiate 3.584 ms、launch 1.529 ms；设备输出 4096 B，前 32 B 逻辑
+  输出 finite、`max_abs=1.0173767805099487e-5`、`allclose(.02)=true`；
+  boot_id `26dedf3e…` 未变、root 保持、uptime 559464.47→559464.96、cleanup ok、
+  无 FROZEN/error。
+- 回归：`test_xmnpu_p1_reduce_device.py` 35/35、`test_xmnpu_preflight.py` 65/65、
+  `test_xmnpu_guard.py` 209/209、QA 26/26（35.x s，详见 acceptance 15:20 回归行）；
+  未再触设备。
+- 边界：仅此冻结 ReduceMean case；单轴 H/W、keepdims=0、noop、Sum/Max/Min 真机、
+  任意 axes/多轴/全轴、ReduceProd、NHWC view、N>1/其它 shape、性能、生成内核/
+  Gate M2/M3 未达；`notes/xmnpu-p1-reduce-device.md`；SDK 同步
+  `notes/xmnpu-p1-sdk-sync-20261224-reduce-device.md`。

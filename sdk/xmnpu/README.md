@@ -1,6 +1,38 @@
 # xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 多段化与单窗真机 PASS（K=70 f16） + P1 ConvTranspose（stride=1）/ Reduce Mean/Sum/Max/Min 主机 lowering + ConvTranspose CT16 唯一单窗真机 PASS）
 
-## 2026-12-24 14:38 P1 ConvTranspose CT16 唯一单窗真机 PASS 补同步（最新）
+## 2026-12-24 15:20 P1 ReduceMean 空间 axes 唯一真机单窗 PASS 补同步（最新）
+
+> 最新状态：`tree-07d640e0c828e652` 在 P1 Reduce 主机 lowering 基础上只验证一个冻结 case：
+> `ReduceMean(x[1,3,6,6] f32, axes=[2,3], keepdims=1)` 编译 f16 → `y[1,3,1,1]`。
+> 新增 `tools/xmnpu_p1_reduce_device.py`（42046 B，sha256 `dee2e86d…`）与
+> `tools/test_xmnpu_p1_reduce_device.py`（28255 B，sha256 `0ed4cb48…`，host 35/35，全 mock/FakeADB）。
+>
+> **唯一真机单窗 PASS（2026-12-24 15:14:50，attempts=1、retry=false、variant=false）**：evidence
+> `artifacts/xmnpu/p1_reduce_static/evidence_reduce_20261224_151450/`；plan 20 nodes/25 edges/29 bufs
+> （7077 B，sha `be9142d3…`），4 个既有 stock ELF（dense_cvt / demo_add_copy / demo_add_add /
+> asm_param）；runner/adb rc=0，0.118 s；`out_v_y.bin` 4096 B sha `a3d17817…`，前 32 B 逻辑输出
+> NCHW (1,3,1,1) finite、max_abs=1.0173767805099487e-5、allclose(atol=rtol=0.02)=True；health
+> 前后 root、boot_id `26dedf3e…` 不变、uptime 单调；cleanup ok、无 FROZEN。
+>
+> 前置：10 个 PINNED 匹配；guard strict `PASS errors=0 warnings=0 infos=0 waived=88`
+> （16 ISA_CTRL_UNVERIFIED + 72 ISA_SYNC_UNVERIFIED，均既有 stock baseline）；preflight
+> `targets=1 plans=1 elfs=4 unwaived=0 waived=88`；无新 ELF/guard 规则/waiver。kc-guard3 只读独立复核
+> **PASS**（35/35、--check PASS、PINNED 10/10、独立 ORT max_abs 一致），7 项 Low/Nit 已记录
+> （cleanup 错误字段、meta 非 PINNED、无跨 timestamp 全局 FROZEN、flock 范围、uptime nan、
+> art_dir 未传、ResourceWarning），未触设备。
+>
+> 回归：runner 35/35、lowering 114/114、IR 34/34、compile 28/28、guard 209/209、preflight 65/65、
+> QA 26/26（35.4 s）。copied 2 tools + 5 notes（新增设备 note 与同步记录；更新 p1-reduce、
+> toolchain §74、acceptance 15:20）；root/SDK SHA-256 一致；终版 **247 tools / 237 notes.md**
+> （notes/ 240 文件），全 SDK **1,359 文件 / 296,110,686 B**。详见
+> `notes/xmnpu-p1-sdk-sync-20261224-reduce-device.md` 与 `notes/xmnpu-p1-reduce-device.md`。
+>
+> 边界：仅此 frozen f16 ReduceMean 空间 axes `[2,3]` keepdims=1 单 case；不证明单轴 `{2}`/`{3}`
+> keepdims=1、keepdims=0、noop、Sum/Max/Min 真机、任意/全轴 axes、ReduceProd、NHWC、N>1/其它 shape、
+> f32、性能、生成内核/Gate M2/M3；AB2b B box8 blocker、loop8/TMA 计数循环冻结、S1f 冻结、
+> S1e NOT RUN、E1 仅纯 VMEM count∈{0,1,2} 不变。
+
+## 2026-12-24 14:38 P1 ConvTranspose CT16 唯一单窗真机 PASS 补同步（前一轮）
 
 > 最新状态：`tree-0660ddd2eb4d0074` 的 `p1-ct`（lead 实现/验证、kc-guard3 Team task-22 只读独立复核）：
 > P1 ConvTranspose（stride=1，rank-4 NCHW f16、N=1、常量权重/偏置）在既有主机 lowering + IR 登记

@@ -6,8 +6,10 @@
   `notes/xmnpu-reduce-review.md`（新）；无 `xmnpu_ir.py`/importer/guard/ELF/runner 改动。
 - Timeline：`tree=tree-8abd9d7e670bebba`（Round 17）；lead 实现，kc-ir 独立复核
   （Team task-20 原 PASS+MEDIUM；Team task-21 delta 复核 PASS，MEDIUM 已修）。
-- 状态：**主机 lowering/interpret 验证完成；未真机、未新增 ELF 或 plan、不改变
-  guard/preflight 规则，也不改变既有 AB2b/loop8 冻结结论**。
+- 状态：**主机 lowering/interpret 验证完成（§1–§4）；主机的其他 axes/ops 未真机。
+  2026-12-24 15:14 仅冻结的 ReduceMean 空间 axes case 真机单窗 PASS，见
+  `notes/xmnpu-p1-reduce-device.md`；主机轮未新增 ELF/guard 规则，也不改变
+  既有 AB2b/loop8 冻结结论**。
 
 ## 1. 支持范围
 

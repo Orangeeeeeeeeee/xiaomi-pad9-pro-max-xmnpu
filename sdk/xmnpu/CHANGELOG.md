@@ -7,6 +7,33 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 15:20 P1 ReduceMean 空间 axes 唯一真机单窗 PASS 补同步
+
+- 触发：`tree-07d640e0c828e652` 的 ReduceMean 单窗收尾（lead；kc-guard3 Team task-23 只读独立复核）；
+  仅验证 f16 rank-4 NCHW `ReduceMean(x[1,3,6,6] f32, axes=[2,3], keepdims=1)→y[1,3,1,1]` 单 case。
+- 新增 2 工具：`tools/xmnpu_p1_reduce_device.py`（42046 B，sha256 `dee2e86d…`，runner）与
+  `tools/test_xmnpu_p1_reduce_device.py`（28255 B，sha256 `0ed4cb48…`，host 35/35 mock/FakeADB）；
+  新增 `notes/xmnpu-p1-reduce-device.md`（6693 B，sha256 `df6af681…`）与同步记录；更新
+  `notes/xmnpu-p1-reduce.md`、`notes/xmnpu-toolchain-status.md` §74、`notes/xmnpu-v1-acceptance.md` 15:20。
+- 唯一真机单窗 PASS：evidence `artifacts/xmnpu/p1_reduce_static/evidence_reduce_20261224_151450/`；
+  attempts=1、retry=false、variant=false；runner/adb rc=0，0.118 s；plan 20 nodes/25 edges/29 bufs
+  （7077 B，sha `be9142d3…`），4 个既有 stock ELF；`out_v_y.bin` 4096 B sha `a3d17817…`，前 32 B
+  逻辑输出 NCHW (1,3,1,1) finite、max_abs=1.0173767805099487e-5、allclose(0.02)=True；health
+  boot_id `26dedf3e…` 未变、cleanup ok、无 FROZEN。
+- 前置：PINNED 10/10；guard strict `PASS errors=0 warnings=0 infos=0 waived=88`（16 CTRL_UNVERIFIED +
+  72 SYNC_UNVERIFIED，均既有 stock baseline）；preflight `targets=1 plans=1 elfs=4 unwaived=0 waived=88`；
+  无新 ELF/guard 规则/waiver。独立复核 PASS（35/35、--check PASS、PINNED/ORT 复算一致；7 项 Low/Nit
+  已记录：cleanup 错误字段、meta 非 PINNED、无跨 timestamp 全局 FROZEN、flock 范围、uptime nan、
+  art_dir 未传、ResourceWarning），未触设备。
+- 回归：reduce runner 35/35、lowering 114/114、IR 34/34、compile 28/28、guard 209/209、preflight 65/65、
+  QA 26/26（35.4 s）。计数：同步前 245 tools / 235 notes.md（238 notes files）/ 1,355 SDK files /
+  296,019,137 B；复制 2 tools + 5 notes（4 notes：device 新增、p1-reduce/toolchain/acceptance 更新，
+  另加本记录）；同步后 **247 tools / 237 notes.md**（240 notes files）/**1,359 files /
+  296,110,686 B**；root/SDK SHA-256 一致；无 artifacts/__pycache__ 入 SDK。
+- 边界：仅此 f16 ReduceMean 空间 `[2,3]` keepdims=1 单 case；单轴 `{2}`/`{3}` keepdims=0/1、noop、
+  Sum/Max/Min、任意/全轴 axes、ReduceProd、NHWC、N>1/其它 shape、f32、性能和 Gate M2/M3 未真机/
+  未达；AB2b blocker、loop8/TMA 计数循环冻结、S1f 冻结、S1e NOT RUN、E1 边界不变。
+
 ## 2026-12-24 14:38 P1 ConvTranspose CT16 唯一真机单窗 PASS 补同步
 
 - 触发：`tree-0660ddd2eb4d0074` 的 `p1-ct` 收尾（lead；kc-guard3 Team task-22 只读独立复核）；

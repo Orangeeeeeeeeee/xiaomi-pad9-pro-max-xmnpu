@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 14:38（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 15:20（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§73。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§74。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -133,7 +133,7 @@
 > - **2026-12-24 13:06 ConvTranspose 轮回归**：`test_xmnpu_convtranspose.py` 22/22、
 >   `test_xmnpu_lowering.py` 99/99、`test_xmnpu_ir.py` 34/34、`test_xmnpu_compile.py`
 >   28/28、QA 26/26（34.2 s）；未触设备。
-> - **2026-12-24 13:48 P1 Reduce 扩展（主机 lowering，未真机）**：
+> - **2026-12-24 13:48 P1 Reduce 扩展（主机 lowering；同日 15:14 后单窗见下）**：
 >   `tools/xmnpu_lowering.py:_lower_reduce` 支持 `ReduceMean/ReduceSum/ReduceMax/ReduceMin`
 >   （rank-4 NCHW f16、NLC 对齐物理缓冲）：空间 axes `{2,3}` keepdims 0/1；单轴
 >   `{2}`/`{3}` keepdims=1；空 axes + `noop_with_empty_axes=1` alias 输入（`reduce_noop`）。
@@ -147,6 +147,20 @@
 > - **2026-12-24 14:37 CT16 轮回归**：CT 22/22、lowering 114/114、IR 34/34、
 >   compile 28/28、CT runner 35/35、guard 209/209、preflight 65/65、CT16 --check PASS、
 >   QA 26/26（34.8 s）；未再触设备。
+> - **2026-12-24 15:14 P1 ReduceMean 唯一真机单窗 PASS（仅主机验证后的一个冻结 case）**：
+>   `ReduceMean(x[1,3,6,6] f32, axes=[2,3], keepdims=1)` 编译 f16，
+>   4 个既有 stock ELF；plan 7077 B（20 nodes/25 edges/29 bufs），
+>   guard strict waived=88（无新 ELF/waiver，preflight targets=1 plans=1 elfs=4 PASS）；
+>   `tools/xmnpu_p1_reduce_device.py` + host 35/35，kc-guard3 task-23 独立复核 PASS；
+>   evidence `artifacts/xmnpu/p1_reduce_static/evidence_reduce_20261224_151450/`，
+>   `attempts=1/retry=false`，out 4096 B（前 32 B 有效）finite，
+>   `max_abs=1.0173767805099487e-5`（atol/rtol 0.02），boot_id `26dedf3e…` 未变、
+>   root 保持、cleanup ok、无 FROZEN。仅证明该冻结 case；单轴/Sum/Max/Min/其他
+>   axes/ReduceProd/单轴 keepdims=0 等未真机；`notes/xmnpu-p1-reduce-device.md`、
+>   toolchain §74。
+> - **2026-12-24 15:18 Reduce 单窗轮回归**：reduce runner 35/35、lowering 114/114、
+>   IR 34/34、compile 28/28、guard 209/209、preflight 65/65、QA 26/26（35.4 s）；
+>   未再触设备。
 
 ---
 
