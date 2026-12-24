@@ -2,8 +2,9 @@
 
 The ONNX importer (``xmnpu_onnx_importer``) produces Graph IR v2 whose logical
 tensors are normally **NCHW** (rank-4) or **NC** (rank-2) float tensors with a
-logical dtype (f32/f16/f64); rank-3 **NLC** tensors are supported by the P1
-paths that accept them explicitly (e.g. Softmax axis=2 and Reduce axis=1).  The legacy device graph compiler
+logical dtype (f32/f16/f64); rank-3 **NLC** tensors and explicit **NHWC**
+rank-4 logical views are supported by the P1 paths that accept them explicitly
+(e.g. Softmax axis=2 / NHWC last axis, Reduce axis=1).  The legacy device graph compiler
 (``xmnpu_graph_compiler``) knows a small set of primitive nodes (conv, gather,
 tile_*, copy2d, ...) and expects tensors in **NHWC** with the channel dimension
 padded to a multiple of 16 (``Cp = align16(C)``), f16 little-endian bytes.
@@ -148,7 +149,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Constant": {"category": "structural", "strategy": "folded by importer; materialized only if kept"},
     "Shape": {"category": "structural", "strategy": "folded by importer into int constants"},
     "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 axes 0..3, rank3 axes 0..2, rank2 axes 0/1 (NCHW/non-NHWC; channel padding aligned)"},
-    "Softmax": {"category": "elementwise", "strategy": "xmnpu_ops.softmax_f16 (rank2/rank3 last axis, rank4 NLC channel axis=1; f32 max/exp/sum, f16 out)"},
+    "Softmax": {"category": "elementwise", "strategy": "xmnpu_ops.softmax_f16 (rank2/rank3 last axis, rank4 NCHW axis=1 or NHWC logical last axis=3/-1; f32 max/exp/sum, f16 out)"},
     "Exp": {"category": "elementwise", "strategy": "xmnpu_ops.tile_exp_f16 (f32 range-reduced Taylor exp, f16 out)"},
     "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 accumulation"},
     "ReduceSum": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 sum over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 accumulation"},
@@ -1914,6 +1915,7 @@ class Lowerer:
         if axis < 0:
             axis += rank
         xops = self._require_xops(node, "Softmax")
+        nhwc_in = None
         if rank == 2:
             N, C = out_shape
             if axis != 1:
@@ -1927,37 +1929,75 @@ class Lowerer:
                            % (node.name or out, axis), node=node.name or out, op=node.op)
             rows, cols = int(N * L), int(C)
         elif rank == 4:
-            N, C, H, W = out_shape
-            if axis != 1:
-                raise _err("E_LOWERING",
-                           "Softmax %r: rank-4 NCHW supports channel axis=1 only, got axis=%d"
-                           % (node.name or out, axis), node=node.name or out, op=node.op,
-                           hint="physical NLC keeps only C contiguous; transpose non-channel axes explicitly")
-            rows, cols = int(N * H * W), int(C)
+            r0 = self._ensure_ready(node.inputs[0])
+            if r0.get("nhwc"):
+                # NHWC logical tensor [N,H,W,C] with physical [N,H,W,Cp]:
+                # softmax over the last axis.  softmax_f16 handles a packed
+                # [rows, cp] buffer and ignores the padded channels.
+                if axis != 3:
+                    raise _err("E_LOWERING",
+                               "Softmax %r: NHWC logical input supports last axis=3 only, got axis=%d"
+                               % (node.name or out, axis), node=node.name or out, op=node.op,
+                               hint="transpose the NHWC tensor to NCHW before non-channel Softmax")
+                N, H, W, C = out_shape
+                if tuple(out_shape) != (int(r0["N"]), int(r0["H"]), int(r0["W"]), int(r0["C"])):
+                    raise _err("E_LOWERING",
+                               "Softmax %r: NHWC logical shape mismatch: output %r vs input "
+                               "N=%d H=%d W=%d C=%d"
+                               % (node.name or out, list(out_shape), r0["N"], r0["H"], r0["W"], r0["C"]),
+                               node=node.name or out, op=node.op)
+                if int(r0["Cp"]) != _align(int(C)):
+                    raise _err("E_LOWERING",
+                               "Softmax %r: NHWC channel padding Cp=%d does not match C=%d"
+                               % (node.name or out, int(r0["Cp"]), int(C)),
+                               node=node.name or out, op=node.op)
+                nhwc_in = r0
+                rows, cols = int(N * H * W), int(C)
+            else:
+                N, C, H, W = out_shape
+                if axis != 1:
+                    raise _err("E_LOWERING",
+                               "Softmax %r: rank-4 NCHW supports channel axis=1 only, got axis=%d"
+                               % (node.name or out, axis), node=node.name or out, op=node.op,
+                               hint="physical NLC keeps only C contiguous; transpose non-channel axes explicitly")
+                rows, cols = int(N * H * W), int(C)
         else:
             raise _err("E_LOWERING",
                        "Softmax %r: rank-%d output unsupported (rank-2 NC / rank-3 NLC last axis / rank-4 NCHW channel axis only)"
                        % (node.name or out, rank), node=node.name or out, op=node.op)
+        if rows <= 0 or cols <= 0:
+            raise _err("E_LOWERING",
+                       "Softmax %r: empty tensor (rows=%d, cols=%d) is not supported"
+                       % (node.name or out, rows, cols), node=node.name or out, op=node.op)
         if rows > 60000:
             raise _err("E_LOWERING", "Softmax %r: rows=%d exceeds kernel row limit 60000"
                        % (node.name or out, rows), node=node.name or out, op=node.op)
         cp = _align(cols)
-        r = self._operand_ready_same(node, node.inputs[0], out_shape, cp)
-        if r.get("nhwc"):
-            raise _err("E_LOWERING",
-                       "Softmax %r: NHWC logical input view is not supported for rank-%d"
-                       % (node.name or out, rank), node=node.name or out, op=node.op,
-                       hint="transpose the NHWC-flagged tensor to NCHW logical order before Softmax")
+        if nhwc_in is not None:
+            r = nhwc_in
+        else:
+            r = self._operand_ready_same(node, node.inputs[0], out_shape, cp)
+            if r.get("nhwc"):
+                raise _err("E_LOWERING",
+                           "Softmax %r: NHWC logical input view is not supported for rank-%d"
+                           % (node.name or out, rank), node=node.name or out, op=node.op,
+                           hint="transpose the NHWC-flagged tensor to NCHW logical order before Softmax")
         out_buf = self._out_buf(out)
         xops.softmax_f16(self, r["buf"], out_buf, rows=rows, cols=cols, cp=cp, dtype="f16")
         self.stats["softmax_ops"] = self.stats.get("softmax_ops", 0) + 1
-        rr = {"buf": out_buf, "rank": rank, "N": int(out_shape[0]), "H": 1, "W": 1,
-              "C": cols, "Cp": cp, "logical_shape": out_shape}
-        if rank == 3:
-            rr["L"] = int(out_shape[1])
-        elif rank == 4:
-            rr["H"] = int(out_shape[2])
-            rr["W"] = int(out_shape[3])
+        if nhwc_in is not None:
+            rr = {"buf": out_buf, "rank": 4, "N": int(out_shape[0]),
+                  "H": int(out_shape[1]), "W": int(out_shape[2]),
+                  "C": int(out_shape[3]), "Cp": cp, "logical_shape": out_shape,
+                  "nhwc": True}
+        else:
+            rr = {"buf": out_buf, "rank": rank, "N": int(out_shape[0]), "H": 1, "W": 1,
+                  "C": cols, "Cp": cp, "logical_shape": out_shape}
+            if rank == 3:
+                rr["L"] = int(out_shape[1])
+            elif rank == 4:
+                rr["H"] = int(out_shape[2])
+                rr["W"] = int(out_shape[3])
         self.ready[out] = rr
 
     def _lower_exp(self, idx: int, node: Node) -> None:

@@ -7,6 +7,13 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 06:05 Round 39 P1 Softmax rank-4 NHWC 最后一轴主机 lowering 补同步
+
+- 触发：Round 39（lead 实现；free-beam 只读复核）在 `_lower_softmax` 增加 rank-4 逻辑 NHWC `[N,H,W,C]`（物理 `[N,H,W,Cp]`）的最后一轴 `axis=3/-1` 支持：校验 ready 的 NHWC shape 与 C/Cp，复用 `xmnpu_ops.softmax_f16`（`rows=N*H*W, cols=C, cp=Cp`），输出保持 NHWC 逻辑布局并由既有 `unpack_output` 解包；空张量 `rows<=0`/`cols<=0` 以 `E_LOWERING` 拒绝，`rows>60000` 原行上限保留；NCHW `axis=1`、rank-2/rank-3 旧路径不变，NHWC 非末轴仍拒绝。仅改 lowering/测试/文档，未改 importer/passes/guard/preflight/内核/runner。
+- 测试/复核：`tools/test_xmnpu_lowering.py` 243→**248/248**（+3 NHWC checks、+2 空张量 checks）；额外 24 组随机 NHWC 探针通过；free-beam 只读复核 PASS（复核时点 246/246；8 NHWC+3 NCHW+rank2/3 独立探针通过，max abs ≤0.00028800964；Low 空张量项已修；未使用 iceman）。
+- 回归：IR 35/35、lowering 248/248、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（`/tmp/round39_regress2.log`，EXIT=0）；仅主机/离线，**未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**。
+- 文档/同步：新增 `notes/xmnpu-p1-softmax-nhwc.md` 与同步记录 `notes/xmnpu-p1-sdk-sync-20261225-softmax-nhwc.md`；更新 toolchain §93/acceptance/README/sdk 文档；终版 247 tools / 280 notes.md（notes/ 283 文件）、sdk/xmnpu 1,404 文件 / 296777403 B。
+
 ## 2026-12-25 05:47 Round 38 P1 Pad 四维零填充扩展主机 lowering 补同步
 
 - 触发：Round 38（lead 实现；free-beam 只读复核）完成 `_lower_pad` 的 rank-4 NCHW constant-0 四维 pads 扩展：支持 batch/channel/H/W；无 channel pad 走 per-N spatial 快路径，有 channel pad 按 `(n,h)` copy2d（`rows=W, copy=C, src_row=Cp, dst_row=Cp_out`，`N*H<=4096`）；空张量输入/输出以 `E_LOWERING` 明确拒绝；reflect 仍仅 spatial H/W；非零 constant/edge/负 pads/rank!=4 继续拒绝。仅改 lowering/测试/文档，未改 importer/passes/guard/preflight/内核/runner。

@@ -1073,6 +1073,49 @@ def main():
               exc.code == "E_LOWERING" and "NHWC logical input" in str(exc),
               exc.format()[:200])
 
+    # NHWC logical rank-4 output of a transpose: last-axis (C) softmax must
+    # use the packed N*H*W rows/Cp buffer and ignore padded channels.
+    mp_nhwc_ok = save_model(tmp, "softmax4_nhwc_ok", [
+        helper.make_node("Transpose", ["x"], ["t"], perm=[0, 2, 3, 1]),
+        helper.make_node("Softmax", ["t"], ["y"], axis=3),
+    ], [("x", TensorProto.FLOAT, [1, 5, 2, 3])],
+        [("y", TensorProto.FLOAT, [1, 2, 3, 5])], {})
+    x4h = rng.standard_normal((1, 5, 2, 3)).astype(np.float32)
+    res, _c, outs = run_lowered(mp_nhwc_ok, {"x": x4h})
+    t_ref = np.transpose(x4h, (0, 2, 3, 1)).astype(np.float64)
+    ex = np.exp(t_ref - t_ref.max(axis=-1, keepdims=True))
+    ref = (ex / ex.sum(axis=-1, keepdims=True)).astype(np.float32)
+    err = maxabs(outs["y"], ref)
+    check("softmax_r4_nhwc_accuracy", err <= 2e-2, f"max_abs={err:.6g}")
+    check("softmax_r4_nhwc_stats",
+          res.stats.get("softmax_ops") == 1 and outs["y"].shape == (1, 2, 3, 5),
+          f"stats={res.stats} shape={outs['y'].shape}")
+    # axis=-1 is equivalent for NHWC; C=13 exercises padded channels (Cp=16).
+    mp_nhwc_neg = save_model(tmp, "softmax4_nhwc_negaxis", [
+        helper.make_node("Transpose", ["x"], ["t"], perm=[0, 2, 3, 1]),
+        helper.make_node("Softmax", ["t"], ["y"], axis=-1),
+    ], [("x", TensorProto.FLOAT, [2, 13, 2, 2])],
+        [("y", TensorProto.FLOAT, [2, 2, 2, 13])], {})
+    x4h2 = rng.standard_normal((2, 13, 2, 2)).astype(np.float32)
+    res, _c, outs = run_lowered(mp_nhwc_neg, {"x": x4h2})
+    t_ref = np.transpose(x4h2, (0, 2, 3, 1)).astype(np.float64)
+    ex = np.exp(t_ref - t_ref.max(axis=-1, keepdims=True))
+    ref = (ex / ex.sum(axis=-1, keepdims=True)).astype(np.float32)
+    check("softmax_r4_nhwc_negaxis_accuracy", maxabs(outs["y"], ref) <= 2e-2,
+          f"max_abs={maxabs(outs['y'], ref):.6g}")
+    # Empty tensors must be a structured E_LOWERING, not a divide-by-zero.
+    for tag, shape in (("rows", [0, 4]), ("cols", [2, 0])):
+        mp_empty = save_model(tmp, f"softmax_zero_{tag}", [
+            helper.make_node("Softmax", ["x"], ["y"], axis=1),
+        ], [("x", TensorProto.FLOAT, shape)], [("y", TensorProto.FLOAT, shape)], {})
+        try:
+            run_lowered(mp_empty, {"x": np.zeros(shape, dtype=np.float32)})
+            check(f"softmax_zero_{tag}_rejected", False)
+        except XmnpuError as exc:
+            check(f"softmax_zero_{tag}_rejected",
+                  exc.code == "E_LOWERING" and "empty tensor" in str(exc),
+                  exc.format()[:200])
+
     # Exp (rank-2)
     mp = save_model(tmp, "exp2", [
         helper.make_node("Exp", ["x"], ["y"]),
