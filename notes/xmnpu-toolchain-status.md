@@ -1410,3 +1410,37 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   3 描述符 B box8 参考 ELF/plan 及 16 KiB 目标窗口证据；之后另立任务并
   按“先无 ALU 搬运控制、再 M=1,K=8 顺序累加、C_SETUP 8 行/M=8 独立”
   顺序验证。静态探针/Gate M2 仍未达成；AB1b/AB2a 基线不变。
+
+## 64. 2026-12-24 09:42 P2 loop8 E0 语义补齐（纯离线；loop8 仍冻结）
+
+- **任务**：`tree-68568ca40b3dca2a` / `e0-decode`（kc-asm）交付
+  `notes/xmnpu-p2-loop8-e0.md`（227 行，sha256
+  `d91a034d602318b8005b433378c8270215c3360ba9fc987f49e987f9fa588627`）；仅新增该笔记，
+  未生成 ELF/plan、未改 guard/tools/既有 notes、未触设备、未 commit。lead 复核了
+  SHA/行数/引用与文件范围，结论为 **E0 证据成立、E1 建议可执行**，但 loop8 原 ELF 与
+  任何 TMA 运行时计数循环继续冻结；e0-review done，后续 E1 另开
+  `tree-e567ae9465fb4ded`（纯 VMEM）。
+- **语义结论**（均有笔记中的逐词/行号证据）：
+  - `d44/02`：TMA A 通路必需；S1f 与 static8 仅 word8 `d44→NOP` 单变量差异即导致
+    全 1.0/37.868 ms FAIL；保留 d44 的 static8/S1g/AB1a/AB1b/AB2a 均 PASS。**精确条件
+    与“必需副作用”仍未解**；AB2a 的 DemoAdd 3 描述符前缀 word8 为 load-config，
+    d44 位于 word12/75，属不同模板位置。
+  - `d4c/02`：回边；全语料 14,050 条、targets_oob=0，reg=fa，谓词仅推断为
+    `s250!=0`，无 delay slot 证据，零/负/异常行为未证。`d4c/06` 是精确 marker
+    （`d4c00f0600000000`，G-03 按 fallthrough），不是条件分支、不可替代 d44。
+  - `d02/13`：count 初读 `0x6004`/尾更新 `0xc004`；count 必须 u64@slot4 且 word5=0
+    （u32+dummy 或 slot8 已有 `StreamSync=14` 反例）；非零/0/上界/异常与扣减语义未证。
+    `loop8` 入口无 zero-trip、无上界（v4/v5 每轮 +0x800，9 次超 8 行窗口），guard
+    strict 仍 13 errors、未登记，禁止真机。
+  - **copyKernel 先例**：`artifacts/mac-analysis/kernels/elf07_copyKernel.elf`
+    kernels[8] 是 32 词 VMEM copy；len=0 输出保持 0x55、len=1/8 正常（stock 证据），
+    是 VMEM 计数/早退先例，**不能外推 TMA**（686 stock 中 TMA 与 d02/13 交集为 0）。
+- **S1g 边界**：保留 word8 d44 并在 A_SETUP 后插 `d02/13 0x6004` 的静态 8 行 TMA
+  通路 PASS，只证明 count-read 隔离/归因，不证明非零 count、zero-trip、回边或循环体；
+  S1g 的 PASS 不改变 loop8 冻结结论。
+- **E1 最小后续**（另行执行，不触设备）：纯 VMEM 计数循环/零迭代早退探针，复用 stock
+  copyKernel 早退链，不引入 TMA/f00/f10/a00/a20/C_SETUP/8 行 box；count 限制
+  `{0,1,2}`、必须 u64@slot4+word5=0；完整 canary 输出、逐档 SHA pin、严格 guard
+  登记与 lead 单窗。E1 通过前不得构造 TMA 计数循环。
+- **回归/文档**：本任务无代码/设备改动；文档补记本 §64、acceptance/loop8 分析链接与
+  README（SDK 同步随收尾记录）。

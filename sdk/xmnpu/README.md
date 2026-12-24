@@ -1,6 +1,24 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g 真机探针 + AB2b 离线 blocker 文档）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g 真机探针 + AB2b 离线 blocker/E0 loop8 语义文档）
 
-## 2026-12-24 09:10 P2 AB2b B box8 离线 blocker 文档补同步（最新）
+## 2026-12-24 09:42 P2 loop8 E0 语义补齐文档补同步（最新）
+
+> 最新状态：P2 loop8 E0 离线语义复核交付 `notes/xmnpu-p2-loop8-e0.md`（34,308 B，sha256
+> `d91a034d…`，227 行）：d44/02 对 TMA A 通路必需但精确条件/副作用未解；d4c/02 回边
+> 谓词仅推断 `s250!=0`，zero-trip/零/异常未证；d02/13 的 0x6004/0xc004 读/更新语义
+> 与 0/满/异常未证；stock copyKernel（32 词纯 VMEM）是 len=0/1/8 先例，但 TMA 与
+> d02/13 的 stock 交集为 0，不能外推。loop8 与任何 TMA 运行时计数循环继续冻结、
+> 未登记（loop8 guard strict 13 errors）；S1g 仅证明保留 word8 d44 时 A_SETUP 后
+> count read 不破坏静态 A/C 通路；最小后续为另行 tree-e567ae9465fb4ded 的纯 VMEM E1。
+>
+> 仅文档补同步：copied 4 篇 notes + 1 篇同步记录（`xmnpu-p2-loop8-e0.md` 新增、
+> `xmnpu-toolchain-status.md` §64、`xmnpu-v1-acceptance.md` 09:46 校准、
+> `xmnpu-p2-loop8-analysis.md` 补记；root/SDK 逐文件 SHA-256 一致），无 tools/guard/
+> 测试改动；同步记录 `notes/xmnpu-p2-sdk-sync-20261224-e0.md`；终版 **233 tools / 217 notes**
+> （notes/ 220 文件），全 SDK 1,325 文件 / 295,433,319 B（约 295.4 MB）。离线验证
+> QA 26/26、guard 204/204、preflight 65/65。详见 `notes/xmnpu-p2-loop8-e0.md`、
+> `notes/xmnpu-toolchain-status.md` §64、`notes/xmnpu-p2-sdk-sync-20261224-e0.md`。
+
+## 2026-12-24 09:10 P2 AB2b B box8 离线 blocker 文档补同步（历史）
 
 > 最新状态：P2 AB2b（3 描述符 B box8、M=1,K=8,N=512 f32）离线调查按 fail-closed 判 **blocker**：
 > 扫描 195 个 `.xkg/.plan`（167 含 TMA）、1,900,273 个 3-TMA node、5,700,819 个 TMA 参数项，

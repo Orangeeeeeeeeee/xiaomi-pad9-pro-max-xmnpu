@@ -7,7 +7,29 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
-## 2026-12-24 09:10 P2 AB2b B box8 离线 blocker 文档补同步（最新）
+## 2026-12-24 09:42 P2 loop8 E0 语义补齐文档补同步（最新）
+
+- 触发：P2 loop8 E0 离线语义复核交付 `notes/xmnpu-p2-loop8-e0.md`（34,308 B，sha256
+  `d91a034d…`，227 行；tree-68568ca40b3dca2a / e0-decode，kc-asm）。结论：d44
+  必需但条件/副作用未解；d4c 谓词仅推断、zero-trip 未证；d02/13 0/满/异常未证；
+  copyKernel 纯 VMEM 先例不能外推 TMA；loop8/TMA 计数循环继续冻结。仅文档同步；
+  无 tools/guard/测试改动、无设备。
+- copied 4 篇 notes + 1 篇同步记录（root/SDK 逐文件 SHA-256 一致）：
+  `notes/xmnpu-p2-loop8-e0.md`（新增，34,308 B，sha256
+  `d91a034d602318b8005b433378c8270215c3360ba9fc987f49e987f9fa588627`），更新
+  `notes/xmnpu-toolchain-status.md`（§64，135,806 B，sha256
+  `3bd38ce485927367902e4124842dcf9a07edaf22bddb6b4814437321b84f2f72`）、
+  `notes/xmnpu-v1-acceptance.md`（09:46 校准，64,211 B，sha256
+  `e72aaad5b551b4a65687ec2c258e297aed321d6f30cd9ea068af207a061f8459`）、
+  `notes/xmnpu-p2-loop8-analysis.md`（补记，31,658 B，sha256
+  `0d12e36ab97a8ed5638ae7520f104d1f877f4e74378573ba5cc110f3358151c8`）；同步记录
+  `notes/xmnpu-p2-sdk-sync-20261224-e0.md`。终版 **233 tools / 217 notes**（notes/ 220 文件），
+  SDK 1,325 文件 / 295,433,319 B（约 295.4 MB）。
+- 验证（root 离线、无设备）：QA 26/26（36.8 s）、guard 204/204、preflight 65/65。
+  `artifacts/`、ELF/plan/evidence、二进制与 `models/` 不随 SDK 同步；S1f 冻结、
+  S1e device NOT RUN、loop8/TMA 计数循环未登记；E1 另行纯 VMEM 任务。
+
+## 2026-12-24 09:10 P2 AB2b B box8 离线 blocker 文档补同步（历史）
 
 - 触发：P2 AB2b（3 描述符 B box8、M=1,K=8,N=512 f32）离线调查 fail-closed 判 blocker：
   195 个 `.xkg/.plan`（167 含 TMA）、1,900,273 个 3-TMA node、5,700,819 个 TMA 参数项，
