@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 04:31（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 04:57（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§89。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§90。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -326,6 +326,18 @@
 >   **未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；free-beam 只读复核
 >   PASS（196/196、62/62 探针，无阻断 bug）；仅主机/离线，未真机验证。
 >   见 `notes/xmnpu-p1-reduce-batch.md`、toolchain §89。
+
+> - **2026-12-25 04:57 P1 Slice 非通道轴正步长（Round 36；仅主机/离线）**：
+>   `_lower_slice` 支持单轴正步长（`step>1`）：rank-4 NCHW 的 N/H/W、rank-3 NLC 的 N/L、
+>   rank-2 NC 的 N；通道轴 step 仍须为 1，负步长/多轴/NHWC/空结果/shape 不符仍拒绝；
+>   正步长长度 `ceil((end-start)/step)` 并校验被切轴输出；`W*Cp`/行数沿用 65535 限制，
+>   复核后新增 4096 显式 copy2d 调用上限（六个 strided 分支 fail-closed）。
+>   lowering 测试 196→**212/212**（核心）→**218/218**（加 6 个上限拒绝用例）；
+>   随机 f16 差分 32/32 逐位一致；free-beam 只读复核 PASS（复核时点 212/212、独立探针 51/51；
+>   无阻断 bug；未使用 iceman）。主机回归 IR 35/35、lowering 218/218、passes 29/29、
+>   compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；
+>   **未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；仅主机/离线，未真机验证。
+>   见 `notes/xmnpu-p1-slice-steps.md`、toolchain §90。
 
 ---
 

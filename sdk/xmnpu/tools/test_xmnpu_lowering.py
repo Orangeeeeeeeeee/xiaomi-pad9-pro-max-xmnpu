@@ -1296,6 +1296,69 @@ def main():
         check(f"{tag}_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
         check(f"{tag}_stats", res.stats.get("slice_ops") == 1, str(res.stats))
 
+    # Slice positive steps on non-channel axes: rank-4 N/H/W, rank-3 N/L, rank-2 N
+    xs4 = rng.standard_normal((3, 3, 5, 6)).astype(np.float32)
+    xs3 = rng.standard_normal((2, 5, 3)).astype(np.float32)
+    xs2 = rng.standard_normal((5, 3)).astype(np.float32)
+    for x_src, cases in (
+            (xs4, (("slice_n_s2", 0, 1, 3, 2),
+                   ("slice_h_s2", 2, 0, 5, 2),
+                   ("slice_w_s2", 3, 1, 6, 2),
+                   ("slice_h_s2_neg", 2, -4, -1, 2))),
+            (xs3, (("slice_r3_n_s2", 0, 0, 2, 2),
+                   ("slice_r3_l_s2", 1, 1, 5, 2))),
+            (xs2, (("slice_r2_n_s2", 0, 1, 5, 2),))):
+        for tag, axis, st, en, sp in cases:
+            sl = [slice(None)] * x_src.ndim
+            sl[axis] = slice(st, en, sp)
+            ref = x_src[tuple(sl)]
+            mp = save_model(tmp, tag, [
+                helper.make_node("Slice", ["x", "st", "en", "ax", "sp"], ["y"]),
+            ], [("x", TensorProto.FLOAT, list(x_src.shape))],
+                [("y", TensorProto.FLOAT, list(ref.shape))],
+                {"st": np.array([st], dtype=np.int64), "en": np.array([en], dtype=np.int64),
+                 "ax": np.array([axis], dtype=np.int64), "sp": np.array([sp], dtype=np.int64)})
+            res, _c, outs = run_lowered(mp, {"x": x_src})
+            err = maxabs(outs["y"], ref)
+            check(f"{tag}_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+            check(f"{tag}_stats", res.stats.get("slice_ops") == 1, str(res.stats))
+
+    # Channel-axis positive step and negative steps stay clearly rejected
+    for tag, axis, st, en, sp, oshape, needle in (
+            ("slice_ch_step_reject", 1, 0, 8, 2, [1, 4, 3, 3], "channel axis"),
+            ("slice_neg_step_reject", 3, 2, -4, -2, [1, 8, 3, 2], "negative steps")):
+        mp = save_model(tmp, tag, [
+            helper.make_node("Slice", ["x", "st", "en", "ax", "sp"], ["y"]),
+        ], [("x", TensorProto.FLOAT, [1, 8, 3, 3])], [("y", TensorProto.FLOAT, oshape)],
+            {"st": np.array([st], dtype=np.int64), "en": np.array([en], dtype=np.int64),
+             "ax": np.array([axis], dtype=np.int64), "sp": np.array([sp], dtype=np.int64)})
+        try:
+            run_lowered(mp, {"x": rng.standard_normal((1, 8, 3, 3)).astype(np.float32)})
+            check(f"{tag}_diag", False, "no exception")
+        except XmnpuError as exc:
+            check(f"{tag}_diag", exc.code == "E_LOWERING" and needle in str(exc),
+                  exc.format()[:200])
+
+    # Strided Slice copy2d call-count cap (4096) is fail-closed
+    for tag, shape, axis, st, en, sp, oshape in (
+            ("slice_n_step_cap", [8193, 1, 1, 1], 0, 0, 8193, 2, [4097, 1, 1, 1]),
+            ("slice_h_step_cap", [2050, 1, 3, 2], 2, 0, 3, 2, [2050, 1, 2, 2]),
+            ("slice_w_step_cap", [2050, 1, 1, 3], 3, 0, 3, 2, [2050, 1, 1, 2]),
+            ("slice_r3_l_step_cap", [2050, 3, 1], 1, 0, 3, 2, [2050, 2, 1]),
+            ("slice_r3_n_step_cap", [8193, 1, 1], 0, 0, 8193, 2, [4097, 1, 1]),
+            ("slice_r2_n_step_cap", [8193, 1], 0, 0, 8193, 2, [4097, 1])):
+        mp = save_model(tmp, tag, [
+            helper.make_node("Slice", ["x", "st", "en", "ax", "sp"], ["y"]),
+        ], [("x", TensorProto.FLOAT, shape)], [("y", TensorProto.FLOAT, oshape)],
+            {"st": np.array([st], dtype=np.int64), "en": np.array([en], dtype=np.int64),
+             "ax": np.array([axis], dtype=np.int64), "sp": np.array([sp], dtype=np.int64)})
+        try:
+            run_lowered(mp, {"x": np.zeros(shape, dtype=np.float32)})
+            check(f"{tag}_diag", False, "no exception")
+        except XmnpuError as exc:
+            check(f"{tag}_diag", exc.code == "E_LOWERING" and "copy2d nodes" in str(exc)
+                  and "cap" in str(exc), exc.format()[:200])
+
     # Concat rank-4 axes 0 (N), 2 (H), 3 (W)
     for tag, axis, sha, shb in (
             ("concat_n", 0, (1, 3, 2, 2), (2, 3, 2, 2)),
