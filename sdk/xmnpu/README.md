@@ -1,6 +1,31 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线 + P1 Gather K>64 前端多段化（主机/guard））
 
-## 2026-12-24 11:20 xmnpu v1.0 Round 13 验收口径校准（最新）
+## 2026-12-24 11:54 xmnpu v1.0 Round 14 P1 Gather K>64 前端多段化（最新；主机/guard，未真机）
+
+> 最新状态：`tree-5605ccce6dab8de6`，Team task-16，纯离线主机处理（无设备操作、无新
+> ELF/plan、无新 guard 规则/waiver）。`tools/xmnpu_onnx_min.py` 新增
+> `Frontend._emit_gather_k64`（+63/-2）；K≤64 保持单节点原路径，K>64 且物理轴非末轴
+> rank≤5 时 `layout_transpose` 到末轴 → 每 64 索引一段 stock `gather` →
+> `layout_channel_concat(n=1,h=1,w=outer,dst_c=K)` → 必要时逆转置；`layout_*` 由既有
+> `expand_ir` 展开为 copy2d。新增 `tools/test_xmnpu_onnx_gather_k64.py` 13 用例 + 1 诊断，
+> 主机 `OM→GC.compile_graph→GC.interpret` 对 numpy **13/13 + 诊断 OK**（f16/i8、rank1/4、
+> axis0..3、负 axis、K=65/70/130、K=64 回归、Conv→Gather C/H K=70；最大展开 213 节点）；
+> 既有回归 gather 12/12、layout_ops 30/30、QA 26/26、guard 209/209、preflight 65/65。
+> lead 用既有 stock ELF 临时 root 对 13 个生成 plan 逐个 `xmnpu_guard.py plan --summary`
+> 复核：**13/13 strict PASS errors=0**（仅既有 baseline waivers，单例 waived=163）。
+>
+> **边界（不得外推）**：未真机执行，无新 device PASS；单 stock gather 仍硬限 K≤64
+> （`E_GATHER_THREADS`）；K>65535（concat TMA u16 dst_c）与非末轴 rank>5 不支持；
+> 运行时索引 Gather/Scatter、AB2b blocker、S1f 冻结、S1e NOT RUN、loop8/TMA 计数循环冻结
+> 不变。本次同步 copied 2 tools + 4 notes + 1 同步记录，root/SDK 逐文件 SHA-256 一致；
+> 计数以文件清单逐字节统计（见下）。
+>
+> 终版 **240 tools / 226 notes.md**（notes/ 229 文件），全 SDK **1,341 文件 /
+> 295,774,080 B**（约 295.8 MB）。详见
+> `notes/xmnpu-gather-k64.md`、`notes/xmnpu-toolchain-status.md` §69 与
+> `notes/xmnpu-p2-sdk-sync-20261224-gather-k64.md`。
+
+## 2026-12-24 11:20 xmnpu v1.0 Round 13 验收口径校准（历史）
 
 > 最新状态：`tree-97fbfd4fe938f497` 纯文档校准（无工具/runner 代码、无设备操作）。修正
 > `reduce_anyd` 已真机 8/8（2026-12-22 18:37，行带化 ELF `tile_1179fe1d8031.elf` 入册，

@@ -21,7 +21,7 @@
 
 **当前差距（相对 v1.0）**
 - 前端：ONNX 子集 ~15 算子、无 shape/type 推导与广播、静态手写 IR。
-- 算子：通用 conv/dwconv/GEMM/Transpose/Concat/Pad/Reduce/Softmax/Scatter 缺失或无约束受限；Gather K≤64。
+- 算子：通用 conv/dwconv/GEMM/Transpose/Concat/Pad/Reduce/Softmax/Scatter 缺失或无约束受限；单 stock gather 仍限 K≤64（12-24 进展：前端可将 K>64 拆为转置+≤64 gather+concat，主机/guard 13/13 通过、未真机）。
 - 后端：无通用 loop→tile IR→寄存器分配/调度/指令选择代码生成；内核均为手写汇编 DSL/模板补丁。
 - 调度/内存：`GC.pack_arena`、`--split-nodes`、分块为已有链路的工程方案；缺通用 liveness 规划、权重常驻、异步流水、融合。
 - ISA：部分指令/模式未完全解（d00 标量、mode=2 等）；控制流/异常语义需补全以支撑通用 codegen。
@@ -46,7 +46,7 @@
 - 任务（按优先级）
   1. **通用 Conv/DWConv**：stride≥2、dilation>1、非方核、非对称 pad、group；路线=相位解包 + exactconv/CT2D/stock conv 组合，或新自研通用 conv 内核；f16/i8/fp8 分别验证。移除“方核/对齐”硬约束。
   2. **GEMM/MatMul**：1x1 conv 映射 + 新分块 GEMM 内核（f16/f32/i8），支持 bias/激活融合；覆盖 MLP/注意力投影静态子集。
-  3. **布局与数据搬移**：Transpose（任意 2D/4D 布局）、Concat（任意轴/多 dtype）、Pad/Constant、Split/Slice、2D copy、Gather K>64（多段循环）、Scatter。
+  3. **布局与数据搬移**：Transpose（任意 2D/4D 布局）、Concat（任意轴/多 dtype）、Pad/Constant、Split/Slice、2D copy、Gather K>64（多段循环；12-24 前端离线分段进展：主机 13/13+guard 13/13，未真机/未改单节点 K≤64 上限）、Scatter。
   4. **广播逐点与归约**：全区元素级（Add/Sub/Mul/Div/Min/Max/激活）、Reduce（sum/mean/max）、Softmax、LayerNorm/BN（先组合实现，后融合）。
   5. **量化/类型**：QuantizeLinear/DequantizeLinear、Cast、per-axis scales、f16↔f32↔i8/u8 转换、饱和度约定。
   6. **ONNX 前端 v2**：完整 importer（graph/initializer/attrs/opset）、shape/type 推导、广播推导、常量折叠、算子分解、校验与报错。

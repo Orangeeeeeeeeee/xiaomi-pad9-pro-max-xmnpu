@@ -708,6 +708,63 @@ class Frontend:
     def emit(self, op, ins, out, **kw):
         self.ir["nodes"].append(dict(op=op, **{"in": ins}, out=self.nm(out), **kw))
 
+    def _emit_gather_k64(self, out, buf, dims, axis, idxv, dt):
+        """Emit a constant-index Gather with K > 64 as chunked stock gathers.
+
+        Stock gather kernels are verified only for K <= 64 (block y=K,
+        threads=32*K).  For K > 64, transpose the gather axis to the last
+        physical axis, split the indices into <=64-element chunks, gather
+        each chunk (every emitted gather K <= 64), merge them with
+        layout_channel_concat, and transpose back if needed.  K <= 64 stays
+        on the original single-node path and never reaches this helper.
+        """
+        rank = len(dims)
+        K = len(idxv)
+        if K <= 64:
+            raise SystemExit("internal: chunked Gather called with K=%d <= 64" % K)
+        if K > 65535:
+            raise SystemExit(
+                "Gather %r: K=%d exceeds 65535 (layout_channel_concat dst_c "
+                "TMA u16 limit); K>65535 is unsupported" % (out, K))
+        if any(int(d) < 1 for d in dims):
+            raise SystemExit("Gather %r: non-positive data dims %r" % (out, dims))
+        last = rank - 1
+        if axis != last:
+            if rank > 5:
+                raise SystemExit(
+                    "Gather %r: K=%d axis=%d rank=%d needs layout_transpose "
+                    "(rank<=5); non-last-axis Gather with rank>5 unsupported"
+                    % (out, K, axis, rank))
+            perm = [i for i in range(rank) if i != axis] + [axis]
+            tdims = [dims[i] for i in perm]
+        else:
+            perm = None
+            tdims = list(dims)
+        outer = int(np.prod(tdims[:-1])) if rank > 1 else 1
+        chunks = [idxv[i:i + 64] for i in range(0, K, 64)]
+        src = buf
+        if perm is not None:
+            t_out = out + "__gk64_t"
+            self.emit("layout_transpose", [src], t_out, dims=list(dims),
+                      perm=perm, dtype=dt)
+            src = self.nm(t_out)
+        parts = []
+        for ci, ch in enumerate(chunks):
+            g_out = out + "__gk64_g%d" % ci
+            self.emit("gather", [src], g_out, dims=list(tdims), axis=last,
+                      K=len(ch), dtype=dt,
+                      idx_hex=np.asarray(ch, dtype="<i4").tobytes().hex())
+            parts.append(self.nm(g_out))
+        c_out = out if perm is None else out + "__gk64_c"
+        self.emit("layout_channel_concat", parts, c_out,
+                  n=1, h=1, w=outer, cs=[len(ch) for ch in chunks],
+                  src_cs=[len(ch) for ch in chunks], dst_c=K, dtype=dt)
+        if perm is not None:
+            inv = [perm.index(k) for k in range(rank)]
+            cdims = [dims[i] for i in perm[:-1]] + [K]
+            self.emit("layout_transpose", [self.nm(c_out)], out,
+                      dims=cdims, perm=inv, dtype=dt)
+
     def run(self):
         for nd in self.g["nodes"]:
             op = nd["op_type"]
@@ -846,8 +903,12 @@ class Frontend:
                 odims = list(dims)
                 odims[phys] = K
                 nout = int(np.prod(odims))
-                self.emit("gather", [b], out, dims=dims, axis=phys, K=K, dtype=dt,
-                          idx_hex=np.asarray(idxv, dtype="<i4").tobytes().hex())
+                if K <= 64:
+                    self.emit("gather", [b], out, dims=dims, axis=phys, K=K,
+                              dtype=dt,
+                              idx_hex=np.asarray(idxv, dtype="<i4").tobytes().hex())
+                else:
+                    self._emit_gather_k64(out, b, dims, phys, idxv, dt)
                 self.meta[out] = {"dt": dt, "n": nout, "dims": odims, "nhwc": nhwc,
                                   "buf": self.nm(out)}
             elif op == "Slice":

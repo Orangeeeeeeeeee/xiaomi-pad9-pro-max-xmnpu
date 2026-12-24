@@ -7,6 +7,34 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 11:54 P1 Gather K>64 前端多段化（主机/guard，未真机）
+
+- 触发：`tree-5605ccce6dab8de6`（Round 14，Team task-16）：ONNX 前端常量一维索引
+  Gather K>64 拆为多段；`tools/xmnpu_onnx_min.py` 新增 `Frontend._emit_gather_k64`
+  （+63/-2；K≤64 保持单节点路径不变）：物理轴非末轴且 rank≤5 先 `layout_transpose` 到
+  末轴 → indices 每 64 个发 1 个 stock `gather` → `layout_channel_concat`
+  （n=1,h=1,w=outer,dst_c=K）→ 必要时逆转置；`layout_*` 由既有 `expand_ir` 展开。
+- 新增 `tools/test_xmnpu_onnx_gather_k64.py`（13 用例 + 1 诊断）：主机
+  `OM.parse_model → GC.compile_graph → GC.interpret` 对 numpy 逐字节 **13/13 + 诊断 OK**；
+  f16/i8、rank1/4、axis0..3、负 axis、outer/inner=1、K=65/70/130、K=64 单节点回归、
+  NHWC Conv→Gather C/H K=70；最大展开 213 节点。回归：gather `--local-only` 12/12、
+  layout_ops 30/30、onnx_conv 9/9、onnx_slice 8/8、lowering 99/99、noncnn 52/52、
+  ir 34/34、guard 209/209、preflight 65/65、QA 26/26（34.7 s）。
+- lead 独立 guard 复核：13 个生成 plan 用既有 stock ELF 临时 root 逐个跑
+  `xmnpu_guard.py plan --summary --elf-root ...`，**13/13 strict PASS errors=0**；
+  仅既有 baseline waivers（单例 waived=163）；无新 ELF/guard 规则/waiver。
+- copied 2 tools（更新 `xmnpu_onnx_min.py` sha `d98d526a…`，新增测试 sha `559c691…`）
+  + 4 notes（新增 `xmnpu-gather-k64.md` sha `141a8ca6…`，更新 toolchain §69
+  sha `e25ebde1…`、acceptance 11:50 sha `c27d87b5…`、roadmap sha `aa48890c…`）
+  + 同步记录 `notes/xmnpu-p2-sdk-sync-20261224-gather-k64.md`；root/SDK SHA-256 一致。
+  终版 **240 tools / 226 notes.md**（notes/ 229 文件），全 SDK **1,341 文件 /
+  295,774,080 B**（约 295.8 MB）。
+- 边界：**未真机执行**、无新 device PASS；单 stock gather 仍硬限 K≤64（`E_GATHER_THREADS`）；
+  K>65535（concat TMA u16）与非末轴 rank>5（transpose 上限）不支持；运行时索引
+  Gather/Scatter、AB2b blocker、S1f 冻结、S1e NOT RUN、loop8/TMA 计数循环冻结不变。
+- 详见 `notes/xmnpu-gather-k64.md`、`notes/xmnpu-p2-gemm-next.md` 无改动、
+  `xmnpu/notes/xmnpu-p2-sdk-sync-20261224-gather-k64.md`。
+
 ## 2026-12-24 11:20 xmnpu v1.0 Round 13 验收口径校准（reduce_anyd 真机状态、E1 哈希时间注）
 
 - 触发：`tree-97fbfd4fe938f497`（goal Round 13/300）。纯文档校准，无工具/runner/guard

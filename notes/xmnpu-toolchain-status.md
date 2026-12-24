@@ -1563,3 +1563,32 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   （34.3 s）。上述均全绿。
 - **文档/SDK**：本次口径校准与哈希时间注同步记录
   `notes/xmnpu-p2-sdk-sync-20261224-reduce-calib.md`；SDK 计数与清单以该同步记录为准。
+
+## 69. 2026-12-24 11:50 P1 Gather K>64 前端多段化（主机/guard 通过，未真机）
+
+- **问题**：ONNX 前端常量一维索引 Gather 原先固定发射单个 stock `gather`，而
+  lowering/guard 对单节点 K 上限 64（`E_GATHER_THREADS`）。`tools/xmnpu_layout_ops.py`
+  自身的 `layout_gather` 上限 32，且仅 `layout_channel_concat` 可拼回。
+- **实现（只改 `tools/xmnpu_onnx_min.py`，+63/-2）**：新增
+  `Frontend._emit_gather_k64`；Gather 分支按 `K <= 64` 保留原单节点，K>64 时：
+  物理轴非末轴则 `layout_transpose` 到末轴（rank<=5）→ 每 64 索引发射一个 stock
+  `gather`（K<=64，idx i4）→ `layout_channel_concat(n=1,h=1,w=outer,dst_c=K)` 拼回
+  → 必要时逆转置。NHWC 物理轴映射/负 axis/metadata 语义保持；`layout_*` 由既有
+  `xmnpu_layout_ops.expand_ir` 展开为 copy2d，K<=64 单节点路径不变。
+- **验证（纯离线）**：新增 `tools/test_xmnpu_onnx_gather_k64.py`（13 case + 1
+  诊断；`OM.parse_model → GC.compile_graph → GC.interpret` 与 numpy 逐字节）—
+  13/13+诊断 OK；覆盖 f16/i8、rank-1/4、axis 0..3、负 axis、outer/inner=1、
+  K=65/70/130、K=64 单节点回归、NHWC Conv→Gather C/H K=70；最大展开 213 节点。
+  既有回归：`test_xmnpu_onnx_gather.py --local-only` 12/12、
+  `test_xmnpu_layout_ops.py` 30/30、`test_xmnpu_onnx_conv.py` 9/9、
+  `test_xmnpu_onnx_slice.py` 8/8、`test_xmnpu_lowering.py` 99/99、
+  `test_xmnpu_noncnn.py` 52/52、`test_xmnpu_ir.py` 34/34、guard 209/209、
+  preflight 65/65、QA 26/26（34.7 s）。
+- **guard 独立复核**：13 个生成 plan 使用既有 stock ELF 临时 ELF root 逐个
+  `xmnpu_guard.py plan --summary --elf-root ...`，13/13 strict PASS（errors=0），
+  仅既有 baseline waivers（单例 waived=163）；无新 ELF、无新 guard 规则/waiver。
+- **限制/边界**：K>65535 仍不支持（`layout_channel_concat` TMA u16 `dst_c` 上限，
+  明确 SystemExit）；非末轴 rank>5 不支持（`layout_transpose` 限制）；运行时
+  indices Gather/Scatter 不在本题；展开节点数随 outer/rank/chunk 增长（最大测试
+  213 节点）；**未真机执行 K>64 路径**，不构成 device PASS；guard 仍把任意单
+  stock gather 的 K>64 视为错误（前端拆分而非放松 guard）。
