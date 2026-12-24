@@ -1480,7 +1480,8 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   （`43c4f2c7…`/`d2fd47cb…`/`062df55f…`）、8B input/expected；runner
   `tools/xmnpu_p2_e1_vmem_loop_run.py` sha `697d0fc0…`。
 - **guard 登记**：kc-guard3 Team task-14（审查笔记
-  `notes/xmnpu-guard-review-e1-vmem-loop.md` sha `ca36d3e0…`）：
+  `notes/xmnpu-guard-review-e1-vmem-loop.md` 登记时 sha `ca36d3e0…`；
+  回填终版 `e8a89a59…`，见 §68）：
   exact ELF SHA → `counted_loop_v1`；3 个精确 plan SHA + ELF 绑定硬门；
   `PLAN_E1_VMEM_SHA`/`PLAN_E1_VMEM_ELF_SHA` 加入 `NONWAIVABLE_CODES`；
   guard sha `e6b83cc4…`、guard 测试 sha `a9f88f81…`。负例全拒
@@ -1534,3 +1535,31 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   `notes/xmnpu-p4-bench.md` 顶部交叉指针、`notes/xmnpu-v1-acceptance.md`、
   `README.md` 与 SDK 快照同步记录
   `notes/xmnpu-p4-sdk-sync-20261224-ort.md`；`models/reports/` 报告不随 SDK 快照同步。
+
+## 68. 2026-12-24 11:20 验收口径复核（reduce_anyd 已真机；E1 审查笔记哈希时间注）
+
+- **reduce_anyd 状态校准（无代码改动、无新增设备窗口）**：`notes/xmnpu-v1-acceptance.md`
+  顶部当前口径与 P2 行 4 / §2 验收 Reduce 行 / §3.2 / §5 此前仍写 `reduce_anyd` 为
+  “本地 360/360、8 ELF 待 guard 入册/窗口、任意轴 Reduce 未真机”。与
+  `notes/xmnpu-reduce-anyd.md` §13.1（**2026-12-22 18:37 行带化后 8/8 真机 PASS**，
+  `artifacts/xmnpu/p2reduce/device_results/`，rb2 R=600 走 150 bands/452 节点，
+  guard task-101 已 completed）及 §9.40/§9.41 记录矛盾。已补：`notes/xmnpu-v1-acceptance.md`
+  顶部 bullet + 相关条目 12-24 注记（历史数字保留）；`notes/xmnpu-reduce-anyd.md`
+  顶部“待窗口”改为已 PASS 历史，新增 §14 复核。
+- **边界不变**：`reduce_anyd_v1` 是 512-lane 图级组合 helper（`R>7` 行带，
+  `MAX_R_PER_NODE=7`/`BAND_ROWS=4`），受 TMA u16 行跨度（`R>1` 时 `stride_a≤65535`，
+  否则 `E_STRIDE_U16`）与 tail copy 16B 对齐（`E_ALIGN`）约束；不证明任意轴/ONNX 自动
+  Reduce、TMA 计数循环、GEMM 或 Gate M2；旧大 R rb2 ELF 仍 fail-closed。
+- **E1 审查笔记哈希时间注**：`notes/xmnpu-guard.md` §9.66 与 §66 所引
+  `notes/xmnpu-guard-review-e1-vmem-loop.md` 的 `ca36d3e0…` 是 guard 登记/审查时 hash；
+  lead 回填 §8 后终版文件 sha256 为 `e8a89a59…`（完整
+  `e8a89a594178c5dee14f3eb49056e4dfd29cc773162b4bff86c5e3c06bf9e3a6`）。
+  已在 `notes/xmnpu-guard.md`、`notes/xmnpu-p2-e1-vmem-loop.md`、本节与 §66 标注
+  “登记时 vs 终版”，不修改历史审查记录/结论。
+- **离线回归（2026-12-24 11:22，无设备操作）**：
+  `tools/test_xmnpu_reduce_anyd.py --local-only` **406/406**（3.42 s）；
+  `tools/test_xmnpu_guard.py` **209/209**（7.827 s）；`tools/test_xmnpu_preflight.py`
+  **65/65**（2.956 s，rc=0）；`artifacts/xmnpu/qa/run_local_tests.py` **26/26**
+  （34.3 s）。上述均全绿。
+- **文档/SDK**：本次口径校准与哈希时间注同步记录
+  `notes/xmnpu-p2-sdk-sync-20261224-reduce-calib.md`；SDK 计数与清单以该同步记录为准。

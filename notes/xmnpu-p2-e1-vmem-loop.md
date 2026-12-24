@@ -315,8 +315,10 @@ exact plan 白名单/包装层（本任务已交付提案和本地 validator 拒
   `e6b83cc4ed0072b3dfcc6af3a7babe034433aa3450bb33115a543b20a82ad47d`；
   `tools/test_xmnpu_guard.py` sha
   `a9f88f8186d4665836fe4d04e9a439b0259c9644788ad3dfc6287b00f0b10fbe`；
-  审查笔记 `notes/xmnpu-guard-review-e1-vmem-loop.md` sha
-  `ca36d3e0bfa696475a1de29b6c54f08fdd011ddac854a1f32f062b23190678ed`。
+  审查笔记 `notes/xmnpu-guard-review-e1-vmem-loop.md` 登记时 sha
+  `ca36d3e0bfa696475a1de29b6c54f08fdd011ddac854a1f32f062b23190678ed`；
+  本笔记回填后终版 sha `e8a89a594178c5dee14f3eb49056e4dfd29cc773162b4bff86c5e3c06bf9e3a6`
+  （见同步记录）。
 - **登记后验证（lead 独立复跑）**：template strict `errors=0 warnings=0 infos=1`
   （`waived=0`）、3 个 plan strict `errors=0`；`--check --count 0/1/2` 全 PASS；
   guard **209/209**、preflight **65/65**、E1 静态 **271/271**、E1 runner **17/17**。

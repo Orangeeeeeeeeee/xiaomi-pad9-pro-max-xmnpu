@@ -7,7 +7,26 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
-## 2026-12-24 11:09 P4 ORT CPU 主机基线 23 模型补同步（最新）
+## 2026-12-24 11:20 xmnpu v1.0 Round 13 验收口径校准（reduce_anyd 真机状态、E1 哈希时间注）
+
+- 触发：`tree-97fbfd4fe938f497`（goal Round 13/300）。纯文档校准，无工具/runner/guard
+  代码改动，无设备操作。
+- 修正：`reduce_anyd_v1` 行带化后 8/8 真机 PASS（2026-12-22 18:37，`tile_1179fe1d8031.elf`
+  入册；旧大 R rb2 fail-closed，本地 406/406）此前在 acceptance §2 行 4/验收 Reduce 行/
+  §3.2/§5 写成“本地 360/360 / 8 ELF 待入册/窗口”；已在 `xmnpu-v1-acceptance.md`
+  顶部当前口径新增 bullet 并加 12-24 注记（历史快照保留），`xmnpu-reduce-anyd.md`
+  顶部恢复 PASS 历史并新增 §14。边界不变：图级组合 helper（R>7 行带、TMA u16 行跨度与
+  16B tail 对齐限制），非任意轴/ONNX 自动 Reduce、非 TMA 计数循环/GEMM/Gate M2。
+- E1 哈希时间注：审查笔记 `xmnpu-guard-review-e1-vmem-loop.md` 登记时 sha
+  `ca36d3e0…`，lead 回填 §8 后终版 sha `e8a89a59…`；已注明登记时/终版，不改结论。
+- copied 6 notes（5 更新 + 同步记录）；无 tools 变更；root/SDK 文件 SHA-256 一致。
+  终版 **239 tools / 224 notes.md**（notes/ 227 文件），全 SDK **1,338 文件 /
+  295,742,261 B**（约 295.7 MB）。离线回归：reduce_anyd 406/406、guard 209/209、
+  preflight 65/65、QA 26/26。S1f 冻结、S1e NOT RUN、AB2b blocker、loop8/TMA 循环冻结
+  与 E1 边界不变。
+- 详见 `notes/xmnpu-p2-sdk-sync-20261224-reduce-calib.md`。
+
+## 2026-12-24 11:09 P4 ORT CPU 主机基线 23 模型补同步（历史）
 
 - 触发：`tree-559028cc97834dc4`（Team task-15）补齐验收口径 3 的 ONNX Runtime CPU 参考
   基线；lead 独立复核无设备/网络调用、26/26 unittest、`--models all --check` 23/23、

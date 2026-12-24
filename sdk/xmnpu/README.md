@@ -1,6 +1,25 @@
 # xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核 + P4 ORT CPU 基线）
 
-## 2026-12-24 11:09 P4 ORT CPU 主机基线 23 模型补同步（最新）
+## 2026-12-24 11:20 xmnpu v1.0 Round 13 验收口径校准（最新）
+
+> 最新状态：`tree-97fbfd4fe938f497` 纯文档校准（无工具/runner 代码、无设备操作）。修正
+> `reduce_anyd` 已真机 8/8（2026-12-22 18:37，行带化 ELF `tile_1179fe1d8031.elf` 入册，
+> 旧大 R rb2 fail-closed；本地 406/406）却在 acceptance 部分条目仍记为本地 360/360 候选的
+> 矛盾：`xmnpu-v1-acceptance.md` 顶部当前口径新增 bullet，§2 行 4/验收 Reduce 行/§3.2/§5
+> 加 12-24 注记；`xmnpu-reduce-anyd.md` 顶部恢复已 PASS 历史并新增 §14。边界不变：
+> 图级组合 helper（R>7 行带），受 TMA u16 行跨度/16B tail 对齐限制；非任意轴/ONNX 自动
+> Reduce、非 TMA 计数循环、非 GEMM/Gate M2。
+>
+> E1 审查笔记 `xmnpu-guard-review-e1-vmem-loop.md` 登记时 sha `ca36d3e0…`、回填终版
+> `e8a89a59…`，guard §9.66/笔记 §8/toolchain §66 已注明“登记时 vs 终版”。
+>
+> 本次同步 copied 6 notes（5 更新 + 同步记录），无 tools 改动，root/SDK SHA-256 一致；
+> 终版 **239 tools / 224 notes.md**（notes/ 227 文件），全 SDK **1,338 文件 /
+> 295,742,261 B**（约 295.7 MB）。离线回归：reduce_anyd 406/406、guard 209/209、
+> preflight 65/65、QA 26/26。S1f 冻结、S1e NOT RUN、AB2b blocker、loop8/TMA 循环冻结
+> 与 E1 边界均不变。详见 `notes/xmnpu-p2-sdk-sync-20261224-reduce-calib.md`。
+
+## 2026-12-24 11:09 P4 ORT CPU 主机基线 23 模型补同步（历史）
 
 > 最新状态：`tree-559028cc97834dc4` 新增主机 ONNX Runtime CPU 基线
 > `tools/xmnpu_ort_baseline.py`（1286 行，sha256 `02a48aa1…`）与

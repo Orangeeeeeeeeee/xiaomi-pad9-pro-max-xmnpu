@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-24 11:05（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-24 11:20（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§67。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§68。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -46,6 +46,12 @@
 >   该 PASS 把 S1c_b 的失败归因收敛到 word8 d44 缺失/替换，不证明 A_SETUP 前 count read、
 >   非零 count、回边或 TMA 循环；S1e 仍未跑、S1g 无循环。静态探针不证明通用 M/K GEMM 或
 >   Gate M2；`tma_loop v2a` 仍 fail-closed。
+> - **reduce_anyd（任意 D 行归约，P2 先前已完成项）**：`reduce_anyd_v1` 行带化后
+>   **8/8 真机单窗 PASS**（2026-12-22 18:37；rb2 R=600 走 150 bands/452 节点；新的行带 ELF
+>   `tile_1179fe1d8031.elf` 入册，旧大 R rb2 ELF fail-closed；证据
+>   `artifacts/xmnpu/p2reduce/device_results/`）；本地 `--local-only` 406/406，guard §9.40/
+>   §9.41。支持 f16/f32 输入、sum/mean/max/min、f16/f32 输出（图级组合 helper，非任意轴/ONNX
+>   自动 Reduce，且受 TMA u16 行跨度与 tail 16B 对齐约束）；不是 Gate M2 通用 reduce/loop 后端。
 > - **AB2b B box8（离线 blocker）**：M=1,K=8,N=512 f32 三描述符探针的离线调查
 >   （`notes/xmnpu-p2-gemm-ab2b.md`，2026-12-24 09:06）按 fail-closed 判 blocker：
 >   195 个 `.xkg/.plan` 的 1,900,273 个 3-TMA node 的 P3 box 行全部为 1，无 3 描述符
@@ -249,7 +255,7 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 | 1. 通用 Conv/DWConv | **PARTIAL** | `tools/xmnpu_convgen.py` 生成 f16 conv（zero-pad、group/dwconv→零块对角稠密展开、dilation→零插 taps、stride 下采样、非方核按 max(KH,KW) 补方形权重左上、非对称 pad；行带+halo 切分、OC 分块、可选 bias；15 模型覆盖）；`xmnpu_lowering.py` 宽对齐修复（方核 K≥1 且 OW%16!=0 右 pad 到 16）；efficientnet depthwise fallback（4 模型本地） | stock `convSplitHW` 仍限 stride1/dilation1/group1/方核/对称 pad/OC≤511 且 512%OC==0/f16；**ConvTranspose 未支持**；stride>1 走全分辨率 conv+copy2d 下采样（MAC ×sh×sw）；group/dwconv 为稠密零权重展开（plan/权重膨胀）；无通用 conv 生成器的 i8/fp8 |
 | 2. GEMM/MatMul（bias/激活融合） | **PARTIAL** | 1x1 conv/MatMul→1x1 conv 路径；`xmnpu_p2-reduce-gemm-design.md` 仅设计/原型；M1 内 MLP（mnist）真机 PASS | 无通用分块 GEMM 内核/生成后端；无 TileIR GEMM；bias/激活融合仅局部（P3 conv_affine opt-in 为 BN/scale） |
 | 3. 布局与数据搬移（Transpose/Concat/Pad/Split/Slice/Gather/Scatter、copy2d） | **PARTIAL** | lowering 支持 Transpose（2D/4D/5D channel shuffle 等）、Concat 任意轴、Pad（rank-4 NCHW spatial pad；constant 0 或 reflect）、Split/Slice、Gather（K≤64）；Resize（rank-4 NCHW、nearest/asymmetric/floor）；copy2d/phase 内核真机验证（FSR4 链）；15 模型覆盖 | Gather 硬限 K≤64（`E_GATHER_THREADS`，K=65 拒绝）；**Scatter 未支持**；Pad 仅 rank-4/spatial/零或 reflect（非零 constant 拒绝）；Resize 仅 nearest/asymmetric；Transpose 经 layout ops 非 TileIR 原生、无性能数据；Arbitrary 轴/大 dtype 组合未全测 |
-| 4. 广播逐点与归约（elementwise、Reduce、Softmax/LN/BN） | **PARTIAL** | 广播逐点/Relu/Clip/LeakyRelu/Exp 等经 lowering/tileir；Reduce：tile_reduce v1/v2 sum/max/min/mean 真机 23/23（仅 512-lane 行内，rows×512=n）；reduce_anyd 本地 360/360（任意 D，但受 TMA u16 行跨度限制）；Softmax（rank-2 NC / rank-3 NLC last-axis，rows≤60000）、LRN、InstanceNorm、BatchNormalization（折入 Conv 或独立 tile_mul/add）在 M1 模型真机通过；conv_affine（Conv+BN/scale+bias 融合）opt-in 本地 PASS | 通用任意轴 Reduce 未真机（reduce_anyd 候选 8 ELF 待 guard 入册 + 窗口，preflight 未放行）；无 softmax/LN 专用融合核；无 tiled GEMM reduce 后端 |
+| 4. 广播逐点与归约（elementwise、Reduce、Softmax/LN/BN） | **PARTIAL** | 广播逐点/Relu/Clip/LeakyRelu/Exp 等经 lowering/tileir；Reduce：tile_reduce v1/v2 sum/max/min/mean 真机 23/23（仅 512-lane 行内，rows×512=n）；任意 D 行归约 reduce_anyd **行带化后 8/8 真机 PASS**（2026-12-22 18:37；本地 406/406；受 TMA u16 行跨度限制；12-24 注：此前为本地 360/360 候选）；Softmax（rank-2 NC / rank-3 NLC last-axis，rows≤60000）、LRN、InstanceNorm、BatchNormalization（折入 Conv 或独立 tile_mul/add）在 M1 模型真机通过；conv_affine（Conv+BN/scale+bias 融合）opt-in 本地 PASS | 通用任意轴/ONNX 自动 Reduce 未落地（任意 D 行 helper reduce_anyd 已 8/8 真机，受 TMA u16 行跨度/图级组合限制）；无 softmax/LN 专用融合核；无 tiled GEMM reduce 后端 |
 | 5. 量化/类型（QDQ、Cast、per-axis、f16↔f32↔i8/u8、饱和） | **PARTIAL** | IR/importer 支持 QDQ/QLinear*；`xmnpu_onnx_int8.py` 语义 lowering + numpy interpret 对 golden 逐位 0/1000；QLinearAdd DD 穷举 0/786,432；**v480 真机垂直切片 PASS**；FP8 decode/quant 内核与 FSR4 fp8 链有真机记录；f16/f32/i8/u8 CVT 内核本地/真机（`test_xmnpu_dense_cvt.py`） | 整模型 int8（QAdd/QGAP/QDQ/Shuffle/QMM）未落地；无通用 per-axis/int8 图编译路径；fp8 仅专用链，非通用 ONNX fp8 量化图 |
 | 6. ONNX 前端 v2 | PASS | `tools/xmnpu_onnx_importer.py`（opset 13–17、com.microsoft 域白名单、shape/type 规则表、广播、简单常量折叠、initializer/Constant、E_* 诊断）；`test_xmnpu_ir.py` 34/34；17/18 可导入 | Loop/If 等控制流清晰拒绝（v1 非目标）；动态维需显式静态化 |
 | 验收：新增算子/形状有本地+真机测试；3–5 真实 CNN/MLP 全链真机；无手写 plan JSON | **PASS（范围超出 3–5：15 个）** | 15 模型真机 PASS（表 §1.1）；各算子/原语有本地/真机测试（QA 26/26 + 各 `test_xmnpu_*`）；M1 5/5 | 但 P1 任务 1–5 的完整算子矩阵未全部真机（见上各行）；「每个新增算子都有真机误差表」对部分新算子仅本地/离线 |
@@ -264,7 +270,7 @@ Gate M1 结论：**达成**（M1 5/5 → 扩展到 15 模型真机 PASS）；P1 
 | 代码生成后端（向量寄存器分配、指令选择/调度、TMA/shared、unroll、512 lane） | **PARTIAL** | tilegen 沙箱→共享：Tile IR 生成 ELF（per-graph `tile_<12hex>.elf`，builder provenance）、`xmnpu_tileir_provenance.py`；tileir 与 off 路径 14 模型 bitwise 一致（googlenet local PASS plan `b89729e87660`） | 无完整寄存器分配/调度器；无 loop unroll；TMA 多缓冲/循环尚未真机；生成后端只覆盖逐点子集与行内 reduce |
 | ISA 补全（控制流/模式/标量/异常/同步） | **PARTIAL** | `notes/xmnpu-isa-gaps.md` 18 项；d44/d4c 控制流仅有限验证（exactconv 用 d4c/06 报 ISA_CTRL_UNVERIFIED）；同步仅 d60/01 实测；TMA/VMEM 约束由 guard 强制 | d00 标量、mode=2、f16 SUB、多维 DMA/异步、异常语义未解；d44/d4c/d54 语义未验证；不能在未白名单路径使用 |
 | 互操作（生成内核按 arg/tma/va 接入 arena，与 stock/手写混跑） | **PASS（子集）** | `tile_pointwise`/`tile_reduce`/`row_fallback` GC 节点协议；FP8/exactconv/stock 混跑；bundle/manifest/preflight；guard provenance（`int8_kernels` 2 内核固定入册等） | 生成内核种类有限；row_fallback 行 subbuf/p 别名 16B 对齐无强制检查（§3.2）；TMA loop 失败冻结 |
-| 验收：任意广播逐点/Reduce 图无需手写内核即可生成并逐位通过 | **PARTIAL** | 逐点：TileIR/tilegen 覆盖广播逐点（真机 v1/v2/v2b、宽行本地 51/51）；Reduce：仅 512-lane 行内真机 23/23；任意 D 行 reduce 本地 360/360 | 任意广播逐点未全自动（仅白名单 pattern）；任意轴 Reduce 未真机/未接 GC；无 i8/u8 reduce |
+| 验收：任意广播逐点/Reduce 图无需手写内核即可生成并逐位通过 | **PARTIAL** | 逐点：TileIR/tilegen 覆盖广播逐点（真机 v1/v2/v2b、宽行本地 51/51）；Reduce：仅 512-lane 行内真机 23/23；行带化任意 D 行 reduce_anyd **8/8 真机 PASS**（本地 406/406；12-24 注：此前为本地 360/360） | 任意广播逐点未全自动（仅白名单 pattern）；任意轴 Reduce/ONNX 自动接入未实现（reduce_anyd 仅为任意 D 行 helper）；无 i8/u8 reduce |
 | 验收：GEMM、Transpose、通用 Conv 各 1 类由生成器覆盖 | **MISSING** | GEMM 仅 1x1 conv（stock/convgen），Transpose 经 layout copy ops，通用 Conv 经 `xmnpu_convgen.py`（f16 生成器，属 P1 产物） | 三者均无 TileIR/代码生成后端覆盖；`p2-gen-capability.md` §4 明确 Gate M2 未达 |
 | 验收：生成内核性能 ≥ 手写 70–80% | **PARTIAL** | 单 kernel 本地 0.82ms vs 手写 demo 0.91ms ≈ 0.90×；googlenet tileir 局部占比 1.08–1.57% | 无真机 A/B、无整模型性能矩阵、无 reduce/loop 性能数字 |
 | 验收：工具链回归 26/26 保持 | **PASS** | QA 26/26（16:13 复跑，38.4s）；guard 157/157、preflight 47/47 | 新增测试需持续并入 QA 清单 |
@@ -324,7 +330,7 @@ Gate M4 结论：**主验收 1 达成，2/3/4 部分达成**；交付文档/SDK 
 - TMA 描述符格式/维度/象限约束由 guard 检查（`PLAN_TMA_ZERO_DIM` 等硬错误；P3 维度与字节
   需按 ELF 合同；旧 v2a P3=[512,1,1,1] 与 unary stock 的 512 行加载语义不符，已改为
   [512,count,1,1]，但真机仍 FAIL，见 §3.6）。
-- reduce_anyd 的 TMA u16 行跨度：`R==1` 且 `D≤262,144` 走 single-row；`R>1` 需
+- reduce_anyd（行带化后 8/8 真机 PASS）的 TMA u16 行跨度：`R==1` 且 `D≤262,144` 走 single-row；`R>1` 需
   `stride_a≤65535`（连续 `D≤65535`/`C≤128`）；否则 `E_STRIDE_U16` 拒绝（`MAX_ROWS=65535`）。
 - row-fallback 行 subbuf/p 别名：subbuf 别名 `off=r*W*ea`、p 别名 `off=r*kW*4`，TMA 基址/长度
   对齐未做编译期强制（实测 kW=2 时 p 别名 off=8/16/24B 非 16B 对齐，测试宽度 256/128 才对齐；
@@ -594,7 +600,7 @@ int8_qadd/int8_survey 与 mnist 编译示例；robustness 及其余本地测试�
 4. **v1.0 支持面一句话**：
    - 模型：`models/prepared/` 18 个（Model Zoo 来源，opset 13）；15 个 f16 真机 PASS，
      2 个 int8 仅语义本地（整模型 compile blocked），1 个控制流模型非目标；
-   - 算子/形状：Conv/DWConv/1x1-MatMul/GAP/逐点广播/Reduce（行内 + 本地任意行）/Softmax/
+   - 算子/形状：Conv/DWConv/1x1-MatMul/GAP/逐点广播/Reduce（行内 + 任意 D 行 helper reduce_anyd 真机 8/8；非任意轴）/Softmax/
      LRN/InstanceNorm/BN/Transpose/Concat/Pad/Split/Slice/Gather（K≤64）/Resize（nearest）；
    - 精度：f16 主路径、f32 量化语义路径、int8 v480 垂直切片（exactconv_int8 + merge + DD）、
      FP8 FSR4 专用链（通用 ONNX fp8 图不在 v1.0 承诺内）；

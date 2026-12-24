@@ -5069,7 +5069,8 @@ task-105 item3/kc-guard2，离线、未触设备）：
   u32×2、删除注释、同 basename 改 ELF word）；32 个 word XOR1/ABI/INFO/ARG/
   kernel 名/长度突变均拒。strict：ELF `errors=0 warnings=0 infos=1`，template
   `errors=0`，3 plan `errors=0`；`--no-waiver` 同样 0（无新 waiver）。文件 shas：
-  guard `e6b83cc4…`、guard 测试 `a9f88f81…`、审查笔记 `ca36d3e0…`。
+  guard `e6b83cc4…`、guard 测试 `a9f88f81…`、审查笔记 `ca36d3e0…`（登记时；
+  终版回填后 `e8a89a59…`，见 `notes/xmnpu-p2-e1-vmem-loop.md` §8）。
   测试：guard **209/209**（新增 `TestE1VmemLoopPolicy` 5 用例）、preflight
   **65/65**、E1 静态 **271/271**、E1 runner **17/17**。
 - lead 独立复核：哈希一致，3 档 `--check` 全 PASS，E1 template/plans strict

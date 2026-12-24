@@ -9,8 +9,9 @@
 > 历史：360/360 本地 + guard 入册/preflight PASS（§9.5）→ 真机 16:57–17:xx 跑 8 例 7 PASS + rb2 FAIL（§11）→
 > 行带切分（406/406 本地，§12/§13）→ 18:37 复测 8/8 PASS（§11.1/§13.1）。
 > 真机最小抽样 8 例已离线生成（`artifacts/xmnpu/p2reduce/device_candidates/` + `manifest.json`），
-> 等 lead 放行窗口后执行 `test_xmnpu_reduce_anyd.py --device-run`（内置 preflight 门禁，见 §8/§9.2）。
-> 最后更新：2026-12-22 18:40。
+> 并已于 2026-12-22 18:37 完成 8/8 真机 PASS（行带化后，见 §11.1/§13.1）；
+> `--device-run` 仅作后续复跑工具（内置 preflight 门禁，复跑需新窗口放行，见 §8/§9.2）。
+> 最后更新：2026-12-24 11:20（lead 口径复核）。
 
 ## 1. 产物
 
@@ -384,3 +385,9 @@ adb -s 192.168.233.158:5555 pull /data/local/tmp/fsr4_npu/xmnpu/p2reduce/<tag>/o
 - task-97 标 completed。遗留：极端大 R（如 R=65535×C=128）行带 plan 节点数过大，不宜作为生产路径；生产 reduce
   仍应等待 kc-ir task-90 loop/TMA 后端；`--template-policy` 的 reduce 结构模板缺口仍 fail-closed（kc-guard2 保持，
   不放宽）。行带与 guard 规则（`TILE_REDUCE_MAX_DISPATCH=7`）文档已同步。
+
+## 14. 2026-12-24 lead 口径复核（无设备操作）
+
+- 当前结论：`reduce_anyd_v1` 行带化后 **8/8 真机 PASS**（2026-12-22 18:37；`artifacts/xmnpu/p2reduce/device_results/`，前/后健康检查 boot_id `26dedf3e…` 未变），本地 `--local-only` **406/406**；是已关闭的 P2 里程碑，不再是“待 guard/窗口”的候选。
+- 边界不变：图级组合 helper（512-lane 分块/平衡树；`R>7` 行带，`MAX_R_PER_NODE=7`/`BAND_ROWS=4`），受 TMA u16 行跨度（`R>1` 时 `stride_a≤65535`，否则 `E_STRIDE_U16`）与 tail copy 16B 对齐（`E_ALIGN`）约束；不证明任意轴/ONNX 自动 Reduce、TMA 计数循环、GEMM 或 Gate M2；旧 rb2 大 R ELF 仍 fail-closed。
+- 验收/状态校准：`notes/xmnpu-v1-acceptance.md` 顶部当前口径与相关陈旧条目已加 12-24 注记，guard 记录 §9.40/§9.41，工具链状态 §68。
