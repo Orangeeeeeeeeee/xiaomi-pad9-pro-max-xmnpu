@@ -1356,3 +1356,29 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档/SDK**：回填 AB2a/guard/review 笔记、`notes/xmnpu-p2-gemm-next.md`、
   本文件、acceptance 与 README；SDK 同步记录见
   `notes/xmnpu-p2-sdk-sync-20261224-ab2a.md`。
+
+## 62. 2026-12-24 08:49 P2 S1g 计数读隔离真机单窗 PASS
+
+- **候选/前置**：S1g（`gemm_probe_static_s1g_f32`，static8 保留 word8 d44，
+  word35 插入 `d02/13 0x6004` count read；160 词，4 参数 box 512×8）；
+  ELF 3,264 B sha `517223ed…`；plan sha `17513d04…`；guard §9.56 已登记，
+  `--check --variant s1g` strict PASS waived=18。S1f 旧冻结表不变，
+  S1e 保持 device NOT RUN。
+- **唯一真机单窗（2026-12-24 08:49:03–08:49:04，lead）**：evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_s1g_20261224_084903/`；attempts=1、
+  retry=false、variant_switch=false；runner adb_rc=0/rc=0；plan nodes=1
+  args=4 dispatch=1 block=512 shared=0x20000；instantiate 0.260 ms、
+  launch/sync 1.462 ms；out 16,384 B 全 8 行逐字节等于 expected，out sha
+  `06d97fbc…`；health 前后 ok、boot_id `26dedf3e…` 未变、uid=0、
+  cleanup rc=0；无 FROZEN。
+- **结论**：保留 word8 d44 时，A_SETUP 后插 count read 不破坏 A/C 静态
+  8 行通路；结合 S1f（仅 d44→NOP FAIL）与 S1c_b（word8 被 count read
+  替换 FAIL），S1c_b 失败可归因于 word8 d44 缺失/替换，而非 count-read
+  本身。未证明 A_SETUP 前 count read、非零 count、分支/回边、zero-trip
+  或 loop/TMA 循环体；loop8 仍 fail-closed。
+- **回归（2026-12-24 08:50–08:55 复跑）**：QA 26/26（36.9 s）、guard 204/204、
+  preflight 65/65、gemm static 1145/1145、gemm static device 74/74、
+  AB2a 269/269、S1g `--check` strict PASS waived=18。
+- **文档/SDK**：回填 `notes/xmnpu-p2-gemm-static.md`、guard §9.56 补记、
+  `notes/xmnpu-p2-loop8-analysis.md`（E2 完成）、本文件、acceptance 与
+  README；SDK 增量同步记录见 `notes/xmnpu-p2-sdk-sync-20261224-s1g.md`。

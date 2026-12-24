@@ -7,6 +7,29 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-24 08:49 P2 S1g 计数读隔离真机探针补同步
+
+- 触发：P2 GEMM 在 AB2a 后完成 **S1g** 单窗验证（`gemm_probe_static_s1g_f32`，static8
+  保留 word8 d44，在 A_SETUP 后 word35 插入 `d02/13 0x6004` count read；160 词、4 参数、
+  box 512×8；全 8 行 C 16,384 B 比较；ELF 3,264 B sha `517223ed…`、plan sha `17513d04…`）。
+  guard §9.56 已登记（strict PASS waived=18；`--no-waiver` 仍 FAIL 18），lead 于
+  2026-12-24 08:49:03–08:49:04 唯一真机单窗 PASS（`evidence_s1g_20261224_084903`，
+  out[0:16384] sha `06d97fbc5c9698c9995feab6fb49f7679391a8285510e8a67efad92f5f44df2f`
+  == expected；attempts=1、无重试、health/boot/cleanup 正常；plan nodes=1 args=4 dispatch=1
+  block=512 shared=0x20000）。结论：保留 d44 时 A_SETUP 后 count read 不破坏 A/C 全 8 行
+  静态通路；未证明 A_SETUP 前 count read、非零 count、分支/回边、zero-trip 或 loop/TMA
+  循环体；`loop8` 仍 fail-closed、S1e 仍 device NOT RUN。
+- copied 5 篇 notes（root/SDK 逐文件 SHA-256 一致）+ 新增同步记录；无 tools 改动：
+  `notes/xmnpu-guard.md`（§9.56 补记）、`notes/xmnpu-p2-gemm-static.md`（§19）、
+  `notes/xmnpu-p2-loop8-analysis.md`（E2 完成）、`notes/xmnpu-toolchain-status.md`（§62）、
+  `notes/xmnpu-v1-acceptance.md`（08:54 校准）。同步记录
+  `notes/xmnpu-p2-sdk-sync-20261224-s1g.md` 随后加入；终版 **233 tools / 213 篇 notes**
+  （notes/ 216 文件），全 SDK 1,321 文件 / 295,366,214 B（约 295.4 MB）。
+- 验证（root 离线、无设备）：QA 26/26（36.9 s）、guard 204/204、preflight 65/65、
+  gemm static 1145/1145、gemm static device 74/74、AB2a 269/269、S1g `--check --variant s1g`
+  strict PASS waived=18。边界：`artifacts/`、ELF/plan/evidence、二进制与 `models/` 不随 SDK
+  同步；S1f 冻结表不变，S1e device NOT RUN。
+
 ## 2026-12-24 08:33 P2 AB2a 真机探针补同步
 
 - 触发：P2 GEMM 在 AB1b（M=8,K=7,N=512，576 词）后新增 AB2a（3 描述符 DemoAdd ABI，

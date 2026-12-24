@@ -1,6 +1,30 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a 真机探针增量）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g 真机探针增量）
 
-## 2026-12-24 08:33 P2 AB2a 真机探针补同步（最新）
+## 2026-12-24 08:49 P2 S1g 计数读隔离真机探针补同步（最新）
+
+> 最新状态：P2 GEMM 静态探针在 AB2a 后新增 **S1g**（`gemm_probe_static_s1g_f32`，static8
+> 保留 word8 d44，在 A_SETUP 后 word35 插入 `d02/13 0x6004` count read；160 词、4 参数、
+> box 512×8，全 8 行 C 16,384 B 比较；ELF 3,264 B sha `517223ed…`、plan sha `17513d04…`）。
+> guard §9.56 已登记（strict PASS waived=18；`--no-waiver` 仍 FAIL 18）；lead 于
+> 2026-12-24 08:49:03–08:49:04 唯一真机单窗 **PASS**（`evidence_s1g_20261224_084903`，
+> out[0:16384] sha `06d97fbc…` == expected，attempts=1、无重试、health/boot/cleanup 正常；
+> runner adb_rc=0/rc=0，plan nodes=1 args=4 dispatch=1 block=512 shared=0x20000）。
+> 结论：保留 word8 d44 时 A_SETUP 后插 count read 不破坏 A/C 全 8 行静态通路；结合 S1f
+>（d44→NOP FAIL）与 S1c_b（word8 被 count read 替换 FAIL），S1c_b 可归因于 word8 d44
+> 缺失/替换而非 count-read 本身。未证明 A_SETUP 前 count read、非零 count、分支/回边、
+> zero-trip 或 loop/TMA 循环体；`loop8` 仍 fail-closed、S1e 仍 device NOT RUN。
+
+- copied 5（root/SDK 逐文件 SHA-256 一致，仅 notes）+ 新增同步记录：`xmnpu-guard.md`
+  （§9.56 补记）、`xmnpu-p2-gemm-static.md`（§19）、`xmnpu-p2-loop8-analysis.md`（E2 完成）、
+  `xmnpu-toolchain-status.md`（§62）、`xmnpu-v1-acceptance.md`（08:54 校准）；无 tools 改动。
+  同步记录 `notes/xmnpu-p2-sdk-sync-20261224-s1g.md`；终版 **233 tools / 213 篇 notes**
+  （notes/ 216 文件），全 SDK 1,321 文件 / 295,366,214 B（约 295.4 MB）。
+- 验证（root 离线、无设备）：QA 26/26（36.9 s）、guard 204/204、preflight 65/65、gemm static
+  1145/1145、gemm static device 74/74、AB2a 269/269、S1g `--check --variant s1g` strict PASS
+  waived=18。`artifacts/`、ELF/plan/evidence、二进制与 `models/` 不随 SDK 同步。完整 SHA-256
+  与限制见 `notes/xmnpu-p2-sdk-sync-20261224-s1g.md`。
+
+## 2026-12-24 08:33 P2 AB2a 真机探针补同步（历史）
 
 > 最新状态：P2 GEMM 在 AB1b 后新增 **AB2a**（3 描述符 DemoAdd ABI，M=8,K=1,N=512 f32，128 词；
 > slots 0/2/4 + u32 6/7/8、3 TMA + 3 u32、box 512×1 + dispatch=8；A 窗口 lane0=A[m,0]，

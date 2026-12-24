@@ -1,6 +1,6 @@
 # xmnpu P-G1-S1/S2 无回边静态展开 GEMM 探针（离线）
 
-> 日期：2026-12-23；状态：**S1/K2/K4 与 S1b、S1c_b、S1c_c、S1f 均已冻结（真机 FAIL：§9.49/§9.51/§9.54/§9.55/§9.57）；S1c_a、S1d 真机 PASS（§15.1/§17.1，已登记保持）；S1e/S1g 未跑；S1h 已离线发射、18:40 由 lead 登记（guard §9.58、`notes/xmnpu-guard-review-gemm-s1h.md`），并于 18:42:41 真机单窗 PASS（§17.8，evidence `evidence_s1h_20261223_184241`）；kc-elem 未触设备/adb/push，未改 guard，未 commit**。
+> 日期：2026-12-23；状态：**S1/K2/K4 与 S1b、S1c_b、S1c_c、S1f 均已冻结（真机 FAIL：§9.49/§9.51/§9.54/§9.55/§9.57）；S1c_a、S1d 真机 PASS（§15.1/§17.1，已登记保持）；S1e 未跑；S1g 后补真机单窗 PASS（2026-12-24 08:49，§19）；S1h 已离线发射、18:40 由 lead 登记（guard §9.58、`notes/xmnpu-guard-review-gemm-s1h.md`），并于 18:42:41 真机单窗 PASS（§17.8，evidence `evidence_s1h_20261223_184241`）；kc-elem 未触设备/adb/push，未改 guard，未 commit**。
 > 主交付按 lead m00600 与 `notes/xmnpu-p2-gemm-probe.md` §9：**S1（K=1，无回边/无计数循环）** 与 **S2（K=2/4，固定偏移静态展开）**。
 > S1b 追加交付（lead m01283/m01331）：`artifacts/xmnpu/p2gemm_static/s1b/`、`tools/xmnpu_p2_gemm_static.py`、`tools/test_xmnpu_p2_gemm_static.py`、本文件 §13。
 > S1c 追加交付（lead m01959/m02099）：`artifacts/xmnpu/p2gemm_static/s1c/{a,b,c}/`、同一生成器/测试、设备脚本/设备测试，本文件 §14。
@@ -10,8 +10,9 @@
 
 ## 0. 结论速览
 
-- **最新（§17，18:xx；S1d/S1f 真机后）**：S1d 真机 PASS（17:57:29，1.477 ms，row0 `6d7cef74…` == expected；S1c_c 仅 word47 low 0x7000→0 即修复）⇒ **H1 成立**；S1f 真机 FAIL（17:58:01，37.868 ms，4096×1.0，已冻结 §9.57；static8 仅 word8 d44→NOP）⇒ **word8 d44 是 A load/控制流必需**，H2 的“count read 本身”解释被否定；S1e/S1g 未跑。**S1h** 已离线发射（S1d 骨架 + 7 组 a20 写回 rows1..7，176 词，expected 16 KiB 全 8 行独立 numpy），**18:40 已由 lead 登记（guard §9.58；`--check` 应 PASS）**，未上真机。机制、证据与未决见 §17。
-- **S1d–S1g 单变量探针（§15.4–§15.8）**：S1d = S1c_c 仅 word47 load-wait low 0x7000→0，真机 PASS（§17.1）；S1e = 同处→0x1000，未跑；S1f = static8 仅 word8 d44→NOP，真机 FAIL 冻结（§9.57）；S1g = static8 保留 d44、在 word35 插入 count read，未跑（评估见 §17.5）。
+- **最新（§19，2026-12-24 08:49；S1g 后补）**：**S1g 真机单窗 PASS**（evidence `evidence_s1g_20261224_084903`）：static8 保留 word8 `d44` 后，在 A_SETUP 后插 `d02/13 0x6004` count read，全 8 行 16,384 B 与 expected 逐字节一致（out/expected sha `06d97fbc…`）。结合 S1f（仅 d44→NOP FAIL）与 S1c_b（d44 被 count read 替换 FAIL），**S1c_b 的失败来自 word8 d44 缺失/替换，而非 count read 指令本身**；但 count read 置于 A_SETUP 前、非零 count、分支/回边、zero-trip guard、TMA 循环体仍未验证（§19）。
+- **（§17 历史；S1d/S1f 真机后）**：S1d 真机 PASS（17:57:29，1.477 ms，row0 `6d7cef74…` == expected；S1c_c 仅 word47 low 0x7000→0 即修复）⇒ **H1 成立**；S1f 真机 FAIL（17:58:01，37.868 ms，4096×1.0，已冻结 §9.57；static8 仅 word8 d44→NOP）⇒ **word8 d44 是 A load/控制流必需**，H2 的“count read 本身”解释被否定；S1e 未跑；S1g 后补 PASS（§19）。**S1h** 已离线发射（S1d 骨架 + 7 组 a20 写回 rows1..7，176 词，expected 16 KiB 全 8 行独立 numpy），**18:40 已由 lead 登记（guard §9.58；`--check` 应 PASS）**，未上真机。机制、证据与未决见 §17。
+- **S1d–S1g 单变量探针（§15.4–§15.8）**：S1d = S1c_c 仅 word47 load-wait low 0x7000→0，真机 PASS（§17.1）；S1e = 同处→0x1000，未跑；S1f = static8 仅 word8 d44→NOP，真机 FAIL 冻结（§9.57）；S1g = static8 保留 d44、在 word35 插入 count read，后补真机单窗 PASS（2026-12-24 08:49，§19）。
 - **S1 已完成**：保留 stock unary `prologue[0:8]`、**word8 = P-G1 u64 count read**、stock `A_SETUP`、`d4c/06` marker、stock `C_SETUP`/EXIT/NOP 对齐，删除 P-G1 words 50..55（2 个 step add、`s12/s13` reset、`d02/13 0xC004` 计数更新、`d4c/02` 回边），线性执行 1 次外积（`a00×2 + sync + MUL + ADD + a20 + TMA store`）。**无回边、无计数循环**。
 - **S2 已完成**：K=2 与 K=4 固定偏移静态展开（同一套 5 词外积体重复 K 次，中间仅 2 词 `int add` 步进；无回边/无动态计数），仍写 1 行输出、在累加器上做 K 项求和。
 - **S1b 已完成（离线设计 §13；14:30 单次真机 FAIL、§9.51 冻结，结果见 §14.1）**：与 S1 **逐词相同**的 80 词内核（无回边/无计数循环、保留 word8 count read），只把 plan 的 A/C TMA box 改为 **512×8**、input/output buffer 改为 8 行（16384 B），并把 input row0 设为全 512 lane 常量 a、row1 为 B；独立 numpy 按真实 elementwise 路径算 `acc=+0.0; prod=rn(x[0]*x[1]); out=rn(acc+prod)`。仅比较输出 row0（2048 B）；row1..7 由 8 行 C TMA store 写入未计算 SMEM，明确未定义/不比较。产物：ELF `b9c8850e…`、plan `1d0d0f7d…`、input `a25dab54…`、expected `6d7cef74…`、meta `1701668a…`。
@@ -677,8 +678,9 @@ tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-win
   ELF `cecfef5a…`/plan `4f45f79f…` 已从 REVIEWED/BASELINE 移入
   DEVICE_FAILED_ELF/PLAN（guard §9.57）。
 - S1g（count read 移到 A_SETUP 后）保留登记但**暂停不执行**：s1f FAIL 后不换
-  variant 续跑；先离线分析 d44 语义。S1/S1b/S1c_b/S1c_c/S1f/loop8 全 fail-closed；
-  S1e/S1g device NOT RUN。
+  variant 续跑；先离线分析 d44 语义。**后补（2026-12-24 08:49）**：lead 重新批准
+  该已登记单变量单窗，真机 PASS（§19）；S1/S1b/S1c_b/S1c_c/S1f/loop8 仍全
+  fail-closed；S1e device NOT RUN。
 
 ### 16.3 结论与下一步
 
@@ -688,8 +690,8 @@ tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-win
   布局无害（S1c_a PASS）。
 - 下一步（待 lead 决策）：基于 S1d 的合法骨架设计完整 8 行 GEMM 静态链
   （T=4/5，word47 low=0，保留 d44；补全 rows1..7 的 a20/C 写回与独立 expected），
-  离线自由仿真与 guard 审查后再上真机；S1g 仅在离线需要定位 count read 位置时
-  再评估。禁止重跑 S1f 或复用已冻结产物。
+  离线自由仿真与 guard 审查后再上真机；S1g 后补单窗 PASS（§19）仅定位
+  count read 位置，不代表循环语义。禁止重跑 S1f 或复用已冻结产物。
 
 ## 17. S1d/S1f 真机结果、机制复盘与 S1h 全 8 行探针（lead m03152）
 
@@ -1082,3 +1084,48 @@ tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --check --variant s
 - 结论：8 行各自独立的 A 行/scalar/C 行偏移 + 逐行 T=4/5/MUL/ADD/8×a00/sync4
   静态展开真机语义成立（该探针是逐行 elementwise 乘积，不是 A·B 点积 GEMM）。
   未写新冻结/失败条目；guard §9.61 仍为 device-only policy 风险提示。
+
+## 19. S1g 后补真机单窗 PASS（2026-12-24 08:49，lead）
+
+> 状态更新：S1g 不是重试——它在 12-23 已经 guard §9.56 登记（strict PASS
+> waived=18），因 S1f FAIL 被 lead 暂停；后续在 S1d/S1h/S1i/AB0/AB1a/AB1b/AB2a
+> 多次真机健康与离线分析后，lead 决定重新批准这一单变量静态探针，且只跑一次。
+> S1e 仍设备 NOT RUN；loop8 继续 fail-closed。
+
+- 探针：`static8` 保留 word8 stock `d44`，在 A_SETUP（word34 marker）后插入
+  `d02/13 0x6004` count read，word35 起整体 +1，NOP 补齐为 160 词；无回边、
+  无计数循环；plan 4 个 bind 参数（A/C TMA + 2×u32:0），A/C box 512×8、完整
+  16384 B 比较，语义全 8 行 `y=x+1`（非 GEMM）。
+- 文件与 pin（`--check --variant s1g` 全部一致）：
+  - ELF `517223eddb6fefe1f6e847799cbb20a8b023611e0f838a68b7edf53e27695881`（3,264 B）
+  - plan `17513d04e29046989618e98070a20d24acf6c99cabc784f894c0b7d5f0ba8a74`
+  - input `927d0b929015dad769ea360c3e09b6ec0e1d1be35d5aa2559b3538c8b0474c3c`（16,384 B）
+  - expected `06d97fbc5c9698c9995feab6fb49f7679391a8285510e8a67efad92f5f44df2f`
+  - meta `c994ace465ccba88299d3b0709e4798baa91e66b20652c605bd368a69a354358`
+  - precheck：`GUARD STRICT s1g PASS (waived=18)`；`LOCAL CHECK PASS (s1g;
+    pinned SHA/meta/plan binding/guard strict; no adb)`。
+- 单窗命令：`tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run
+  --confirm-window --variant s1g`。
+- 结果（evidence `artifacts/xmnpu/p2gemm_static/evidence_s1g_20261224_084903/`）：
+  - 08:49:03–08:49:04；`ok=true`、`match=true`、`failed_at=null`、`error=null`；
+    attempts=1、retry=false、variant_switch=false、guard_strict_required=true。
+  - out 16,384 B、compare_bytes 16,384；
+    `out_sha256=out_full_sha256=expected_sha256=06d97fbc…`（全 8 行 16,384/16,384
+    逐字节一致）；独立 `cmp` 一致。
+  - runner rc=0；instantiate 0.260 ms、launch/sync 1.462 ms；plan nodes=1
+    edges=0 args=4 dispatch=1 block=512 shared=0x20000。
+  - 健康：前后 ok、boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 未变、uid=0、
+    transition_problems=[]；cleanup rc=0。
+- 结论：在保留 word8 `d44` 的前提下，`d02/13 0x6004` 读 count 指令放在
+  A_SETUP 后不破坏 A load / C store 的 8 行静态通路（至少 plan 中 count 参数
+  为 0 的这一次）。结合 S1f（仅 d44→NOP FAIL）与 S1c_b（word8 d44 被 count read
+  替换 FAIL）：**S1c_b 失败可归因于 word8 d44 缺失/替换，而非“count read 指令
+  本身必然破坏 A 通路”**；S1g 消除了这一混淆。
+- 未证明/仍未解：count read 置于 A_SETUP 之前、非零 count 的行为、count 驱动的
+  分支/回边、zero-trip guard、TMA loop 体内 a00/a20 偏移重用、逐迭代 sync、
+  `d4c/02` 等仍是 E0/E1/E3/E4 要验证的问题；S1g 无循环，不能作为 loop8/TMA
+  循环安全性证据。loop8 仍 fail-closed；S1e 仍 NOT RUN。
+- 文档/SDK：新结果回填本笔记、`notes/xmnpu-p2-loop8-analysis.md`（E2=已完成）、
+  `notes/xmnpu-guard.md` §9.56 补记、`notes/xmnpu-toolchain-status.md` §62、
+  `notes/xmnpu-v1-acceptance.md` 与 README；guard 代码/登记列表未改（S1g 仍在
+  REVIEWED_P1_ELF_SHA256/BASELINE_PLAN_SHA256，无需移动）。

@@ -4639,6 +4639,27 @@ task-105 item3/kc-guard2，离线、未触设备）：
 - 残余风险：plan-SHA waiver 可掩盖未登记 ELF 的 policy findings，box/buf/shared 几何
   变异 guard 不拒绝；窗口必须依赖设备脚本独立 pin ELF/plan/input/expected 全 SHA。
 
+### 9.56 补记（2026-12-24 08:49，lead）
+
+- S1g 在完成登记、S1f 冻结后曾被 lead 暂停（device NOT RUN）；后续经 S1d/S1h/S1i/
+  AB0/AB1a/AB1b/AB2a 真机健康与离线分析，lead 重新批准这一个已登记单变量探针的
+  唯一窗口，并在 guard strict 复核下执行：
+  `tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run
+  --confirm-window --variant s1g`。
+- 结果：**PASS**（2026-12-24 08:49:03–08:49:04；evidence
+  `artifacts/xmnpu/p2gemm_static/evidence_s1g_20261224_084903/`）；out 16,384 B
+  全 8 行逐字节等于 expected（`out/out_full/expected sha 06d97fbc…`），
+  attempts=1、retry=false、variant_switch=false；health/boot_id `26dedf3e…`
+  前后不变、uid=0、cleanup rc=0。静态 pin 仍为 ELF `517223ed…` / plan
+  `17513d04…`；guard strict PASS (waived=18)。
+- 结论：保留 word8 `d44` 时，在 A_SETUP 后插 `d02/13 0x6004` count read 不破坏
+  A/C 通路；S1c_b 的失败归于 word8 d44 被替换/缺失，而非 count read 指令本身。
+  S1g 无循环，不验证 zero-trip/回边/非零 count/TMA 循环体；loop8 仍 fail-closed。
+- 登记状态未变：S1g 未从 REVIEWED_P1_ELF_SHA256 / BASELINE_PLAN_SHA256 移动，
+  无新增模板或代码修改；S1e 仍 device NOT RUN。详见
+  `notes/xmnpu-p2-gemm-static.md` §19（该补记只记录已登记 SHA 的真机结果，不改变
+  本节的审查/waiver 口径）。
+
 ## 9.57 P-G1-S1d 真机 PASS、S1f 真机 FAIL 并冻结（2026-12-23 17:57–17:58，lead）
 
 - 设备健康预检：boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、uptime

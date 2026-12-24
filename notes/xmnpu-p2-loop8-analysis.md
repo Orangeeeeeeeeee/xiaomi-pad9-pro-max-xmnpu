@@ -2,6 +2,10 @@
 
 > tree: `tree-32da4e82a762abff`；任务：loop8/count-loop 根因分析、有界性/安全性、guard 约束草案。
 > 状态：**纯离线分析**；未触设备、未调用 adb/runner、未 push、未改 guard、未改任何冻结 ELF/plan、未生成新 ELF/plan、未 commit。
+> **2026-12-24 08:49 后补**：E2（即已登记 S1g）已由 lead 重新批准单窗并真机 **PASS**
+> （`artifacts/xmnpu/p2gemm_static/evidence_s1g_20261224_084903/`；全 8 行 16,384 B
+> 逐字节一致）。这只说明保留 word8 `d44` 时 A_SETUP 后的 `d02/13 0x6004` 计数读
+> 不破坏静态 A/C 通路；**不改变“运行时计数 TMA 循环拒绝、loop8 继续冻结”的结论**。
 > 本任务唯一仓库写入：本文件 `notes/xmnpu-p2-loop8-analysis.md`（另在 `/tmp` 做只读解码/统计）。
 > 结论：**当前证据下不能把任何运行时计数 TMA 循环登记为设备候选**；`loop8` 继续冻结（offline-only）。替代路线与实验要求见 §6/§7。
 
@@ -91,12 +95,12 @@ ABI `sreg=28 vreg=10 dsmem_units=128 control=0x2620 mode=0x18 info=7`，`.k_arg 
 | S1e | S1c_c 仅把 word47 改为 `low=0x1000` | **未执行** | `bfa138b5…` / `68400c3b…` |
 | S1f | `static8` 的 word8 `d44` → NOP | **FAIL**：all f32=1.0、37.868 ms | `cecfef5a…` / `4f45f79f…` |
 | S1h | S1d 骨架 + 7 个额外 a20 写回 rows1..7，176 words | **PASS** 全 8 行（18:42:41，evidence_s1h_20261223_184241） | `2197820f…` / `4378ad87…` |
-| S1g | 保留 static8 `d44`，在 word34 marker 后插入 count 读取（从 word35 起整体 +1，145 词补齐到 160 词；4 参数 slot4/5 为 u32:0×2） | **未执行**（lead 暂停） | `517223ed…` / `17513d04…` |
+| S1g | 保留 static8 `d44`，在 word34 marker 后插入 count 读取（从 word35 起整体 +1，145 词补齐到 160 词；4 参数 slot4/5 为 u32:0×2） | **后补 PASS** 全 8 行 16,384 B（2026-12-24 08:49，evidence_s1g_20261224_084903） | `517223ed…` / `17513d04…` |
 
 推论边界：
 - **已证伪**：S1c_b 的“word8 改成 count 读取且不再有 d44”组合不能正确加载 A（all 1.0）。S1f 更直接：同一个已验证 static8（4 参数布局、word8 `d44` 在其他位置）只把 word8 `d44` 改成同长度 NOP 就使全部输出为 1.0、耗时 37.868 ms（A 窗口未填充，疑似等待/超时路径）。因此 **`d44` 不只是“count==0 时跳过”的早退出分支；即使不跳转，它也有必需的副作用/同步语义**（具体语义仍未解码，见 `notes/xmnpu-isa-ctrl-sync.md` G-03 邻域上下文与 `notes/xmnpu-p2-gemm-static.md` §17.3）。
-- **不能推出**：S1c_b 与 static8 仅 word8 不同（4 参数布局相同；S1c_a 另外验证了 3 参数 u64 布局本身无害），但 S1c_b 同时改变了 `d44` 与 count read 两条指令语义，失败仍不能单独归因于“count 读取指令有害”；S1g（保留 d44、把 count 读取放到 A_SETUP 后）从未上机，因此 `d02/13` 在 A 通路中的兼容性仍未知。
-- **没有运行**：任何 loop8、任何 count=0 测试、任何 TMA 循环；S1c/S1f 的失败产物已按冻结政策处理，不能复用其配置重试。
+- **后补 S1g 后**：S1g（保留 d44、把 count 读取放到 A_SETUP 后）真机 PASS，全 8 行 `y=x+1` 与 expected 一致；结合 S1c_b 与 S1f，S1c_b 的失败可归因于 word8 `d44` 被替换/缺失，而非 count read 指令本身必然破坏 A 通路。仍**不能**从 S1g 推出 count read 在 A_SETUP 之前无害、非零 count 的行为、以及任何循环/回边/zero-trip 安全性。
+- **没有运行**：任何 loop8、任何 count=0 测试、任何 TMA 循环；S1c/S1f 的失败产物已按冻结政策处理，不能复用其配置重试。S1g 是无循环的静态 count-read 隔离探针，已登记并按单窗执行。
 - S1h 证明的是“静态多行 TMA 数据流 + 固定 sync 配方”可 PASS，不是“逐行循环复用 T=4/T=5 的 a00/a20 可 PASS”。
 
 ## 4. 有界性与安全阻断项
@@ -170,8 +174,8 @@ plan 里 C 的 TMA 描述符是 8 行 box（`P3=512,8,1`），`C_SETUP`/末尾 `
 
 1. **E0（纯离线，先做）**：对 `d44/02`、`d4c/02`、`d02/13`、`d00/06/13/14/15/20/21/29` 做字段/CFG/状态机级解码，更新 `notes/xmnpu-isa-ctrl-sync.md`/`notes/xmnpu-p2-loop-semantics.md`，并在 guard 中登记精确 word 形状（不是只加 SHA waiver）。需先回答：`d44` 的副作用是什么？`d4c reg=fa` 的精确条件？`d02/13` 在 0/满/异常时行为？
 2. **E1（VMEM 单窗，先验证 zero-trip 语义）**：复用 stock copyKernel 的早退出链（15-word prefix，含 `d00`/`s247=6`/`d44`）+ 有界 count，跑 count=0、1、2 的极小 VMEM 探针；只用来验证“d44 链是否确实使 count=0 安全退出、count=N 迭代 N 次”。stock copyKernel 的该早退出前缀有先例；但计数 0 仍需 guard 模板和 lead 批准，单次、timeout、健康检查、失败冻结。**切勿**在 TMA 上做 count=0 探索。
-3. **E2（保留 d44 的 count 读取隔离）**：执行类似 S1g 的静态 8-row 探针（保留 word8 d44，在 A_SETUP 后插入 `d02/13 0x6004`，不建循环），先离线检查/guard，再单窗观察 A 通路是否仍 PASS；用于判断 S1c_b 的失败是否全部来自缺失 d44，以及 count 读取放在何处才安全。
-4. **E3（TMA bounded loop，最后才考虑）**：只有在 E0/E1/E2 全部 PASS 且新 guard 模板登记后，才构造“保留 d44 + 已证 zero-trip + count 上界/偏移上限 + verified sync”的最小 TMA 循环探针（先 count=1，再 count=8；任何情况下不在未证明前跑 count=0）；仍按 SHA 冻结、单窗、lead 批准。loop8 原 ELF 不参与任何阶段（已冻结失败，不可重用）。
+3. **E2（保留 d44 的 count 读取隔离）**：**已完成（S1g 真机 PASS，2026-12-24 08:49）**：保留 word8 d44，在 A_SETUP 后插入 `d02/13 0x6004`、不建循环的静态 8-row 探针，全 8 行 16,384 B 一致；证明该位置 count read 不破坏 A/C 静态通路（不等于循环/zero-trip/非零 count 安全）。
+4. **E3（TMA bounded loop，最后才考虑）**：只有在 E0/E1 全部 PASS（E2 已完成）、新 guard 模板登记后，才构造“保留 d44 + 已证 zero-trip + count 上界/偏移上限 + verified sync”的最小 TMA 循环探针（先 count=1，再 count=8；任何情况下不在未证明前跑 count=0）；仍按 SHA 冻结、单窗、lead 批准。loop8 原 ELF 不参与任何阶段（已冻结失败，不可重用）。
 5. **E4（配套语义）**：G-03 `d44/04`/`d4c/06` 与 G-04 sync 作用域探针；逐迭代 a00/a20（T 指向可变偏移 vreg、单 data vreg 复用）的真机行为；否则模板只能继续把这些词列为拒绝项/waiver，无法宣称完整语义。
 
 验收/冻结政策建议：每个新探针一个独立 SHA，一次窗口只跑一次，带锁、timeout 30、运行前后 health（boot_id/uptime/uid）、清理并保留 evidence；任何异常/超时/错误输出立即停止，不重试、不换参数重跑，配方冻结并离线分析（沿用 S1c_b/S1f 与 v2a/v3a 冻结先例）。由 lead 决定是否批准窗口；本任务不申请设备窗口。
@@ -191,7 +195,7 @@ plan 里 C 的 TMA 描述符是 8 行 box（`P3=512,8,1`），`C_SETUP`/末尾 `
 
 - 接受 §6.2 路线：默认使用已 PASS 的 static8；若需要 N<8 静态变体，另立任务生成并做逐词 diff/guard/CPU 校验后再申请窗口。
 - 将 §6.1 作为 guard review 输入；先做 E0（纯离线语义补齐）与 E1（VMEM zero-trip 小窗）后再讨论 TMA 循环模板；loop8 继续 offline-only，不登记、不执行。
-- 需要 lead 决策的事项：(a) 是否接受“静态 N 变体”替代运行时计数循环；(b) 是否批准 E1/E2 设备小窗（需另定 SHA/契约/窗口）；(c) count<8 输出契约如何定义（未写行是否要求清零/忽略）。
+- 需要 lead 决策的事项：(a) 是否接受“静态 N 变体”替代运行时计数循环；(b) 是否批准 E1（VMEM zero-trip）设备小窗（需另定 SHA/契约/窗口；E2/S1g 已于 2026-12-24 后补 PASS）；(c) count<8 输出契约如何定义（未写行是否要求清零/忽略）。
 
 ## 10. 未决问题 / 证据缺口
 
