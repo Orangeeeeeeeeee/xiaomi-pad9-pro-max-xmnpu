@@ -5048,3 +5048,43 @@ task-105 item3/kc-guard2，离线、未触设备）：
   3 u32、B box1+dispatch8 行选择、T=9 A 窗口 4B 标量与 subbuf 绑定、8 行 C
   16,384 B 写回；B 8 行复制会掩盖 B 行映射错误，A rows2/3 ±0 输出均 +0；
   B box8、3 描述符 8 行 C_SETUP、K=8 累加未验证，不作为 full AB2/Gate M2 证明。
+
+## 9.66 P2 E1 纯 VMEM 计数探针审查、登记与真机三档 PASS（2026-12-24，kc-guard3 审查 / lead 收尾）
+
+- 任务：Team task-14（tree `tree-e567ae9465fb4ded`）；E1 产物
+  `artifacts/xmnpu/p2e1/`：ELF `4d94ea9a…`（1560 B，32 词、仅 61 B 等长改名，
+  text sha `902a0ee8…` 与 stock copyKernel 32 词逐词相同）、3 个精确 plan
+  （count0 `43c4f2c7…`、count1 `d2fd47cb…`、count2 `062df55f…`，各 232 B）、
+  8B input/expected 与 index；未改 ELF text/plan 格式。
+- 控制结构仅 stock copyKernel 既有 `d44/02` 早退 + `d02/13` count 读/更新 +
+  `d4c/02` 回边；count 为 u64@slot4，仅 count∈{0,1,2}；**不是新 ISA/TMA**，
+  不能外推为无控制流或 TMA 计数循环。
+- 登记：`TEMPLATE_ELF_CONTRACTS[4d94ea9a…]="counted_loop_v1"`（`tools/xmnpu_guard.py:4567`）；
+  3 个精确 plan SHA + ELF/text/ABI/INFO/ARG/words 常量（`:7127-7143`）；
+  `PLAN_E1_VMEM_SHA`（解析前 marker 非白名单或节点引用 E1 ELF 但 plan 非白名单）
+  与 `PLAN_E1_VMEM_ELF_SHA`（白名单 plan 引用非 E1 ELF）加入
+  `NONWAIVABLE_CODES`（`:1723-1724`）。未加入 REVIEWED/BASELINE/冻结表；
+  未动 `VERIFIED_SYNC` 与旧 waiver。
+- 独立审查（kc-guard3）：负例全拒（count9、cap4、100B 截断、3 arg 错序、TMA 注入、
+  u32×2、删除注释、同 basename 改 ELF word）；32 个 word XOR1/ABI/INFO/ARG/
+  kernel 名/长度突变均拒。strict：ELF `errors=0 warnings=0 infos=1`，template
+  `errors=0`，3 plan `errors=0`；`--no-waiver` 同样 0（无新 waiver）。文件 shas：
+  guard `e6b83cc4…`、guard 测试 `a9f88f81…`、审查笔记 `ca36d3e0…`。
+  测试：guard **209/209**（新增 `TestE1VmemLoopPolicy` 5 用例）、preflight
+  **65/65**、E1 静态 **271/271**、E1 runner **17/17**。
+- lead 独立复核：哈希一致，3 档 `--check` 全 PASS，E1 template/plans strict
+  PASS；随后三次**独立**真机单窗（count0→1→2，持锁、timeout 30、每次一次、
+  完整 8B 比较、失败即冻结不重试）全部 PASS：
+  - count0：`artifacts/xmnpu/p2e1_device/evidence_e1_count0_20261224_103138/`，
+    out sha `e0b5711a…` == expected（8B `5555…`，canary 保持）；
+  - count1：`.../evidence_e1_count1_20261224_103157/`，out sha `f47c4f46…`
+    == expected（`0155…`）；
+  - count2：`.../evidence_e1_count2_20261224_103206/`，out sha `b0630829…`
+    == expected（`0123 55…`）；
+  - 三档 attempts=1、retry=false、adb_rc/rc=0/0、runner 0.103/0.119/0.106 s、
+    health before/after ok、boot_id `26dedf3e…` 未变、cleanup rc=0、无 FROZEN。
+- 边界：仅证明 pinned ELF 纯 VMEM count 0/1/2 的早退/canary/完整 8B 输出
+  与改名后加载；不证明 count>2、TMA/f00/f10/setup、loop8 或 TMA 计数循环、
+  通用 M/K GEMM/Gate M2。AB2b blocker（`notes/xmnpu-p2-gemm-ab2b.md`）维持；
+  S1g 边界与 E0 冻结表不变。证据/边界见 `notes/xmnpu-p2-e1-vmem-loop.md` §8
+  与 `notes/xmnpu-guard-review-e1-vmem-loop.md` §9。

@@ -1,6 +1,35 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g 真机探针 + AB2b 离线 blocker/E0 loop8 语义文档）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-24 · R1c cache-flush + P4 非 CNN 真机 5/5 + e2e 23 模型/CI + P2 AB1b/AB2a/S1g/E1 真机探针 + AB2b 离线 blocker/TMA 字段复核）
 
-## 2026-12-24 09:42 P2 loop8 E0 语义补齐文档补同步（最新）
+## 2026-12-24 10:39 P2 TMA f00/f10 字段复核 + E1 纯 VMEM count 0/1/2 真机三档/guard 登记补同步（最新）
+
+> 最新状态：E1 纯 VMEM 探针（M=1,K=1,N=512 f32，32 词 stock copyKernel 同构，仅 61 B ELF
+> 等长改名）guard 登记 `counted_loop_v1` + 3 个 exact plan SHA/ELF 绑定（`NONWAIVABLE_CODES`）；
+> guard 209/209、preflight 65/65、E1 静态 271/271、E1 runner 17/17。lead 独立复核后按
+> count0→count1→count2 三次独立单窗（持锁、timeout 30、单次、完整 8B 比较）全 PASS：
+> out sha `e0b5711a…`/`f47c4f46…`/`b0630829…` == expected，attempts=1、retry=false、
+> health before/after OK、boot_id `26dedf3e…` 未变、cleanup rc=0、无 FROZEN；证据
+> `artifacts/xmnpu/p2e1_device/evidence_e1_count{0,1,2}_20261224_1031*/`（不随 SDK）。
+> 边界：仅证明 pinned ELF 纯 VMEM count∈{0,1,2} 早退/canary/完整 8B 输出与改名后加载；
+> 不外推 count>2、TMA/f00/f10/3 描述符 setup、loop8/TMA 循环或通用 M/K GEMM/Gate M2。
+>
+> TMA `f00/f10` 字段离线复核：3 描述符 (ELF,kernel) 去重 996/可定位 992，全部 P3[1]=1、
+> A/B/C f00/f10 固定 0x1b010/0x10/0x1006，无 B box8 实例；gather f10 在 box 行 1→128
+> 恒 0x1a00e（反例），旧“强相关”降级、低字段语义未解；维持 AB2b B box8 blocker
+> （无候选/guard 登记/设备窗口）。旧 notes 已校准，`loop8`/TMA 计数循环继续冻结。
+>
+> 本次同步 copied 6 tools（更新 guard/test_guard，新增 E1 静态/runner 及配套测试）+
+> 9 notes（新增 TMA/E1/guard-review，更新 guard/ab2b/next/static/toolchain-status/acceptance）+
+> 1 同步记录；root/SDK 逐文件 SHA-256 一致，无 artifacts/ELF/plan/二进制入库，无 `__pycache__`。
+> 终版 **237 tools / 221 notes**（notes/ 224 文件），全 SDK **1,333 文件 / 295,620,085 B**
+> （约 295.4 MB）。全离线回归：QA 26/26（35.9 s）、guard 209/209、preflight 65/65、
+> E1 271/271、E1 runner 17/17、gemm static 1145/1145、gemm static device 74/74、
+> AB0 250/250 + device 66/66 + run 6/6、AB1a 454/454 + run 8/8、AB1b 342/342 + run 9/9、
+> AB2a 269/269 + run 9/9、registry 3/3；详见 `notes/xmnpu-p2-e1-vmem-loop.md`、
+> `notes/xmnpu-guard-review-e1-vmem-loop.md`、`notes/xmnpu-p2-tma-cfg-decode.md`、
+> `notes/xmnpu-toolchain-status.md` §65–§66、`notes/xmnpu-v1-acceptance.md` 10:35 校准、
+> `notes/xmnpu-p2-sdk-sync-20261224-e1.md`。
+
+## 2026-12-24 09:42 P2 loop8 E0 语义补齐文档补同步（历史）
 
 > 最新状态：P2 loop8 E0 离线语义复核交付 `notes/xmnpu-p2-loop8-e0.md`（34,308 B，sha256
 > `d91a034d…`，227 行）：d44/02 对 TMA A 通路必需但精确条件/副作用未解；d4c/02 回边

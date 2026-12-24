@@ -1716,6 +1716,12 @@ NONWAIVABLE_CODES = frozenset({
     "PLAN_GEMM_AB2A_LAUNCH",
     "PLAN_GEMM_AB2A_SHA",
     "PLAN_GEMM_AB2A_LAYOUT",
+    # kc-guard3 (2026-12-24): P2 E1 pure-VMEM counted-copy exact plan
+    # whitelist/ELF binding; a (future) plan-SHA waiver must never hide a
+    # non-whitelisted count/cap/truncated/wrong-order/TMA variant or a
+    # same-name ELF substitution.
+    "PLAN_E1_VMEM_SHA",
+    "PLAN_E1_VMEM_ELF_SHA",
     # task-101: unbanded large-R tile_reduce plans are fail-closed.  Device
     # run showed R=600 single tile_reduce FAILs; R<=7 is the verified limit.
     # A plan SHA waiver must never hide it.
@@ -4553,6 +4559,13 @@ TEMPLATE_ELF_CONTRACTS: Dict[str, str] = {
     # 2026-12-24; device NOT RUN): exact-SHA-only template contract.
     "7cca64e1d8b31eedfc6fdec9320315866d7d905ffd7709cbc85ccb433ef4f395":
         "gemm_probe_ab2a_3desc_f32",
+    # P2 E1 pure-VMEM counted-copy probe (kc-elem; kc-guard3 review
+    # 2026-12-24; device NOT RUN): exact-SHA-only; the 32-word text is
+    # byte-identical to stock copyKernel.  No TEMPLATE_CONTRACTS addition:
+    # counted_loop_v1 already exists.  Plan SHA whitelist + exact ELF binding
+    # are enforced as hard plan checks (notes/xmnpu-guard-review-e1-vmem-loop.md).
+    "4d94ea9aeda6c26c030de4683199ddc3aeff88346100c75a3105a6fa921feed1":
+        "counted_loop_v1",
 }
 
 
@@ -7104,6 +7117,30 @@ S1I_WORDS = 176
 S1I_PLAN_BOX = 512
 S1I_PLAN_ROWS = 8
 S1I_PLAN_BUFFER_BYTES = 16384
+
+# kc-guard3 (2026-12-24): P2 E1 pure-VMEM counted-copy probe (kc-elem).
+# Exact-SHA-bound template contract counted_loop_v1; review notes
+# notes/xmnpu-guard-review-e1-vmem-loop.md, guard §9.66.  Device NOT RUN.
+# The ELF kernel text is byte-identical to the stock copyKernel probe (32
+# words); the 3 plans are the ONLY reviewed count values 0/1/2.  There is no
+# TMA, no a00/a20, no d44/d4c/control branch and no back-edge in the kernel.
+E1_VMEM_LOOP_CONTRACT = "counted_loop_v1"
+E1_VMEM_LOOP_KERNEL = "e1VmemLoop"
+E1_VMEM_LOOP_ELF_SHA256 = (
+    "4d94ea9aeda6c26c030de4683199ddc3aeff88346100c75a3105a6fa921feed1")
+E1_VMEM_LOOP_TEXT_SHA256 = (
+    "902a0ee8ef76fb0e810482eb905eb1576f26062c3fb8b440f6d27c3b658f04b0")
+E1_VMEM_LOOP_PLAN_COUNT_BY_SHA256: Dict[str, int] = {
+    "43c4f2c74cb43d41886b72023be7850d038dc0678e80ba33b27217f5eb4be531": 0,
+    "d2fd47cb5d61423e7f6fc2eda369bb46c97eb3ed90c1c5c0d79c93b0a2371793": 1,
+    "062df55f34400bfe77ece604f12184b3bee27f72e10b7f5a647379da0ddd29f6": 2,
+}
+E1_VMEM_LOOP_PLAN_SHA256 = frozenset(E1_VMEM_LOOP_PLAN_COUNT_BY_SHA256)
+E1_VMEM_LOOP_PLAN_MARKERS = ("xmnpu P2 E1", "e1_vmem_loop", "e1VmemLoop")
+E1_VMEM_LOOP_WORDS = 32
+E1_VMEM_LOOP_ABI = bytes.fromhex("100200002026000018000000")
+E1_VMEM_LOOP_INFO = bytes.fromhex("000000000000000004040000")
+E1_VMEM_LOOP_ARG = bytes.fromhex("000302030403")
 
 
 def _s1i_expected_words() -> Tuple[int, ...]:
@@ -11165,6 +11202,24 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
         report.elapsed_s = time.time() - t0
         return report
 
+    # kc-guard3 (2026-12-24): P2 E1 pure-VMEM counted-copy probe.  The generic
+    # plan grammar accepts count9 / truncated / wrong-order / TMA-injected
+    # variants; E1 has exactly three reviewed plan bytes.  Any E1-marked plan
+    # outside that set is rejected before parsing, so a truncated plan that
+    # loses its node line cannot slip through as an empty/valid plan.
+    if (any(marker in text for marker in E1_VMEM_LOOP_PLAN_MARKERS)
+            and plan_sha not in E1_VMEM_LOOP_PLAN_SHA256):
+        report.hard(
+            "PLAN_E1_VMEM_SHA",
+            "plan mentions the E1 pure-VMEM probe but sha256=%s is not one of "
+            "the three exact reviewed plans (%s); count9, out-cap4, truncated, "
+            "wrong-order-arg and TMA variants are rejected (device NOT RUN, "
+            "review notes/xmnpu-guard-review-e1-vmem-loop.md)"
+            % (plan_sha,
+               ", ".join("%s(count=%d)" % (k[:8], v) for k, v in
+                         sorted(E1_VMEM_LOOP_PLAN_COUNT_BY_SHA256.items()))),
+            key=("plan_e1_vmem_sha_marker", plan_sha))
+
     # ---- state -----------------------------------------------------------
     bufs: Dict[str, int] = {}
     nodes: List[PlanNode] = []
@@ -11910,6 +11965,36 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                     line=nd.line, kernel=nd.kernel,
                     key=("plan_gemm_ab2a_sha", nd.id))
             _ab2a_plan_node_check(nd, parsed, bufs, report, text)
+
+        # ---- kc-guard3: P2 E1 pure-VMEM counted-copy probe ---------------
+        # Device NOT RUN (review 2026-12-24; guard §9.66).  Exact-SHA plan
+        # whitelist plus exact ELF binding; all E1 plan mutations are hard and
+        # are not covered by a plan-SHA waiver.  The ELF itself is mapped to
+        # counted_loop_v1 only by exact SHA in TEMPLATE_ELF_CONTRACTS.
+        resolved_sha = _cached_sha(resolved)
+        if (resolved_sha == E1_VMEM_LOOP_ELF_SHA256
+                and plan_sha not in E1_VMEM_LOOP_PLAN_SHA256):
+            report.hard(
+                "PLAN_E1_VMEM_SHA",
+                "node %s: E1 ELF %s… referenced by non-whitelisted plan "
+                "sha256=%s; only the three exact reviewed E1 plans %s are "
+                "allowed (device NOT RUN)"
+                % (nd.id, E1_VMEM_LOOP_ELF_SHA256[:8], plan_sha,
+                   ", ".join("%s(count=%d)" % (k[:8], v) for k, v in
+                             sorted(E1_VMEM_LOOP_PLAN_COUNT_BY_SHA256.items()))),
+                line=nd.line, kernel=nd.kernel,
+                key=("plan_e1_vmem_sha_node", nd.id, plan_sha))
+        if (plan_sha in E1_VMEM_LOOP_PLAN_SHA256
+                and resolved_sha != E1_VMEM_LOOP_ELF_SHA256):
+            report.hard(
+                "PLAN_E1_VMEM_ELF_SHA",
+                "node %s: an exact E1 plan references ELF %s sha256=%s != "
+                "pinned E1 ELF %s (same-name substitution/tamper rejected; "
+                "device NOT RUN)"
+                % (nd.id, os.path.basename(resolved), resolved_sha,
+                   E1_VMEM_LOOP_ELF_SHA256),
+                line=nd.line, kernel=nd.kernel,
+                key=("plan_e1_vmem_elf_sha", nd.id, resolved_sha))
 
         # ---- task-92: P-L2a tma_loop_v1 probe is RETIRED ----------
         # 3bc935fe… was device-FAILED 2026-12-22 12:15 (c buffer all zero,

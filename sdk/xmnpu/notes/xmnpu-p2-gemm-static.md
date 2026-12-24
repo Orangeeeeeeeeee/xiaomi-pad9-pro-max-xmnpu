@@ -288,13 +288,21 @@ tools/mlvenv/bin/python tools/xmnpu_p2_gemm_static_device.py --run --confirm-win
 - S1：runner rc=0，`instantiate=0.306 ms`、`launch/sync=18.160 ms`，无 `StreamSync`/`DeviceSync` 错误；输出 2048 B 与 expected 不符：got sha `53f99e62…`、want `ecf96604…`；512 个 f32 中 511 个不同（仅 idx0 同为 0）；out 含 57 个 NaN，其余量级随机（如 -5.56e7、-6.35e-11、32.5、-2.99e34）。设备健康、cleanup 正常，无重试。证据：`artifacts/xmnpu/p2gemm_static/evidence_s1_20261223_132648/`。
 - K2/K4 未跑；guard §9.49 已将 S1/K2/K4 冻结为 `DEVICE_FAILED`。
 
-### 12.2 关键发现：TMA setup 的 `f00`/`f10` 与 box 行数强相关
+### 12.2 关键发现：TMA setup 的 `f00`/`f10` 与 box 行数强相关（历史快照）
 
 - stock unary（144 词，真机 PASS，A/C box 512×8）：`A_SETUP` 的 `f00` low=`0x1700c`；`C_SETUP` 的 `f10` low=`0x100c`。
 - DemoAdd（112 词，真机 PASS，A/B/C box 512×1）：`A_SETUP` 的 `f00` low=`0x1b010`、`B_SETUP` 的 `f00` low=`0x10`、`C_SETUP` 的 `f10` low=`0x1006`。
 - v4 `static2`（box=2，stock unary 8 行 setup）→ rc=0 但输出错；v4 `geom8`（box=8，但带计数循环）→ FAIL（冻结，具体 rc/Sync 未在 v5 表细列；cleanup2 为 StreamSync=14）；v5 `static8`（box=8，静态、无回边）→ **PASS**；TileIR v1（DemoAdd 1 行 setup，box=1，dispatch=R）→ **PASS**。
 - S1/S2 沿用 stock unary 的 `A_SETUP`/`C_SETUP`（8 行 setup），但 plan 是 A box=4、C box=1（S1/K2）或 A box=5、C box=1（K4）。`f00`/`f10` 的打包字段尚未完全解码（`notes/xmnpu-isa-draft.md`），但上述对照显示它们与 box 几何强相关（很可能编码行数/步长）；**setup 与 plan 的 box 行数不一致**是 S1 错输出的首选根因，而不是删回边本身。
 - 这解释了为什么“去循环”的 v4 static2 和 S1 都错，而“保留 8 行 box”的 v5 static8 PASS；S1 没有隔离循环变量（它同时改了 box 几何），因此不能据此判定 P-G1 FAIL 是否来自计数循环。
+
+> **2026-12-24 校准（lead）**：上面的“与 box 行数强相关”只是早期跨模板经验观察，
+> 现已降级为未证实相关。`notes/xmnpu-p2-tma-cfg-decode.md` 复核了 996 个三描述符
+> (ELF,kernel) 引用（992 个可定位）：三描述符 setup 的 A/B/C `f00/f10` 固定为
+> A `0x1b010`、B `0x10`、C `0x1006`，全部 `P3[1]=1`；且 gather store 的 box 行从
+> 1 变到 128 时 `f10` 恒 `0x1a00e`（K=63/64 真机 PASS，K>64 是 kernel Y≤64 限制）。
+> `f00/f10` 低字段语义仍未解码，2 描述符 8 行与 3 描述符 box1 的差异同时混合了
+> 描述符数量/角色，不能据此推出三描述符 B box8 的 setup。AB2b blocker 维持。
 
 ### 12.3 次要假设（按优先级）
 

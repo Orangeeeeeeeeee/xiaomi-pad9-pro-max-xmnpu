@@ -47,6 +47,7 @@ import xmnpu_exactconv_ops as EO  # noqa: E402
 import xmnpu_kernels_elem as KE  # noqa: E402
 import xmnpu_tileir as T  # noqa: E402
 import xmnpu_tileir_provenance as TP  # noqa: E402
+import xmnpu_elf as XELF  # noqa: E402
 
 
 def P(*parts: str) -> str:
@@ -7630,6 +7631,183 @@ class TestGemmStaticAb2aPolicy(_TmpMixin, unittest.TestCase):
               extra="block=512 dispatch=1 traversal=0 shared=0x20000")
         check("shared", "PLAN_GEMM_AB2A_LAUNCH",
               extra="block=512 dispatch=8 traversal=0 shared=0x10000")
+
+
+class TestE1VmemLoopPolicy(_TmpMixin, unittest.TestCase):
+    """P2 E1 pure-VMEM counted-copy probe (kc-elem; kc-guard3 2026-12-24).
+
+    Exact ELF SHA is bound to counted_loop_v1; the text is the 32-word stock
+    copyKernel.  Only the 3 exact plan SHAs (count 0/1/2) are accepted; the
+    generic plan grammar alone would accept count9/cap4/truncated/TMA variants.
+    """
+
+    ELF = P("artifacts", "xmnpu", "p2e1", "e1_vmem_loop.elf")
+    PLAN_DIR = os.path.dirname(ELF)
+    KERNEL = "e1VmemLoop"
+    ELF_SHA = "4d94ea9aeda6c26c030de4683199ddc3aeff88346100c75a3105a6fa921feed1"
+    PLAN_PATHS = {
+        0: P("artifacts", "xmnpu", "p2e1", "e1_count0.plan"),
+        1: P("artifacts", "xmnpu", "p2e1", "e1_count1.plan"),
+        2: P("artifacts", "xmnpu", "p2e1", "e1_count2.plan"),
+    }
+    PLAN_SHAS = {
+        0: "43c4f2c74cb43d41886b72023be7850d038dc0678e80ba33b27217f5eb4be531",
+        1: "d2fd47cb5d61423e7f6fc2eda369bb46c97eb3ed90c1c5c0d79c93b0a2371793",
+        2: "062df55f34400bfe77ece604f12184b3bee27f72e10b7f5a647379da0ddd29f6",
+    }
+
+    def _raw_words(self) -> Tuple[Dict[str, Any], List[int]]:
+        raw = G._extract_kernel_raws(os.path.abspath(self.ELF))[self.KERNEL]
+        n = len(raw["text"]) // 8
+        return raw, list(struct.unpack("<%dQ" % n, raw["text"][:n * 8]))
+
+    def _mutated_elf(self, field: str = "word") -> bytes:
+        with open(self.ELF, "rb") as fh:
+            elf = XELF.MidaElf.parse(fh.read())
+        if field == "word":
+            data = bytearray(elf.kernels[0].text)
+            word = struct.unpack_from("<Q", data, 0)[0] ^ 1
+            struct.pack_into("<Q", data, 0, word)
+            elf.kernels[0].text = bytes(data)
+        elif field == "abi":
+            elf.kernels[0].abi = bytes.fromhex("000200002026000018000000")
+        elif field == "arg":
+            elf.kernels[0].arg = bytes.fromhex("000302030402")
+        else:
+            raise ValueError(field)
+        return elf.build()
+
+    def _template(self, path: str, **kw: Any) -> "G.Report":
+        return G.validate_template_elf(path, kernel=self.KERNEL, **kw)
+
+    def test_registered_state(self) -> None:
+        self.assertEqual(G._sha256_file(self.ELF), self.ELF_SHA)
+        self.assertEqual(G.E1_VMEM_LOOP_ELF_SHA256, self.ELF_SHA)
+        self.assertEqual(G.E1_VMEM_LOOP_KERNEL, self.KERNEL)
+        self.assertEqual(G.E1_VMEM_LOOP_CONTRACT, "counted_loop_v1")
+        self.assertEqual(G.TEMPLATE_ELF_CONTRACTS.get(self.ELF_SHA),
+                         "counted_loop_v1")
+        self.assertEqual(G.E1_VMEM_LOOP_PLAN_COUNT_BY_SHA256,
+                         {self.PLAN_SHAS[k]: k for k in (0, 1, 2)})
+        self.assertNotIn(self.ELF_SHA, G.DEVICE_FAILED_ELF_SHA256)
+        for sha in self.PLAN_SHAS.values():
+            self.assertNotIn(sha, G.DEVICE_FAILED_PLAN_SHA256)
+            self.assertNotIn(sha, G.BASELINE_PLAN_SHA256)
+
+        raw, words = self._raw_words()
+        self.assertEqual(len(words), 32)
+        self.assertEqual(hashlib.sha256(raw["text"]).hexdigest(),
+                         G.E1_VMEM_LOOP_TEXT_SHA256)
+        self.assertEqual(raw["abi"], G.E1_VMEM_LOOP_ABI)
+        self.assertEqual(raw["info"], G.E1_VMEM_LOOP_INFO)
+        self.assertEqual(raw["arg"], G.E1_VMEM_LOOP_ARG)
+        stock = G._extract_kernel_raws(
+            P("artifacts", "xmnpu", "kernels", "asm_copyKernel.elf"))["copyKernel"]
+        self.assertEqual(raw["text"], stock["text"])
+
+        r = G.validate_elf(self.ELF, strict=True, waiver=False)
+        self.assertTrue(r.ok, r.text())
+        t = self._template(self.ELF)
+        self.assertTrue(t.ok, t.text())
+        self.assertEqual(t.errors, [])
+        for count, path in self.PLAN_PATHS.items():
+            self.assertEqual(G._sha256_file(path), self.PLAN_SHAS[count])
+            for waiver in (True, False):
+                pr = G.validate_plan(path, strict=True, waiver=waiver,
+                                     elf_root=self.PLAN_DIR)
+                self.assertTrue(pr.ok, (count, waiver, pr.text()))
+                self.assertEqual(pr.errors, [])
+
+    def test_template_negatives(self) -> None:
+        raw, words = self._raw_words()
+        for i in range(32):
+            bad = list(words)
+            bad[i] ^= 1
+            rep = G.Report(self.KERNEL, "template", True)
+            G._tp_check_counted_loop(self.KERNEL, bad, raw, rep,
+                                     require_meta=True)
+            self.assertFalse(rep.ok, "word %d mutation passed" % i)
+
+        for field, value in (
+                ("abi", bytes.fromhex("000200002026000018000000")),
+                ("info", bytes.fromhex("000000000000000001040000")),
+                ("arg", bytes.fromhex("000302030402"))):
+            r2 = dict(raw)
+            r2[field] = value
+            rep = G.Report(self.KERNEL, "template", True)
+            G._tp_check_counted_loop(self.KERNEL, words, r2, rep,
+                                     require_meta=True)
+            self.assertFalse(rep.ok, "%s mutation passed" % field)
+            self.assertTrue(rep.has_code("TEMPLATE_META", "ERROR",
+                                         waived=False))
+
+        rep = G.Report(self.KERNEL, "template", True)
+        G._tp_check_counted_loop(self.KERNEL, words[:-1], raw, rep,
+                                 require_meta=True)
+        self.assertFalse(rep.ok)
+        self.assertTrue(rep.has_code("TEMPLATE_LAYOUT", "ERROR", False))
+
+        wrong_kernel = G.validate_template_elf(
+            self.ELF, contract="counted_loop_v1", kernel="noSuchKernel")
+        self.assertFalse(wrong_kernel.ok)
+        self.assertTrue(wrong_kernel.has_code("TEMPLATE_NAME", "ERROR", False))
+
+        for field in ("word", "abi"):
+            path = self.tmpfile("e1_%s_mut.elf" % field,
+                                self._mutated_elf(field))
+            explicit = self._template(path, contract="counted_loop_v1")
+            self.assertFalse(explicit.ok, field)
+            if field == "abi":
+                self.assertTrue(explicit.has_code("TEMPLATE_META", "ERROR",
+                                                  waived=False))
+            auto = self._template(path)
+            self.assertFalse(auto.ok, field)
+            self.assertTrue(auto.has_code("TEMPLATE_SHA_UNKNOWN", "ERROR",
+                                          waived=False))
+
+    def test_plan_whitelist_negatives(self) -> None:
+        with open(self.PLAN_PATHS[0], "r", encoding="utf-8") as fh:
+            base = fh.read()
+
+        def check(label: str, text: str, expect: str = "PLAN_E1_VMEM_SHA",
+                  **kw: Any) -> None:
+            p = self.tmpfile("e1_%s.plan" % label, text.encode())
+            r = G.validate_plan(p, strict=True, waiver=True,
+                                elf_root=self.PLAN_DIR, **kw)
+            self.assertFalse(r.ok, "%s passed\n%s" % (label, r.text()))
+            self.assertTrue(r.has_code(expect, "ERROR", waived=False),
+                            "%s missing %s\n%s" % (label, expect, r.text()))
+
+        check("count9", base.replace("arg=u64:0", "arg=u64:9"))
+        check("cap4", base.replace("buf out 8 out", "buf out 4 out"))
+        check("trunc100", base[:100])
+        check("wrong_order", base.replace(
+            "arg=ptr:out arg=ptr:in arg=u64:0",
+            "arg=ptr:in arg=ptr:out arg=u64:0"))
+        check("tma_inject", base.replace("arg=u64:0", "tma f00 0 arg=u64:0"))
+        check("u32x2", base.replace("arg=u64:0", "arg=u32:0 arg=u32:0"))
+        check("commentless", "\n".join(
+            l for l in base.splitlines() if not l.startswith("#")) + "\n")
+
+    def test_plan_elf_binding(self) -> None:
+        with open(self.PLAN_PATHS[0], "r", encoding="utf-8") as fh:
+            plan = fh.read()
+        p_plan = self.tmpfile("e1_count0_plan.plan", plan.encode())
+        mut = self._mutated_elf("word")
+        self.tmpfile("e1_vmem_loop.elf", mut)
+        r = G.validate_plan(p_plan, strict=True, waiver=True,
+                            elf_root=self.tmp)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("PLAN_E1_VMEM_ELF_SHA", "ERROR",
+                                   waived=False), r.text())
+
+    def test_new_codes_are_nonwaivable(self) -> None:
+        for code in ("PLAN_E1_VMEM_SHA", "PLAN_E1_VMEM_ELF_SHA"):
+            self.assertIn(code, G.NONWAIVABLE_CODES)
+            rep = G.Report("x", "plan", True)
+            rep.set_waiver_reason("synthetic waiver")
+            rep.add("ERROR", code, "synthetic")
+            self.assertTrue(rep.has_code(code, "ERROR", waived=False))
 
 
 def main(argv: Optional[List[str]] = None) -> int:

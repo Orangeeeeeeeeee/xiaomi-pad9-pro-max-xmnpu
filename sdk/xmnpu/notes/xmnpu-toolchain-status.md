@@ -1444,3 +1444,59 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   登记与 lead 单窗。E1 通过前不得构造 TMA 计数循环。
 - **回归/文档**：本任务无代码/设备改动；文档补记本 §64、acceptance/loop8 分析链接与
   README（SDK 同步随收尾记录）。
+
+## 65. 2026-12-24 10:15 P2 TMA f00/f10 字段解码（纯离线；AB2b blocker 维持）
+
+- **任务/交付**：`tree-d4fae5e896a78092`（Team task-12，kc-elem）→ 仅新增
+  `notes/xmnpu-p2-tma-cfg-decode.md`（440 行 / 29,130 B，sha256
+  `9aeead840b9ad440ccb9e879ac86edd90292ed9bb3b3f89df15258ccfb1d35d0`）；
+  未生成 ELF/plan/工具/测试/artifact、未改 guard/旧 notes、未触设备、未 commit。
+  lead 复核 sha、22 行 SHA 表 22/22、关键代码行并接受结论。
+- **证据**：对 3 描述符 plan 引用的 (ELF,kernel) 去重 996 个、992 个可定位；
+  这 992 个核 `f00/f10` 恒为 A `0x1b010`、B `0x10`、C `0x1006`，A/B/C setup
+  与 DemoAdd 一致，所有 3 描述符节点 `P3[1]=1`；无 B box8/box>1 样本；
+  缺 2 个 ELF：`elem_4054c048.elf`、`elem_6f13dfe9.elf`（4 对未核对）。
+  `f00/f10` 低字段语义仍未解码；3 描述符 B 窗口基址推断 0x2000、C 0x4000
+  （B box8 16 KiB 约 0x2000..0x5fff，会进 C 窗口，窗口/字段语义未解）。
+- **反例与修正**：1 描述符 gather store 的 box 行 1→128 时 `f10` 恒
+  `0x1a00e`，且 K=63/64 真机 PASS（K>64 失败是 kernel Y≤64 上限，不是几何）；
+  旧“f00/f10 与 box 行数强相关”降级为未证实经验相关。另更正：stock unary
+  144 词 `f10` 在词 127（`0x100c`）；`f10@561` 是 576 词 AB1b 的索引。
+  旧 `notes/xmnpu-p2-gemm-static.md` §12.2、`notes/xmnpu-p2-gemm-ab2b.md`、
+  `notes/xmnpu-p2-gemm-next.md` 已由 lead 加 2026-12-24 校准/复核注。
+- **结论**：**维持 AB2b blocker**（3 描述符 B box8 setup 不可由现有证据推导）。
+  `tools/xmnpu_guard.py:9312-9319` 不检查 P3[1]；`tools/xmnpu_kernels_tile.py:245-246`
+  DemoAdd helper 拒绝 box_rows!=1。最小后续建议（未另立/未生成/未执行）：
+  M=1,K=8,N=512 f32 独立 3 描述符探针，A/C box1、B box8、dispatch=1，保留
+  DemoAdd 3 描述符 ABI/已知 f00/f10，显式几何，先 guard/lead 审查再唯一单窗；
+  若 PASS 才重评 blocker。
+
+## 66. 2026-12-24 10:31–10:32 P2 E1 纯 VMEM count∈{0,1,2} 三档真机单窗 PASS
+
+- **任务/产物**：`tree-e567ae9465fb4ded`（e1-probe）；E1 生成器
+  `tools/xmnpu_p2_e1_vmem_loop.py`（sha `2847fbb3…`）与产物
+  `artifacts/xmnpu/p2e1/`：ELF 1560 B sha `4d94ea9a…`（32 词 stock copyKernel
+  text sha `902a0ee8…` 逐词相同，仅 61 B 等长改名）、3 个 plan
+  （`43c4f2c7…`/`d2fd47cb…`/`062df55f…`）、8B input/expected；runner
+  `tools/xmnpu_p2_e1_vmem_loop_run.py` sha `697d0fc0…`。
+- **guard 登记**：kc-guard3 Team task-14（审查笔记
+  `notes/xmnpu-guard-review-e1-vmem-loop.md` sha `ca36d3e0…`）：
+  exact ELF SHA → `counted_loop_v1`；3 个精确 plan SHA + ELF 绑定硬门；
+  `PLAN_E1_VMEM_SHA`/`PLAN_E1_VMEM_ELF_SHA` 加入 `NONWAIVABLE_CODES`；
+  guard sha `e6b83cc4…`、guard 测试 sha `a9f88f81…`。负例全拒
+  （count9、cap4、截断、arg 错序、TMA 注入、u32×2、注释删除、同 basename
+  换 ELF）；strict/no-waiver errors=0（ELF warnings=0 infos=1）。回归：
+  guard **209/209**、preflight **65/65**、E1 静态 **271/271**、E1 runner
+  **17/17**；lead 复核 3 档 `--check` 全 PASS。
+- **真机**：lead 按 count0→1→2 三个**独立**单窗执行（每次持锁、timeout 30、
+  一次执行、完整 8B `out[0:8]` 比较、失败即冻结不重试）：count0
+  `artifacts/xmnpu/p2e1_device/evidence_e1_count0_20261224_103138/`，out sha
+  `e0b5711a…` = `5555555555555555`；count1 `.../evidence_e1_count1_20261224_103157/`，
+  out sha `f47c4f46…` = `0155555555555555`；count2 `.../evidence_e1_count2_20261224_103206/`，
+  out sha `b0630829…` = `0123555555555555`；三档 attempts=1、retry=false、
+  adb_rc/rc=0/0、runner 0.103/0.119/0.106 s、health before/after ok、boot_id
+  `26dedf3e…` 未变、cleanup rc=0、无 FROZEN。
+- **边界**：仅证明 pinned ELF（stock copyKernel 改名）纯 VMEM count 0/1/2
+  的安全早退/0x55 canary/完整 8B 输出；不证明 count>2、TMA/f00/f10/setup、
+  loop8 或任何 TMA 计数循环、通用 M/K GEMM/Gate M2。S1g 边界、E0 loop8 冻结与
+  AB2b blocker 均不变。

@@ -7,7 +7,35 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
-## 2026-12-24 09:42 P2 loop8 E0 语义补齐文档补同步（最新）
+## 2026-12-24 10:39 P2 TMA f00/f10 字段复核 + E1 纯 VMEM 三档真机/guard 登记补同步（最新）
+
+- 触发：E1 纯 VMEM count∈{0,1,2}（`tree-e567ae9465fb4ded`）完成 guard 独立审查/登记与
+  三次独立单窗真机 PASS（2026-12-24 10:31–10:32）；TMA `f00/f10` 离线解码
+  （`tree-d4fae5e896a78092`，`notes/xmnpu-p2-tma-cfg-decode.md`）经 lead 复核并校准旧
+  “强相关”表述，维持 AB2b B box8 blocker。无新增 runner/ELF/artifacts/设备窗口。
+- copied 6 tools：更新 `xmnpu_guard.py`（`e6b83cc4…`，636,602 B）与
+  `test_xmnpu_guard.py`（`a9f88f81…`，400,899 B）；新增
+  `xmnpu_p2_e1_vmem_loop.py`（`2847fbb3…`，35,451 B）、
+  `test_xmnpu_p2_e1_vmem_loop.py`（`1cd31071…`，22,532 B）、
+  `xmnpu_p2_e1_vmem_loop_run.py`（`697d0fc0…`，21,768 B）、
+  `test_xmnpu_p2_e1_vmem_loop_run.py`（`fe5ce408…`，12,779 B）。
+- copied 9 notes：新增 `xmnpu-p2-tma-cfg-decode.md`（`9aeead84…`）、
+  `xmnpu-p2-e1-vmem-loop.md`（`5d5036b2…`）、
+  `xmnpu-guard-review-e1-vmem-loop.md`（`e8a89a59…`）；更新 `xmnpu-guard.md` §9.66、
+  `xmnpu-toolchain-status.md` §65–§66、`xmnpu-v1-acceptance.md` 10:35 校准、
+  `xmnpu-p2-gemm-ab2b.md`/`-next.md`/`-static.md` 的 TMA 复核校准；新增同步记录
+  `notes/xmnpu-p2-sdk-sync-20261224-e1.md`。root/SDK 逐文件 SHA-256 一致。
+- 验证（离线）：QA 26/26（35.9 s）、guard 209/209、preflight 65/65、E1 271/271、
+  E1 runner 17/17、gemm static 1145/1145、gemm static device 74/74、AB0 250/250 +
+  device 66/66 + run 6/6、AB1a 454/454 + run 8/8、AB1b 342/342 + run 9/9、
+  AB2a 269/269 + run 9/9、registry 3/3；未重跑项沿用 08:31（e2e 29/29、noncnn 52/0、
+  noncnn device mock 13/13）。终版 **237 tools / 221 notes**（notes/ 224 文件），
+  全 SDK 1,333 文件 / 295,620,085 B（约 295.4 MB）；无 `__pycache__`/大二进制。
+- 边界：E1 仅证明纯 VMEM count 0/1/2 早退/canary/完整 8B 输出与改名后加载；不证明
+  count>2、TMA/f00/f10/3 描述符 setup、loop8/TMA 计数循环或通用 M/K GEMM/Gate M2；
+  AB2b blocker、S1f 冻结、S1e NOT RUN、loop8 未登记均不变。
+
+## 2026-12-24 09:42 P2 loop8 E0 语义补齐文档补同步（历史）
 
 - 触发：P2 loop8 E0 离线语义复核交付 `notes/xmnpu-p2-loop8-e0.md`（34,308 B，sha256
   `d91a034d…`，227 行；tree-68568ca40b3dca2a / e0-decode，kc-asm）。结论：d44

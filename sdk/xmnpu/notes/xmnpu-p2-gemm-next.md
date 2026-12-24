@@ -25,6 +25,14 @@
 > ELF/plan/工具/测试，未登记 guard、未开真机窗口**。证据与限制见
 > `notes/xmnpu-p2-gemm-ab2b.md`；解除需字段解码或权威参考。AB2a 基线不变。
 >
+> 复核补记（2026-12-24 10:15，lead）：`notes/xmnpu-p2-tma-cfg-decode.md`
+> 对 3 描述符 (ELF,kernel) 去重 996 个（992 个可定位）后确认：全部 3 描述符
+> setup `P3[1]=1`、A/B/C `f00/f10` 固定为 `0x1b010/0x10/0x1006`，无 B box8
+> 样本；低字段语义未解，且 gather store 的 `f10` 在 box 行 1→128 时恒
+> `0x1a00e`（反例），旧“与 box 行数强相关”降级为未证实。**AB2b blocker
+> 维持**；报告建议的最小后续（未另立/未执行）是 M=1,K=8,N=512 f32、
+> 3 描述符 A/C box1、B box8、dispatch=1，先 guard/lead 审查再唯一单窗。
+>
 > 本任务只写 `notes/xmnpu-p2-gemm-next.md`；不改 S1i 的生成器/测试/设备脚本/产物，也不改
 > `notes/xmnpu-p2-gemm-static.md`。下面出现的 AB 编号、文件名都是**待批准的新候选**，不是已登记产物。
 >

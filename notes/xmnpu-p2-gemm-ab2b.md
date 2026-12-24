@@ -19,6 +19,17 @@
 
 是否建议上机：**否**。不应登记任何 AB2b SHA，也不应开真机窗口。
 
+> **2026-12-24 后续复核（lead）**：`notes/xmnpu-p2-tma-cfg-decode.md` 对 3 描述符
+> plan 引用的 (ELF,kernel) 去重 996 个（992 个可定位）；这些核的 `f00/f10` 固定为
+> A `0x1b010`、B `0x10`、C `0x1006`，且所有 3 描述符节点 `P3[1]=1`，无 B box8
+> 样本。`f00/f10` 低字段语义仍不可推导；另发现 gather store box 行 1→128 时
+> `f10` 不变（`0x1a00e`，K=63/64 真机 PASS），进一步削弱“行数强相关”的旧解释。
+> 因此 blocker **维持**。上文“A/C 随 box 行数变化”的说法混合了 2/3 描述符差异，
+> 不能单独归因于行数。报告建议的最小后续（尚未另立/执行）是 M=1,K=8,N=512 f32、
+> 3 描述符 A/C box1、B box8、dispatch=1 的独立探针，保留 DemoAdd ABI 与已知
+> `f00/f10` 值、显式几何、先 guard/lead 审查再唯一单窗；若 PASS 才重评 blocker。
+> 证据与缺口见该笔记及 `notes/xmnpu-p2-gemm-next.md` 的 2026-12-24 补记。
+
 ## 1. 任务语义与判定口径
 
 Team task-10 的目标：M=1,K=8,N=512 f32，3 描述符 A/B/C；A/C 保持 box1（tensor 可 8 行），B 用 8 行 box（8×512 f32），在单 block 内静态展开 k=0..7；A 标量 4B/T=9，顺序 f32 累加（无 FMA、两次舍入）。必须基于 AB2a（DemoAdd 3 描述符 ABI slots 0/2/4 + u32 6/7/8）与 stock unary 的 8 行 `f00`/`f10` 证据推导。
