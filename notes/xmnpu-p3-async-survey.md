@@ -153,3 +153,27 @@ cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
 tools/mlvenv/bin/python -m py_compile tools/xmnpu_io_cache_plan.py tools/test_xmnpu_io_cache_plan.py
 tools/mlvenv/bin/python tools/test_xmnpu_io_cache_plan.py
 ```
+
+## 10. Phase A.4 主机 runner 生命周期 mock（2026-12-25）
+
+- 新增 `tools/test_xmnpu_kgraph_runner_lifecycle.py`（host-only，4 项）：
+  - `--frames=2` + R2P markers + 末尾 `R2P end frames_ok=2 requested=2 rc=0`；
+  - teardown 通过 mock stats 断言 g_create/g_add/g_inst/g_launch/g_destroy/exec_destroy
+    与 mem/mod 计数平衡；
+  - handle-budget 拒绝：`--reuse-fd-budget 1`，rc=12，`budget_refused`，无输出、
+    instantiate/launch 为 0、graph destroy 1；
+  - instantiate 失败：rc=7，frame0 输出存在、frame1 未生成，stats 无 exec leak；
+  - launch 失败：rc=8，frame0 输出存在、frame1 未生成，stats 全部 graph/exec 销毁。
+- 复用 `test_xmnpu_kgraph_runner_cli.py` 的 mock lib/runner 构建与 seeded 输入；
+  不调用设备二进制/adb/NPU，不改 runner guard 阈值。
+- 回归：lifecycle 4/4 PASS；既有 runner_cli 19/19 PASS；A.1-A.3 仍 14+13+17 PASS；
+  py_compile OK。
+
+### 复现
+
+```bash
+cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
+tools/mlvenv/bin/python -m py_compile tools/test_xmnpu_kgraph_runner_lifecycle.py
+tools/mlvenv/bin/python tools/test_xmnpu_kgraph_runner_lifecycle.py
+tools/mlvenv/bin/python tools/test_xmnpu_kgraph_runner_cli.py
+```
