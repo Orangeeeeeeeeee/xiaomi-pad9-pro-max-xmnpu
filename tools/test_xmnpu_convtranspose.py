@@ -245,25 +245,75 @@ def main():
         check_case("ct_" + tag, mp, {"x": x}, ref)
 
     # ------------------------------------------------------------------ diags
-    # stride != (1,1)
-    mp = save_model(tmp, "ct_diag_stride", [
-        helper.make_node("ConvTranspose", ["x", "w"], ["y"], name="ct_bad_stride",
-                         strides=[2, 2], pads=[0, 0, 0, 0], dilations=[1, 1],
-                         group=1, kernel_shape=[3, 3]),
-    ], [("x", TensorProto.FLOAT, [1, 2, 4, 4])],
-        [("y", TensorProto.FLOAT, [1, 3, 9, 9])],
-        {"w": (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32)})
-    check_diag("diag_stride", probe_model(mp), "stride")
+    # invalid stride (direct IR; importer rejects stride<1 before lowering)
+    g = Graph(name="ct_diag_stride")
+    g.add_input("x", "f32", (1, 2, 4, 4))
+    g.add_const("w", "f32", (2, 3, 3, 3),
+                (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32))
+    g.add_value("y", "f32", (1, 3, 9, 9))
+    g.add_node("ConvTranspose", ["x", "w"], ["y"], name="ct_bad_stride", attrs={
+        "strides": [0, 2], "pads": [0, 0, 0, 0], "dilations": [1, 1],
+        "group": 1, "kernel_shape": [3, 3], "output_padding": [0, 0],
+    })
+    g.add_output("y")
+    check_diag("diag_stride", L.probe_lowering(g), "stride")
 
-    # nonzero output_padding (allowed by importer only when dilation > stride)
-    mp = save_model(tmp, "ct_diag_outpad", [
-        helper.make_node("ConvTranspose", ["x", "w"], ["y"], name="ct_bad_outpad",
-                         strides=[1, 1], pads=[0, 0, 0, 0], dilations=[2, 1],
-                         group=1, output_padding=[1, 0], kernel_shape=[3, 3]),
-    ], [("x", TensorProto.FLOAT, [1, 2, 3, 3])],
-        [("y", TensorProto.FLOAT, [1, 3, 8, 5])],
-        {"w": (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32)})
-    check_diag("diag_output_padding", probe_model(mp), "output_padding")
+    # valid strided ConvTranspose (stride=2) is now supported
+    x = (rng.standard_normal((1, 2, 4, 5)) * 0.5).astype(np.float32)
+    w = (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32)
+    b = (rng.standard_normal((3,)) * 0.1).astype(np.float32)
+    pads = (1, 2, 0, 1)
+    strides = (2, 2)
+    mp = ct_model(tmp, "ct_stride2", x.shape, w, b, strides=strides, pads=pads)
+    ref = ref_convtranspose(x, w, b, strides=strides, pads=pads)
+    check_case("ct_stride2", mp, {"x": x}, ref)
+
+    # valid strided ConvTranspose (stride=3)
+    x = (rng.standard_normal((1, 2, 5, 5)) * 0.5).astype(np.float32)
+    w = (rng.standard_normal((2, 4, 2, 3)) * 0.2).astype(np.float32)
+    strides = (3, 2)
+    pads = (0, 1, 1, 0)
+    mp = ct_model(tmp, "ct_stride3", x.shape, w, strides=strides, pads=pads)
+    ref = ref_convtranspose(x, w, strides=strides, pads=pads)
+    check_case("ct_stride3", mp, {"x": x}, ref)
+
+    # invalid output_padding (direct IR; importer rejects out_pad >= max(stride,dilation))
+    g = Graph(name="ct_diag_outpad")
+    g.add_input("x", "f32", (1, 2, 3, 3))
+    g.add_const("w", "f32", (2, 3, 3, 3),
+                (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32))
+    g.add_value("y", "f32", (1, 3, 8, 5))
+    g.add_node("ConvTranspose", ["x", "w"], ["y"], name="ct_bad_outpad", attrs={
+        "strides": [1, 1], "pads": [0, 0, 0, 0], "dilations": [1, 1],
+        "group": 1, "kernel_shape": [3, 3], "output_padding": [1, 0],
+    })
+    g.add_output("y")
+    check_diag("diag_output_padding", L.probe_lowering(g), "output_padding")
+
+    # valid nonzero output_padding
+    x = (rng.standard_normal((1, 2, 3, 3)) * 0.5).astype(np.float32)
+    w = (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32)
+    strides = (2, 2)
+    pads = (0, 0, 0, 0)
+    out_pad = (1, 1)
+    mp = ct_model(tmp, "ct_outpad", x.shape, w, strides=strides, pads=pads,
+                  output_padding=out_pad)
+    ref = ref_convtranspose(x, w, strides=strides, pads=pads, output_padding=out_pad)
+    check_case("ct_outpad", mp, {"x": x}, ref)
+
+    # strided + output_padding + dilation + group
+    x = (rng.standard_normal((1, 4, 4, 4)) * 0.5).astype(np.float32)
+    w = (rng.standard_normal((4, 3, 2, 2)) * 0.2).astype(np.float32)
+    b = (rng.standard_normal((6,)) * 0.1).astype(np.float32)
+    strides = (2, 1)
+    pads = (1, 0, 0, 1)
+    dil = (1, 2)
+    out_pad = (1, 0)
+    mp = ct_model(tmp, "ct_combo", x.shape, w, b, strides=strides, pads=pads,
+                  dilations=dil, group=2, output_padding=out_pad)
+    ref = ref_convtranspose(x, w, b, strides=strides, pads=pads, dilations=dil,
+                            group=2, output_padding=out_pad)
+    check_case("ct_combo", mp, {"x": x}, ref)
 
     # auto_pad != NOTSET (IR attribute; note ONNX importer resolves auto_pad)
     x = (rng.standard_normal((1, 2, 4, 4)) * 0.5).astype(np.float32)
