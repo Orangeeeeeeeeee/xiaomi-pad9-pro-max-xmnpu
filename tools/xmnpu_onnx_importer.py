@@ -4214,8 +4214,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "Scan": "control-flow ops (If/Loop/Scan) are outside v1 scope; unroll the scan at export time",
     "NonMaxSuppression": "NonMaxSuppression is outside v1 scope (no control flow / dynamic output shapes)",
     "Einsum": "Einsum is outside v1 scope; decompose it into MatMul/Transpose/ReduceSum before export",
-    "ScatterND": "ScatterND is outside the current v1 op subset",
-    "QLinearMatMul": "QLinearMatMul is outside the current v1 op subset (IR v2 has MatMul/Gemm/QLinearConv only)",
     "ConvInteger": "ConvInteger is outside the current v1 op subset (use QLinearConv)",
     "MatMulInteger": "MatMulInteger is outside the current v1 op subset",
     "DynamicQuantizeLinear": "DynamicQuantizeLinear produces dynamic scales; quantize statically at export time",
@@ -4230,7 +4228,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "CumSum": "CumSum is outside the current v1 op subset",
     "Gelu": "Gelu (opset 20 com.microsoft) is outside the opset 13-17 subset; decompose into Erf/Tanh-free form or use an approximation supported by the lowering",
     "Swish": "Swish is not a standard ONNX op; use Sigmoid + Mul or HardSwish",
-    "Resize": "Resize is handled, but check opset (axes/antialias attributes require opset 18, which is unsupported)",
 }
 
 
