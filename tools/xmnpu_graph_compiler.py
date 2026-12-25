@@ -1127,6 +1127,55 @@ def compile_graph(ir):
                               extra=("block=32,%d,1 dispatch=1,1,%d grid=1,1,%d "
                                      "shared=0x20000 interleave=1 traversal=0" % (K, outer, outer))))
             continue
+        if op == "quant_dd_u8":
+            ins = nd.get("in", [])
+            if len(ins) != 2:
+                raise SystemExit("quant_dd_u8 needs [x,zp], got %r" % ins)
+            x_name = ins[0]
+            zp_name = ins[1]
+            out = nd["out"]
+            length = int(nd.get("len", 1))
+            N = ((length + 511) // 512) * 512
+            n_blocks = N // 512
+            add_buf(x_name, N * 4 + 4096, "zero")
+            add_buf(zp_name, N * 4 + 4096, "zero")
+            add_buf(out, N + 4096, "out")
+            scale = float(nd.get("scale", 1.0))
+            try:
+                import xmnpu_int8_quant_dd as _QDD
+            except Exception:
+                _QDD = None
+            if _QDD is None:
+                raise SystemExit("quant_dd_u8: xmnpu_int8_quant_dd unavailable")
+            ih, il = _QDD.inv2(scale)
+            try:
+                import xmnpu_int8_kernels as _IK
+            except Exception:
+                _IK = None
+            if _IK is None:
+                raise SystemExit("quant_dd_u8: xmnpu_int8_kernels unavailable")
+            ih_bits = _IK.f32_bits(ih)
+            il_bits = _IK.f32_bits(il)
+            args = [
+                "arg=tma:%s:3:0:512,1,1:512,%d,1,1:512,1,1,1" % (x_name, n_blocks),
+                "arg=tma:%s:3:1:512,1,1:512,%d,1,1:512,1,1,1" % (zp_name, n_blocks),
+                "arg=tma:%s:1:2:512,1,1:512,%d,1,1:512,1,1,1" % (out, n_blocks),
+                "arg=u32:%d" % ih_bits,
+                "arg=u32:%d" % il_bits,
+                "arg=u32:0",
+            ]
+            nid = "n%d_%s" % (idx, op)
+            for src in (x_name, zp_name):
+                if src in producers:
+                    edges.append((producers[src], nid))
+            producers[out] = nid
+            nodes.append(dict(id=nid, elf="int8_quant_dd.elf",
+                              kernel="Int8QuantDdU8Kernel", args=args, op=op,
+                              in_name=x_name, zp_name=zp_name, out=out,
+                              length=N, scale=scale, zp=nd.get("zp"),
+                              ih_bits=ih_bits, il_bits=il_bits,
+                              extra="block=512 dispatch=%d traversal=0 shared=0x20000" % n_blocks))
+            continue
         if op not in OPS:
             raise SystemExit("unsupported op %r" % op)
         spec = OPS[op]
@@ -1455,6 +1504,32 @@ def interpret(ir, compiled):
                 raw_out = vals[:L].tobytes()
             out[:len(raw_out)] = np.frombuffer(raw_out, dtype=np.uint8)
             env[nd["out"]] = out
+            continue
+        if op == "quant_dd_u8":
+            x_name = nd["in"][0]
+            zp_name = nd["in"][1]
+            out = nd["out"]
+            N = int(nd.get("len", 1))
+            N = ((N + 511) // 512) * 512
+            xbuf = _getbuf(x_name)
+            zbuf = _getbuf(zp_name)
+            x = np.frombuffer(xbuf[:N * 4].tobytes(), dtype="<f4").astype(np.float32).reshape(-1)
+            try:
+                zp = float(np.frombuffer(zbuf[:4].tobytes(), dtype="<f4")[0])
+            except Exception:
+                zp = float(nd.get("zp", 0))
+            scale = float(nd.get("scale", 1.0))
+            try:
+                import xmnpu_int8_quant_dd as _QDD
+            except Exception:
+                _QDD = None
+            if _QDD is None:
+                raise SystemExit("quant_dd_u8 interpret: module unavailable")
+            got = _QDD.simulate_quant(x[:N], scale, zp)
+            size = compiled["bufs"][out]["size"]
+            outarr = np.full(size, 0x55, dtype=np.uint8)
+            outarr[:len(got)] = got.astype(np.uint8)
+            env[out] = outarr
             continue
         src = env[nd["in"][0] if "in" in nd else nd["input"]]
         L = int(nd.get("len", 1))

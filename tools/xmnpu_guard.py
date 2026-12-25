@@ -1419,6 +1419,7 @@ KNOWN_ELF_ALIASES: Dict[str, str] = {
     # one name.  This is a name alias, not a waiver: the resolved file still
     # goes through sha256/kernel validation.
     "quant_stock.elf": "artifacts/xmnpu/quantraw/quant.elf",
+    "int8_quant_dd.elf": "artifacts/xmnpu/kernels/int8_quant_dd.elf",
 }
 
 BASELINE_PLAN_SHA256 = frozenset({

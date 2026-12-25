@@ -1615,6 +1615,7 @@ def _static_elf_candidates(base: str) -> List[str]:
         "convSplitHW.elf": os.path.join(ARTIFACTS_DIR, "conv_raw",
                                         "conv_16x16_c16_oc16_3x3_f16.elf"),
         "quant_stock.elf": os.path.join(ARTIFACTS_DIR, "quantraw", "quant.elf"),
+        "int8_quant_dd.elf": os.path.join(ARTIFACTS_DIR, "kernels", "int8_quant_dd.elf"),
     }
     cands: List[str] = []
     if base in aliases:

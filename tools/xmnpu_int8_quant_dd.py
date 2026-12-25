@@ -46,10 +46,23 @@ SCALE_CLAMP = 1024.0
 
 
 def inv2(scale):
-    """DD 两项倒数：ih=f32(1/s), il=f32(1/s - ih)（s 为 f32 标量）. """
+    """DD 两项倒数：ih=f32(1/s), il=f32(1/s - ih)（s 为 f32 标量）.
+
+    边界（scale=0/inf/nan）下不抛异常：按 IEEE 语义产生 inf/nan，
+    由内核的 clamp/cvt 路径给出确定结果（与 simulate_quant 一致）。
+    """
     s = np.float32(scale)
-    ih = np.float32(np.float32(1.0) / s)
-    il = np.float32((1.0 / float(s)) - float(ih))
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        try:
+            ih = np.float32(np.float32(1.0) / s)
+        except Exception:
+            ih = np.float32(np.nan)
+        try:
+            il = np.float32((1.0 / float(s)) - float(ih))
+        except Exception:
+            il = np.float32(0.0)
+    if not np.isfinite(ih):
+        il = np.float32(0.0)
     return ih, il
 
 
@@ -437,6 +450,34 @@ def gold_quant(x, scale, zp):
 def _tma_1d(name, fmt, n_blocks, gid):
     return "arg=tma:%s:%d:%d:512,1,1:512,%d,1,1:512,1,1,1" % (
         name, fmt, gid, n_blocks)
+
+
+
+def make_gc_node(x_name, zp_name, out_name, scale, zp, n,
+                 ih_bits=None, il_bits=None):
+    """Build a GC node dict for the strict DD quant kernel.
+
+    Returns a node compatible with ``xmnpu_graph_compiler.compile_graph`` plus
+    the padded element count ``N``.  The caller is responsible for creating the
+    replicated zp buffer and the trim ``copy2d`` nodes.
+    """
+    ih, il = inv2(scale) if (ih_bits is None or il_bits is None) else (None, None)
+    if ih_bits is None:
+        ih_bits = f32_bits(ih)
+    if il_bits is None:
+        il_bits = f32_bits(il)
+    N = ((int(n) + 511) // 512) * 512
+    return {
+        "op": "quant_dd_u8",
+        "in": [str(x_name), str(zp_name)],
+        "out": str(out_name),
+        "len": int(N),
+        "scale": float(scale),
+        "zp": int(zp),
+        "ih_bits": int(ih_bits),
+        "il_bits": int(il_bits),
+    }, int(N)
+
 
 
 def build_slice(tag="mobile", out="v_input_quantized"):
