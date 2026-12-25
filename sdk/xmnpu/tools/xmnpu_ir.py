@@ -102,6 +102,14 @@ REAL_FLOAT_DTYPES = FLOAT_DTYPES  # excludes fp8 for compute ops
 # so it is honestly rejected (E_DTYPE) instead of silently accepted.
 CUMSUM_DTYPES: frozenset = frozenset(("f32", "f16", "f64", "i32", "i64", "u32", "u64"))
 
+# ONNX Range (opset 13-17) type T intersected with the IR dtype subset.
+# The schema's T enumerates {float, double, int16, int32, int64}; float16 is not
+# listed, but the ONNX checker accepts float16 Range inputs and onnx.reference
+# computes them (float64 intermediate -> cast back to the input dtype), so f16 is
+# supported here with reference-matching semantics. bf16/complex are outside the
+# IR dtype set and rejected with a clear E_DTYPE by the importer.
+RANGE_DTYPES: frozenset = frozenset(("f32", "f64", "f16", "i16", "i32", "i64"))
+
 # ONNX TensorProto.DataType -> IR dtype name (None = unsupported)
 ONNX_ELEM_TO_DTYPE: Dict[int, str] = {
     1: "f32",
@@ -220,6 +228,86 @@ def numel_of(shape: Sequence[int]) -> int:
 
 def nbytes_of(dtype: str, shape: Sequence[int]) -> int:
     return numel_of(shape) * dtype_info(dtype).itemsize
+
+
+# ---------------------------------------------------------------------------
+# Host reference semantics for P1 MVP ops (Range / OneHot)
+# ---------------------------------------------------------------------------
+
+def range_host(start, limit, delta, dtype):
+    """ONNX Range (opset 13-17) reference semantics on the host.
+
+    Mirrors ``onnx.reference.ops.op_range``: ``np.arange(start, limit, delta)``
+    is computed with Python scalars (integer arithmetic for integer dtypes ->
+    int64 intermediate, float arithmetic for float dtypes -> float64
+    intermediate) and then cast to ``dtype``.  ``delta`` must be non-zero;
+    callers validate.  ``start``/``limit``/``delta`` are scalars (Python
+    int/float or 0-d/1-element arrays).  ``dtype`` may be an IR dtype name or a
+    numpy dtype.
+    """
+    import numpy as np
+
+    dt = numpy_dtype(dtype) if isinstance(dtype, str) else np.dtype(dtype)
+    if np.issubdtype(dt, np.floating):
+        arr = np.arange(float(start), float(limit), float(delta))
+    else:
+        arr = np.arange(int(start), int(limit), int(delta))
+    return arr.astype(dt)
+
+
+def range_length(start, limit, delta, dtype) -> Optional[int]:
+    """Analytic output length of ONNX Range, matching ``np.arange`` exactly.
+
+    Exact integer arithmetic for integer dtypes; ``ceil((limit-start)/delta)``
+    for float dtypes (verified against ``np.arange`` on thousands of cases).
+    Returns ``None`` when ``delta == 0``.  Callers must guard against huge
+    lengths (e.g. ``max_numel``) BEFORE allocating via :func:`range_host`.
+    """
+    if delta == 0:
+        return None
+    key = canonical_dtype(dtype) if isinstance(dtype, str) else dtype
+    if isinstance(key, str) and key in FLOAT_DTYPES:
+        span = limit - start
+        n = span / delta
+        if n <= 0:
+            return 0
+        return int(math.ceil(n))
+    # integer dtypes: exact integer arithmetic
+    if delta > 0:
+        a = limit - start
+        return 0 if a <= 0 else (a + delta - 1) // delta
+    a = start - limit
+    d = -delta
+    return 0 if a <= 0 else (a + d - 1) // d
+
+
+def onehot_host(indices, depth, values, axis=-1):
+    """ONNX OneHot (opset 16-17) reference semantics on the host.
+
+    Mirrors ``onnx.reference.ops.op_one_hot``: negative in-range indices are
+    wrapped (``+depth``); indices still out of range after wrapping (<0 or
+    >=depth) match no depth position and receive ``off_value`` everywhere.
+    ``axis`` is normalised as in the reference (``axis < 0 -> axis + rank + 1``).
+    Output dtype equals ``values.dtype``.  ``values`` must be a 1-D array of
+    length 2 ``[off, on]``; ``depth`` a positive integer.
+    """
+    import numpy as np
+
+    indices = np.asarray(indices)
+    values = np.asarray(values)
+    rank = indices.ndim
+    if axis < 0:
+        axis += rank + 1
+    depth_range = np.arange(depth)
+    ls = indices.shape[0:axis]
+    rs = indices.shape[axis:rank]
+    new_shape = (1,) * len(ls) + depth_range.shape + (1,) * len(rs)
+    targets = np.reshape(depth_range, new_shape)
+    wrapped = np.where(indices < 0, indices + depth, indices)
+    wrapped = np.reshape(wrapped, (*ls, 1, *rs))
+    mask = targets == wrapped
+    off_value, on_value = values
+    return np.where(mask, on_value, off_value).astype(values.dtype)
 
 
 # ---------------------------------------------------------------------------
@@ -454,6 +542,8 @@ EXTRA_OPS: Tuple[str, ...] = (
     "TopK",
     "Erf",
     "CumSum",
+    "Range",
+    "OneHot",
     "QLinearMatMul",
     "QLinearAdd",
     "QLinearGlobalAveragePool",
@@ -486,6 +576,8 @@ OP_CATEGORY: Dict[str, str] = {
     "TopK": "index",
     "Erf": "elementwise",
     "CumSum": "reduce",
+    "Range": "shape",
+    "OneHot": "index",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -1291,7 +1383,7 @@ class Graph:
         Host-only reference execution (no device/lowering) for a narrow
         registered dispatch subset: const/value plumbing plus Identity, Erf,
         Gather, GatherND, GatherElements, ScatterND, ScatterElements, ArgMax,
-        ArgMin, TopK, and CumSum. Other ops are not interpreted here and raise
+        ArgMin, TopK, CumSum, Range, and OneHot. Other ops are not interpreted here and raise
         ``E_UNSUPPORTED_OP``.
         """
         import numpy as np
@@ -1668,6 +1760,48 @@ class Graph:
                     raise XmnpuError("E_ATTR_VALUE", "CumSum reverse must be 0 or 1, got %r" % (reverse,), node=nd.name, op=op)
                 env[nd.outputs[0]] = cumsum_host(x, axis, exclusive, reverse)
                 continue
+
+            if op == "Range":
+                # P1 MVP: scalar start/limit/delta (const-folded at import); the
+                # interpreter recomputes the constant with reference semantics.
+                if len(ins) != 3 or len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "Range interpret expects 3 inputs (start, limit, delta) and 1 output", node=nd.name, op=op)
+                start_a = np.asarray(ins[0]); limit_a = np.asarray(ins[1]); delta_a = np.asarray(ins[2])
+                if start_a.dtype != limit_a.dtype or start_a.dtype != delta_a.dtype:
+                    raise XmnpuError("E_DTYPE", "Range start/limit/delta must share a single dtype T at interpret time, got %r/%r/%r" % (str(start_a.dtype), str(limit_a.dtype), str(delta_a.dtype)), node=nd.name, op=op)
+                for _nm, _a in (("start", start_a), ("limit", limit_a), ("delta", delta_a)):
+                    if _a.size != 1:
+                        raise XmnpuError("E_SHAPE_INFER", "Range interpret expects scalar %s, got shape %r" % (_nm, list(_a.shape)), node=nd.name, op=op)
+                _start = start_a.reshape(-1)[0]; _limit = limit_a.reshape(-1)[0]; _delta = delta_a.reshape(-1)[0]
+                if _delta == 0:
+                    raise XmnpuError("E_ATTR_VALUE", "Range delta must be non-zero at interpret time, got 0", node=nd.name, op=op)
+                env[nd.outputs[0]] = range_host(_start, _limit, _delta, start_a.dtype)
+                continue
+
+            if op == "OneHot":
+                # P1 MVP: int32/int64 indices (values may be dynamic), const scalar
+                # depth > 0, const 1-D values [off, on]; output dtype = values dtype.
+                if len(ins) != 3 or len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "OneHot interpret expects 3 inputs (indices, depth, values) and 1 output", node=nd.name, op=op)
+                indices = np.asarray(ins[0]); depth_a = np.asarray(ins[1]); values = np.asarray(ins[2])
+                if indices.dtype not in (np.int32, np.int64):
+                    raise XmnpuError("E_DTYPE", "OneHot indices must be int32/int64 at interpret time, got %r" % (str(indices.dtype),), node=nd.name, op=op)
+                if depth_a.size != 1:
+                    raise XmnpuError("E_SHAPE_INFER", "OneHot depth must be a scalar at interpret time, got shape %r" % (list(depth_a.shape),), node=nd.name, op=op)
+                if not np.issubdtype(depth_a.dtype, np.integer):
+                    raise XmnpuError("E_DTYPE", "OneHot depth must be an integer at interpret time, got %r" % (str(depth_a.dtype),), node=nd.name, op=op)
+                depth = int(depth_a.reshape(-1)[0])
+                if depth <= 0:
+                    raise XmnpuError("E_ATTR_VALUE", "OneHot depth must be positive, got %d" % (depth,), node=nd.name, op=op)
+                if values.ndim != 1 or values.shape[0] != 2:
+                    raise XmnpuError("E_SHAPE_INFER", "OneHot values must be 1-D length 2 [off, on], got shape %r" % (list(values.shape),), node=nd.name, op=op)
+                axis_raw = int((nd.attrs or {}).get("axis", -1))
+                rank = indices.ndim
+                if axis_raw < -(rank + 1) or axis_raw > rank + 1:
+                    raise XmnpuError("E_ATTR_VALUE", "OneHot axis %d out of range [-%d, %d] for rank %d" % (axis_raw, rank + 1, rank + 1, rank), node=nd.name, op=op)
+                env[nd.outputs[0]] = onehot_host(indices, depth, values, axis_raw)
+                continue
+
             raise XmnpuError("E_UNSUPPORTED_OP",
                              "interpret: op %r is not supported by minimal IR host interpreter" % (op,),
                              node=nd.name, op=op)
@@ -1683,9 +1817,9 @@ __all__ = [
     "IR_VERSION", "MIN_OPSET", "MAX_OPSET", "MAX_RANK", "MAX_NUMEL",
     "DTypeInfo", "DTYPES", "DTYPE_ALIASES", "FLOAT_DTYPES", "FP8_DTYPES",
     "SIGNED_INT_DTYPES", "UNSIGNED_INT_DTYPES", "INT_DTYPES", "NUMERIC_DTYPES",
-    "ARITH_DTYPES", "REAL_FLOAT_DTYPES", "ONNX_ELEM_TO_DTYPE", "DTYPE_TO_ONNX_ELEM",
+    "ARITH_DTYPES", "REAL_FLOAT_DTYPES", "RANGE_DTYPES", "ONNX_ELEM_TO_DTYPE", "DTYPE_TO_ONNX_ELEM",
     "canonical_dtype", "dtype_info", "numpy_dtype", "array_to_bytes",
-    "bytes_to_array", "numel_of", "nbytes_of",
+    "bytes_to_array", "numel_of", "nbytes_of", "range_host", "range_length", "onehot_host",
     "DIAGNOSTIC_CODES", "Diagnostic", "XmnpuError",
     "P0_LOWERABLE_OPS", "REQUIRED_OPS", "EXTRA_OPS", "OP_CATEGORY", "IR_OPS",
     "COM_MICROSOFT_DOMAIN", "COM_MICROSOFT_OPS",

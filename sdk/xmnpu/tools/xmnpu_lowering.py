@@ -6146,6 +6146,23 @@ class Lowerer:
                                node=label, op=op,
                                hint="CumSum MVP is host-side only (const scalar int32/int64 axis, static X rank>=1, "
                                     "attrs exclusive/reverse in {0,1}); do not route to device/plan lowering")
+                if op == "Range":
+                    raise _err("E_LOWERING",
+                               "lowering: Range is not supported by P1 plan lowering (node %r); "
+                               "host IR/importer MVP exists (const-folded to a constant) but no device/kernel/runtime "
+                               "Range ABI is wired" % (label,),
+                               node=label, op=op,
+                               hint="Range MVP is host-side only (const start/limit/delta -> 1-D static-length output, "
+                                    "folded to IR const; Graph.interpret recomputes with reference semantics); "
+                                    "do not route to device/plan lowering")
+                if op == "OneHot":
+                    raise _err("E_LOWERING",
+                               "lowering: OneHot is not supported by P1 plan lowering (node %r); "
+                               "host IR/importer MVP exists but no device/kernel/runtime OneHot ABI is wired" % (label,),
+                               node=label, op=op,
+                               hint="OneHot MVP is host-side only (int32/int64 indices static shape, const scalar depth>0, "
+                                    "const 1-D values[off,on], output dtype=values dtype, axis normalised per reference); "
+                                    "do not route to device/plan lowering")
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
