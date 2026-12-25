@@ -942,6 +942,8 @@ class _HandlersMixin:
         "Cos": ("float", lambda a: np.cos(a)),
         "Reciprocal": ("float", lambda a: np.reciprocal(a)),
         "Softplus": ("float", lambda a: np.logaddexp(0.0, a)),
+        # Erf: float-only elementwise; compute in float64 via math.erf then cast back to input dtype.
+        "Erf": ("float", lambda a: np.vectorize(math.erf, otypes=[np.float64])(a.astype(np.float64)).astype(a.dtype)), 
     }
 
     def _unary_ctx(self, ctx: _Ctx, op: str) -> _OpResult:
@@ -1010,6 +1012,9 @@ class _HandlersMixin:
 
     def _op_Softplus(self, ctx: _Ctx) -> _OpResult:
         return self._unary_ctx(ctx, "Softplus")
+
+    def _op_Erf(self, ctx: _Ctx) -> _OpResult:
+        return self._unary_ctx(ctx, "Erf")
 
     def _op_LeakyRelu(self, ctx: _Ctx) -> _OpResult:
         ctx.check_attrs(("alpha",))
@@ -4223,7 +4228,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "Range": "Range produces dynamic-length outputs and is outside v1 scope",
     "Compress": "Compress produces dynamic output shapes and is outside v1 scope",
     "CumSum": "CumSum is outside the current v1 op subset",
-    "Erf": "Erf is outside the current v1 op subset (GELU must be decomposed at export time)",
     "Gelu": "Gelu (opset 20 com.microsoft) is outside the opset 13-17 subset; decompose into Erf/Tanh-free form or use an approximation supported by the lowering",
     "Swish": "Swish is not a standard ONNX op; use Sigmoid + Mul or HardSwish",
     "Resize": "Resize is handled, but check opset (axes/antialias attributes require opset 18, which is unsupported)",
