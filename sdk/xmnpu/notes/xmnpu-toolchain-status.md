@@ -2799,6 +2799,17 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261225-r70.md`。
 - 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。ConvTranspose N>1 仍 fail-closed；ScatterND lowering 仍暂停。**不得写 device proven**。
 
+## §136 Round 82（2026-12-26）：P1 rank-3 NCL 1D MaxPool/AveragePool Stage A 主机 lowering 集成（仅主机/离线）
+
+- 基线/分支：`54e2adc` / `flash/integrate-r82`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r82`）。
+- 集成：cherry-pick `qwen/pool1d-stage-a`（父 `b5fc081`，单提交 `0f994d9`；3 files +769/-9）到 `54e2adc`；`tools/xmnpu_lowering.py` 自动合并**无冲突**，提交 `2ebdea5`；diff vs `54e2adc` 仍为 3 files +769/-9；保留 Round80 MatMul batch=1 广播与 Round81 Range/OneHot；IR registry **87 不变**。
+- 语义/实现：rank-3 NCL `[N,C,L]` MaxPool/AveragePool Stage A f16 N=1 主机 lowering。`xmnpu_lowering.py` 新增 `_pool_common_1d`（:4361）将 `[N,C,L]` 升维为等价 2D 几何 `[N,C,1,L]`（`KH=1,KW=K`；pad `[0,p_begin,0,p_end]`；stride `[1,s]`），复用既有 2D pool 路径/kernel 选择；`_lower_pool`（:4497）`out_rank == 3` 时登记逻辑 NCL、物理 NHWC `[N,1,OL,Cp]`（:4535-4541，沿用 Conv1d Stage A 的 NCL/NHWC IO 契约）。支持 MaxPool/AveragePool × kernel{1,2,3} × stride{1,2} × pads{0,非对称} × count_include_pad{0,1} × auto_pad（importer 归一 SAME_UPPER/SAME_LOWER/VALID）；f16 计算。
+- 限制（fail-closed）：N>1、rank-5、dilation>1、ceil_mode=1、非 f16/f32 dtype、storage_order!=0、直接 IR auto_pad!=NOTSET、空窗口、输出 shape 不符、AveragePool cip=0 全 pad 窗口均显式 `E_LOWERING`/`E_SHAPE_INFER`；动态 shape、量化不支持；rank-4 2D pool 行为逐字节不变；`pack_input` 的 rank-3 NCL Stage C 属既有缺口，本轮未改。无新 ELF/kernel/runtime/plan ABI/guard/preflight/waiver/阈值/默认行为改动。
+- 测试：新增 `tools/test_xmnpu_onnx_pool1d.py` **92/92**（独立显式循环 numpy fp32 参考对拍，容差 2e-2/链式 3e-2，实测 max_abs **0.000935**，多 band OL=260；含各 fail-closed 负例）；`tools/test_xmnpu_ir.py` **36/36**（registry 87）；`tools/test_xmnpu_lowering.py` **311/311**；笔记 `notes/xmnpu-p1-pool1d.md`（随 cherry-pick 引入）。
+- 回归（`.tmp_flash_r82/`，fixtures 临时只读 symlink 后删除；全绿，51 条目 + QA 26/26）：py_compile PASS；pool1d 92/92；IR 36/36；lowering 311/311；conv1d 13/13；conv1d_batch 19/19；conv_batch 15/15；conv diag 6/6；convtranspose 33/33；convtranspose_batch 24/24；convtranspose1d 30/30；convtranspose1d_batch 35/35；range 19/19；onehot 21/21；cumsum 24/24；matmul_bcast 37/37；matmul_b3 30/30；matmul_batch 19/19；gemm_rank2_m 46/46；matmul_rank2_m 24/24；convgen 43/43；convgen phase2_combos 1/1；model_lib 8/8；passes 35/35；erf 12/12；topk 26/26；argmaxmin 18/18；gather 12/12；scatter 12/12；gather_nd 15/15；gather_elements 15/15；scatter_elements 16/16；gather_k64 13/13；guard 209/209；conv_guard 11/11；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；fsr402_scale PASS；QA 26/26（FAILS []）。
+- 文档/口径：`notes/xmnpu-p3-sdk-sync-20261226-r82.md`；root README/toolchain-status/acceptance 与 SDK 镜像 README/CHANGELOG 同步；计数/校准见该同步记录（main ff 后实测）。保持 R72–R81 计数校准与 AGENTS §5 原样。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库/QA/waiver。**不得写 device proven**。
+
 ## §135 Round 81（2026-12-26）：P1 Range + OneHot 主机 MVP 集成（仅主机/离线）
 
 - 基线/分支：`7e0e513` / `flash/integrate-r81`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r81`）。
