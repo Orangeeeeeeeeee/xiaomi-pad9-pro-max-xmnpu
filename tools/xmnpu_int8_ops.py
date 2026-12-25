@@ -829,19 +829,30 @@ def _build_reduce_mean(nd, buffers, consts, idx):
             % (nd.get("out"), axes), nd,
             hint="only the validated spatial-mean recipe is lowered; "
                  "semantic interpret_ir remains the exact reference")
-    if int(attrs.get("keepdims", 1) or 0) != 0:
+    keepdims = int(attrs.get("keepdims", 1) or 0)
+    if keepdims not in (0, 1):
         raise _xerr("E_INT8_OP_UNSUPPORTED",
-                    "%s: reduce_mean_f32 native lowering covers keepdims=0 only"
-                    % nd.get("out"), nd)
+                    "%s: reduce_mean_f32 native lowering covers keepdims in {0,1}, got %r"
+                    % (nd.get("out"), attrs.get("keepdims")), nd)
     N, C, H, W = xshape
     if N != 1:
         raise _xerr("E_INT8_OP_UNSUPPORTED",
                     "%s: reduce_mean_f32 native lowering covers batch N=1 only, got %d"
                     % (nd.get("out"), N), nd)
-    if [int(v) for v in oshape] != [1, C] or str(om.get("layout")) not in ("NC", "logical"):
+    if keepdims == 0:
+        exp_shape = [1, C]
+        ok_layout = str(om.get("layout")) in ("NC", "logical")
+        layout_hint = "[1,%d]/NC" % C
+    else:
+        # keepdims=1 for NCHW logical rank-4 mean over H,W -> [1,C,1,1].
+        # NHWC physical buffer is [1,1,1,C] (same flat C elements as keepdims=0).
+        exp_shape = [1, C, 1, 1]
+        ok_layout = str(om.get("layout")) == "NHWC"
+        layout_hint = "[1,%d,1,1]/NHWC" % C
+    if [int(v) for v in oshape] != exp_shape or not ok_layout:
         raise _xerr("E_INT8_OP_UNSUPPORTED",
-                    "%s: reduce_mean output shape/layout %r/%r != [1,%d]/NC"
-                    % (nd.get("out"), oshape, om.get("layout"), C), nd)
+                    "%s: reduce_mean output shape/layout %r/%r != %s (keepdims=%d)"
+                    % (nd.get("out"), oshape, om.get("layout"), layout_hint, keepdims), nd)
     n_sp = H * W
     if n_sp < 1 or C < 1:
         raise _xerr("E_INT8_OP_UNSUPPORTED",

@@ -1382,3 +1382,43 @@ flat 设备 ELF 目录一个 basename 只能放一个，两者互斥。
   与 mobile，plan sha 与 `comp["plan"]` 一致）；guard strict errors=0（各 1 条
   `PLAN_LARGE_INSTANTIATE` advisory）；graph_compile 13/13、onnx_int8 3/3、
   p3_compat 6/6、QA 26/26 全通过。未触设备/adb、未改 guard/gate pins、未 commit。
+
+## 21. 2026-12-25（ice/int8-reduce-keepdims）：reduce_mean_f32 keepdims=1 小步增量
+
+目标：在现有已验证域上让 `reduce_mean_f32` native lowering 支持 `keepdims=1`（仅 N=1、f32、NHWC rank4、axes=[2,3]）；`keepdims=0` 行为不变；不改 ELF/guard/GC/lowering/device。
+
+### 21.1 代码变更
+
+- `tools/xmnpu_int8_ops.py::_build_reduce_mean()`：`keepdims` 由仅允许 0 放宽为允许 `{0,1}`（其它值仍 `E_INT8_OP_UNSUPPORTED`）。输出契约按 keepdims 分支：
+  - `keepdims=0`（原行为）：输出逻辑形状 `[1,C]`，layout `NC` 或 `logical`（物理同 `[1,C]`）。
+  - `keepdims=1`（新增）：输出逻辑形状 `[1,C,1,1]`，layout 必须 `NHWC`（物理 `[1,1,1,C]`，与 keepdims=0 同一 flat C 元素缓冲）。不支持的 shape/layout 给 `E_INT8_OP_UNSUPPORTED`（含 keepdims 值）。
+- 计算核心不变：49 个逻辑平面 `copy2d` + 48 次 `tile_add_f32` 顺序累加 + 14 个 `tile_*` 精确 `/N`（simple2/DD 配方），最后 `_flat_copy_nodes(q,"out","f32",C)`。`keepdims` 只影响输出 meta 校验，不影响数值路径。
+- `tools/test_xmnpu_int8_graph_compile.py`：新增 `Int8QdqGraphCompileTests.test_reduce_mean_keepdims1_native_compile_and_interp`（构造 [1,3,2,4] f32 语义 IR，keepdims=1/axes=[2,3]；核对 `xmnpu_onnx_int8.interpret_ir` 与 NumPy `np.mean(..., keepdims=True)` 在 1e-6 内一致；`I8OPS.lower_graph` 展开后经 `GC.compile_graph/interpret` 输出 shape=[1,3,1,1]，与 NumPy/ref 在 1e-6 内一致，且与 builder 同款 sequential-sum+exact-/N 配方逐位 `assert_array_equal`）；新增 `test_reduce_mean_keepdims1_negative_cases`（keepdims=0 正控、keepdims=1 错 shape/layout、keepdims=2、keepdims=1+非 batch=1 均 `E_INT8_OP_UNSUPPORTED`）。
+
+布局确认（本地）：`xmnpu_onnx_int8._layout_of([1,1280,1,1])=='NHWC'`，`_phys_shape([1,1280,1,1],'NHWC')==[1,1,1,1280]`；keepdims=0 `[1,1280]` -> `NC` `[1,1280]`。语义解释器 `interpret_ir` 对 keepdims=1 NHWC rank4 返回逻辑 `[1,C,1,1]`（已用合成 case 核对）。
+
+### 21.2 证据（host-only）
+
+环境：`/tmp/free_eval/ice_int8_keepdims`，分支 `ice/int8-reduce-keepdims`，基线 `6778e1b`；`tools/mlvenv/bin/python`。
+
+| 命令 | 结果 |
+|---|---|
+| `python -m py_compile tools/xmnpu_int8_ops.py tools/test_xmnpu_int8_graph_compile.py` | PASS |
+| `python -m unittest tools.test_xmnpu_int8_graph_compile.Int8QdqGraphCompileTests.test_reduce_mean_keepdims1_native_compile_and_interp tools.test_xmnpu_int8_graph_compile.Int8QdqGraphCompileTests.test_reduce_mean_keepdims1_negative_cases` | `Ran 2 tests ... OK` |
+| `TMPDIR='/vol1/1000/DeepSeek 工作区/小米Pad项目/.tmp_keepdims_test' python tools/test_xmnpu_int8_graph_compile.py` | `Ran 16 tests in 48.804s OK`（2 个预置 golden npz 由共享 repo golden 临时 symlink；测试后已删除 symlink 与 TMPDIR；stderr 有预置 ResourceWarning unclosed file） |
+| `python tools/test_xmnpu_onnx_int8.py` | `3/3 PASS`（含 reduce_mean keepdims=0） |
+| `python tools/test_xmnpu_int8_ops_proto.py` | PASS（shuffle/reduce/maxpool/qadd/qconv 全 0 mismatch） |
+| `python tools/test_xmnpu_int8_survey.py` | `Ran 8 tests ... OK` |
+| `python -m unittest tools.test_xmnpu_int8_qdq tools.test_xmnpu_int8_qadd tools.test_xmnpu_int8_qgap tools.test_xmnpu_int8_qmm` | `22 OK` |
+| `python tools/test_xmnpu_int8_quant_dd.py` | PASS |
+| `python tools/test_xmnpu_int8_slice.py --local-only` | `LOCAL PASS` |
+| `TMPDIR='/vol1/1000/DeepSeek 工作区/小米Pad项目/.tmp_keepdims_test' python artifacts/xmnpu/qa/run_local_tests.py` | `17/26 PASS, total 12.0s`；9 FAIL 均为该 worktree 缺少本地 fixture/runner（`tools/fsr4/tests/fsr4_ref_64x40_seed0.npz`、`tools/npu/out/xmnpu_kgraph_run` 等），非本改动引起；与 §20 同类环境缺口 |
+
+未运行（按要求/环境）：`tools/test_xmnpu_int8_device.py`、`tools/test_xmnpu_int8_full_device.py`（设备/adb）；未跑设备。
+
+### 21.3 数值/布局限制
+
+- 支持域仍严格：`f32`、NHWC rank4 输入、`N=1`、`axes` 规范化后精确 `[2,3]`、`keepdims in {0,1}`。其它情况继续 `E_INT8_OP_UNSUPPORTED`。
+- keepdims=1 输出必须是 `[1,C,1,1]/NHWC`（物理 `[1,1,1,C]`）；keepdims=0 仍 `[1,C]/NC|logical`。不接受其它 layout/shape 组合，避免 silent buffer 错配。
+- 数值口径沿用 §11/§13/17：native 是顺序累加 + 精确 `/N`（simple2/DD）；语义解释器 `interpret_ir` 走 `np.mean`。两者对本用例在 `atol=1e-6` 内一致，且 native 与 builder 配方逐位一致；不声称对任意 contiguous NCHW `np.mean` 逐位一致（见 §17.1 说明）。
+- 未改 GC/lowering/ELF/guard/device；未扩展到 keepdims=1 的其它 axes/rank/N>1/非 f32，也未声明真实模型端到端覆盖。
