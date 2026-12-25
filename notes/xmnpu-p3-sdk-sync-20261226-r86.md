@@ -36,7 +36,7 @@
 ## 4. 计数（main ff 后实测）
 
 - root：tools **288** py（+1：`test_xmnpu_onnx_globalmaxpool.py`）；notes **370** md / **373** files（+2 md：`xmnpu-p1-globalmaxpool.md`、本同步记录）。
-- sdk：tools 288 py；notes 370 md / 373 files；`git ls-files sdk/xmnpu` **804 files / 20,300,000 B**；`find sdk/xmnpu -type f` **1,536 files / 298,700,000 B**；`du -sb sdk/xmnpu` **298,764,090 B**（= find + 64,090）。
+- sdk：tools 288 py；notes 370 md / 373 files；`git ls-files sdk/xmnpu` **804 files / 20,284,319 B**；`find sdk/xmnpu -type f` **1,536 files / 298,697,682 B**；`du -sb sdk/xmnpu` **298,761,952 B**（= find + 64,270）。
 - 基线（main `753627a`，Round85）：root tools 287 py；notes 368 md/371 files；sdk tracked 801 files/20,228,510 B；find 1,533 files/298,641,873 B；du 298,705,963 B。
 - SDK 增量：tracked +3 新文件（`tools/test_xmnpu_onnx_globalmaxpool.py`、`notes/xmnpu-p1-globalmaxpool.md`、`notes/xmnpu-p3-sdk-sync-20261226-r86.md`）；既有镜像同步 3 个文件（`tools/xmnpu_lowering.py`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`）；SDK `README.md`/`CHANGELOG.md`、root `README.md` 新增 Round86 节。
 - 同步范围：root `README.md`、`notes/xmnpu-toolchain-status.md` §140、`notes/xmnpu-v1-acceptance.md` Round86 条目、本记录；SDK `README.md`/`CHANGELOG.md`；镜像 `sdk/xmnpu/tools/xmnpu_lowering.py`、`sdk/xmnpu/tools/test_xmnpu_onnx_globalmaxpool.py`、`sdk/xmnpu/notes/xmnpu-p1-globalmaxpool.md`、`sdk/xmnpu/notes/xmnpu-toolchain-status.md`、`sdk/xmnpu/notes/xmnpu-v1-acceptance.md`、`sdk/xmnpu/notes/xmnpu-p3-sdk-sync-20261226-r86.md`。
