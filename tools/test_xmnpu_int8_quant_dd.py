@@ -122,9 +122,36 @@ def test_stress():
     print("  stress elements", total, "bad 0")
 
 
+def test_make_gc_node_half_provided():
+    import xmnpu_int8_quant_dd as DD
+    ih0, il0 = DD.inv2(0.25)
+    node_all, N = DD.make_gc_node("x", "zp", "y", 0.25, 7, 10)
+    assert N == 512
+    assert node_all["ih_bits"] == DD.f32_bits(ih0)
+    assert node_all["il_bits"] == DD.f32_bits(il0)
+    # half-provided: only ih_bits given, il_bits computed without overwriting
+    given_ih = 12345
+    node_half, _ = DD.make_gc_node("x", "zp", "y", 0.25, 7, 10,
+                                   ih_bits=given_ih)
+    assert node_half["ih_bits"] == given_ih
+    assert node_half["il_bits"] == DD.f32_bits(il0)
+    # only il_bits given
+    given_il = 54321
+    node_half2, _ = DD.make_gc_node("x", "zp", "y", 0.25, 7, 10,
+                                    il_bits=given_il)
+    assert node_half2["ih_bits"] == DD.f32_bits(ih0)
+    assert node_half2["il_bits"] == given_il
+    # both provided
+    node_both, _ = DD.make_gc_node("x", "zp", "y", 0.25, 7, 10,
+                                   ih_bits=111, il_bits=222)
+    assert node_both["ih_bits"] == 111
+    assert node_both["il_bits"] == 222
+    print("  make_gc_node half-provided OK")
+
+
 def main():
     for fn in (test_elf, test_recipe_vs_sim_vs_gold, test_counterexamples,
-               test_real_nodes, test_stress):
+               test_real_nodes, test_stress, test_make_gc_node_half_provided):
         print(fn.__name__)
         fn()
     print("all quant_dd tests PASS")

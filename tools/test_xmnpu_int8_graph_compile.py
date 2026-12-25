@@ -246,6 +246,45 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         got = I8.interpret_ir(lr.legacy_ir, {"input": self.x})["out"]
         self.assertTrue(np.array_equal(got, self.golden))
 
+    def test_lower_native_qdq_switch_matrix(self):
+        """quant_mode/use_dd/strict_dd/approx 开关矩阵：默认 DD，显式 approx 走近似。"""
+        g = IM.import_onnx(self.model)
+        lr = L.lower_graph(g, precision="f32")
+
+        # 默认：严格 DD
+        ir_dd = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_dd), 2)
+        ops_dd = [n.get("op") for n in ir_dd["nodes"]]
+        self.assertIn("quant_dd_u8", ops_dd)
+        self.assertNotIn("quant_u8", ops_dd)
+
+        # 显式近似路径
+        ir_ap = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_ap, approx=True), 2)
+        ops_ap = [n.get("op") for n in ir_ap["nodes"]]
+        self.assertIn("quant_u8", ops_ap)
+        self.assertNotIn("quant_dd_u8", ops_ap)
+
+        # use_dd=False 等价近似
+        ir_ud = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_ud, use_dd=False), 2)
+        ops_ud = [n.get("op") for n in ir_ud["nodes"]]
+        self.assertNotIn("quant_dd_u8", ops_ud)
+
+        # strict_dd=False 等价近似
+        ir_sd = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_sd, strict_dd=False), 2)
+        ops_sd = [n.get("op") for n in ir_sd["nodes"]]
+        self.assertNotIn("quant_dd_u8", ops_sd)
+
+        # quant_mode 显式
+        ir_qm = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_qm, quant_mode="approx"), 2)
+        self.assertNotIn("quant_dd_u8", [n.get("op") for n in ir_qm["nodes"]])
+        ir_qd = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_qd, quant_mode="dd"), 2)
+        self.assertIn("quant_dd_u8", [n.get("op") for n in ir_qd["nodes"]])
+
     def test_api_compile_plan_interpret_bitwise_zero_mismatch(self):
         out = os.path.join(self.tmp.name, "api_out")
         res = XC.compile_model(self.model, precision="f32", out_dir=out,

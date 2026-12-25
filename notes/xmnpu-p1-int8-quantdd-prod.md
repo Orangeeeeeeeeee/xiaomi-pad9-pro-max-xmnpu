@@ -44,6 +44,7 @@ tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py
 ## 限制与残留风险
 
 - 仅主机侧离线验证，未触设备/ADB/NPU；真机验收仍待后续。
+- 历史 int8_quant_dd 设备 probe 证据来自更早离线/设备探针记录，不属于本次集成运行；本次未重验设备，不能声称 device proven。
 - 两套 int8 计划中的 `build_slice`（`tools/xmnpu_int8_qdq.py`）仍使用近似的
   `quant.elf` 路径，未切换到严格 DD；如需全量一致，需单独重编该切片并更新
   `test_xmnpu_int8_qdq.py` 期望。

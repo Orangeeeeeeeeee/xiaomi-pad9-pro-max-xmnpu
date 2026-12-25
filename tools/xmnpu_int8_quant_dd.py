@@ -461,11 +461,12 @@ def make_gc_node(x_name, zp_name, out_name, scale, zp, n,
     the padded element count ``N``.  The caller is responsible for creating the
     replicated zp buffer and the trim ``copy2d`` nodes.
     """
-    ih, il = inv2(scale) if (ih_bits is None or il_bits is None) else (None, None)
-    if ih_bits is None:
-        ih_bits = f32_bits(ih)
-    if il_bits is None:
-        il_bits = f32_bits(il)
+    if ih_bits is None or il_bits is None:
+        ih_calc, il_calc = inv2(scale)
+        if ih_bits is None:
+            ih_bits = f32_bits(ih_calc)
+        if il_bits is None:
+            il_bits = f32_bits(il_calc)
     N = ((int(n) + 511) // 512) * 512
     return {
         "op": "quant_dd_u8",

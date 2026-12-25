@@ -2857,7 +2857,9 @@ def int8_kernels_builder_provenance(path: str) -> Dict[str, Any]:
 # exact text size, a byte-exact builder replay and the reviewed SHA-256 pin.
 # Only then may the provenance waiver downgrade the two stock-template policy
 # findings (ISA_SYNC d60 variant + d4c/06 suffix form); any mismatch is a
-# hard, non-waivable error.  Device NOT RUN as of task-105.
+# hard, non-waivable error.  Historical int8_quant_dd device probes are
+# recorded elsewhere; this host integration did not run device tests and is
+# not device-proven; on-device acceptance remains pending.
 QUANT_DD_PROV_FILENAME = "int8_quant_dd.elf"
 QUANT_DD_PROV_MODULE_NAME = "int8_quant_dd.mida"
 QUANT_DD_PROV_KERNEL_NAME = "Int8QuantDdU8Kernel"
