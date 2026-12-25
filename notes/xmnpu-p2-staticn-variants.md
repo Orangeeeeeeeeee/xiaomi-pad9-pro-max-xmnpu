@@ -43,7 +43,7 @@
 - `tools/mlvenv/bin/python -m py_compile tools/xmnpu_p2_staticn_variants.py`：通过。
 - `tools/mlvenv/bin/python tools/xmnpu_p2_staticn_variants.py --stock-check`：通过。
 - `tools/mlvenv/bin/python tools/xmnpu_p2_staticn_variants.py --emit && --check`：通过（8 变体 ELF/plan/input/expected/meta/index 可复现）。
-- `tools/mlvenv/bin/python tools/test_xmnpu_p2_staticn_variants.py`：103 passed, 0 failed。
+- `tools/mlvenv/bin/python tools/test_xmnpu_p2_staticn_variants.py`：105 passed, 0 failed。
 - 包含：N=8 与 static8 字节一致；每 N 的 ELF/plan/CPU 参考；负例（非法 N、plan 变异、ELF 变异、count 混入、static8 词用于 N≠8）；生产 guard strict 对 N=8 PASS。
 
 ## 6. N<8 输出契约（静态证据）
@@ -66,3 +66,9 @@
 2. `tma_loop_bounded_v1` guard 模板草案审查（不改 guard）。
 3. 若确需 N<8 输出，lead 批准后单窗运行对应 N 变体，并在 guard 登记 SHA；默认继续使用已 PASS 的 static8（N=8）。
 PY
+## Round 52 集成（主仓）
+
+- 集成分支：`free-beam/integrate-staticn`（基线 main `64b5d5e`），cherry-pick `dd93fdf` + `bf27354` 原样带入，无内容改动。
+- 测试：`tools/test_xmnpu_p2_staticn_variants.py` **105/0**；全量主机回归 `/tmp/free_eval/lead_integrate_staticn/regress.log`（OVERALL_RC=0）：IR 35/35、lowering 291/291、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、convtranspose 22/0、staticn 105/0、tilegen 190/0、QA 26/26（exit 0）。
+- 限制：仅离线生成器；N<8 `offline_only=true`、`device_allowed=false`、不注册 guard、不上机；N=8 与 static8 字节一致但依赖 SHA waiver；f00/f10 语义未证；未触设备/ADB/NPU；未改 guard/生产内核；未提交临时产物/大二进制。
+- 文档/SDK：同步受影响文件；终版计数见 Round 52 记录。

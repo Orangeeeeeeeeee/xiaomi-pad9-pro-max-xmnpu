@@ -2460,3 +2460,30 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 修复 `artifacts/xmnpu/qa/run_local_tests.py`：FAILS 非空或 0 个测试时非零退出（最小 hunk）；
   CI 已有 `set -e` 语义，无需额外改动。
 - 不篡改旧 regress.log；仅修正文档/证据口径。主机/离线，未触设备/ADB/NPU。
+
+## §105 Round 52（P2 静态 N 行 TMA 离线生成器集成，仅主机/离线/文档/SDK）
+
+- **范围**：集成 `free-beam/loop8-staticn`（commits `dd93fdf` + `bf27354`）到 `free-beam/integrate-staticn`
+  （基线主仓 HEAD `64b5d5e`）；cherry-pick 原样带入，无内容改动。新增 3 文件：
+  `tools/xmnpu_p2_staticn_variants.py`、`tools/test_xmnpu_p2_staticn_variants.py`、
+  `notes/xmnpu-p2-staticn-variants.md`。不改 guard/生产内核/运行时。
+- **实现**：`build_staticn_words(n)` 为 N=1..8 生成无运行时计数、无回边、无 d44 改动、无 B box8/AB2b、
+  无新描述符 ABI 的静态 N 行 TMA kernel；N=8 直接复用 V5 static8 产物（ELF/plan/words 字节一致，
+  SHA `61bfad37…`）；N<8 保留 static8 前 N 个 a00/a20 行组，裁剪 rows N..7，尾部 padding 到 16 词；
+  `build_staticn_elf`/`gen_plan` 生成 kernel/module 名含 N 的 ELF/plan；CPU 参考 `x+1.0f` 仅比较 N 行。
+- **测试**：`tools/test_xmnpu_p2_staticn_variants.py` **105/0**（py_compile 通过；含 N=8 与 static8 字节一致、
+  每 N SHA/词数/缓冲区、负例、生产 guard strict 对 N=8 PASS）。
+- **全量主机回归** `/tmp/free_eval/lead_integrate_staticn/regress.log`（`OVERALL_RC=0`）：IR 35/35（6.43s）、
+  lowering 291/291、passes 29/29（27.10s）、compile 32/32、guard 209/209、preflight 65/65（3.121s）、
+  robustness 40/40、convtranspose 22/0、staticn 105/0、tilegen 190/0、QA 26/26（38.0s，exit 0）。
+- **lead 核对**：free-beam 只读复核 PASS（未使用 iceman）；未修改仓库、未触设备/ADB/NPU。
+- **限制**：N<8 变体仅离线/实验：`offline_only=true`、`device_allowed=false`、不注册 guard、不上机；
+  生产 guard strict 对 N=1 实测 FAIL 11 errors（2×`ISA_CTRL_UNVERIFIED`、9×`ISA_SYNC_UNVERIFIED`）；
+  N=8 与 static8 字节一致，guard strict PASS 但依赖 SHA waiver（waived=18；`--no-waiver` FAIL 18）；
+  N<8 保留 static8 的 `f00=0x1700c`/`f10=0x100c`，TMA box 行数与 plan 几何 N 的语义未证，可能仍按 8 行访问；
+  不得注册/上机。未触设备/ADB/NPU/系统分区；无新 ELF/plan 入库；未改 guard/preflight 规则或 waiver；
+  未提交临时产物/大二进制。
+- **文档与 SDK**：更新主笔记 `notes/xmnpu-p2-staticn-variants.md`（测试计数 105、Round 52 集成）；
+  新增同步记录 `notes/xmnpu-p2-sdk-sync-20261225-staticn.md`；更新本文件 §105、acceptance、README；
+  同步 3 文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版 249 tools / 303 notes.md
+  （notes/ 306 文件）、sdk/xmnpu 1,429 文件（字节以最终求和为准）。

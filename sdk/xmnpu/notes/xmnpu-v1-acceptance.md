@@ -116,6 +116,15 @@
 >   无新 ELF/plan、未改 guard/preflight 规则或 waiver；同步受影响文件；终版 247 tools / 302 notes.md
 >   （notes/ 305 文件）、sdk/xmnpu 1,426 文件；见 `notes/xmnpu-p1-reluclip-layouts.md`、
 >   `notes/xmnpu-p1-sdk-sync-20261225-reluclip-layouts.md`、toolchain §104。
+> - **P2 静态 N 行 TMA 离线生成器集成（Round 52，仅主机/离线/文档/SDK）**：集成
+>   `free-beam/loop8-staticn`（commits `dd93fdf` + `bf27354`）到 `free-beam/integrate-staticn`（基线主仓
+>   HEAD `64b5d5e`）；新增 `tools/xmnpu_p2_staticn_variants.py`、`tools/test_xmnpu_p2_staticn_variants.py`、
+>   `notes/xmnpu-p2-staticn-variants.md`。N=1..8 静态 N 行 TMA 生成器，N=8 与 static8 字节一致；
+>   N<8 仅离线、不注册 guard、不上机；f00/f10 语义未证。测试 **105/0**；全量主机回归 IR 35/35、
+>   lowering 291/291、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、
+>   convtranspose 22/0、staticn 105/0、tilegen 190/0、QA 26/26（exit 0）。未触设备/ADB、无新 ELF/plan
+>   入库、未改 guard/生产内核；同步受影响文件；终版 249 tools / 303 notes.md（notes/ 306 文件）、
+>   sdk/xmnpu 1,429 文件；见 `notes/xmnpu-p2-staticn-variants.md`、toolchain §105。
 > - **R1c**：1080p 62 段需 per-node barrier + cache flush；生产 runner `xmnpu_kgraph_run_r1c_flush`
 >   sha `e3fd69a2…` 于 02:03 单窗 14/14 逐位 PASS；`--reuse-subgraph` 仍 opt-in，默认推荐 R2
 >   `--reuse-stream`；旧二进制勿用于共享 alias 全图。R2/R2M（`--frames 3`）已真机逐位 PASS。
