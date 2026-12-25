@@ -445,6 +445,7 @@ EXTRA_OPS: Tuple[str, ...] = (
     "GatherND",
     "ArgMax",
     "ArgMin",
+    "TopK",
     "QLinearMatMul",
     "QLinearAdd",
     "QLinearGlobalAveragePool",
@@ -474,6 +475,7 @@ OP_CATEGORY: Dict[str, str] = {
     "GatherND": "index",
     "ArgMax": "reduction",
     "ArgMin": "reduction",
+    "TopK": "index",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -1527,6 +1529,67 @@ class Graph:
                 if keepdims:
                     idx = np.expand_dims(idx, axis=ax)
                 env[nd.outputs[0]] = idx.astype(np.int64)
+                continue
+            if op == "TopK":
+                if len(ins) != 2:
+                    raise XmnpuError("E_GRAPH", "TopK interpret expects 2 inputs (X, K)", node=nd.name, op=op)
+                if len(nd.outputs) != 2:
+                    raise XmnpuError("E_GRAPH", "TopK interpret expects 2 outputs (Values, Indices)", node=nd.name, op=op)
+                x = np.asarray(ins[0])
+                k_arr = np.asarray(ins[1])
+                if k_arr.dtype != np.int64:
+                    # allow integer types that can be represented as int64 for safety? keep strict like Scatter*.
+                    if not np.issubdtype(k_arr.dtype, np.integer):
+                        raise XmnpuError("E_DTYPE", "TopK K must be int64 at interpret time, got %r" % (str(k_arr.dtype),), node=nd.name, op=op)
+                    k_arr = k_arr.astype(np.int64)
+                if tuple(int(v) for v in k_arr.shape) != (1,):
+                    raise XmnpuError("E_ATTR_VALUE", "TopK K must be a 1-D single-element tensor (shape [1]) at interpret time, got shape %r" % (list(k_arr.shape),), node=nd.name, op=op)
+                k = int(k_arr.reshape(-1)[0])
+                rank = x.ndim
+                if rank < 1:
+                    raise XmnpuError("E_SHAPE_INFER", "TopK requires input rank >= 1", node=nd.name, op=op)
+                axis_raw = int((nd.attrs or {}).get("axis", -1))
+                axis = axis_raw + rank if axis_raw < 0 else axis_raw
+                if axis < 0 or axis >= rank:
+                    raise XmnpuError("E_ATTR_VALUE", "TopK axis %d out of range for rank %d" % (axis_raw, rank), node=nd.name, op=op)
+                largest = int((nd.attrs or {}).get("largest", 1))
+                sorted_attr = int((nd.attrs or {}).get("sorted", 1))
+                if largest not in (0, 1):
+                    raise XmnpuError("E_ATTR_VALUE", "TopK largest must be 0 or 1, got %r" % (largest,), node=nd.name, op=op)
+                if sorted_attr not in (0, 1):
+                    raise XmnpuError("E_ATTR_VALUE", "TopK sorted must be 0 or 1, got %r" % (sorted_attr,), node=nd.name, op=op)
+                dim = int(x.shape[axis])
+                if k < 1 or k > dim:
+                    raise XmnpuError("E_ATTR_VALUE", "TopK k=%d out of range for axis dim %d (axis=%d, shape=%r)" % (k, dim, axis, list(x.shape)), node=nd.name, op=op)
+                x_m = np.moveaxis(x, axis, -1)
+                flat = x_m.reshape(-1, dim)
+                vals_out = np.empty((flat.shape[0], k), dtype=x.dtype)
+                idx_out = np.empty((flat.shape[0], k), dtype=np.int64)
+                for r_i in range(flat.shape[0]):
+                    row = flat[r_i]
+                    idxs = np.arange(dim, dtype=np.int64)
+                    # Primary key by value (desc for largest, asc for smallest), secondary by original index asc (tie: lower index first).
+                    row_key = row.astype(np.float64) if row.dtype != np.float64 else row
+                    if largest == 1:
+                        order = np.lexsort((idxs, -row_key))
+                    else:
+                        order = np.lexsort((idxs, row_key))
+                    sel = order[:k].copy()
+                    if sorted_attr == 1:
+                        sel_key = row[sel].astype(np.float64) if row.dtype != np.float64 else row[sel]
+                        sel_idx = idxs[sel]
+                        if largest == 1:
+                            sel = sel[np.lexsort((sel_idx, -sel_key))]
+                        else:
+                            sel = sel[np.lexsort((sel_idx, sel_key))]
+                    # sorted==0: deterministic selection order (value then index) is kept; ONNX order is undefined.
+                    vals_out[r_i] = row[sel]
+                    idx_out[r_i] = sel
+                out_shape = list(x_m.shape[:-1]) + [k]
+                values = np.moveaxis(vals_out.reshape(out_shape), -1, axis)
+                indices = np.moveaxis(idx_out.reshape(out_shape), -1, axis)
+                env[nd.outputs[0]] = np.array(values, copy=False).astype(x.dtype, copy=False)
+                env[nd.outputs[1]] = np.array(indices, dtype=np.int64, copy=False)
                 continue
             raise XmnpuError("E_UNSUPPORTED_OP",
                              "interpret: op %r is not supported by minimal IR host interpreter" % (op,),

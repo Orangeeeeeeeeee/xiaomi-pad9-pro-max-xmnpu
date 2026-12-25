@@ -5691,6 +5691,13 @@ class Lowerer:
                                node=label, op=op,
                                hint="%s MVP is host-side only (static shape, host interpret/importer); "
                                     "do not route to device/plan lowering" % op)
+                if op == "TopK":
+                    raise _err("E_LOWERING",
+                               "lowering: TopK is not supported by P1 plan lowering (node %r); "
+                               "host IR/importer MVP exists but no device/kernel/runtime topk ABI is wired" % (label,),
+                               node=label, op=op,
+                               hint="TopK MVP is host-side only (const int64 K [1], static X rank>=1, attrs axis/largest/sorted in {0,1}, 2-output Values/Indices); "
+                                    "do not route to device/plan lowering")
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,

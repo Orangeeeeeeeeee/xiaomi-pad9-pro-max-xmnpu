@@ -1749,6 +1749,97 @@ class _HandlersMixin:
 
         return _OpResult(outputs, inputs, attrs, fold)
 
+    def _op_TopK(self, ctx: _Ctx) -> _OpResult:
+        # P1 MVP (host-only): constant K, static X shape, 2 outputs (Values, Indices).
+        # No device/kernel/runtime/plan lowering.
+        ctx.check_attrs(("axis", "largest", "sorted"))
+        ctx.check_nouts({2})
+        ctx.check_inputs(2, 2)
+        x = ctx.iname(0, what="X")
+        k_name = ctx.iname(1, what="K")
+        dt = ctx.dtype(x)
+        if dt not in DTYPES:
+            ctx.fail("E_DTYPE", f"TopK input X {x!r} has unsupported dtype {dt!r}")
+        xshape = tuple(int(v) for v in ctx.shape(x))
+        rank = len(xshape)
+        if rank < 1:
+            ctx.fail("E_SHAPE_INFER", "TopK requires input X rank >= 1")
+        kdt = ctx.dtype(k_name)
+        if kdt != "i64":
+            ctx.fail("E_DTYPE",
+                     f"TopK K must be int64, got {kdt!r} (ONNX TopK-11 requires tensor(int64))")
+        kshape = tuple(int(v) for v in ctx.shape(k_name))
+        if kshape != (1,):
+            ctx.fail("E_ATTR_VALUE",
+                     f"TopK K must be a 1-D single-element tensor with shape [1], got shape {list(kshape)}",
+                     hint="MVP requires constant K as 1-D int64 tensor of shape [1] (no 0-D/scalar, no multi-element K)")
+        if k_name not in self.consts:
+            kind = "a runtime value" if k_name in self.env else "undefined"
+            ctx.fail("E_ATTR_VALUE",
+                     f"TopK K {k_name!r} must be a compile-time constant initializer, but it is {kind}",
+                     hint="MVP only supports constant K; dynamic/runtime K makes output shape non-static")
+        k_arr = self._get_const_array(k_name).astype(np.int64).reshape(-1)
+        if k_arr.size != 1:
+            ctx.fail("E_ATTR_VALUE",
+                     f"TopK K must contain exactly 1 element, got {int(k_arr.size)}")
+        k = int(k_arr[0])
+        axis_raw = ctx.int_attr("axis", -1)
+        axis = int(axis_raw)
+        if axis < 0:
+            axis += rank
+        if axis < 0 or axis >= rank:
+            ctx.fail("E_ATTR_VALUE",
+                     f"TopK axis {axis_raw} is out of range for input rank {rank}")
+        dim = int(xshape[axis])
+        if k < 1 or k > dim:
+            ctx.fail("E_ATTR_VALUE",
+                     f"TopK k={k} is out of range for axis {axis} dim {dim} (X shape {list(xshape)})",
+                     hint="TopK requires k in [1, axis_dim]")
+        largest = ctx.int_attr("largest", 1)
+        sorted_attr = ctx.int_attr("sorted", 1)
+        if largest not in (0, 1):
+            ctx.fail("E_ATTR_VALUE", f"TopK largest must be 0 or 1, got {largest!r}")
+        if sorted_attr not in (0, 1):
+            ctx.fail("E_ATTR_VALUE", f"TopK sorted must be 0 or 1, got {sorted_attr!r}")
+        out_shape = tuple(list(xshape[:axis]) + [k] + list(xshape[axis + 1:]))
+        attrs = {"axis": int(axis_raw), "largest": int(largest), "sorted": int(sorted_attr)}
+
+        def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+            xarr = np.asarray(get(x))
+            kk_arr = np.asarray(get(k_name)).astype(np.int64).reshape(-1)
+            kk = int(kk_arr[0])
+            ax = int(axis_raw)
+            if ax < 0:
+                ax += xarr.ndim
+            xm = np.moveaxis(xarr, ax, -1)
+            flat = xm.reshape(-1, xm.shape[-1])
+            vals_out = np.empty((flat.shape[0], kk), dtype=xarr.dtype)
+            idx_out = np.empty((flat.shape[0], kk), dtype=np.int64)
+            for r_i in range(flat.shape[0]):
+                row = flat[r_i]
+                idxs = np.arange(xm.shape[-1], dtype=np.int64)
+                row_key = row.astype(np.float64) if row.dtype != np.float64 else row
+                if int(largest) == 1:
+                    order = np.lexsort((idxs, -row_key))
+                else:
+                    order = np.lexsort((idxs, row_key))
+                sel = order[:kk].copy()
+                if int(sorted_attr) == 1:
+                    sel_key = row[sel].astype(np.float64) if row.dtype != np.float64 else row[sel]
+                    sel_idx = idxs[sel]
+                    if int(largest) == 1:
+                        sel = sel[np.lexsort((sel_idx, -sel_key))]
+                    else:
+                        sel = sel[np.lexsort((sel_idx, sel_key))]
+                vals_out[r_i] = row[sel]
+                idx_out[r_i] = sel
+            out_s = list(xm.shape[:-1]) + [kk]
+            values = np.moveaxis(vals_out.reshape(out_s), -1, ax).astype(xarr.dtype, copy=False)
+            indices = np.moveaxis(idx_out.reshape(out_s), -1, ax).astype(np.int64, copy=False)
+            return [values, indices]
+
+        return _OpResult([(dt, out_shape), ("i64", out_shape)], [x, k_name], attrs, fold)
+
     def _op_Slice(self, ctx: _Ctx) -> _OpResult:
         ctx.check_attrs(("starts", "ends", "axes", "steps"))
         ctx.check_nouts({1})
@@ -4117,7 +4208,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "Loop": "control-flow ops (If/Loop/Scan) are outside v1 scope; unroll the loop at export time",
     "Scan": "control-flow ops (If/Loop/Scan) are outside v1 scope; unroll the scan at export time",
     "NonMaxSuppression": "NonMaxSuppression is outside v1 scope (no control flow / dynamic output shapes)",
-    "TopK": "TopK is outside the current v1 op subset (dynamic K / sort kernels not yet available)",
     "Einsum": "Einsum is outside v1 scope; decompose it into MatMul/Transpose/ReduceSum before export",
     "ScatterND": "ScatterND is outside the current v1 op subset",
     "QLinearMatMul": "QLinearMatMul is outside the current v1 op subset (IR v2 has MatMul/Gemm/QLinearConv only)",
