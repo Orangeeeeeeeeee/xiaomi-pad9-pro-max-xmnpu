@@ -118,13 +118,15 @@ def run_scatter_case(data, indices, updates, dtype="f32", rtol=0, atol=0):
     np.testing.assert_allclose(got, ref, rtol=rtol, atol=atol)
     assert got.shape == data.shape
     assert got.dtype == data.dtype
-    # ReferenceEvaluator cross-check when available.
+    # ReferenceEvaluator cross-check when available (ImportError only; assertion
+    # mismatches must fail the test, not be swallowed).
     try:
         from onnx.reference import ReferenceEvaluator
+    except ImportError:
+        ReferenceEvaluator = None
+    if ReferenceEvaluator is not None:
         ref2 = ReferenceEvaluator(model).run(None, {"data": data, "updates": updates})[0]
         np.testing.assert_allclose(got, ref2, rtol=rtol, atol=atol)
-    except Exception:
-        pass
     return got
 
 
