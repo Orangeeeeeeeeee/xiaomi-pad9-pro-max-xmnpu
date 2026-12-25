@@ -1025,3 +1025,10 @@ int8_qadd/int8_survey 与 mnist 编译示例；robustness 及其余本地测试�
     - 同步 `sdk/xmnpu/`（P0–P4 工具/notes/报告；当前为 2026-12-18 快照）；
     - 合并本草案到 README/docs/final-report；README 发布前复跑一次 guard/preflight/QA；
     - 真机新窗口需 lead 批准（regions 真机抽验、IO 优化 A/B、int8 下一步以 lead 排期为准）。
+
+## Round 53（2026-12-25）：P1 int8 per-tensor QDQ 严格 DD 生产切换（主机/离线）
+
+- 集成 `free-beam/int8-quantdd-prod`（`e8bad25` + `aa8bebb`）到 `free-beam/integrate-int8`（基线 `1ce40c8`）。
+- 生产路径 `lower_native_qdq` quant 分支默认切到严格 DD 内核 `int8_quant_dd.elf`（u8）；保留近似路径开关。
+- 测试：int8_quant_dd PASS（19 节点/1,120,576 元素 0 mismatch）、int8_qdq 6/6、int8_graph_compile 14/14、guard 209/209、preflight 65/65；全量主机回归 green（IR 35/35、lowering 291/291、passes 29/29、compile 32/32、robustness 40/40、staticn 105/0、QA 26/26）。
+- 限制：仅主机/离线；未触设备/ADB/NPU；不得声称 device proven。`build_slice` 仍走近似 `quant.elf`；i8/f16 仍走原路径；scale=0 等退化输入不保证 gold 语义。未新增 ELF/内核字节，仅注册已有 alias+SHA。

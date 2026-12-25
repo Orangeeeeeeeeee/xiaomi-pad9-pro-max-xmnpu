@@ -79,25 +79,25 @@ SEED = 20261223
 INPUT_SHAPE = (1, 3, 224, 224)
 SEED_INPUT_SHA = "ec1dd121ec12b8e3250360466fc3b2e30486de0176ed474cf914a820241cf76d"
 GOLDEN_SHA = "224db80bc8d2036a455900e0230d14ac1cf1e44a7fc286a05a44f6abc0727410"
-FROZEN_PLAN_SHA = "5bc0fce000cd0dc4b02610a4027dafbc04e36497ba482d713c618e22ace7d1bc"
+FROZEN_PLAN_SHA = "ebea6112a703bec2ee0e19dd325aef577d74ab5479e0a6da29a9c3c5647abdfb"
 MOBILE_OUTPUT_SHA = "08e522ed27ab402a45e784de93eb0d515d2b072f178d450a16d1cc0511ae7981"
-MOBILE_PLAN_SHA = "1890ad95043b318152c66b0567dcae51182b54a938da529239ca9719395d7693"
-MOBILE_PLAN_BYTES = 102440036
-MOBILE_ELEM_ELF = "elem_5085be8a.elf"
-MOBILE_ELEM_ELF_BYTES = 275280
-MOBILE_ELEM_ELF_SHA = "22f970a5df4151d79267ac163e0cd951e1cd7a331a73442829c675a00f075e1e"
+MOBILE_PLAN_SHA = "9331300080b4e1402dc92ec96edf2281f4df06cc23c41dc8c00c1b08bc648747"
+MOBILE_PLAN_BYTES = 102439872
+MOBILE_ELEM_ELF = "elem_226d4e10.elf"
+MOBILE_ELEM_ELF_BYTES = 273640
+MOBILE_ELEM_ELF_SHA = "c70657f46ba658599a8e9af684c09faf6af12e5323fc94c287844eb93ffe3192"
 MOBILE_EXACTCONV8_REFS = 1342
-MOBILE_QUANT_U8_REFS = 1
+MOBILE_QUANT_U8_REFS = 0
 MOBILE_QUANT_STOCK_REFS = 978
 SHUFFLE_FEED_SHA = "ac57334788540116659ce7c7946950333b8d7ae7a7a1f1a43ecb3b0e3c8b3408"
 SHUFFLE_GOLDEN_SHA = "3f13694c3151b054165b1d4b6e9d5d16bc0b587cde527da511e5a58bdb180cdb"
-SHUFFLE_PLAN_SHA = "7995e6dc4635294fc7b39e1962f6af1ef71f4b63cab7d34aa9ccb7ad9263a43f"
-SHUFFLE_PLAN_BYTES = 42187261
-SHUFFLE_ELEM_ELF = "elem_87a4f668.elf"
-SHUFFLE_ELEM_ELF_BYTES = 92912
-SHUFFLE_ELEM_ELF_SHA = "021b58e9cd5000d68bbf937e8ac2dd818be47674330267d6c14965a99b7f3d84"
+SHUFFLE_PLAN_SHA = "5e032335746a4020469e3adcd9173e65afb3fa984320e2b5106ef2cbdac46047"
+SHUFFLE_PLAN_BYTES = 42184731
+SHUFFLE_ELEM_ELF = "elem_38c1c161.elf"
+SHUFFLE_ELEM_ELF_BYTES = 68264
+SHUFFLE_ELEM_ELF_SHA = "b0c9008ccca483f00fcdec08e27a3643b14df964c346f1969b8992f870595c5e"
 SHUFFLE_EXACTCONV8_REFS = 665
-SHUFFLE_QUANT_U8_REFS = 19
+SHUFFLE_QUANT_U8_REFS = 1
 SHUFFLE_QUANT_STOCK_REFS = 439
 QUANT_STOCK_KERNEL = "Quant_Infloat_Scalefloat_Outuint8_t_Gen"
 QUANT_ELF_SHA = "cfe94bbb4c9d22dc1c2c4658f16116a6ad3f44e4b9c4243f6942b16d494c5ef6"
@@ -198,7 +198,7 @@ def _plan_elf_kernels(raw_plan):
 def _assert_quant_tokens(test, raw_plan, q_refs, qs_refs):
     """B6: quant.elf 只绑 quant_u8，quant_stock.elf 只绑 stock quant 内核。"""
     counts = _plan_elf_kernels(raw_plan)
-    test.assertEqual(counts.get(("quant.elf", "quant_u8")), q_refs)
+    test.assertEqual(counts.get(("quant.elf", "quant_u8"), 0), q_refs)
     test.assertEqual(counts.get(("quant_stock.elf", QUANT_STOCK_KERNEL)), qs_refs)
     test.assertEqual(raw_plan.count(b"quant.elf"), q_refs)
     test.assertEqual(raw_plan.count(b"quant_stock.elf"), qs_refs)
@@ -246,6 +246,45 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         got = I8.interpret_ir(lr.legacy_ir, {"input": self.x})["out"]
         self.assertTrue(np.array_equal(got, self.golden))
 
+    def test_lower_native_qdq_switch_matrix(self):
+        """quant_mode/use_dd/strict_dd/approx 开关矩阵：默认 DD，显式 approx 走近似。"""
+        g = IM.import_onnx(self.model)
+        lr = L.lower_graph(g, precision="f32")
+
+        # 默认：严格 DD
+        ir_dd = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_dd), 2)
+        ops_dd = [n.get("op") for n in ir_dd["nodes"]]
+        self.assertIn("quant_dd_u8", ops_dd)
+        self.assertNotIn("quant_u8", ops_dd)
+
+        # 显式近似路径
+        ir_ap = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_ap, approx=True), 2)
+        ops_ap = [n.get("op") for n in ir_ap["nodes"]]
+        self.assertIn("quant_u8", ops_ap)
+        self.assertNotIn("quant_dd_u8", ops_ap)
+
+        # use_dd=False 等价近似
+        ir_ud = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_ud, use_dd=False), 2)
+        ops_ud = [n.get("op") for n in ir_ud["nodes"]]
+        self.assertNotIn("quant_dd_u8", ops_ud)
+
+        # strict_dd=False 等价近似
+        ir_sd = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_sd, strict_dd=False), 2)
+        ops_sd = [n.get("op") for n in ir_sd["nodes"]]
+        self.assertNotIn("quant_dd_u8", ops_sd)
+
+        # quant_mode 显式
+        ir_qm = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_qm, quant_mode="approx"), 2)
+        self.assertNotIn("quant_dd_u8", [n.get("op") for n in ir_qm["nodes"]])
+        ir_qd = copy.deepcopy(lr.legacy_ir)
+        self.assertEqual(I8.lower_native_qdq(ir_qd, quant_mode="dd"), 2)
+        self.assertIn("quant_dd_u8", [n.get("op") for n in ir_qd["nodes"]])
+
     def test_api_compile_plan_interpret_bitwise_zero_mismatch(self):
         out = os.path.join(self.tmp.name, "api_out")
         res = XC.compile_model(self.model, precision="f32", out_dir=out,
@@ -261,7 +300,7 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         self.assertTrue(os.path.exists(res.plan_path))
         plan_sha = _sha_file(res.plan_path)
         self.assertEqual(plan_sha, FROZEN_PLAN_SHA)
-        self.assertEqual(res.plan_bytes, 6105)
+        self.assertEqual(res.plan_bytes, 5986)
         got = _run_interpret_f32(res, self.x)
         self.assertTrue(np.array_equal(got.view(np.uint32),
                                        self.golden.view(np.uint32)),

@@ -187,6 +187,7 @@ def _static_elf_candidates(base: str, artifacts_dir: str,
         # task-127: int8 plan token split; stock Quant_* ELF (quantraw/quant.elf)
         # is pushed under a distinct basename from kernels/quant.elf.
         "quant_stock.elf": os.path.join(artifacts_dir, "quantraw", "quant.elf"),
+        "int8_quant_dd.elf": os.path.join(artifacts_dir, "kernels", "int8_quant_dd.elf"),
     }
     cands: List[str] = []
     if base in aliases:

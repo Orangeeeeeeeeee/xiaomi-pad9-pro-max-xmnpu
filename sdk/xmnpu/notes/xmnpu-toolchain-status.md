@@ -2487,3 +2487,35 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   新增同步记录 `notes/xmnpu-p2-sdk-sync-20261225-staticn.md`；更新本文件 §105、acceptance、README；
   同步 3 文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版 249 tools / 304 notes.md
   （notes/ 307 文件）、sdk/xmnpu 1,431 文件（字节以最终求和为准）。
+
+## §106 Round 53（P1 int8 per-tensor QDQ 严格 DD 生产切换，主机/离线/文档/SDK）
+
+- **范围**：集成 `free-beam/int8-quantdd-prod`（commits `e8bad25` + `aa8bebb`）到 `free-beam/integrate-int8`
+  （基线主仓 HEAD `1ce40c8`）；cherry-pick 原样带入，无内容改动。新增/更新 9 个文件：
+  `tools/xmnpu_onnx_int8.py`、`tools/xmnpu_graph_compiler.py`、`tools/xmnpu_int8_quant_dd.py`、
+  `tools/xmnpu_guard.py`、`tools/xmnpu_kgraph_bundle.py`、`tools/xmnpu_e2e_model.py`、
+  `tools/test_xmnpu_int8_quant_dd.py`、`tools/test_xmnpu_int8_graph_compile.py`、
+  `notes/xmnpu-p1-int8-quantdd-prod.md`。不新增 ELF，不修改现有内核字节，仅注册已有
+  `int8_quant_dd.elf` alias 与 SHA `35ad9ba5…`。
+- **实现**：`lower_native_qdq` quant 分支默认切换为严格 DD 内核 `int8_quant_dd.elf`（u8）：
+  新增 `quant_dd_u8` 原生节点 + 复制 zp 行缓冲 + 密集→紧凑 `copy2d` 裁剪；dequant 保持原语义。
+  保留近似路径，可通过 `use_dd=False` / `approx=True` / `strict_dd=False` /
+  `quant_mode="approx"` 显式开启（A/B）。图编译器新增 `quant_dd_u8` 主机编译分支
+  （x/zp/y TMA、`n_blocks` dispatch、`ih/il` 内联、`traversal=0`、`shared=0x20000`）与解释器分支
+  （调用 `xmnpu_int8_quant_dd.simulate_quant`，严格 DD）；`make_gc_node` 修正半提供逻辑；
+  `inv2` 对 `scale=0/inf/nan` 做 IEEE 边界处理不抛异常。
+- **测试**：`tools/test_xmnpu_int8_quant_dd.py` PASS（ELF SHA、recipe/sim/gold 逐位、19 个真实节点
+  1,120,576 元素 0 mismatch、反例、压力测试、`make_gc_node` half-provided）；
+  `tools/test_xmnpu_int8_qdq.py` 6/6；`tools/test_xmnpu_int8_graph_compile.py` 14/14；
+  guard 209/209；preflight 65/65。
+- **全量主机回归** `/tmp/free_eval/integration_int8/regress.log`（`OVERALL_RC=0`）：IR 35/35（5.94s）、
+  lowering 291/291、passes 29/29（24.79s）、compile 32/32、guard 209/209、preflight 65/65（3.177s）、
+  robustness 40/40、staticn 105/0、QA 26/26（38.0s，exit 0）；int8_quant_dd / int8_qdq / int8_graph_compile 全绿。
+- **lead 核对**：free-beam 只读复核 PASS（未使用 iceman）；未修改仓库、未触设备/ADB/NPU。
+- **限制**：仅主机侧离线验证，未触设备/ADB/NPU；真机验收仍待后续，不得声称 device proven。
+  `build_slice`（`tools/xmnpu_int8_qdq.py`）仍走近似 `quant.elf` 路径，未切换严格 DD；
+  i8/f16 仍走原路径；`scale=0/-0` 等退化输入按 IEEE/内核 clamp 路径给出确定结果，不保证与
+  `gold_quant` 数学语义一致（scale=0 本即非法）；未新增 ELF，未修改现有内核字节。
+- **文档与 SDK**：更新主笔记 `notes/xmnpu-p1-int8-quantdd-prod.md`（测试计数 13→14）；
+  新增同步记录 `notes/xmnpu-p1-sdk-sync-20261225-int8-quantdd.md`；更新本文件 §106、acceptance、README；
+  同步 9 文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版计数见同步记录。

@@ -1086,3 +1086,15 @@ runner（2 个目标文件）：
   compile+interpret；`models/` 不随 SDK 同步；`artifacts/` 仍是 12-18 旧快照；SDK 侧
   `test_xmnpu_p1_lowering_extra.py` 因缺 models 有 2 项环境性失败。详见
   `notes/xmnpu-p4-sdk-sync-20261223.md`。
+
+## 2026-12-25 Round 53：P1 int8 per-tensor QDQ 严格 DD 生产切换同步
+
+- 集成 `free-beam/int8-quantdd-prod`（`e8bad25` + `aa8bebb`）：`lower_native_qdq` quant 默认切
+  `int8_quant_dd.elf`（u8）；保留近似路径开关；`make_gc_node` 半提供修正；`inv2` IEEE 边界；
+  guard/kgraph bundle 注册 alias+SHA `35ad9ba5…`。
+- 测试：int8_quant_dd PASS（19 节点/1,120,576 元素 0 mismatch）、int8_qdq 6/6、
+  int8_graph_compile 14/14、guard 209/209、preflight 65/65；全量主机回归 green。
+- 限制：仅主机/离线；未触设备/ADB/NPU；不得声称 device proven。`build_slice` 仍走近似 `quant.elf`；
+  i8/f16 仍走原路径；未新增 ELF/内核字节。
+- 同步：8 工具 + 4 notes；新增 `notes/xmnpu-p1-int8-quantdd-prod.md`、
+  `notes/xmnpu-p1-sdk-sync-20261225-int8-quantdd.md`；终版计数以合并后最终求和为准。

@@ -265,7 +265,7 @@ def _ir_scalar_param(meta: Any, kind: str):
     return int(arr[0])
 
 
-def lower_native_qdq(ir: Dict[str, Any]) -> int:
+def lower_native_qdq(ir: Dict[str, Any], use_dd: bool = True, **kw: Any) -> int:
     """Rewrite per-tensor scalar f32 QDQ semantic nodes to native GC nodes.
 
     ``lower_int8_graph`` deliberately keeps the pure semantic IR (exact numpy
@@ -286,6 +286,19 @@ def lower_native_qdq(ir: Dict[str, Any]) -> int:
     Mutates ``ir`` in place and returns the number of semantic nodes
     converted.  Buffer naming is deterministic.
     """
+    approx = bool(kw.get("approx", False) or kw.get("approximate", False)
+                  or kw.get("use_approx", False))
+    strict_dd = bool(kw.get("strict_dd", True))
+    quant_mode = kw.get("quant_mode", None)
+    if quant_mode is None:
+        if approx or not use_dd or not strict_dd:
+            quant_mode = "approx"
+        else:
+            quant_mode = "dd"
+    try:
+        import xmnpu_int8_quant_dd as _QDD
+    except Exception:
+        _QDD = None
     buffers = ir.get("buffers") or {}
     nodes = ir.get("nodes") or []
     used = set(buffers)
@@ -351,6 +364,30 @@ def lower_native_qdq(ir: Dict[str, Any]) -> int:
             if not (in_dt == "f32" and out_dt in ("u8", "i8")
                     and str(zp_meta.get("dtype")) == out_dt):
                 out_nodes.append(nd)
+                continue
+            if (quant_mode == "dd" and out_dt == "u8" and _QDD is not None):
+                xb = ins[0]
+                ih, il = _QDD.inv2(scale)
+                zp_buf = uniq("q_%s_zp" % out)
+                add_flat(zp_buf, "f32", N)
+                zp_arr = np.full(N, np.float32(zp), dtype=np.float32)
+                buffers[zp_buf]["init"] = "hex:" + np.ascontiguousarray(zp_arr).tobytes().hex()
+                ir.setdefault("inputs", []).append({
+                    "name": zp_buf, "bytes": N * 4,
+                    "init": buffers[zp_buf]["init"],
+                })
+                qb = uniq("q_%s_dd" % out)
+                add_flat(qb, out_dt, N)
+                out_nodes.append(make("quant_dd_u8", [xb, zp_buf], qb,
+                                      len=N, scale=float(scale), zp=int(zp),
+                                      ih_bits=int(_QDD.f32_bits(ih)),
+                                      il_bits=int(_QDD.f32_bits(il))))
+                for s0 in range(0, n, 60000):
+                    rows = min(60000, n - s0)
+                    out_nodes.append(make("copy2d", [qb], out, dtype="u8",
+                                          src_off=s0, dst_off=s0, rows=rows,
+                                          copy=1, src_row=1, dst_row=1))
+                converted += 1
                 continue
             xb = ins[0]
             inv64 = 1.0 / float(scale)

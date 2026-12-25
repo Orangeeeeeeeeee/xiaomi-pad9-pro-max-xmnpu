@@ -21,7 +21,7 @@
 - `tools/test_xmnpu_int8_quant_dd.py`：PASS（ELF SHA、recipe/sim/gold 逐位、19 真实节点
   1,120,576 元素 0 mismatch、反例、压力测试）。
 - `tools/test_xmnpu_int8_qdq.py`：PASS（6 tests）。
-- `tools/test_xmnpu_int8_graph_compile.py`：PASS（13 tests）；full-graph mobile/shuffle
+- `tools/test_xmnpu_int8_graph_compile.py`：PASS（14 tests）；full-graph mobile/shuffle
   plan 已重编，SHA/字节数更新为有意语义变更。
 - `tools/test_xmnpu_guard.py`：PASS（209 tests）。
 - `tools/test_xmnpu_preflight.py`：PASS（65 tests）。
