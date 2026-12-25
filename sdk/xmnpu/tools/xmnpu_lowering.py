@@ -1954,6 +1954,21 @@ class Lowerer:
             self._f32_activation_layout(node, "HardSigmoid")
         alpha = np.float32(float(node.attrs.get("alpha", 0.2)))
         beta = np.float32(float(node.attrs.get("beta", 0.5)))
+        if self.tile_backend:
+            mask = None
+            if C != Cp:
+                mvec = np.zeros(Cp, dtype=F16)
+                mvec[:C] = np.float16(1.0)
+                mask = self._materialize_vector_repeat(
+                    mvec, rows, "hs_mask_%s" % _sanitize(out))
+            out_buf_ir = self._out_buf(out)
+            tns = self._tile_nodes("hardsigmoid", r["buf"], out_buf_ir, int(n_el),
+                                   float(alpha), float(beta), mask, "f16")
+            if tns is not None:
+                self._emit_tile_nodes(tns)
+                self._ready_after_f32_activation(
+                    out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf_ir)
+                return
         # Mask padded channels: f(0) would otherwise be beta != 0 and break the
         # zero-padding invariant expected by downstream physical-layout ops.
         avec = np.zeros(Cp, dtype=np.float32)

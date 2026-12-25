@@ -2252,6 +2252,87 @@ def main():
           and res_tl.stats.get("tileir_nodes") == 2,
           f"stats={res_tl.stats}")
 
+    # TileIR HardSigmoid hook: f32 affine + [0,1] clamp, one node; C=5 uses
+    # an f16 channel mask as B input so padding channels stay zero.  Default
+    # alpha/beta and non-default constants are both covered.
+    xh = (rng.standard_normal((1, 5, 2, 3)) * 4.0).astype(np.float16).astype(np.float32)
+    xh[0, 0, 0, 0] = 0.0
+    xh[0, 0, 0, 1] = -0.0
+    xh[0, 1, 0, 0] = 6.0
+    xh[0, 1, 0, 1] = -6.0
+    xh[0, 2, 0, 0] = -2.5
+    xh[0, 2, 0, 1] = 2.5
+    mp = save_model(tmp, "hardsigmoid_tileir", [
+        helper.make_node("HardSigmoid", ["x"], ["y"], alpha=0.2, beta=0.5),
+        helper.make_node("HardSigmoid", ["y"], ["z"], alpha=0.25, beta=0.6),
+    ], [("x", TensorProto.FLOAT, [1, 5, 2, 3])],
+        [("y", TensorProto.FLOAT, [1, 5, 2, 3]),
+         ("z", TensorProto.FLOAT, [1, 5, 2, 3])], {}, opset=14)
+    _rl, _cl, out_legacy = run_lowered(mp, {"x": xh})
+    res_tl, _ct, out_tileir = run_lowered(mp, {"x": xh}, tile_backend="tileir")
+    hs_bits = True
+    for nm in ("y", "z"):
+        a16 = np.asarray(out_legacy[nm], dtype=np.float16).view(np.uint16)
+        b16 = np.asarray(out_tileir[nm], dtype=np.float16).view(np.uint16)
+        hs_bits = hs_bits and np.array_equal(a16, b16)
+    check("hardsigmoid_tileir_parity", hs_bits,
+          f"stats={res_tl.stats}")
+    check("hardsigmoid_tileir_stats",
+          res_tl.stats.get("tileir_ops") == 2
+          and res_tl.stats.get("tileir_nodes") == 2
+          and res_tl.stats.get("tileir_fallback") == 0,
+          f"stats={res_tl.stats}")
+
+    # C=16 needs no B mask: one-input f32 node, bitwise equal.
+    x16 = (rng.standard_normal((1, 16, 2, 2)) * 4.0).astype(np.float16).astype(np.float32)
+    x16[0, 0, 0, 0] = 0.0
+    mp = save_model(tmp, "hardsigmoid_tileir_c16", [
+        helper.make_node("HardSigmoid", ["x"], ["y"], alpha=0.2, beta=0.5),
+    ], [("x", TensorProto.FLOAT, [1, 16, 2, 2])],
+        [("y", TensorProto.FLOAT, [1, 16, 2, 2])], {}, opset=14)
+    _rl, _cl, out_legacy = run_lowered(mp, {"x": x16})
+    res_tl, _ct, out_tileir = run_lowered(mp, {"x": x16}, tile_backend="tileir")
+    a16 = np.asarray(out_legacy["y"], dtype=np.float16).view(np.uint16)
+    b16 = np.asarray(out_tileir["y"], dtype=np.float16).view(np.uint16)
+    check("hardsigmoid_tileir_c16_parity",
+          np.array_equal(a16, b16)
+          and res_tl.stats.get("tileir_ops") == 1
+          and res_tl.stats.get("tileir_nodes") == 1
+          and res_tl.stats.get("tileir_fallback") == 0,
+          f"stats={res_tl.stats}")
+
+    # NHWC (masked channel), rank-3 NLC and rank-2 NC layouts all preserve
+    # the ready metadata and bits through the hook.
+    x4 = (rng.standard_normal((1, 5, 2, 3)) * 2.0).astype(np.float16).astype(np.float32)
+    x3 = (rng.standard_normal((2, 3, 5)) * 2.0).astype(np.float16).astype(np.float32)
+    x2 = (rng.standard_normal((2, 5)) * 2.0).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "hardsigmoid_tileir_layouts", [
+        helper.make_node("Transpose", ["x4"], ["t"], perm=[0, 2, 3, 1]),
+        helper.make_node("HardSigmoid", ["t"], ["h"], alpha=0.2, beta=0.5),
+        helper.make_node("Transpose", ["h"], ["y4"], perm=[0, 3, 1, 2]),
+        helper.make_node("HardSigmoid", ["x3"], ["y3"], alpha=0.2, beta=0.5),
+        helper.make_node("HardSigmoid", ["x2"], ["y2"], alpha=0.2, beta=0.5),
+    ], [("x4", TensorProto.FLOAT, [1, 5, 2, 3]),
+        ("x3", TensorProto.FLOAT, [2, 3, 5]),
+        ("x2", TensorProto.FLOAT, [2, 5])],
+        [("y4", TensorProto.FLOAT, [1, 5, 2, 3]),
+         ("y3", TensorProto.FLOAT, [2, 3, 5]),
+         ("y2", TensorProto.FLOAT, [2, 5])], {}, opset=14)
+    feeds = {"x4": x4, "x3": x3, "x2": x2}
+    _rl, _cl, out_legacy = run_lowered(mp, feeds)
+    res_tl, _ct, out_tileir = run_lowered(mp, feeds, tile_backend="tileir")
+    lay_bits = True
+    for nm in ("y4", "y3", "y2"):
+        la = np.asarray(out_legacy[nm], dtype=np.float16).view(np.uint16)
+        lb = np.asarray(out_tileir[nm], dtype=np.float16).view(np.uint16)
+        lay_bits = lay_bits and np.array_equal(la, lb)
+    check("hardsigmoid_tileir_layouts_parity",
+          lay_bits
+          and res_tl.stats.get("tileir_ops") == 3
+          and res_tl.stats.get("tileir_nodes") == 3
+          and res_tl.stats.get("tileir_fallback") == 0,
+          f"stats={res_tl.stats}")
+
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 

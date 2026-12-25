@@ -747,6 +747,11 @@ class TileBackend:
       * ``lower_leakyrelu(x, out, n, alpha, dtype)`` -- f16 compute chain with
         the same max/min/mul/add order as the P1 lowering; numerically equal
         (negative-zero sign follows the TileIR min/max semantics).
+      * ``lower_hardsigmoid(x, out, n, alpha, beta, mask, dtype)`` -- f32
+        compute `clamp(alpha*x + beta, 0, 1)`; when the physical channel count
+        exceeds the logical C, ``mask`` (second input, f16 0/1) zeroes the
+        padding so the zero-padding invariant is preserved.  f16 output is the
+        single final rounding, equivalent to the legacy f32 affine + f16 clamp.
     """
 
     name = "tileir"
@@ -840,6 +845,30 @@ class TileBackend:
         return self._pw("p2_leakyrelu_%s" % dtype, [x], out, expr, dtype=dtype,
                         compute=compute or dtype, n=n,
                         notes="P2 Lowerer hook: legacy LeakyRelu chain order")
+
+    def lower_hardsigmoid(self, x, out, n, alpha=0.2, beta=0.5, mask=None,
+                          dtype="f16", compute=None):
+        n = int(n)
+        dtype = str(dtype)
+        if n < 1 or dtype not in ("f16", "f32"):
+            return None
+        a = T.ld("a")
+        aff = T.add(T.mul(a, T.c(float(np.float32(alpha)))),
+                    T.c(float(np.float32(beta))))
+        ins = [x]
+        if mask is not None:
+            aff = T.mul(aff, T.ld("b"))
+            ins.append(mask)
+        # The legacy path applies a per-channel alpha/beta mask on padding,
+        # f32 affine, f16 cast and then f16 clamp [0,1]. Clamping in f32 and
+        # rounding once is equivalent because 0.0 and 1.0 are exact in f16.
+        # On padding the mask multiplies the affine result by 0 (the legacy
+        # alpha/beta are zero there); mask==1 lanes are unchanged.
+        expr = T.min_(T.max_(aff, T.c(0.0)), T.c(1.0))
+        return self._pw("p2_hardsigmoid_%s%s" % (dtype, "_mask" if mask is not None else ""),
+                        ins, out, expr, dtype=dtype,
+                        compute=compute or "f32", n=n,
+                        notes="P2 Lowerer hook: legacy HardSigmoid f32 affine + clamp")
 
     def lower_exp(self, x, out, n, dtype="f16"):
         n = int(n)

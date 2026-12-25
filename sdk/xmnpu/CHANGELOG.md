@@ -7,6 +7,14 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 08:55 Round 46 P2 TileBackend HardSigmoid 生成 hook 补同步
+
+- 触发：Round 46（lead 实现；free-beam 只读复核 PASS，未使用 iceman）在 `tools/xmnpu_tilegen.py` 新增 `TileBackend.lower_hardsigmoid`：f32 affine→clamp 的单 `tile_pointwise` 节点，C<Cp 用 f16 0/1 mask、C==Cp 单输入；`tools/xmnpu_lowering.py::_lower_hardsigmoid` 在 `tile_backend` 启用时优先走生成节点，否则完整回退 legacy；默认 `tile_backend=None` 时 `tileir_ops=0`、行为与 Round 43 一致。
+- 语义：有限值/±Inf 与 legacy 位级一致；NaN 仅数值等价（lowering 全 65536 f16 位型穷举 2044 个 NaN payload 位型差，direct generated 位级一致）；`alpha`/`beta` 非有限时 hook 常量校验回退 legacy；mask 为前 C=1、padding=0 的 f16 向量。
+- 测试：`tools/test_xmnpu_lowering.py` 269→**273/273**（C=5 双层位级 parity/stats、C=16 单输入 parity/stats、NHWC+rank3+rank2 parity/stats）；`tools/test_xmnpu_tilegen.py` **190/190**；主机全量回归 IR 35/35、lowering 273/273、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；**仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver、未真机**。
+- 复核：free-beam 只读 PASS（`/tmp/free_eval/beam_r46/review.md`）：direct generated 全 65536 f16 位型 bitwise、lowering parity mismatch=0、padding（含 NaN，`equal_nan=True`）一致、fallback 探针 `tileir_fallback=1` 且 legacy `tile_ops=4`；非阻断项入主笔记。
+- 文档：新增主笔记与同步记录 `notes/xmnpu-p2-hardsigmoid-tileir.md`、`notes/xmnpu-p2-sdk-sync-20261225-hardsigmoid.md`；更新 toolchain §100、acceptance、README；终版 **247 tools / 294 notes.md**（notes/ 297 文件）、sdk/xmnpu **1,418 文件 / 296961864 B**。
+
 ## 2026-12-25 08:30 Round 45 P2 TileBackend HardSwish/LeakyRelu 生成 hook 补同步
 
 - 触发：Round 45（lead 实现；free-beam 只读复核 PASS，未使用 iceman）在 `tools/xmnpu_tilegen.py` 新增 `TileBackend.lower_hardswish` / `lower_leakyrelu`，`tools/xmnpu_lowering.py` 的 `_lower_hardswish` / `_lower_leakyrelu` 在 `tile_backend` 启用时优先走单 `tile_pointwise` 节点，否则保持 legacy 路径；默认 `tile_backend=None` 时 `tileir_ops=0`。

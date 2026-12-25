@@ -2326,3 +2326,16 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   LeakyRelu 负零差异未规避、仍仅 rank-4 NCHW（未支持 NHWC/rank-3/rank-2）；alpha 按 f16 舍入；
   未改 guard/preflight/waiver/内核字典。
 - **文档与 SDK**：主笔记 `notes/xmnpu-p2-act-tileir.md`；同步记录 `notes/xmnpu-p2-sdk-sync-20261225-act-tileir.md`；更新本文件与 acceptance、README；免费模型未使用 iceman。终版 **247 tools / 292 notes.md**（notes/ 295 文件）、sdk/xmnpu **1,416 文件 / 296931399 B**。
+
+## §100 Round 46（P2 TileBackend HardSigmoid 生成 hook，仅主机）
+
+> 日期：2026-12-25 08:55（Asia/Shanghai）· 实现：lead · 复核：free-beam（只读，PASS）
+
+- **目标**：为 TileBackend 增加 HardSigmoid 单节点生成 hook（f32 affine→clamp、padding channel 用 f16 0/1 mask），仅在显式 `tile_backend="tileir"`/`"auto"` 时生效，默认 legacy 路径不变。
+- **实现**：`tools/xmnpu_tilegen.py` 新增 `TileBackend.lower_hardsigmoid(x, out, n, alpha=0.2, beta=0.5, mask=None, dtype="f16", compute=None)`：表达式 `min(max((alpha*x + beta) * mask_or_1, 0), 1)`，C==Cp 为单输入，C<Cp 时 mask 为前 C=1、padding=0 的 f16 向量；`tools/xmnpu_lowering.py::_lower_hardsigmoid` 在 `tile_backend` 为真时先 `_tile_nodes`，成功则 `_emit_tile_nodes` + `_ready_after_f32_activation` 并返回，否则完整回退 legacy；默认 `tile_backend=None` 时 `tileir_ops=0`，行为与 Round 43 完全一致。
+- **语义边界**：f32 affine→clamp→f16 单次输出；有限值与 ±Inf 与 legacy 位级一致，NaN 仅数值等价（`equal_nan=True`），payload 位型不保证一致（lowering 全 65536 f16 位型穷举中 2044 个 NaN 输入位型不同，direct generated 位级一致）；`alpha`/`beta` 非有限时 hook 常量检查抛 `TileIRError` 并回退 legacy；mask 乘法位于 affine 之后、clamp 之前，padding channel 得 0；仅 f16 逻辑/输出路径。
+- **测试**：`tools/test_xmnpu_lowering.py` 269→**273/273**（+4 checks：C=5→Cp=16 双层 HardSigmoid 位级 parity、C=5 stats、C=16 单输入 parity/stats、NHWC+rank3+rank2 parity/stats）；`tools/test_xmnpu_tilegen.py` **190/190 checks PASS**；`py_compile` 通过。
+- **全量主机回归** `/tmp/round46_regress.log`（`OVERALL_RC=0`）：IR 35/35（5.92s）、lowering 273/273（5s）、passes 29/29（25.36s）、compile 32/32（6s）、guard 209/209（7.974s）、preflight 65/65（2.959s）、robustness 40/40（`--no-write`，25s）、QA 26/26（36.9s）。
+- **复核**：free-beam 只读复核 **PASS（无阻断 bug）**，报告 `/tmp/free_eval/beam_r46/review.md`（未修改仓库、未触设备/ADB/NPU、未使用 iceman）：lowering 273/273、tilegen 190/190；direct generated 4/4 全 65536 f16 位型 bitwise equal；alpha/beta 非默认与 `mask=None` bitwise equal；lowering parity C=5/C=16/NHWC/rank-3/rank-2 mismatch=0；padded channel（含 NaN，`equal_nan=True`）数值一致；回退探针 backend 缺失/返回 None/抛异常时 `tileir_fallback=1`、legacy `tile_ops=4`；复核确认 mask 位置、padded 零不变量与 ready 元数据。非阻断项：stats 按 backend 调用次数计数（未来多节点需重定义）、非有限 alpha/beta 回退 legacy、mask 为 f16 0/1、空张量在布局校验处 E_LOWERING；均入主笔记。
+- **限制**：仅主机/离线、未触设备/ADB、无新 ELF/plan、未真机；仅 P1 lowering f16 逻辑路径；NaN payload 位型不保证；`_materialize_vector_repeat` 预建 mask 在意外回退时会成为未用常量；未改 guard/preflight/waiver/内核字典。
+- **文档与 SDK**：主笔记 `notes/xmnpu-p2-hardsigmoid-tileir.md`；同步记录 `notes/xmnpu-p2-sdk-sync-20261225-hardsigmoid.md`；更新本文件、acceptance、README；同步 3 个工具与 4 篇 notes；终版 **247 tools / 294 notes.md**（notes/ 297 文件）、sdk/xmnpu **1,418 文件 / 296961864 B**。
