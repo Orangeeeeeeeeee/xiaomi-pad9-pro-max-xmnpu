@@ -5328,13 +5328,34 @@ class Lowerer:
                 raise _err("E_LOWERING", "Gemm %r: C operand must be constant or omitted" % (node.name or out,),
                            node=node.name or out, op=node.op)
             carr = self._const_array(c_name).astype(np.float32)
-            if carr.size == N:
-                bias = beta * carr.reshape(N)
-            elif carr.size == M * N:
-                bias = None
+            if M == 1:
+                # unchanged legacy behaviour: column-bias only.  At M==1 a full
+                # [M,N] C coincides with [N] and is caught by the first branch;
+                # any other shape stays fail-closed (E_SHAPE_INFER).
+                if carr.size == N:
+                    bias = beta * carr.reshape(N)
+                elif carr.size == M * N:
+                    bias = None
+                else:
+                    raise _err("E_SHAPE_INFER", "Gemm %r: C shape %r unsupported" % (node.name or out, list(carr.shape)),
+                               node=node.name or out, op=node.op)
             else:
-                raise _err("E_SHAPE_INFER", "Gemm %r: C shape %r unsupported" % (node.name or out, list(carr.shape)),
-                           node=node.name or out, op=node.op)
+                # M>1: column-broadcast C only (scalar / [N] / [1,N]).  A full
+                # [M,N] matrix C (or any other non-column shape) is fail-closed
+                # with a structured diagnostic -- never the legacy silent
+                # bias=None that would drop beta*C and yield wrong numbers.
+                csh = tuple(int(d) for d in carr.shape)
+                if carr.size == 1:
+                    bias = np.full(N, beta * float(carr.reshape(-1)[0]), dtype=np.float32)
+                elif csh == (N,) or csh == (1, N):
+                    bias = beta * carr.reshape(N)
+                else:
+                    raise _err("E_SHAPE_INFER",
+                               "Gemm %r: C shape %r unsupported for rank-2 M=%d lowering "
+                               "(supported: omitted, scalar, [N], [1,N] column broadcast; "
+                               "full [M,N] matrix C is not wired)"
+                               % (node.name or out, list(carr.shape), M),
+                               node=node.name or out, op=node.op)
         OCp = _align(N)
         out_buf = self._out_buf(out)
         conv_out = out_buf
@@ -5409,10 +5430,12 @@ class Lowerer:
             if ar["C"] != K:
                 raise _err("E_SHAPE_INFER", "%s %r: A logical C=%d != K=%d"
                            % (node.op, node.name or out, ar["C"], K), node=node.name or out, op=node.op)
-            # MatMul rank-2 M>1 is supported below (per-row 1x1 conv GEMM); Gemm
-            # rank-2 M>1 keeps its original fail-closed behaviour (bias/alpha/beta
-            # semantics unchanged, batched Gemm not in scope).
-            if M != 1 and node.op != "MatMul":
+            # MatMul rank-2 M>1 and Gemm rank-2 M>1 are both supported below
+            # (per-row 1x1 conv GEMM).  Gemm applies alpha on W (already scaled
+            # into W_mat above) and beta*C as a column-broadcast bias via
+            # _bias_broadcast(rows=M).  Other ops with M>1 stay fail-closed;
+            # batched/rank-3 Gemm is rejected by the importer (2-D A/B only).
+            if M != 1 and node.op not in ("MatMul", "Gemm"):
                 raise _err("E_LOWERING", "%s %r: A materialized rank-2 matmul with M=%d > 1 is unsupported "
                            "by single-image conv lowering" % (node.op, node.name or out, M),
                            node=node.name or out, op=node.op)
@@ -5428,9 +5451,9 @@ class Lowerer:
             except _NeedConvGen:
                 if M > 1:
                     raise _err("E_LOWERING",
-                               "%s %r: rank-2 MatMul [M=%d,K=%d,N=%d] exceeds stock conv smem and "
+                               "%s %r: rank-2 %s [M=%d,K=%d,N=%d] exceeds stock conv smem and "
                                "convgen rank-2 M>1 lowering is not wired"
-                               % (node.op, node.name or out, M, K, N),
+                               % (node.op, node.name or out, node.op, M, K, N),
                                node=node.name or out, op=node.op)
                 cgen = getattr(CGEN, "lower_gemm", None) if CGEN is not None else None
                 if callable(cgen):
