@@ -443,6 +443,8 @@ EXTRA_OPS: Tuple[str, ...] = (
     "ScatterElements",
     "GatherElements",
     "GatherND",
+    "ArgMax",
+    "ArgMin",
     "QLinearMatMul",
     "QLinearAdd",
     "QLinearGlobalAveragePool",
@@ -470,6 +472,8 @@ OP_CATEGORY: Dict[str, str] = {
     "ScatterElements": "index",
     "GatherElements": "index",
     "GatherND": "index",
+    "ArgMax": "reduction",
+    "ArgMin": "reduction",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -1496,6 +1500,33 @@ class Graph:
                 if len(ins) != 1 or len(nd.outputs) != 1:
                     raise XmnpuError("E_GRAPH", "Identity interpret expects 1 input/1 output", node=nd.name, op=op)
                 env[nd.outputs[0]] = np.array(ins[0], copy=True)
+                continue
+            if op in ("ArgMax", "ArgMin"):
+                if len(ins) != 1 or len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", f"{op} interpret expects 1 input/1 output", node=nd.name, op=op)
+                data = np.asarray(ins[0])
+                rank = data.ndim
+                if rank < 1:
+                    raise XmnpuError("E_SHAPE_INFER", f"{op} input must have rank >= 1 (got scalar)", node=nd.name, op=op)
+                axis = int(nd.attrs.get("axis", 0))
+                keepdims = int(nd.attrs.get("keepdims", 1))
+                select_last_index = int(nd.attrs.get("select_last_index", 0))
+                if keepdims not in (0, 1):
+                    raise XmnpuError("E_ATTR_VALUE", f"{op} keepdims must be 0 or 1, got {keepdims}", node=nd.name, op=op)
+                if select_last_index not in (0, 1):
+                    raise XmnpuError("E_ATTR_VALUE", f"{op} select_last_index must be 0 or 1, got {select_last_index}", node=nd.name, op=op)
+                if axis < -rank or axis >= rank:
+                    raise XmnpuError("E_ATTR_VALUE", f"{op} axis {axis} out of range for rank {rank}", node=nd.name, op=op)
+                ax = axis + rank if axis < 0 else axis
+                if select_last_index == 1:
+                    flipped = np.flip(data, axis=ax)
+                    idx = np.argmin(flipped, axis=ax) if op == "ArgMin" else np.argmax(flipped, axis=ax)
+                    idx = (data.shape[ax] - 1) - idx
+                else:
+                    idx = np.argmin(data, axis=ax) if op == "ArgMin" else np.argmax(data, axis=ax)
+                if keepdims:
+                    idx = np.expand_dims(idx, axis=ax)
+                env[nd.outputs[0]] = idx.astype(np.int64)
                 continue
             raise XmnpuError("E_UNSUPPORTED_OP",
                              "interpret: op %r is not supported by minimal IR host interpreter" % (op,),

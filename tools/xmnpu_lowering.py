@@ -5684,6 +5684,13 @@ class Lowerer:
                                node=label, op=op,
                                hint="GatherND MVP is host-side only (const indices, batch_dims=0, static shapes); "
                                     "do not route to device/plan lowering")
+                if op in ("ArgMax", "ArgMin"):
+                    raise _err("E_LOWERING",
+                               "lowering: %s is not supported by P1 plan lowering (node %r); "
+                               "host IR/importer MVP exists but no device/kernel/runtime argreduce ABI is wired" % (op, label),
+                               node=label, op=op,
+                               hint="%s MVP is host-side only (static shape, host interpret/importer); "
+                                    "do not route to device/plan lowering" % op)
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
