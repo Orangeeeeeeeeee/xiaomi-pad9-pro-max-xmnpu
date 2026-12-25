@@ -1112,3 +1112,18 @@ runner（2 个目标文件）：
 - 限制：默认 memplan 行为不变；仅主机/离线；设备 md5/性能未验证，不得声称 device proven；
   不新增 ELF/plan 入库、不改 guard/preflight 规则或 waiver；其他模型收益未系统量化。
 - 同步：4 文件（3 工具 + 4 篇 notes，含主笔记与同步记录）；终版计数以合并后最终求和为准。
+
+## 2026-12-25 Round 55：P1 ConvTranspose 一般 stride / output_padding 主机 lowering同步
+
+- 集成 `free-beam/ct-stride`（`519fcbe` + `3335f95`）：ConvTranspose 支持一般 stride/output_padding；
+  校验 stride>=1、`0 <= output_padding < max(stride,dilation)`；等效 Conv padding 加入 output_padding；
+  strided transpose 通过零插值上采样后执行 stride=1 等效 Conv；权重翻转/分组映射不变。
+- 测试：convtranspose 32/32、lowering 291/291、IR 35/35、passes 29/29、compile 32/32、
+  guard 209/209、preflight 65/65、robustness 40/40、memplan 40/40、int8_quant_dd PASS、
+  int8_qdq 6/6、int8_graph_compile 14/14、tilegen 190/0、QA 26/26。
+- 限制：仅主机/离线；未真机；仍仅 rank-4 NCHW、N=1、常量权重/偏置；rank-3/5、N>1、动态权重拒绝；
+  strided transpose 物化上采样激活，当前无内存上限；ONNX auto_pad 仍由 importer 解析；
+  等效 Conv pads 任一侧 <0 仍拒绝；主机 f16 容差 2e-2。不得声称 device proven。
+  未新增 ELF/plan，未改 guard/preflight 规则或 waiver。
+- 同步：2 工具 + 4 篇 notes；新增 `notes/xmnpu-p1-convtranspose-stride.md`、
+  `notes/xmnpu-p1-sdk-sync-20261225-convtranspose-stride.md`；终版计数以合并后最终求和为准。

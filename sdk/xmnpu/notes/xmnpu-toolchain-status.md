@@ -2552,3 +2552,29 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档与 SDK**：更新主笔记 `notes/xmnpu-p3-memplan-slack-reads.md`；新增同步记录
   `notes/xmnpu-p3-sdk-sync-20261225-memplan-slack.md`；更新本文件 §107、acceptance、README；
   同步 4 文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版计数见同步记录。
+
+## §108 Round 55（P1 ConvTranspose 一般 stride / output_padding 主机 lowering，主机/离线/文档/SDK）
+
+- **范围**：集成 `free-beam/ct-stride`（commits `519fcbe` + `3335f95`）到 `free-beam/integrate-ct`
+  （基线主仓 HEAD `7196270`）；cherry-pick 两提交，解冲突并保留 Round 53/54 的 int8/memplan 改动；
+  无 merge commit 分叉。更新 3 个文件：`tools/xmnpu_lowering.py`、`tools/test_xmnpu_convtranspose.py`、
+  `notes/xmnpu-p1-convtranspose-stride.md`。不新增 ELF/plan，不修改 guard/preflight 规则或 waiver。
+- **实现**：ConvTranspose 不再只接受 `stride=(1,1)`、`output_padding=(0,0)`：
+  校验 stride 为两个 >=1 整数；校验 `0 <= output_padding[i] < max(stride,dilation)`；
+  等效 Conv padding 计算加入 output_padding；strided transpose 通过在输入行列间插入 `stride-1` 个零
+  （先垂直、再水平）生成上采样输入，再按 stride=1 等效 Conv 执行；权重翻转/分组映射不变；
+  `LOWERING_OPS` 与 hint 文案更新为 general stride/output_padding。
+- **ONNX spec vs ORT 1.32**：保持 ONNX 上界 `0 <= output_padding[i] < max(stride,dilation)`；
+  ORT 1.32 在 `output_padding >= stride` 且 `dilation > stride` 时可能额外拒绝（Col2Im 一致性），
+  本仓库用例 `ct_outpad_dil_stride1` 故意覆盖该差异并使用 NumPy 参考。
+- **测试**：`tools/test_xmnpu_convtranspose.py` 32/32；`tools/test_xmnpu_lowering.py` 291/291；
+  IR 35/35；passes 29/29；compile 32/32；guard 209/209；preflight 65/65；robustness 40/40；
+  memplan 40/40；int8_quant_dd PASS、int8_qdq 6/6、int8_graph_compile 14/14；tilegen 190/0；QA 26/26。
+- **lead 核对**：free-beam 只读复核待/已按 Round 55 任务执行；未使用 iceman；未触设备/ADB/NPU。
+- **限制**：仅主机/离线，未真机验证；仍仅 rank-4 NCHW、N=1、常量权重/偏置；rank-3/5、N>1、
+  动态权重继续拒绝；strided transpose 物化上采样激活，当前无内存上限，大 stride/大特征图可能耗尽内存/TMA；
+  ONNX auto_pad 仍由 importer 解析，直接 IR 要求 auto_pad=NOTSET；等效 Conv pads 任一侧 <0 仍拒绝；
+  主机 f16 对照容差沿用 2e-2；不得声称 device proven。未新增 ELF/plan，未改 guard/preflight 规则或 waiver。
+- **文档与 SDK**：更新主笔记 `notes/xmnpu-p1-convtranspose-stride.md`（计数/限制校准）；
+  新增同步记录 `notes/xmnpu-p1-sdk-sync-20261225-convtranspose-stride.md`；更新本文件 §108、acceptance、README；
+  同步 3 个文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版计数见同步记录。

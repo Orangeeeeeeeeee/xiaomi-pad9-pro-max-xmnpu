@@ -1044,3 +1044,15 @@ int8_qadd/int8_survey 与 mnist 编译示例；robustness 及其余本地测试�
   preflight 65/65、robustness 40/40、int8 全绿、QA 26/26）。
 - 限制：默认 memplan 行为不变；仅主机/离线；设备 md5/性能未验证，不得声称 device proven；
   不新增 ELF/plan 入库、不改 guard/preflight 规则或 waiver；其他模型收益未系统量化。
+
+## Round 55（2026-12-25）：P1 ConvTranspose 一般 stride / output_padding 主机 lowering（主机/离线）
+
+- 集成 `free-beam/ct-stride`（`519fcbe` + `3335f95`）到 `free-beam/integrate-ct`（基线主仓 HEAD `7196270`）。
+- ConvTranspose 支持一般 stride/output_padding：校验 stride>=1、`0 <= output_padding < max(stride,dilation)`；
+  等效 Conv padding 加入 output_padding；strided transpose 通过插入零上采样后执行 stride=1 等效 Conv。
+- 测试：convtranspose 32/32、lowering 291/291、IR 35/35、passes 29/29、compile 32/32、guard 209/209、
+  preflight 65/65、robustness 40/40、memplan 40/40、int8_quant_dd PASS、int8_qdq 6/6、
+  int8_graph_compile 14/14、tilegen 190/0、QA 26/26。
+- 限制：仅主机/离线，未真机；仍仅 rank-4 NCHW、N=1、常量权重/偏置；rank-3/5、N>1、动态权重拒绝；
+  strided transpose 物化上采样激活，当前无内存上限；ONNX auto_pad 仍由 importer 解析；
+  等效 Conv pads 任一侧 <0 仍拒绝；主机 f16 容差 2e-2。不得声称 device proven。未新增 ELF/plan。

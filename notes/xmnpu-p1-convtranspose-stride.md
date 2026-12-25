@@ -21,7 +21,7 @@ ONNX ConvTranspose 输出尺寸：
 ## 验证
 
 - `tools/test_xmnpu_convtranspose.py`：32/32 PASS
-- `tools/test_xmnpu_lowering.py`：280/0 PASS
+- `tools/test_xmnpu_lowering.py`：291/0 PASS
 - `tools/test_xmnpu_ir.py`：35/35 PASS
 - `tools/test_xmnpu_tilegen.py`：190 checks PASS
 - `tools/test_xmnpu_passes.py`：29/29 PASS
@@ -44,7 +44,7 @@ ONNX ConvTranspose 输出尺寸：
 
 ## 复核结论与 lead 决策
 
-- 独立复核整体通过（ORT 33/33、convtranspose 30/30、lowering 280、QA 26/26）。
+- 独立复核整体通过（ORT 33/33、convtranspose 32/32、lowering 291、QA 26/26）。
 - lead 核实 output_padding 上界应按 ONNX `max(stride,dilation)`，不改代码。
 - 本分支仅主机/离线验证，未触设备/adb/su/NPU。
 
