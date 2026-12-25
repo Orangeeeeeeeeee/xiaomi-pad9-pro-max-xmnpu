@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""P1 Stage A: ONNX Conv1d (rank-3 NCL) host-lowering regression.
+"""P1 Stage A (+ Stage C batch extension): ONNX Conv1d (rank-3 NCL) host-lowering regression.
 
-Scope (Round67 Stage A): Conv rank-3 NCL, f16, N=1, static shape, const
-weights/bias, auto_pad=NOTSET.  Geometries covered here: basic k=3/pad=1,
-stride=2, dilation=2, asymmetric pads, group/depthwise, non-square-as-1D
-kernel lengths, bias/no-bias.
+Scope (Round67 Stage A; Stage C adds N>1 per-batch decomposition): Conv rank-3
+NCL, f16, N>=1, static shape, const weights/bias, auto_pad=NOTSET.
+Geometries covered here: basic k=3/pad=1, stride=2, dilation=2, asymmetric
+pads, group/depthwise, non-square-as-1D kernel lengths, bias/no-bias, N=2.
 
 Lowering lifts 1-D NCL [N,C,L] to NCHW [N,C,1,L] / physical NHWC [N,1,L,Cp]
 inside xmnpu_lowering (no graph-semantic reshape).  Numeric reference is an
@@ -101,7 +101,7 @@ def _run_conv1d(model_path, x):
     N, C, Lx = [int(d) for d in inp["logical_shape"]]
     Cp = int(inp["channel_pad"])
     phys = np.zeros((N, 1, Lx, Cp), dtype=np.float16)
-    phys[0, 0, :, :C] = np.asarray(x, dtype=np.float16)[0].T
+    phys[:, 0, :, :C] = np.asarray(x, dtype=np.float16).transpose(0, 2, 1)
     ir = copy.deepcopy(res.legacy_ir)
     for it in ir["inputs"]:
         if it["name"] == in_buf:
@@ -113,7 +113,7 @@ def _run_conv1d(model_path, x):
     No, Co, Lo = [int(d) for d in out_ent["logical_shape"]]
     CpO = int(out_ent["channel_pad"])
     out_phys = out_arr[:No * 1 * Lo * CpO].reshape(No, 1, Lo, CpO)
-    out_ncl = out_phys[0, 0, :, :Co].T.reshape(No, Co, Lo)
+    out_ncl = out_phys[:, 0, :, :Co].transpose(0, 2, 1).reshape(No, Co, Lo)
     return out_ncl, res, inp, out_ent
 
 
@@ -205,15 +205,18 @@ def main():
     ref = _ref_conv1d(x, w, b, pads=(0, 0))
     check("conv1d k1 numeric", np.max(np.abs(got - ref)) <= 2e-2, "max_abs=%g" % np.max(np.abs(got - ref)))
 
-    # 7) N>1 fail-closed (Stage B not landed)
-    try:
-        x2 = rng.standard_normal((2, 2, 5), dtype=np.float32)
-        w2 = rng.standard_normal((3, 2, 3), dtype=np.float32)
-        p = _make_conv1d_model(tmp, x_shape=x2.shape, w=w2, b=None, pads=(1, 1))
-        _run_conv1d(p, x2)
-        check("conv1d N>1 rejected", False, "no exception")
-    except XmnpuError as e:
-        check("conv1d N>1 rejected E_LOWERING", e.code == "E_LOWERING" and "batch N=2" in str(e), "code=%s msg=%s" % (e.code, e))
+    # 7) N>1 per-batch decomposition (Stage C): NCL layout preserved across batches
+    x2 = rng.standard_normal((2, 2, 5), dtype=np.float32)
+    w2 = rng.standard_normal((3, 2, 3), dtype=np.float32)
+    b2 = rng.standard_normal((3,), dtype=np.float32)
+    p = _make_conv1d_model(tmp, x_shape=x2.shape, w=w2, b=b2, pads=(1, 1))
+    got2, _, inp2, out2 = _run_conv1d(p, x2)
+    ref2 = _ref_conv1d(x2, w2, b2, pads=(1, 1))
+    check("conv1d N=2 shape+numeric",
+          list(got2.shape) == [2, 3, 5] and inp2["logical_layout"] == "NCL"
+          and out2["physical_layout"] == "NHWC"
+          and np.max(np.abs(got2 - ref2)) <= 2e-2,
+          "got=%s max_abs=%g" % (got2.shape, np.max(np.abs(got2 - ref2))))
 
     # 8) ConvTranspose1d rank-3 still fail-closed
     try:

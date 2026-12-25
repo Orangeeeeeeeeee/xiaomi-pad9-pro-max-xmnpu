@@ -1,10 +1,11 @@
-# P1 Conv：rank-3 Conv1d（NCL）host lowering（Stage A，2026-12-25）
+# P1 Conv：rank-3 Conv1d（NCL）host lowering（Stage A；Stage C batch 扩展，2026-12-25）
 
 ## 范围（本提交落地）
 
 - `ice/conv-batch-rank3`（base `1f068da`）。**仅主机/离线**，不触设备/adb/su/NPU；不改 guard/preflight/阈值/ELF/alias/内核库；不做 docs/SDK 同步；不 push。
 - Stage A：`Conv` rank-3 **NCL** `[N,C,L]`（1-D）host lowering（f16、`N==1`、静态 shape、常量 weight/bias）。支持现行 2-D Conv 同口径几何：`strides`/`dilations`/`pads`（含非对称 `[begin,end]`）/`group`/`kernel_shape`/`auto_pad=NOTSET`（默认；auto_pad 仍按现行限制）。数值/输出 shape/layout/plan 均在 host lowering + graph_compiler interpret 路径验证。
 - Stage B（batch `N>1`）：**未落地**。rank-4/rank-3 Conv 在 `N!=1` 仍 fail-closed（保持 `E_LOWERING`，消息含 `batch N=%d not supported by single-image conv lowering (P1 models use N=1)`）；见下文方案。
+- 更新（2026-12-25）：Stage B 已落地 rank-4 Conv2D N>1（见 `notes/xmnpu-p1-conv-batch-n.md`）；Stage C 已落地 rank-3 Conv1d N>1（见文末「Stage C」节）。
 
 ## 实现
 
@@ -49,3 +50,44 @@ PYTHONPATH=tools tools/mlvenv/bin/python tools/test_xmnpu_onnx_conv.py --local-o
 - 支持（本 Stage A）：Conv rank-3 NCL `[N,C,L]`，`N=1`，f16，静态 shape，const weight(+可选 bias)；stride/dilation/pads（非对称）/group/depthwise/`kernel_shape` 长度 1；`auto_pad=NOTSET`（按现行）。输出/layout：逻辑 NCL、物理 NHWC `[N,1,L,Cp]`。
 - 不支持（fail-closed）：`N>1`（rank-3/rank-4）；ConvTranspose rank-3；非 NOTSET auto_pad（沿现行）；非 f16/dynamic shape/非常量权重/非 Conv 的 rank-3 语义变更（保持原 NLC）；device/kernel/ELF/guard/preflight 变更。
 - 未声明 device proven；未触设备。
+
+## Stage C：rank-3 Conv1d N>1 batch lowering（已落地，2026-12-25）
+
+### 语义与实现
+
+- 分支 `qwen/conv1d-batch`（基线 main `3e28509`）。**仅主机/离线**，不触设备/adb/su/NPU；不改 guard/preflight/阈值/ELF/alias/内核库/ABI；不 push。
+- 实现：rank-3 Conv1d f16 `N>1` 复用 Stage B 的逐 batch 分解路径（`tools/xmnpu_lowering.py` `_lower_conv`）：
+  - batch 门禁：移除 rank-3 `N!=1` 的 fail-closed raise；rank-3 Conv1d 与 rank-4 Conv2D 均落入逐 batch 循环。ConvTranspose `N>1` 仍显式 fail-closed（`E_LOWERING batch N=%d unsupported (requires N=1)`）。
+  - 输入门禁：条件由 `xr["rank"] != 4 or (xr["N"] != 1 and (is_ct or rank1d))` 改为 `xr["rank"] != 4 or (xr["N"] != 1 and is_ct)`；rank-3 非 lifted buffer 诊断改为 `Conv %r: input %r must be a lifted NCL Conv1d buffer (rank-4 [N,C,1,L], physical NHWC [N,1,L,Cp])`（去掉过时的 "with N=1" 措辞）。
+  - 逐 batch 循环（`_lower_conv` 内 N>1 分支）未改：每 batch `copy2d` 抽取 `[H,W,Cp]`（rank-3 即 `H=1, W=L`，`src_off=n*W*Cp`）→ 单图 conv（stock/row_split/convgen/dw-chunk 原样复用）→ `copy2d` 拼回（`dst_off=n*OH*OW*OCp`）→ 单次 `tile_add` bias 广播（`rows=N*OH*OW`）。无新 ELF/kernel/runtime/plan op。
+  - 图输入/输出注册本已 N-aware（ncl_conv 分支 bytes=`N*1*L*Cp*2`、ready `ncl1d` rank-4、`_io_entry` NCL↔NHWC `[N,1,L,Cp]`），无需改动。
+  - `_finish` rank-3 out_bytes hint `nb=2*N*OC*OCp` 对 NCL 输出是保守上界（物理为 `2*N*OL*OCp`）；GC `add_buf` 取 max、copy2d 按 need_dst 增长，正确性不受影响。
+- 数值：f16 计算（现有 conv lowering/convgen/stock/graph_compiler interpret 语义）；独立 numpy fp32 Conv1d 参考（逐 sample/group/channel/kernel 循环）对拍。
+
+### 支持 / 不支持（Stage C）
+
+- 支持：Conv rank-3 NCL `[N,C,L]`，`N>=1`，f16，静态 shape，const weight(+可选 bias)；stride/dilation/pads（非对称）/group/depthwise/`kernel_shape` 长度 1。auto_pad 由 importer 归一化为等效 pads（SAME_UPPER/VALID 端到端可用；lowering 的 auto_pad raise 为防御性死路径）。输出/layout：逻辑 NCL、物理 NHWC `[N,1,L,Cp]`。
+- 不支持（fail-closed）：ConvTranspose `N>1`（rank-3/rank-4）；ConvTranspose rank-3；非 f16/dynamic shape/非常量权重；rank-3 输入非 lifted NCL buffer（如 Reshape 视图）→ `E_LOWERING must be a lifted NCL Conv1d buffer`。
+- 限制：host-only、无设备验证；下游消费 Conv1d 输出的算子仍按单图/N=1 语义（batch-aware 下游属后续任务）；`pack_input`/`unpack_output` 对 rank-3 按 NLC 处理（无 NCL 分支，Stage A 既有缺口，N=1/N>1 一致）——Conv1d staging 须按 io_entry 物理布局（测试手动 staging）。
+- 未声明 device proven；未触设备。
+
+### 测试与证据（主机/离线，2026-12-25）
+
+命令（worktree 根，`TMPDIR=/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_qwen_conv1d`）：
+
+```bash
+tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_onnx_conv1d.py tools/test_xmnpu_onnx_conv_batch.py tools/test_xmnpu_onnx_conv1d_batch.py
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_conv1d_batch.py   # 新增，19/19
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_conv1d.py          # 13/13（#7 改为 N=2 正向）
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_conv_batch.py      # 15/15（#8 改为 rank-3 N=2 正向）
+tools/mlvenv/bin/python tools/test_xmnpu_p1_conv_diagnostics.py  # 6/6
+tools/mlvenv/bin/python tools/test_xmnpu_ir.py                   # 36/36
+# 需 models/prepared/mnist.onnx + models/golden/mnist.npz（本地只读 symlink 主仓，跑后删除，不提交）
+tools/mlvenv/bin/python tools/test_xmnpu_lowering.py             # 311/311
+```
+
+结果（max_abs 误差，f16 vs numpy fp32 参考；容差 2e-2，depthwise 3e-2）：
+- `test_xmnpu_onnx_conv1d_batch.py` **19/19 PASS**（新增）：N=2 basic+bias（0.001654）、N=3 basic 无 bias（0.002309）、stride2（0.0008647）、dilation2（0.002915）、asym pad（0.001241）、depthwise（0.00228）、group2（0.005228）、k1（0.002002）、N=1 sanity（0.001931）、auto_pad SAME_UPPER（0.002276）；ConvTranspose rank-3 / rank-4 N>1 fail-closed。最大误差 **0.005228**（group2）。
+- `test_xmnpu_onnx_conv1d.py` **13/13 PASS**（#7 由 N>1 拒绝改为 N=2 shape+numeric 正向）。
+- `test_xmnpu_onnx_conv_batch.py` **15/15 PASS**（#8 由 rank-3 N>1 拒绝改为 rank-3 N=2 shape/layout+numeric 正向，max_abs=0.003283）。
+- `test_xmnpu_p1_conv_diagnostics.py` **6/6 PASS**；`test_xmnpu_ir.py` **36/36 PASS**；`test_xmnpu_lowering.py` **311/311 PASS**。

@@ -4854,22 +4854,21 @@ class Lowerer:
             if is_ct:
                 raise _err("E_LOWERING", "ConvTranspose %r: batch N=%d unsupported (requires N=1)"
                            % (label, N), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
-            if rank1d:
-                # Stage B lands rank-4 Conv2D N>1 (per-batch decomposition below);
-                # rank-3 Conv1d N>1 stays fail-closed with a clear diagnostic.
-                raise _err("E_LOWERING",
-                           "Conv %r: batch N=%d not supported for rank-3 Conv1d (Stage B lands rank-4 Conv2D N>1; Conv1d requires N=1)"
-                           % (node.name or out, N), node=node.name or out, op=node.op)
-            # rank-4 Conv2D N>1 falls through to the per-batch decomposition below.
+            # rank-3 Conv1d (lifted H=1, W=L geometry) and rank-4 Conv2D N>1 both
+            # fall through to the per-batch decomposition below.
         pre = self.conv_pre_bn.get(idx)
         x_val = pre["input"] if pre is not None else node.inputs[0]
         xr = self._ensure_ready(x_val)
         xin = self._shape_of(self._resolve(x_val))
-        if xr["rank"] != 4 or (xr["N"] != 1 and (is_ct or rank1d)):
+        if xr["rank"] != 4 or (xr["N"] != 1 and is_ct):
             if is_ct:
                 raise _err("E_LOWERING", "ConvTranspose %r: input %r must be rank-%d %s with N=1"
                            % (label, x_val, 3 if rank1d else 4, "NCL" if rank1d else "NCHW"),
                            node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
+            if rank1d:
+                raise _err("E_LOWERING",
+                           "Conv %r: input %r must be a lifted NCL Conv1d buffer (rank-4 [N,C,1,L], physical NHWC [N,1,L,Cp])"
+                           % (node.name or out, x_val), node=node.name or out, op=node.op)
             raise _err("E_LOWERING", "Conv %r: input %r must be rank-%d %s with N=1"
                        % (node.name or out, x_val, 3 if rank1d else 4, "NCL" if rank1d else "NCHW"),
                        node=node.name or out, op=node.op)
