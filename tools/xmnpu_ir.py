@@ -441,6 +441,7 @@ EXTRA_OPS: Tuple[str, ...] = (
     "Expand",
     "ScatterND",
     "ScatterElements",
+    "GatherElements",
     "QLinearMatMul",
     "QLinearAdd",
     "QLinearGlobalAveragePool",
@@ -466,6 +467,7 @@ OP_CATEGORY: Dict[str, str] = {
     "FusedPointwise": "elementwise",
     "ScatterND": "index",
     "ScatterElements": "index",
+    "GatherElements": "index",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -1374,7 +1376,59 @@ class Graph:
                     dst[axis] = int(norm[coord])
                     out[tuple(dst)] = updates[coord]
                 if len(nd.outputs) != 1:
-                    raise XmnpuError("E_GRAPH", "ScatterElements expects 1 output", node=nd.name, op=op)
+                    raise XmnpuError("E_GRAPH", "ScatterElements expects 1 output", node=nd.name, op=op)            if op == "GatherElements":
+                if len(ins) != 2:
+                    raise XmnpuError("E_GRAPH", "GatherElements interpret expects 2 inputs", node=nd.name, op=op)
+                data, indices = ins
+                data = np.asarray(data)
+                indices = np.asarray(indices)
+                if indices.dtype not in (np.int32, np.int64):
+                    raise XmnpuError("E_DTYPE", "GatherElements indices must be int32/int64 at interpret time", node=nd.name, op=op)
+                indices = indices.astype(np.int64)
+                drank = data.ndim
+                irank = indices.ndim
+                if drank < 1 or irank < 1:
+                    raise XmnpuError("E_SHAPE_INFER", "GatherElements data/indices must have rank >= 1", node=nd.name, op=op)
+                if drank != irank:
+                    raise XmnpuError("E_SHAPE_MISMATCH", "GatherElements requires data and indices to have the same rank", node=nd.name, op=op)
+                axis = int(nd.attrs.get("axis", 0))
+                if axis < -drank or axis >= drank:
+                    raise XmnpuError("E_ATTR_VALUE", "GatherElements axis %d out of range for rank %d" % (axis, drank), node=nd.name, op=op)
+                ax = axis + drank if axis < 0 else axis
+                dshape = tuple(int(x) for x in data.shape)
+                ishape = tuple(int(x) for x in indices.shape)
+                for d in range(drank):
+                    if d == ax:
+                        continue
+                    if ishape[d] > dshape[d]:
+                        raise XmnpuError("E_SHAPE_MISMATCH",
+                                         "GatherElements indices shape %r exceeds data shape %r on non-axis dim %d" % (list(ishape), list(dshape), d),
+                                         node=nd.name, op=op)
+                out = np.empty(ishape, dtype=data.dtype)
+                dim = int(dshape[ax])
+                # normalize and bounds check indices
+                norm_idx = np.empty(ishape, dtype=np.int64)
+                it = np.nditer(indices, flags=['multi_index'])
+                for v in it:
+                    coord = it.multi_index
+                    idxv = int(v)
+                    if idxv < 0:
+                        idxv = idxv + dim
+                    if idxv < 0 or idxv >= dim:
+                        raise XmnpuError("E_INDEX_OOB",
+                                         "GatherElements index out of bounds (index=%d axis_dim=%d axis=%d coord=%r)" % (int(indices[coord]), dim, ax, list(coord)),
+                                         node=nd.name, op=op)
+                    norm_idx[coord] = idxv
+                # gather per coordinate
+                it2 = np.nditer(norm_idx, flags=['multi_index'])
+                for v in it2:
+                    coord = list(it2.multi_index)
+                    src = list(coord)
+                    src[ax] = int(v)
+                    out[tuple(coord)] = data[tuple(src)]
+                if len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "GatherElements expects 1 output", node=nd.name, op=op)
+
                 env[nd.outputs[0]] = out
                 continue
             if op == "Identity":
