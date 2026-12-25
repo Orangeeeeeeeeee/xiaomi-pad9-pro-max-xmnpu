@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 69：Stage B Conv batch N>1 主机 lowering + 测试卫生收尾（host-only）
+
+- 集成 `qwen/conv-batch-n@1ce252c+ef30997`（Qwen 子代理，lead 复核）：rank-4 Conv2D f16 `N>1` Stage B 主机逐 batch lowering（`extract(copy2d) -> 单图 conv（复用 stock/convgen） -> assemble(copy2d)`；单次 bias；`N==1` 路径不变）。Conv1d N>1/ConvTranspose N>1 仍 `E_LOWERING` fail-closed；下游 batch-aware 限制；无设备/新 ELF/runtime/plan/kernel ABI。
+- 集成 `ice/test-hygiene2@c1a7bf2`：fsr402_scale IR 审查异常不再空转通过且 perf_report 记录不可读文件；argmaxmin checker 仅容忍 shape 类 ValidationError；gather_k64 `BaseException->Exception`；int8_qadd onnxruntime 仅 `ImportError`。
+- 适配：`test_xmnpu_p1_conv_diagnostics.py`（root+SDK）N=2 Conv 预期更新为 Stage B 成功。
+- 回归（`.tmp_r69/`，全部 RC=0，fixtures 临时只读 symlink 后删除）：py_compile PASS；conv_batch 15/15（max_abs<=~0.0083）；conv1d 13/13；onnx_conv --local-only 9/9；convgen 43/43；convgen combo 1/1；diag 6/6；IR 36/36；lowering 311/311；passes 35/35；erf 12/12；gather/scatter/gather_nd/gather_elements/scatter_elements/argmaxmin/topk 全绿；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache/memplan/tilegen/conv_ops/int8/compile 全绿；gather_k64 13/13+diag OK；int8_qadd 6/6；fsr402_scale PASS；QA 26/26。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。计数/校准见 `notes/xmnpu-p3-sdk-sync-20261225-r69.md`。
+
 ## 2026-12-25 Round 68：Conv1d Stage A 集成 + 提示/注释/测试卫生清理（host-only）
 
 - 集成 `ice/conv-batch-rank3@efa41d7`：Conv1d rank-3 NCL Stage A host lowering（仅 N=1；N>1 显式 `E_LOWERING` fail-closed；无 Stage B/plan/device/ELF/runtime）。

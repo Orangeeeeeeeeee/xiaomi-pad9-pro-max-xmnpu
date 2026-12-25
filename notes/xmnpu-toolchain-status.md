@@ -2764,6 +2764,16 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - Round66 计数口径更正：R66 文档曾把主仓 R66 后实测写成“未合入主仓/R65 基线旧值”。main 已 ff 到 R66（`1f068da`）后主仓 sdk/xmnpu 实测（含未入库 artifacts，本轮未改其 artifacts）：find 1,485/297,771,572 B，`du -sb` 297,832,872 B，tracked 753/19,358,209 B；R65 erratum 后基线仍为 tracked 749/19,293,319 B、find 1,481/297,706,682 B、du-sb 297,767,784 B。已替换 README/toolchain/acceptance/R66 sync/sdk 镜像对应表述。
 - 计数（本轮实测，提交前口径；最终提交/ff main 后需复核并校准）：root tools 270 py；notes 340 md / 343 files；sdk/xmnpu tools 270 py / notes 340 md / 343 files；sdk/xmnpu find 757/19,383,410 B；tracked `git ls-files sdk/xmnpu` 755/19,370,127 B；`du -sb sdk/xmnpu`=19,420,070 B（du 含本地未跟踪目录元数据）。
 
+## §122 Round 69（2026-12-25）：Stage B Conv batch N>1 主机 lowering + 测试卫生收尾（仅主机/离线）
+
+- 基线/分支：`526bd24` / `ice/integrate-r69`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/ice_integration_r69`）。
+- 集成（Qwen 子代理，lead 复核）：`qwen/conv-batch-n@1ce252c+ef30997` -> rank-4 Conv2D f16 `N>1` Stage B 主机逐 batch lowering（`extract(copy2d) -> 单图 conv（复用 stock/convgen） -> assemble(copy2d)`；单次 bias；`N==1` 路径不变）。Conv1d rank-3 `N>1` / ConvTranspose `N>1` 仍显式 `E_LOWERING` fail-closed；下游消费者需 batch-aware；无设备/新 ELF/runtime/plan/kernel ABI 变更。
+- 集成：`ice/test-hygiene2@c1a7bf2` -> fsr402_scale IR 审查异常不再空转通过且 perf_report 记录不可读文件；argmaxmin checker 仅容忍 shape 类 ValidationError；gather_k64 `BaseException->Exception`；int8_qadd onnxruntime 仅 `ImportError` 保护。
+- Round69 适配：`test_xmnpu_p1_conv_diagnostics.py`（root+SDK）更新 N=2 rank-4 Conv 预期为 Stage B 成功。
+- 回归（`.tmp_r69/`，fixtures 仅临时只读 symlink 后删除；全部 RC=0）：py_compile PASS；conv_batch 15/15；conv1d 13/13；onnx_conv --local-only 9/9；convgen 43/43；convgen phase2_combos 1/1；conv diag 6/6；IR 36/36（registry 84）；lowering 311/311；passes 35/35；erf 12/12；gather 12/12；scatter 12/12；gather_nd 15/15；gather_elements 15/15；scatter_elements 16/16；argmaxmin 18/18；topk 26/26；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ulp_accum PASS；ulp_mobilenet PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；compile 32/32；gather_k64 13/13 + diagnostic OK；int8_qadd 6/6；fsr402_scale PASS（本地 full-chain）；QA 26/26（34.3s）。
+- 数值：conv_batch max_abs 误差 ≤ ~0.0083（f16 rounding）。计数/校准见 `notes/xmnpu-p3-sdk-sync-20261225-r69.md`。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。Conv1d N>1/ConvTranspose N>1 仍 fail-closed；ScatterND lowering 仍暂停。**不得写 device proven**。
+
 ## §121 Round 68（2026-12-25）：Conv1d Stage A 集成 + 提示/注释/测试卫生清理（仅主机/离线）
 
 - 分支：`ice/integrate-r68`（基线 `main 3ecef7d` / Round67）。
