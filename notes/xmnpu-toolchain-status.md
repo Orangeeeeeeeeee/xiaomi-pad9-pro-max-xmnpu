@@ -4,13 +4,11 @@
 > 顶部状态块与最新增补为准。§1 表中的“未实现/gather/scatter”等过期行已被 §10–§16 覆盖（§4 历史遗留清单见
 > `notes/xmnpu-integration-qa.md` §4，已完成项不再跟踪）。
 >
-> **最新增补（Round 61，2026-12-25）**：主机/离线集成 int8 `reduce_mean_f32` keepdims=1 小步增量（`ice/int8-reduce-keepdims @ 015fe7a`）；
-> cherry-pick 到 `ice/integrate-keepdims`（基线 a660c63）并 ff-only 入 main。仅 `f32/NHWC/rank4/N=1/axes=[2,3]`：keepdims=1 输出逻辑 `[1,C,1,1]`/物理 `[1,1,1,C]`，
-> keepdims=0 契约不变（`[1,C]/NC|logical`）；计算链路不变（copy2d+tile_add sequential sum+exact /N+flat copy）；其它 keepdims/axes/rank/N>1/非 f32 仍 fail-closed（`E_INT8_OP_UNSUPPORTED`）。
-> 无新增 ELF/plan/guard/preflight/waiver/默认行为改动。仅主机/离线，未触设备/adb/su/NPU，未真机。全量主机回归：py_compile PASS；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；
-> preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen 组合 1/1；io_cache_plan 17 PASS；memplan 40/40；
-> tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26；全部 RC=0（日志 `.tmp_r61/logs/`）。
-> Round60 主仓磁盘口径推算值已更正为实测（见 §113/同步记录）。见 §114 与 `notes/xmnpu-p3-sdk-sync-20261225-r61.md`。
+> **最新增补（Round 62，2026-12-25）**：主机/离线集成 ScatterND 常量索引 host MVP + ULP 审计 probe（`ice/integrate-scatternd-ulp @ 06359ba` 基线）。
+> cherry-pick `ice/scatternd-const-mvp @ 26f60cb`：`tools/xmnpu_onnx_importer.py` `_op_ScatterND`、`tools/xmnpu_ir.py` ScatterND 注册+`Graph.interpret` 最小 helper、`tools/xmnpu_lowering.py` 显式 fail-closed `E_LOWERING`（host importer/interpret MVP only, no device/runtime lowering）、`tools/test_xmnpu_onnx_scatter.py` 12/12、`notes/xmnpu-p1-scatternd-mvp.md`。
+> 语义（已测）：ScatterND reduction=none、indices 常量 int64 initializer、全静态 shape、K==rank(data)、负索引归一化、越界 `E_INDEX_OOB`、重复索引 `E_SCATTER_DUPLICATE_INDEX`；动态 indices/reduction!=none/K!=rank/非静态等清晰诊断。**无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver 改动**。
+> cherry-pick `free-beam/ulp-audit @ c0ea128`：`notes/xmnpu-p4-ulp-audit.md` + `tools/xmnpu_ulp_probe.py`（诊断，不改阈值/门禁/验收口径）；probe(seed=1/2/42,loop,relu6+hswish,N=4096) max_abs=2.441e-04/7.629e-06/1.192e-07, max_ulp_all=1；审计结论 strict Fail/atol Pass（atol=2e-2 特例），Path A/C 未决。
+> 仅主机/离线，未触设备/adb/su/NPU，未真机。全量回归（`.tmp_r62/logs/`，全部 RC=0）：py_compile PASS；scatter 12/12；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP accum+phase1 PASS；Conv diag 6/6；convgen combo 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26；spot gather 12/12 slice 8/8。见 §115 与 `notes/xmnpu-p3-sdk-sync-20261225-r62.md`。
 
 > 工作目录：`/vol1/1000/DeepSeek 工作区/小米Pad项目`。分层总览见 `notes/xmnpu-compiler-architecture.md`。
 > 设备：玄戒 O3（Pad 9 Pro Max），adb `192.168.233.158:5555`（root，`su -c`），设备目录 `/data/local/tmp/fsr4_npu/xmnpu`，
@@ -2715,3 +2713,22 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 证据（host-only，TMPDIR=.tmp_r61）：py_compile PASS；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen 组合 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26；全部 RC=0（日志 `.tmp_r61/logs/`）。
 - 限制：仅主机/离线；未触设备/adb/su/NPU；未真机；不得写 device proven。keepdims=1 仅指定域；未扩展其它 axes/rank/N>1/非 f32；未声明真实模型端到端覆盖。
 - Round60 文档校准：主仓磁盘口径推算值（1,463/297,478,852 B）更正为 Round60 合入后实测（find 1,464 文件 / 297,493,454 B，`du -sb .`=297,553,576 B）。
+
+## 115. Round 62（2026-12-25）：ScatterND 常量索引 host MVP + ULP 审计 probe 集成（仅主机/离线）
+
+- 分支/基线：`ice/integrate-scatternd-ulp`（base `06359ba`，main clean）；cherry-pick `26f60cb`（ice/scatternd-const-mvp，base a660c63）+ `c0ea128`（free-beam/ulp-audit，base 1ce40c8）；主机/离线，未触设备/adb/su/NPU，未 push。
+- 变更：
+  - `tools/xmnpu_onnx_importer.py`：`_op_ScatterND`（常量 indices/int64/reduction=none/静态/K==rank/负索引归一化/OOB/重复索引检查）。
+  - `tools/xmnpu_ir.py`：ScatterND 注册 + `Graph.interpret` 最小 helper。
+  - `tools/xmnpu_lowering.py`：ScatterND 显式 fail-closed `E_LOWERING`（"ScatterND is not yet supported by xmnpu lowering; host importer/interpret MVP only, no device/runtime lowering"）。
+  - `tools/test_xmnpu_onnx_scatter.py`：12/12（含 OOB/重复/动态 indices/reduction!=none/K!=rank 等 fail-closed）。
+  - `tools/test_xmnpu_ir.py`：配套 interpret 回归保持绿。
+  - `tools/xmnpu_ulp_probe.py` + `notes/xmnpu-p4-ulp-audit.md`：ULP 诊断 probe/审计笔记（不改阈值/门禁/验收口径）。
+  - `notes/xmnpu-p1-scatternd-mvp.md`、`notes/xmnpu-p3-sdk-sync-20261225-r62.md`。
+- 语义/限制：
+  - ScatterND 仅 host importer + IR interpret MVP；支持 reduction=none、indices 常量 int64 initializer、全静态 shape、K==rank(data)、负索引归一化；越界 `E_INDEX_OOB`、重复索引 `E_SCATTER_DUPLICATE_INDEX`。
+  - 不支持（fail-closed）：动态 indices/非 int64 indices、reduction!=none（add/mul/max/min）、K!=rank(data)、非静态 shape、indices rank<2 等。
+  - **无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver/默认行为改动**；lowering 对 ScatterND 明确 `E_LOWERING`。
+  - ULP 审计：probe(seed=1/2/42,loop,relu6+hswish,N=4096) max_abs=2.441e-04/7.629e-06/1.192e-07, max_ulp_all=1；strict max_ulp Fail（mobilenetv2_100/deeplabv3_mobilenetv2_100 nonzero_ulp=1，阶段 max_ulp 0.05~0.6），atol+rtol Pass；`atol=2e-2` 仍为特例；Path A/C 未决，验收口径未改。
+- 回归（`.tmp_r62/logs/regressions.log`，全部 RC=0）：py_compile PASS；scatter 12/12；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP accum PASS + ULP phase1 PASS；Conv diag 6/6；convgen combo 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；`xmnpu_conv_ops.py --check-tpl` 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26（34.9s）；spot gather 12/12、slice 8/8。
+- Round61 计数更正（lead 实测）：main `sdk/xmnpu` find-type-f = 1,465 文件 / 297,516,681 B，`du -sb sdk/xmnpu` = 297,576,869 B（find/du 口径；替换 Round61 文档中的“合入后预期 1,465 / 297,516,681 B”）。

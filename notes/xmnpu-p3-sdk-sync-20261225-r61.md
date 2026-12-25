@@ -22,7 +22,7 @@
 | `sdk/xmnpu` 全部文件字节和 | 19103146 |
 | `du -sb sdk/xmnpu` | 19138212 |
 
-主仓磁盘口径（含未入库 `sdk/xmnpu/artifacts`）：Round60 合入后实测 main sdk/xmnpu `find -type f` = 1,464 文件 / 297,493,454 B，`du -sb sdk/xmnpu` = 297,553,576 B；本轮 sdk/xmnpu delta（相对 main@a660c63）= +1 文件 / +23055 B（按 staged diff 实测）=> 合入后预期 1,465 / 297,516,509 B，`du -sb` 以合入后实测为准。
+主仓磁盘口径（含未入库 `sdk/xmnpu/artifacts`）：Round60 合入后实测 main sdk/xmnpu `find -type f` = 1,464 文件 / 297,493,454 B，`du -sb sdk/xmnpu` = 297,553,576 B；本轮 sdk/xmnpu delta（相对 main@a660c63）= +1 文件 / +23055 B（按 staged diff 实测）=> 合入后实测 1,465 文件 / 297,516,681 B，`du -sb sdk/xmnpu` = 297,576,869 B（find/du 口径；与预计差 172 B，属实测口径差异）。
 
 口径说明：SDK tracked 为 git 跟踪文件；SDK 全部文件含未入库 artifacts（若存在）；主仓磁盘口径同样含未入库 artifacts。禁止写“预计”。
 

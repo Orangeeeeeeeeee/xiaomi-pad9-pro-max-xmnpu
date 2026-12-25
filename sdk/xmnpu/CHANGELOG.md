@@ -1,5 +1,15 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 62：ScatterND 常量索引 host MVP + ULP 审计 probe 集成（仅主机/离线，未触设备）
+
+- 集成：`ice/integrate-scatternd-ulp`（基线 06359ba）cherry-pick `26f60cb`（ScatterND host MVP）+ `c0ea128`（ULP audit+probe）；无冲突；保留 Round57–61。
+- ScatterND MVP：`tools/xmnpu_onnx_importer.py` `_op_ScatterND` + `tools/xmnpu_ir.py` interpret + `tools/xmnpu_lowering.py` fail-closed `E_LOWERING` + `tools/test_xmnpu_onnx_scatter.py` 12/12 + `notes/xmnpu-p1-scatternd-mvp.md`。语义：reduction=none、indices 常量 int64、全静态、K==rank(data)、负索引归一化、OOB/重复索引 fail-closed；不支持项清晰诊断。**无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver 改动**。
+- ULP 审计：`tools/xmnpu_ulp_probe.py` + `notes/xmnpu-p4-ulp-audit.md`（诊断，不改阈值/门禁/口径）；probe max_ulp_all=1（seed=1/2/42）；strict max_ulp Fail / atol+rtol Pass，`atol=2e-2` 特例，Path A/C 未决。
+- 回归（`.tmp_r62/logs/regressions.log`，全部 RC=0）：py_compile PASS；scatter 12/12；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP accum+phase1 PASS；Conv diag 6/6；convgen combo 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26（34.9s）；spot gather 12/12、slice 8/8。
+- 计数（实测）：tools 顶层 264 py（tools/ 全量 307 py）；notes 327 md / 330 文件；sdk/xmnpu tracked 733 文件 / 19\,018\,813 B（`git ls-files` 字节和）；worktree find 738 / 19,045,768 B；`du -sb sdk/xmnpu` = 19,081,080 B。主仓（Round61 合入后 lead 实测）find 1,465 文件 / 297,516,681 B，`du -sb sdk/xmnpu` = 297,576,869 B（find/du 口径，含未入库 artifacts）。
+- Round61 计数更正：合入后实测 1,465 / 297,516,681 B，du 297,576,869 B（替换“合入后预期 1,465 / 297,516,681 B”）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；未真机；不得写 device proven。
+
 ## 2026-12-25（Round 61：int8 reduce_mean_f32 keepdims=1 host lowering 集成，ice/integrate-keepdims；仅主机/离线，未触设备）
 
 - cherry-pick `ice/int8-reduce-keepdims@015fe7a`（base 6778e1b）到 `ice/integrate-keepdims`（base a660c63）；无新增 ELF/plan/guard/preflight/waiver/阈值/默认行为改动。

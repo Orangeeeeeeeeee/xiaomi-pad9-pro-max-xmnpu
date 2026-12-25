@@ -5656,6 +5656,13 @@ class Lowerer:
                 if op in ("MatMul", "Gemm"):
                     self._lower_gemm(idx, node)
                     continue
+                if op == "ScatterND":
+                    raise _err("E_LOWERING",
+                               "lowering: ScatterND is not supported by P1 plan lowering (node %r); "
+                               "host IR/importer MVP exists but no device/kernel/runtime scatter ABI is wired" % (label,),
+                               node=label, op=op,
+                               hint="ScatterND MVP is host-side only (const indices, reduction=none, K==rank(data)); "
+                                    "do not route to device/plan lowering")
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,

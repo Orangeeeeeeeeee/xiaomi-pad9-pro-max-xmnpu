@@ -1864,6 +1864,94 @@ class _HandlersMixin:
 
         return _OpResult([(dt, out_shape)], [data, idx], {"axis": int(ax)}, fold)
 
+    def _op_ScatterND(self, ctx: _Ctx) -> _OpResult:
+        # P1 MVP: constant indices only, reduction=none, static shapes, K == rank(data).
+        # No runtime/device lowering; host/IR semantics only (numpy/ONNX reference).
+        ctx.check_attrs(("reduction",))
+        ctx.check_nouts({1})
+        ctx.check_inputs(3, 3)
+        data = ctx.iname(0, what="data")
+        indices = ctx.iname(1, what="indices")
+        updates = ctx.iname(2, what="updates")
+        dt = ctx.dtype(data)
+        udt = ctx.dtype(updates)
+        idt = ctx.dtype(indices)
+        if dt != udt:
+            ctx.fail("E_DTYPE",
+                     f"ScatterND updates dtype {udt!r} must match data dtype {dt!r}")
+        if idt != "i64":
+            ctx.fail("E_DTYPE",
+                     f"ScatterND indices must be int64, got {idt!r} (ONNX ScatterND requires tensor(int64))")
+        # Supported data/update dtypes (must be representable in IR/host interpret).
+        _SCATTER_DT = {"f32", "f16", "i32", "i64", "i16", "i8", "u8", "u16", "u32", "u64", "bool"}
+        if dt not in _SCATTER_DT:
+            ctx.fail("E_DTYPE",
+                     f"ScatterND data dtype {dt!r} is not supported by this MVP")
+        reduction = ctx.str_attr("reduction", "none")
+        if reduction != "none":
+            ctx.fail("E_SCATTER_REDUCTION_UNSUPPORTED",
+                     f"ScatterND reduction={reduction!r} is not supported (only 'none')")
+        dshape = tuple(int(x) for x in ctx.shape(data))
+        ishape = tuple(int(x) for x in ctx.shape(indices))
+        ushape = tuple(int(x) for x in ctx.shape(updates))
+        drank = len(dshape)
+        irank = len(ishape)
+        if drank < 1:
+            ctx.fail("E_SHAPE_INFER", "ScatterND data must have rank >= 1")
+        if irank < 1:
+            ctx.fail("E_SHAPE_INFER", "ScatterND indices must have rank >= 1")
+        K = int(ishape[-1])
+        if K != drank:
+            ctx.fail("E_SCATTER_UNSUPPORTED",
+                     f"ScatterND MVP requires indices.shape[-1] (K={K}) == rank(data) ({drank}); "
+                     f"slice updates (K < rank(data)) are not supported")
+        if K < 1:
+            ctx.fail("E_SHAPE_INFER", f"ScatterND indices last dim K must be >= 1, got {K}")
+        expected_updates = tuple(int(x) for x in ishape[:-1])
+        # K == rank(data) => updates shape must equal indices.shape[:-1]
+        if ushape != expected_updates:
+            ctx.fail("E_SHAPE_INFER",
+                     f"ScatterND updates shape {list(ushape)} must equal indices.shape[:-1] {list(expected_updates)} "
+                     f"when K == rank(data) (data shape {list(dshape)})")
+        # Indices must be constant initializer/folded const (static, auditable).
+        if indices not in self.consts:
+            kind = "a runtime value" if indices in self.env else "undefined"
+            ctx.fail("E_SCATTER_DYNAMIC_INDEX",
+                     f"ScatterND indices {indices!r} must be a compile-time constant initializer, but it is {kind}",
+                     hint="MVP only supports constant indices; dynamic/runtime indices require future runtime kernel work")
+        ind_arr = self._get_const_array(indices).astype(np.int64)
+        if tuple(int(x) for x in ind_arr.shape) != ishape:
+            ctx.fail("E_SHAPE_INFER",
+                     f"ScatterND indices const shape {list(ind_arr.shape)} disagrees with declared shape {list(ishape)}")
+        # Normalize negative indices and validate bounds; detect duplicates.
+        flat = ind_arr.reshape(-1, K)
+        norm = np.empty_like(flat)
+        seen = set()
+        for row_i in range(flat.shape[0]):
+            key_parts = []
+            for axis in range(K):
+                idxv = int(flat[row_i, axis])
+                dim = int(dshape[axis])
+                if idxv < 0:
+                    idxv = idxv + dim
+                if idxv < 0 or idxv >= dim:
+                    ctx.fail("E_INDEX_OOB",
+                             f"ScatterND index out of bounds at update {row_i} axis {axis}: "
+                             f"index {int(flat[row_i, axis])} normalized to {idxv} for dim {dim} (data shape {list(dshape)})")
+                norm[row_i, axis] = idxv
+                key_parts.append(idxv)
+            key = tuple(key_parts)
+            if key in seen:
+                ctx.fail("E_SCATTER_DUPLICATE_INDEX",
+                         f"ScatterND duplicate index tuple {list(key)} at update {row_i} is not allowed for reduction='none'")
+            seen.add(key)
+        # MVP semantics are enforced at import time (const indices). Keep attrs minimal;
+        # lowering is fail-closed (no device scatter kernel).
+        attrs = {
+            "reduction": "none",
+        }
+        return _OpResult([(dt, dshape)], [data, indices, updates], attrs, fold=None)
+
     def _op_Pad(self, ctx: _Ctx) -> _OpResult:
         ctx.check_attrs(("mode", "pads", "value"))
         ctx.check_nouts({1})
