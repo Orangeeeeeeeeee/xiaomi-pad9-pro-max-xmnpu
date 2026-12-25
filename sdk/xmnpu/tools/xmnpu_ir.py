@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import heapq
 import json
+import math
 import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -446,6 +447,7 @@ EXTRA_OPS: Tuple[str, ...] = (
     "ArgMax",
     "ArgMin",
     "TopK",
+    "Erf",
     "QLinearMatMul",
     "QLinearAdd",
     "QLinearGlobalAveragePool",
@@ -476,6 +478,7 @@ OP_CATEGORY: Dict[str, str] = {
     "ArgMax": "reduction",
     "ArgMin": "reduction",
     "TopK": "index",
+    "Erf": "elementwise",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -1249,9 +1252,11 @@ class Graph:
     def interpret(self, feeds: Dict[str, Any]) -> Dict[str, Any]:
         """Minimal host interpreter for IR v2 graphs.
 
-        Currently supports ScatterND/ScatterElements (MVP) plus value/const plumbing.
-        This is host-only reference execution (no device/lowering). Unsupported ops
-        raise E_UNSUPPORTED_OP.
+        Host-only reference execution (no device/lowering) for the registered
+        host-interpretable subset (value/const plumbing plus elementwise/broadcast/
+        shape/layout/index/reduction/quant/math ops implemented in this method,
+        including Gather/GatherND/GatherElements/ScatterND/ScatterElements,
+        ArgMax/ArgMin, TopK, Erf, etc.). Unsupported ops raise E_UNSUPPORTED_OP.
         """
         import numpy as np
         g = self.topo_sort()
@@ -1502,6 +1507,16 @@ class Graph:
                 if len(ins) != 1 or len(nd.outputs) != 1:
                     raise XmnpuError("E_GRAPH", "Identity interpret expects 1 input/1 output", node=nd.name, op=op)
                 env[nd.outputs[0]] = np.array(ins[0], copy=True)
+                continue
+            if op == "Erf":
+                if len(ins) != 1 or len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "Erf interpret expects 1 input/1 output", node=nd.name, op=op)
+                x = np.asarray(ins[0])
+                if x.dtype not in (np.float16, np.float32, np.float64):
+                    raise XmnpuError("E_DTYPE", "Erf interpret requires float input, got %r" % (str(x.dtype),), node=nd.name, op=op)
+                # vectorized math.erf computes in float64; cast back to input dtype (f16/f32 preserved).
+                y = np.vectorize(math.erf, otypes=[np.float64])(x.astype(np.float64)).astype(x.dtype)
+                env[nd.outputs[0]] = y
                 continue
             if op in ("ArgMax", "ArgMin"):
                 if len(ins) != 1 or len(nd.outputs) != 1:

@@ -25,7 +25,7 @@
 QA/fixture 说明：worktree 缺少 `models/prepared` / `models/golden` / `tools/fsr4/tests` 部分 npz 夹具导致 lowering/passes/QA 初次失败（环境缺口，非代码）；均用只读 symlink 指向主仓同名夹具复跑通过后移除 symlink，worktree 保持 clean。
 
 ## 计数（提交后实测口径；文内数字=该口径实测）
-计数实测（worktree，同步+提交后实测，最终提交口径）：root tools 269 py；notes 338 md / 341 files；sdk/xmnpu tools 269 py / notes 338 md / 341 files；sdk/xmnpu find 753/19,358,209 B；tracked `git ls-files sdk/xmnpu` 753/19,358,209 B；`du -sb sdk/xmnpu`=19,394,387 B。主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，本轮未改其 artifacts）：find 1,481/297,706,682 B，`du -sb` 297,767,784 B，tracked 749/19,293,319 B（R65 erratum 后基线；本轮未合入主仓）。
+计数实测（worktree，同步+提交后实测，最终提交口径）：root tools 269 py；notes 338 md / 341 files；sdk/xmnpu tools 269 py / notes 338 md / 341 files；sdk/xmnpu find 753/19,358,209 B；tracked `git ls-files sdk/xmnpu` 753/19,358,209 B；`du -sb sdk/xmnpu`=19,394,387 B。主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（R66 合入后 main 1f068da 实测，含未入库 artifacts，本轮未改其 artifacts）：find 1,485/297,771,572 B，`du -sb` 297,832,872 B，tracked 753/19,358,209 B（R65 erratum 后基线为 tracked 749/19,293,319 B、find 1,481/297,706,682 B、du-sb 297,767,784 B）。
 
 ## 限制
 - 仅主机/离线；未触设备/adb/su/NPU/真机，不得写 device proven。

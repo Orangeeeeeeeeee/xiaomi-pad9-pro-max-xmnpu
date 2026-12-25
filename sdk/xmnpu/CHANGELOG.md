@@ -1,5 +1,14 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 67：P1 Erf host MVP 集成 + R66 计数口径更正（host-only）
+
+- 集成 `ice/erf-gelu-mvp@640cf21`（+ 小修 `2fb62da`）：Erf 仅 host importer+IR interpret MVP（ONNX opset 13–17，单输入/无属性/elementwise float f16/f32/f64，静态 shape；float64 `math.erf` 后 cast 回输入 dtype；const fold；NaN/+inf/-inf 语义）；lowering 显式 `E_LOWERING`（host-only）。`Gelu/Swish` 未实现（unsupported hint 保留）。
+- 小修（复核后）：ReferenceEvaluator 仅 `ImportError` 跳过；非法输入数断言结构化 `E_GRAPH`；补 f64/NaN±inf 用例；修正 `Graph.interpret` 陈旧 docstring。
+- 回归（`.tmp_r67/`，全部 RC=0，fixture 缺口只读 symlink 主仓后复跑并移除）：py_compile PASS；erf 12/12；IR 36/36（registry 84）；lowering 311/311；passes 35/35；gather 12/12；scatter 12/12；gather_nd 15/15；gather_elements 15/15；scatter_elements 16/16；argmaxmin 18/18；topk 26/26；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen combo 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；compile 32/32；QA 26/26。
+- Round66 计数口径更正：main（`1f068da`，已 ff R66）sdk/xmnpu 实测 find 1,485/297,771,572 B、`du -sb` 297,832,872 B、tracked 753/19,358,209 B；R65 erratum 后基线 tracked 749/19,293,319 B、find 1,481/297,706,682 B、du-sb 297,767,784 B。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/真机，不得写 device proven。无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver/阈值/默认行为改动；ScatterND lowering 仍暂停；未触 e35488f；未 push。
+- 同步：5 工具 + 1 测试 + 3 notes（含 R67 sync note）+ README/toolchain/acceptance/CHANGELOG/sdk README；终版计数以最终 main 实测为准。
+
 ## 2026-12-25 Round 66：P1 TopK host MVP 集成（仅主机/离线，未触设备）
 - 集成 `ice/topk-mvp @ e1bbf6e/05fe7b8`（cherry-pick 到 `ice/integrate-r66`，base `fa04ddd`，按 hunk 解冲突保留 Round64/65 Gather/Scatter/ArgMax/ArgMin + TopK；IR registry 实测 82→83）。
 - IR/Importer/Lowering：TopK host importer+IR interpret MVP（const int64 K shape `[1]`、静态 X rank>=1、`axis`/`largest`/`sorted` ∈ {0,1}、双输出 Values/Indices int64、tie 低索引优先/排序语义按实现与测试）；lowering 显式 `E_LOWERING` fail-closed（host-only）；`tools/xmnpu_passes.py` 未改。
