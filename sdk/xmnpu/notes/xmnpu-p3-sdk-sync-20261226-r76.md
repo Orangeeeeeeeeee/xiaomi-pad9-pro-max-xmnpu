@@ -27,9 +27,9 @@
 ## 3. 计数（main ff 后实测）
 
 - root：tools **279 py**（+1 新 CT1d batch 测试）；notes **354 md / 357 files**（+1 本同步记录）。
-- sdk/xmnpu：tools **279 py**；notes **354 md / 357 files**；`git ls-files sdk/xmnpu` **779 files / 19,706,000 B**；`find sdk/xmnpu -type f` **1,511 files / 298,120,000 B**（含未入库 `artifacts` 等）；`du -sb sdk/xmnpu` **298,180,000 B**。
-- 基线（main `a43744e`，Round75）：tools 278 py；notes 353 md/356 files；sdk tracked 777/19,684,905 B；find 1,509/298,098,268 B；du 298,161,016 B。本轮 SDK 增量：tracked +2 文件（新 CT1d batch 测试 + 本同步记录）及 12 个既有镜像文件内容同步；find/du 同步增量（main 未入库 artifacts 不变）。
-- 同步范围（root 与 `sdk/xmnpu/` 同相对路径）：`xmnpu_lowering.py`、5 个既有测试（`test_xmnpu_onnx_convtranspose1d.py`、`test_xmnpu_onnx_convtranspose1d_batch.py`、`test_xmnpu_onnx_convtranspose_batch.py`、`test_xmnpu_onnx_conv1d_batch.py`、`test_xmnpu_onnx_conv_batch.py`）、`notes/xmnpu-p1-convtranspose1d.md`、`notes/xmnpu-toolchain-status.md`（新增 §130）、`notes/xmnpu-v1-acceptance.md`（新增 Round76 条目）、本记录；SDK `README.md`/`CHANGELOG.md` 新增 Round76 节。
+- sdk/xmnpu：tools **279 py**；notes **354 md / 357 files**；`git ls-files sdk/xmnpu` **779 files / 19,727,554 B**；`find sdk/xmnpu -type f` **1,511 files / 298,140,917 B**（含未入库 `artifacts` 等）；`du -sb sdk/xmnpu` **298,203,811 B**。
+- 基线（main `a43744e`，Round75）：tools 278 py；notes 353 md/356 files；sdk tracked 777/19,684,905 B；find 1,509/298,098,268 B；du 298,161,016 B。本轮 SDK 增量：tracked +2 新文件（新 CT1d batch 测试 + 本同步记录）、10 个既有 SDK 文件同步（8 个 root 镜像 + SDK README/CHANGELOG，共 12 个 SDK 文件变更）；find/du 同步增量（main 未入库 artifacts 不变）。
+- 同步范围（root 与 `sdk/xmnpu/` 同相对路径）：`xmnpu_lowering.py`、4 个既有测试与 1 个新增测试（`test_xmnpu_onnx_convtranspose1d.py`、`test_xmnpu_onnx_convtranspose1d_batch.py`、`test_xmnpu_onnx_convtranspose_batch.py`、`test_xmnpu_onnx_conv1d_batch.py`、`test_xmnpu_onnx_conv_batch.py`）、`notes/xmnpu-p1-convtranspose1d.md`、`notes/xmnpu-toolchain-status.md`（新增 §130）、`notes/xmnpu-v1-acceptance.md`（新增 Round76 条目）、本记录；SDK `README.md`/`CHANGELOG.md` 新增 Round76 节。
 - 口径说明：main 的 `find`/`du` 含 `sdk/xmnpu/artifacts` 等未入库/被忽略目录；worktree 无该未入库内容但已链接 `artifacts` 在根（不在 sdk 下）。预存漂移（main `a43744e` 已存在、非本轮引入）：`sdk/xmnpu/tools/{test_xmnpu_fsr402_scale.py,test_xmnpu_int8_qadd.py,test_xmnpu_onnx_argmaxmin.py,test_xmnpu_onnx_gather_k64.py}` 与 `sdk/xmnpu/notes/{xmnpu-p1-sdk-sync-20261225-layernorm.md,xmnpu-p1-sdk-sync-20261225-negabs-layouts.md}` 与 root 不一致，本轮未改（保持范围外不动）。
 
 ## 4. 限制与未做
