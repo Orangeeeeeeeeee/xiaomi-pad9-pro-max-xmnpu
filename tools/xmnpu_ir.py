@@ -1435,6 +1435,7 @@ class Graph:
                     raise XmnpuError("E_GRAPH", "GatherElements expects 1 output", node=nd.name, op=op)
 
                 env[nd.outputs[0]] = out
+                continue
             if op == "GatherND":
                 if len(ins) != 2:
                     raise XmnpuError("E_GRAPH", "GatherND interpret expects 2 inputs", node=nd.name, op=op)
