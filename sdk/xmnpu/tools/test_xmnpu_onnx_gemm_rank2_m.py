@@ -10,11 +10,14 @@ are produced by one conv (no new ELF/kernel/runtime, no per-batch copy2d).
 alpha is applied on the weights (W_mat scaled before Wconv fill, padding stays
 zero); beta*C is a column-broadcast bias added via _bias_broadcast(rows=M).
 
-C support (conservative, column-broadcast only): omitted, scalar, [N], [1,N].
-A full [M,N] matrix C (or any other non-column shape) is fail-closed with a
-structured E_SHAPE_INFER diagnostic -- never the legacy silent bias=None that
-would drop beta*C and yield wrong numbers.  M==1 keeps the original legacy
-C-handling byte-identical (Gemm M==1 behaviour unchanged).
+C support (M>1): omitted, scalar, [N], [1,N] column broadcast (unchanged
+_bias_broadcast path), plus full [M,N] matrix C and [M,1] per-row scalar C --
+the latter two build a per-row [M,OCp] f16 bias matrix added via tile_add_f16
+(same f16 second-rounding semantics as the column path).  Any other
+(non-broadcastable) C shape stays fail-closed with a structured diagnostic --
+never the legacy silent bias=None that would drop beta*C and yield wrong
+numbers.  M==1 keeps the original legacy C-handling byte-identical (Gemm M==1
+behaviour unchanged).
 
 Numeric reference is an independent numpy fp64-accumulate Gemm (explicit
 row/col/k loops; does not call numpy.matmul), cross-checked against a
@@ -180,7 +183,7 @@ def _make_gemm2_model(tmp, *, a_shape, w, c=None, name="g.onnx",
     )
 
 
-def _make_c(rng, kind, N):
+def _make_c(rng, kind, M, N):
     if kind == "omit":
         return None
     if kind == "scalar":
@@ -189,6 +192,10 @@ def _make_c(rng, kind, N):
         return (rng.standard_normal((N,)) * 0.1).astype(np.float32)
     if kind == "row1":
         return (rng.standard_normal((1, N)) * 0.1).astype(np.float32)
+    if kind == "full":
+        return (rng.standard_normal((M, N)) * 0.1).astype(np.float32)
+    if kind == "rowm":
+        return (rng.standard_normal((M, 1)) * 0.1).astype(np.float32)
     raise ValueError(kind)
 
 
@@ -201,9 +208,12 @@ def main():
     a0 = rng.standard_normal((3, 5), dtype=np.float32)
     w0 = rng.standard_normal((5, 4), dtype=np.float32)
     c0 = (rng.standard_normal((4,)) * 0.1).astype(np.float32)
+    c_full = (rng.standard_normal((3, 4)) * 0.1).astype(np.float32)
+    c_rowm = (rng.standard_normal((3, 1)) * 0.1).astype(np.float32)
     ok_ref = True
     for (tb, al, be, cc) in [(0, 1.0, 1.0, None), (0, 0.5, 2.0, c0),
-                             (1, 2.0, 1.0, np.float32(0.3)), (1, 0.5, 2.0, c0)]:
+                             (1, 2.0, 1.0, np.float32(0.3)), (1, 0.5, 2.0, c0),
+                             (0, 1.0, 1.0, c_full), (1, 0.5, 2.0, c_rowm)]:
         w_in = w0.T if tb else w0
         r = _ref_gemm2(a0, w_in, cc, alpha=al, beta=be, transB=tb)
         rn = _ref_gemm2_np(a0, w_in, cc, alpha=al, beta=be, transB=tb)
@@ -214,7 +224,8 @@ def main():
 
     # Positive Gemm rank-2 M>1: (M, K, N, transB, alpha, beta, c_kind)
     # covering M=2/3/4/5, aligned/unaligned K and N, transB=0/1,
-    # alpha/beta in {1/1, 0.5/2, 2/1}, C in {omit, scalar, [N], [1,N]}.
+    # alpha/beta in {1/1, 0.5/2, 2/1}, C in {omit, scalar, [N], [1,N],
+    # full [M,N], [M,1] row broadcast}.
     cases = [
         (2, 3, 4, 0, 1.0, 1.0, "omit"),    # basic small, no C
         (3, 3, 4, 0, 1.0, 1.0, "vec"),     # M=3, [N] column bias
@@ -226,12 +237,21 @@ def main():
         (5, 16, 8, 0, 1.0, 1.0, "omit"),   # M=5 K=16 aligned, no C
         (2, 4, 4, 1, 0.5, 2.0, "scalar"),  # transB=1 scalar C
         (3, 6, 4, 0, 2.0, 1.0, "row1"),    # M=3 [1,N] bias, alpha=2 beta=1
+        # full [M,N] matrix C and [M,1] row-broadcast C (per-row bias path):
+        (2, 3, 4, 0, 1.0, 1.0, "full"),     # full C basic, M=2 unaligned
+        (3, 4, 5, 0, 0.5, 2.0, "full"),     # full C, alpha/beta combo
+        (5, 4, 3, 0, 2.0, 1.0, "full"),     # full C, M=5 odd dims, alpha=2
+        (3, 3, 4, 1, 0.5, 2.0, "full"),     # full C transB=1
+        (4, 7, 5, 0, 1.0, 1.0, "full"),     # full C unaligned K=7 N=5
+        (2, 5, 6, 0, 1.0, 1.0, "rowm"),     # [M,1] row bias basic
+        (3, 5, 4, 1, 2.0, 1.0, "rowm"),     # [M,1] row bias transB=1 alpha=2
+        (5, 16, 8, 0, 0.5, 2.0, "rowm"),    # [M,1] row bias K=16 aligned
     ]
     worst = 0.0
     for i, (M, K, N, tb, al, be, ck) in enumerate(cases):
         a = rng.standard_normal((M, K), dtype=np.float32)
         w = rng.standard_normal((N, K) if tb else (K, N), dtype=np.float32)
-        c = _make_c(rng, ck, N)
+        c = _make_c(rng, ck, M, N)
         p = _make_gemm2_model(tmp, a_shape=(M, K), w=w, c=c,
                               name="gr2m_%d.onnx" % i, alpha=al, beta=be, transB=tb)
         got, res, inp, out_ent = _run_gemm2(p, a)
@@ -252,17 +272,21 @@ def main():
 
     print("  [info] worst max_abs over positive cases = %.4g (atol=%g)" % (worst, ATOL))
 
-    # Negative 1: C full [M,N] matrix fail-closed (structured, NOT silent bias=None)
+    # Negative 1: C not broadcastable to the output (e.g. [2,4] vs [3,5]) is
+    # fail-closed at the importer.  Full [M,N] matrix C and [M,1] row-broadcast
+    # C are now supported for M>1 (positive cases above); only non-
+    # broadcastable C shapes remain rejected -- and never the legacy silent
+    # bias=None that would drop beta*C and yield wrong numbers.
     M, K, N = 3, 4, 5
-    cm = (rng.standard_normal((M, N)) * 0.1).astype(np.float32)
+    cbad = (rng.standard_normal((M - 1, N - 1)) * 0.1).astype(np.float32)  # [2,4] vs out [3,5]
     p = _make_gemm2_model(tmp, a_shape=(M, K), w=rng.standard_normal((K, N), dtype=np.float32),
-                          c=cm, name="gcm.onnx")
+                          c=cbad, name="gcb.onnx")
     try:
-        L.lower_graph(import_onnx(p, fold_constants=True, verify=True), precision="f16")
-        check("gemm_r2m C[M,N] rejected", False, "no exception (silent bias=None regression!)")
+        import_onnx(p, fold_constants=True, verify=True)
+        check("gemm_r2m C not broadcastable rejected", False, "no exception")
     except XmnpuError as e:
-        check("gemm_r2m C[M,N] rejected E_SHAPE_INFER (structured)",
-              e.code == "E_SHAPE_INFER" and "not wired" in str(e),
+        check("gemm_r2m C not broadcastable rejected (importer E_SHAPE_INFER)",
+              e.code == "E_SHAPE_INFER" and "broadcastable" in str(e),
               "code=%s msg=%s" % (e.code, e))
 
     # Negative 2: non-constant B (graph input) fail-closed

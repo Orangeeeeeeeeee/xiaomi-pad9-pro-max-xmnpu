@@ -2799,6 +2799,18 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261225-r70.md`。
 - 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。ConvTranspose N>1 仍 fail-closed；ScatterND lowering 仍暂停。**不得写 device proven**。
 
+## §132 Round 78（2026-12-26）：P1 Gemm rank-2 M>1 完整 [M,N] / [M,1] 行广播 C 主机 lowering 集成（仅主机/离线）
+
+- 基线/分支：`ec5bc87` / `flash/integrate-r78`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r78`）。
+- 集成：cherry-pick `qwen/gemm-full-c` 两提交 `10fe6d3` + `56e702a`（base `ea2496e`，3 files +181/-24，无冲突；`xmnpu_lowering.py` 自动合并；保留 Round74–R77 全部内容）-> ONNX Gemm rank-2 M>1 完整 `[M,N]` 矩阵 C 与 `[M,1]` 行广播 C 主机 lowering。
+- 语义：`Y = alpha*A'@B' + beta*C`；M>1 时列广播 C（标量/`[N]`/`[1,N]`）仍走 `_bias_broadcast(rows=M)`；新增 `csh == (M,N)` / `(M,1)` 分支构造逐行 bias 矩阵 `[M,OCp]`（`beta*C`），f32→f16 物化常量缓冲后以既有 `tile_add_f16` 逐元素相加（f16 二次舍入）；实测 max_abs 0.007977（atol=2e-2）。
+- 限制（fail-closed 不变）：不可广播 C、`transA=1`、B 非常量、B rank-3、A rank>2（非 flatten）、batched Gemm、C 非常量、stock conv smem 不足且 M>1（`E_LOWERING` "convgen rank-2 M>1 lowering is not wired"）；新增常量缓冲 `M*OCp*2` 字节；无新 ELF/ABI/kernel/runtime/plan/guard/preflight/阈值/默认行为/QA/waiver 改动。
+- 测试：`tools/test_xmnpu_onnx_gemm_rank2_m.py` 扩展 30→46（46/46，worst max_abs 0.007977）；`matmul_rank2_m` 24/24、`matmul_batch` 19/19、`M==1` 回归数值 max_abs ≤ 0.00041。
+- 回归（`.tmp_flash_r78/`，fixtures 仅临时只读 symlink 后删除；48 套件全部 RC=0）：py_compile PASS；gemm_rank2_m 46/46；matmul_rank2_m 24/24；matmul_batch 19/19；cumsum 24/24；IR 36/36；lowering 311/311；passes 35/35；erf 12/12；topk 26/26；argmaxmin 18/18；gather 12/12；scatter 12/12；gather_nd 15/15；gather_elements 15/15；scatter_elements 16/16；model_lib 8/8；convtranspose1d_batch 35/35；convtranspose1d 30/30；convtranspose 33/33；convtranspose_batch 24/24；conv1d 13/13；conv1d_batch 19/19；conv_batch 15/15；conv diag 6/6；convgen 43/43；convgen phase2_combos 1/1；guard 209/209；conv_guard 11/11；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；gather_k64 13/13 + diagnostic OK；fsr402_scale PASS（本地 full-chain，errs=0）；QA 26/26（36.1s, FAILS []）。
+- 文档/口径：`notes/xmnpu-p3-sdk-sync-20261226-r78.md`；`notes/xmnpu-p1-matmul-batch.md` 新增「扩展：Gemm 完整 C / 行广播 C」节并补齐两处小节换行；root README/toolchain-status/acceptance 与 SDK 镜像 README/CHANGELOG 同步。
+- 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r78.md`（main ff 后实测）。保持 R72–R77 计数校准与 AGENTS §5 原样。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库/QA/waiver。**不得写 device proven**。
+
 ## §131 Round 77（2026-12-26）：P1 CumSum 常量轴主机 MVP 集成（仅主机/离线）
 
 - 基线/分支：`4b0553e` / `flash/integrate-r77`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r77`）。

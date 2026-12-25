@@ -312,7 +312,9 @@ tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_o
 ### host-only / 无设备（Gemm 扩展部分）
 
 仅主机/离线：全部验证经 GC `interpret` 对拍独立 numpy fp64 参考完成；未触设备/adb/su/NPU；
-不改 guard/preflight/ELF/内核库/plan ABI；无新默认行为/阈值；真机验证待后续（仅本地通过）。## 扩展：Gemm rank-2 M>1 完整 [M,N] 矩阵 C 与 [M,1] 行广播 C — 分支 `qwen/gemm-full-c`（基线 `ea2496e`）
+不改 guard/preflight/ELF/内核库/plan ABI；无新默认行为/阈值；真机验证待后续（仅本地通过）。
+
+## 扩展：Gemm rank-2 M>1 完整 [M,N] 矩阵 C 与 [M,1] 行广播 C — 分支 `qwen/gemm-full-c`（基线 `ea2496e`）
 
 > 本节是 `qwen/gemm-full-c` 分支对 **Gemm rank-2 M>1 完整 C 支持**的扩展，构建于
 > `qwen/gemm-rank2-m`（Gemm rank-2 M>1 列广播 C）之上。前文「扩展：Gemm rank-2」节的

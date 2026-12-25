@@ -5325,8 +5325,10 @@ class Lowerer:
                 raise _err("E_SHAPE_INFER", "%s %r: weight shape %r unsupported"
                            % (node.op, node.name or out, list(b_shape)), node=node.name or out, op=node.op)
         W_mat = W_mat * alpha
+        OCp = _align(N)
         # bias (Gemm C) optional
         bias = None
+        row_bias = None
         if node.op == "Gemm" and len(node.inputs) > 2 and node.inputs[2]:
             c_name = node.inputs[2]
             if not self._is_const(c_name):
@@ -5345,8 +5347,10 @@ class Lowerer:
                     raise _err("E_SHAPE_INFER", "Gemm %r: C shape %r unsupported" % (node.name or out, list(carr.shape)),
                                node=node.name or out, op=node.op)
             else:
-                # M>1: column-broadcast C only (scalar / [N] / [1,N]).  A full
-                # [M,N] matrix C (or any other non-column shape) is fail-closed
+                # M>1: column-broadcast C (scalar / [N] / [1,N]) keeps the
+                # _bias_broadcast(rows=M) path; full [M,N] matrix C and [M,1]
+                # per-row scalar C build a per-row bias matrix [M, OCp] added
+                # via tile_add_f16 below.  Any other shape stays fail-closed
                 # with a structured diagnostic -- never the legacy silent
                 # bias=None that would drop beta*C and yield wrong numbers.
                 csh = tuple(int(d) for d in carr.shape)
@@ -5354,17 +5358,21 @@ class Lowerer:
                     bias = np.full(N, beta * float(carr.reshape(-1)[0]), dtype=np.float32)
                 elif csh == (N,) or csh == (1, N):
                     bias = beta * carr.reshape(N)
+                elif csh == (M, N) or csh == (M, 1):
+                    row_bias = np.zeros((M, OCp), dtype=np.float32)
+                    row_bias[:, :N] = beta * carr.reshape(M, -1)
                 else:
                     raise _err("E_SHAPE_INFER",
                                "Gemm %r: C shape %r unsupported for rank-2 M=%d lowering "
-                               "(supported: omitted, scalar, [N], [1,N] column broadcast; "
-                               "full [M,N] matrix C is not wired)"
+                               "(supported: omitted, scalar, [N], [1,N] column broadcast, "
+                               "full [M,N] matrix, [M,1] row broadcast)"
                                % (node.name or out, list(carr.shape), M),
                                node=node.name or out, op=node.op)
-        OCp = _align(N)
         out_buf = self._out_buf(out)
         conv_out = out_buf
         if bias is not None and np.any(bias.astype(F16)):
+            conv_out = self._scratch("gemm_%s" % _sanitize(out))
+        elif row_bias is not None and np.any(row_bias.astype(F16)):
             conv_out = self._scratch("gemm_%s" % _sanitize(out))
         # determine A source: flatten view of NHWC rank-4 buffer (full-window conv)
         view = self.views.get(a)
@@ -5438,8 +5446,10 @@ class Lowerer:
             # MatMul rank-2 M>1 and Gemm rank-2 M>1 are both supported below
             # (per-row 1x1 conv GEMM).  Gemm applies alpha on W (already scaled
             # into W_mat above) and beta*C as a column-broadcast bias via
-            # _bias_broadcast(rows=M).  Other ops with M>1 stay fail-closed;
-            # batched/rank-3 Gemm is rejected by the importer (2-D A/B only).
+            # _bias_broadcast(rows=M), or as a per-row [M,OCp] bias matrix via
+            # tile_add_f16 for full [M,N] / [M,1] C.  Other ops with M>1 stay
+            # fail-closed; batched/rank-3 Gemm is rejected by the importer
+            # (2-D A/B only).
             if M != 1 and node.op not in ("MatMul", "Gemm"):
                 raise _err("E_LOWERING", "%s %r: A materialized rank-2 matmul with M=%d > 1 is unsupported "
                            "by single-image conv lowering" % (node.op, node.name or out, M),
@@ -5485,6 +5495,14 @@ class Lowerer:
             bp = np.zeros(OCp, dtype=np.float32)
             bp[:N] = bias
             self._bias_broadcast(conv_out, bp, M, OCp, out_buf, _sanitize(out))
+        elif row_bias is not None and np.any(row_bias.astype(F16)):
+            # per-row C (full [M,N] matrix or [M,1] row broadcast): materialize
+            # the [M,OCp] f16 bias matrix and tile_add it element-wise (f16 add
+            # with the same second-rounding semantics as _bias_broadcast).
+            bfull = self._const_f16_buf(row_bias.astype(F16))
+            self._emit("tile_add_f16", [conv_out, bfull], out_buf, len=M * OCp)
+            self.stats["tile_ops"] += 1
+            self.stats["gemm_row_bias"] = self.stats.get("gemm_row_bias", 0) + 1
         self.ready[out] = {"buf": out_buf, "rank": 2, "N": M, "H": 1, "W": 1,
                            "C": N, "Cp": OCp, "logical_shape": out_shape}
 
