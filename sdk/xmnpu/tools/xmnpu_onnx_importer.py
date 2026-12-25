@@ -3582,6 +3582,60 @@ class _HandlersMixin:
 
         return _OpResult([(dx, out_shape)], inputs, attrs, fold)
 
+    def _argreduce_ctx(self, ctx: _Ctx, op: str) -> _OpResult:
+        # ONNX ArgMax/ArgMin (opset 13): single input tensor; attrs axis(default 0),
+        # keepdims(default 1), select_last_index(default 0). Output is int64.
+        ctx.check_attrs(("axis", "keepdims", "select_last_index"))
+        ctx.check_nouts({1})
+        ctx.check_inputs(1, 1)
+        x = ctx.iname(0, what="data")
+        dx = ctx.dtype(x)
+        # Accept numeric/bool dtypes supported by IR; ReferenceEvaluator is broader, but
+        # we keep to IR-supported dtypes and report clearly otherwise.
+        if dx not in DTYPES:
+            ctx.fail("E_DTYPE", f"{op} input {x!r} has unsupported dtype {dx!r}")
+        # Conservative: disallow fp8/bf16-like unsupported cases are already outside DTYPES;
+        # allow numeric+bool as ONNX permits and IR represents.
+        shape = ctx.shape(x)
+        rank = len(shape)
+        if rank < 1:
+            ctx.fail("E_SHAPE_INFER", f"{op} input must have rank >= 1 (got scalar)")
+        axis = ctx.int_attr("axis", 0)
+        keepdims = ctx.int_attr("keepdims", 1)
+        select_last_index = ctx.int_attr("select_last_index", 0)
+        if keepdims not in (0, 1):
+            ctx.fail("E_ATTR_VALUE", f"{op} keepdims must be 0 or 1, got {keepdims}")
+        if select_last_index not in (0, 1):
+            ctx.fail("E_ATTR_VALUE", f"{op} select_last_index must be 0 or 1, got {select_last_index}")
+        if axis < -rank or axis >= rank:
+            ctx.fail("E_ATTR_VALUE", f"{op} axis {axis} out of range for input rank {rank}")
+        ax = axis + rank if axis < 0 else axis
+        if keepdims:
+            out_shape = tuple(1 if i == ax else shape[i] for i in range(rank))
+        else:
+            out_shape = tuple(shape[i] for i in range(rank) if i != ax)
+        attrs = {"axis": int(axis), "keepdims": int(keepdims), "select_last_index": int(select_last_index)}
+
+        def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+            a = get(x)
+            if select_last_index == 1:
+                flipped = np.flip(a, axis=ax)
+                idx = np.argmin(flipped, axis=ax) if op == "ArgMin" else np.argmax(flipped, axis=ax)
+                idx = (a.shape[ax] - 1) - idx
+            else:
+                idx = np.argmin(a, axis=ax) if op == "ArgMin" else np.argmax(a, axis=ax)
+            if keepdims:
+                idx = np.expand_dims(idx, axis=ax)
+            return [idx.astype(np.int64)]
+
+        return _OpResult([("i64", out_shape)], [x], attrs, fold)
+
+    def _op_ArgMax(self, ctx: _Ctx) -> _OpResult:
+        return self._argreduce_ctx(ctx, "ArgMax")
+
+    def _op_ArgMin(self, ctx: _Ctx) -> _OpResult:
+        return self._argreduce_ctx(ctx, "ArgMin")
+
     def _op_ReduceSum(self, ctx: _Ctx) -> _OpResult:
         return self._reduce_ctx(ctx, "ReduceSum")
 
@@ -4074,8 +4128,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "GridSample": "GridSample is outside the current v1 op subset",
     "Attention": "Attention (opset 23) is outside the opset 13-17 subset; decompose into MatMul/Softmax",
     "GroupNormalization": "GroupNormalization is outside the current v1 op subset (opset 18+)",
-    "ArgMax": "ArgMax is outside the current v1 op subset (no argmax kernel yet)",
-    "ArgMin": "ArgMin is outside the current v1 op subset (no argmin kernel yet)",
     "OneHot": "OneHot is outside the current v1 op subset",
     "NonZero": "NonZero produces dynamic output shapes and is outside v1 scope",
     "Range": "Range produces dynamic-length outputs and is outside v1 scope",

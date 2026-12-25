@@ -67,7 +67,13 @@ cherry-pick（按 hunk 解冲突，保留 Round63 ScatterElements + 两条新 op
 
 ## 5) 计数（实测，禁止沿用旧数）
 
-### Round63 口径校正（实测）
+### Round64 计数校正（Round65 补记，2026-12-25 lead 合入后主仓实测）
+
+- R64 sync note 原文记录 worktree 口径：`sdk/xmnpu` find 749/19,248,377 B、tracked 749/19,248,377 B（同步后），与主仓最终实测存在口径混用（worktree/主仓、find/tracked 差异）。
+- lead 合入后主仓实测（`/vol1/1000/DeepSeek 工作区/小米Pad项目`，含未入库 artifacts）：root tools 267 py、notes 333 md/336 files、`sdk/xmnpu` tracked **746 files / 19,254,807 B**、find **1,478 files / 297,668,170 B**、`du -sb` **297,729,100 B**。
+- 以主仓实测为准；不掩盖原口径差异。Round65 文档/README/CHANGELOG/acceptance/toolchain 已统一更正。
+
+## Round63 口径校正（实测）
 - R63 sync note 记录：`sdk/xmnpu find 741 / 19,191,658 B（tracked 740/19,163,149 B，du-sb 19,217,932 B）`。
 - R63 lead 复核实测（main 最终 / 本轮 base `85a6222`）：`sdk/xmnpu` tracked **741 文件 / 19,193,101 B**（与本次实测 base 一致）；差额 +1,443 B（相对 R63 sync note 的 19,191,658 B）。R63 acceptance 中“tracked 740/19,163,149 B”为 worktree 预提交口径，已偏离；以 tracked 741 / 19,193,101 B 为准。
 - 本轮改动前主仓基线（`/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`，含未入库 artifacts）：find **1,473 文件 / 297,606,464 B**，`du -sb` **297,667,096 B**，tracked **741 / 19,193,101 B**。

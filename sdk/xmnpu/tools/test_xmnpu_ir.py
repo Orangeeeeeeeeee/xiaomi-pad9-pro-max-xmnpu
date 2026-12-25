@@ -380,11 +380,11 @@ def test_ir_topo_sort_deterministic() -> None:
 
 @case
 def test_op_registry_and_coverage() -> None:
-    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 80
+    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 82
     assert set(IR.REQUIRED_OPS) <= set(IR.IR_OPS)
     assert set(IR.REQUIRED_OPS) <= set(IM.IMPLEMENTED_OPS)
     assert set(IM.IMPLEMENTED_OPS) == set(IR.IR_OPS)
-    assert len(IM.IMPLEMENTED_OPS) == 80
+    assert len(IM.IMPLEMENTED_OPS) == 82
     assert sorted(IM.IMPLEMENTED_OPS) == IM.implemented_ops()
     for op in IR.P0_LOWERABLE_OPS:
         assert IR.op_is_lowerable(op) is True and IR.IR_OPS[op]["lowerable"] is True
@@ -403,6 +403,11 @@ def test_op_registry_and_coverage() -> None:
     assert "GatherElements" in IM.IMPLEMENTED_OPS
     assert "GatherND" in IR.IR_OPS and IR.op_is_lowerable("GatherND") is False
     assert "GatherND" in IM.IMPLEMENTED_OPS
+    # ArgMax/ArgMin MVP are host-side (importer + IR interpret) only: no lowering.
+    assert "ArgMax" in IR.IR_OPS and IR.op_is_lowerable("ArgMax") is False
+    assert "ArgMin" in IR.IR_OPS and IR.op_is_lowerable("ArgMin") is False
+    assert "ArgMax" in IM.IMPLEMENTED_OPS
+    assert "ArgMin" in IM.IMPLEMENTED_OPS
     assert len(IR.P0_LOWERABLE_OPS) == 15
     for op in ("Conv", "QLinearConv", "Add", "Relu", "Slice", "Gather", "QuantizeLinear",
                "DequantizeLinear", "Upsample", "Resize", "Dropout"):
