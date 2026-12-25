@@ -1,5 +1,16 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 64：P1 GatherElements + GatherND 常量索引 host MVP 集成（仅主机/离线，未触设备）
+
+- 集成：`ice/integrate-r64`（基线 85a6222）cherry-pick `ice/gatherelements-mvp@9c0e05c/4fc9a80` + `ice/gathernd-mvp@9a17e28/a658580`（按 hunk 解冲突，保留 Round63 ScatterElements + 两条新 op）+ 回归修复 `901b583`（GatherElements interpret 误落 GatherND 分支补 continue）；无强推；未触 e35488f。
+- GatherElements MVP（host-only）：`tools/xmnpu_onnx_importer.py` `_op_GatherElements` + `tools/xmnpu_ir.py` 注册/interpret + `tools/xmnpu_lowering.py` fail-closed `E_LOWERING` + `tools/test_xmnpu_onnx_gather_elements.py` 15/15 + `notes/xmnpu-p1-gatherelements-mvp.md`。语义：常量 indices/int64、静态 shape、axis 归一化（含负 axis）、负索引归一化、OOB `E_INDEX_OOB`、shape/rank/axis fail-closed。
+- GatherND MVP（host-only）：`tools/xmnpu_onnx_importer.py` `_op_GatherND` + `tools/xmnpu_ir.py` 注册/interpret + `tools/xmnpu_lowering.py` fail-closed `E_LOWERING` + `tools/test_xmnpu_onnx_gather_nd.py` 15/15 + `notes/xmnpu-p1-gathernd-mvp.md`。语义：常量 indices/int64、静态 shape、`batch_dims=0`（MVP）、负索引归一化、OOB `E_INDEX_OOB`、index_depth/rank/shape fail-closed。
+- ReferenceEvaluator 对拍仅 `ImportError` 跳过，断言失败不吞。**无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver/阈值/默认行为改动**；ScatterND lowering 仍暂停。
+- 回归（`.tmp_r64/logs/r64_regress.log`，全部 RC=0）：py_compile PASS；gather_elements 15/15；gather_nd 15/15；scatter_elements 16/16；scatter 12/12；gather 12/12；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP accum+phase1 PASS；Conv diag 6/6；convgen combo 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26（35.3s；首次 QA 缺 fsr4 tests npz 为环境缺口，只读 symlink 主仓后复跑通过并移除 symlink）。
+- 计数（实测，worktree，同步后）：tools 267 py；notes 333 md/336 files；sdk/xmnpu tools 267 py / notes 333 md/336 files；sdk/xmnpu find 746/19,248,377 B（tracked 746/19,248,377 B；`du -sb` 19,284,185 B）。主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，未合入本轮）find 1,473/297,606,464 B，du-sb 297,667,096 B，tracked 741/19,193,101 B。
+- Round63 口径校正：base(main 85a6222) tracked 实测 741/19,193,101 B（R63 sync note 19,191,658 B 差 +1,443 B；R63 acceptance “740/19,163,149 B”为预提交口径）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；未真机；不得写 device proven。
+
 ## 2026-12-25 Round 63：P1 ScatterElements 常量索引 host MVP 集成（仅主机/离线，未触设备）
 
 - 集成：`ice/integrate-r63`（基线 a61a8d0）cherry-pick `ice/scatterelements-mvp@3d8f625`/`5b6a53c` + 测试加固 `1d2fe66`（ReferenceEvaluator 对拍仅捕获 ImportError，断言失败不吞）；无冲突；保留 Round62。

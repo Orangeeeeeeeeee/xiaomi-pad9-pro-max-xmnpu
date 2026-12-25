@@ -2714,6 +2714,22 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 限制：仅主机/离线；未触设备/adb/su/NPU；未真机；不得写 device proven。keepdims=1 仅指定域；未扩展其它 axes/rank/N>1/非 f32；未声明真实模型端到端覆盖。
 - Round60 文档校准：主仓磁盘口径推算值（1,463/297,478,852 B）更正为 Round60 合入后实测（find 1,464 文件 / 297,493,454 B，`du -sb .`=297,553,576 B）。
 
+## §117 Round 64（2026-12-25）：P1 GatherElements + GatherND 常量索引 host MVP 集成（仅主机/离线）
+
+- 分支/基线：`ice/integrate-r64`（base `85a6222`，main clean）；按 hunk 解冲突 cherry-pick `ice/gatherelements-mvp@9c0e05c`+`4fc9a80`（`3e04515`/`7485dfd`）与 `ice/gathernd-mvp@9a17e28`+`a658580`（`e5a5404`/`932acfa`）；回归修复提交 `901b583`（GatherElements interpret 误落 GatherND 分支补 `continue`）。主机/离线，未触设备/adb/su/NPU，未 push。
+- 变更：
+  - `tools/xmnpu_onnx_importer.py`：`_op_GatherElements` / `_op_GatherND`（常量 indices initializer/int64、静态 shape；GatherElements：axis 归一化（含负 axis）/负索引归一化/OOB `E_INDEX_OOB`/shape-rank-axis 约束 fail-closed；GatherND：`batch_dims=0`（MVP）/负索引归一化/OOB `E_INDEX_OOB`/index_depth-rank-shape 约束 fail-closed）。
+  - `tools/xmnpu_ir.py`：`GatherElements`/`GatherND` 注册（EXTRA_OPS/OP_CATEGORY=index）+ `Graph.interpret` 最小 host 执行（结构化 XmnpuError；非原生 IndexError）；GatherElements 分支补 `continue`（901b583）。
+  - `tools/xmnpu_lowering.py`：`GatherElements`/`GatherND` 显式 fail-closed `E_LOWERING`（host importer/interpret MVP only, no device/runtime lowering）。无 plan lowering/设备/新 ELF/runtime/kernel。
+  - `tools/test_xmnpu_onnx_gather_elements.py`：15/15（含 OOB/负索引/axis/shape 负例 + lowering fail-closed）；`tools/test_xmnpu_onnx_gather_nd.py`：15/15（含 OOB/batch_dims/index_depth/shape 负例 + lowering fail-closed）。ReferenceEvaluator 对拍仅 `ImportError` 跳过，断言失败不吞（4fc9a80/a658580）。
+  - `tools/test_xmnpu_ir.py`：注册表计数 78→80（含 GatherElements/GatherND）；ScatterElements/ScatterND 断言保留。
+  - `notes/xmnpu-p1-gatherelements-mvp.md`、`notes/xmnpu-p1-gathernd-mvp.md`。
+- 语义/限制：GatherElements/GatherND 仅 host importer + IR interpret MVP；**无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver/阈值/默认行为改动**；lowering 对两者显式 `E_LOWERING`。ScatterND lowering 仍暂停（本轮未改）；未触 e35488f。
+- 回归（`.tmp_r64/logs/r64_regress.log`，TMPDIR=/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r64，全部 RC=0）：py_compile PASS；gather_elements 15/15；gather_nd 15/15；scatter_elements 16/16；scatter 12/12；gather 12/12；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP accum PASS + ULP phase1 PASS；Conv diag (`test_xmnpu_p1_conv_diagnostics.py`) 6/6；convgen combo (`test_xmnpu_convgen_phase2_combos.py`) 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；`xmnpu_conv_ops.py --check-tpl` 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26（35.3s）。QA 首次因 worktree 缺少 `tools/fsr4/tests/fsr4_ref_64x40_seed0.npz`/`fsr4_ref_320x240_seed7.npz` 失败（环境缺口）；只读 symlink 主仓夹具后复跑 26/26 PASS，随后移除临时 symlink。
+- 计数（实测，Round64 worktree，文档同步后）：tools 顶层 267 py；notes 333 md / 336 文件；sdk/xmnpu/tools 267 py；sdk/xmnpu/notes 333 md / 336 文件；sdk/xmnpu find 746 文件 / 19,248,377 B；`git ls-files sdk/xmnpu` tracked 746 / 19,248,377 B；`du -sb sdk/xmnpu`=19,284,185 B。主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，未合入本轮）find 1,473 / 297,606,464 B，`du -sb`=297,667,096 B，tracked 741 / 19,193,101 B。
+- Round63 口径校正：base(main 85a6222) tracked 实测 741/19,193,101 B（R63 sync note 写 19,191,658 B，差 +1,443 B；R63 acceptance “tracked 740/19,163,149 B”为预提交口径）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；未真机；不得写 device proven。
+
 ## 115. Round 62（2026-12-25）：ScatterND 常量索引 host MVP + ULP 审计 probe 集成（仅主机/离线）
 
 - 分支/基线：`ice/integrate-scatternd-ulp`（base `06359ba`，main clean）；cherry-pick `26f60cb`（ice/scatternd-const-mvp，base a660c63）+ `c0ea128`（free-beam/ulp-audit，base 1ce40c8）；主机/离线，未触设备/adb/su/NPU，未 push。

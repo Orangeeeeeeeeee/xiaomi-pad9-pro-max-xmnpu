@@ -441,6 +441,8 @@ EXTRA_OPS: Tuple[str, ...] = (
     "Expand",
     "ScatterND",
     "ScatterElements",
+    "GatherElements",
+    "GatherND",
     "QLinearMatMul",
     "QLinearAdd",
     "QLinearGlobalAveragePool",
@@ -466,6 +468,8 @@ OP_CATEGORY: Dict[str, str] = {
     "FusedPointwise": "elementwise",
     "ScatterND": "index",
     "ScatterElements": "index",
+    "GatherElements": "index",
+    "GatherND": "index",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -1376,6 +1380,117 @@ class Graph:
                 if len(nd.outputs) != 1:
                     raise XmnpuError("E_GRAPH", "ScatterElements expects 1 output", node=nd.name, op=op)
                 env[nd.outputs[0]] = out
+                continue
+            if op == "GatherElements":
+                if len(ins) != 2:
+                    raise XmnpuError("E_GRAPH", "GatherElements interpret expects 2 inputs", node=nd.name, op=op)
+                data, indices = ins
+                data = np.asarray(data)
+                indices = np.asarray(indices)
+                if indices.dtype not in (np.int32, np.int64):
+                    raise XmnpuError("E_DTYPE", "GatherElements indices must be int32/int64 at interpret time", node=nd.name, op=op)
+                indices = indices.astype(np.int64)
+                drank = data.ndim
+                irank = indices.ndim
+                if drank < 1 or irank < 1:
+                    raise XmnpuError("E_SHAPE_INFER", "GatherElements data/indices must have rank >= 1", node=nd.name, op=op)
+                if drank != irank:
+                    raise XmnpuError("E_SHAPE_MISMATCH", "GatherElements requires data and indices to have the same rank", node=nd.name, op=op)
+                axis = int(nd.attrs.get("axis", 0))
+                if axis < -drank or axis >= drank:
+                    raise XmnpuError("E_ATTR_VALUE", "GatherElements axis %d out of range for rank %d" % (axis, drank), node=nd.name, op=op)
+                ax = axis + drank if axis < 0 else axis
+                dshape = tuple(int(x) for x in data.shape)
+                ishape = tuple(int(x) for x in indices.shape)
+                for d in range(drank):
+                    if d == ax:
+                        continue
+                    if ishape[d] > dshape[d]:
+                        raise XmnpuError("E_SHAPE_MISMATCH",
+                                         "GatherElements indices shape %r exceeds data shape %r on non-axis dim %d" % (list(ishape), list(dshape), d),
+                                         node=nd.name, op=op)
+                out = np.empty(ishape, dtype=data.dtype)
+                dim = int(dshape[ax])
+                # normalize and bounds check indices
+                norm_idx = np.empty(ishape, dtype=np.int64)
+                it = np.nditer(indices, flags=['multi_index'])
+                for v in it:
+                    coord = it.multi_index
+                    idxv = int(v)
+                    if idxv < 0:
+                        idxv = idxv + dim
+                    if idxv < 0 or idxv >= dim:
+                        raise XmnpuError("E_INDEX_OOB",
+                                         "GatherElements index out of bounds (index=%d axis_dim=%d axis=%d coord=%r)" % (int(indices[coord]), dim, ax, list(coord)),
+                                         node=nd.name, op=op)
+                    norm_idx[coord] = idxv
+                # gather per coordinate
+                it2 = np.nditer(norm_idx, flags=['multi_index'])
+                for v in it2:
+                    coord = list(it2.multi_index)
+                    src = list(coord)
+                    src[ax] = int(v)
+                    out[tuple(coord)] = data[tuple(src)]
+                if len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "GatherElements expects 1 output", node=nd.name, op=op)
+
+                env[nd.outputs[0]] = out
+                continue
+            if op == "GatherND":
+                if len(ins) != 2:
+                    raise XmnpuError("E_GRAPH", "GatherND interpret expects 2 inputs", node=nd.name, op=op)
+                data, indices = ins
+                data = np.asarray(data)
+                indices = np.asarray(indices)
+                if indices.dtype != np.int64:
+                    raise XmnpuError("E_DTYPE", "GatherND indices must be int64 at interpret time", node=nd.name, op=op)
+                drank = data.ndim
+                irank = indices.ndim
+                if drank < 1:
+                    raise XmnpuError("E_SHAPE_INFER", "GatherND data must have rank >= 1", node=nd.name, op=op)
+                if irank < 1:
+                    raise XmnpuError("E_SHAPE_INFER", "GatherND indices must have rank >= 1", node=nd.name, op=op)
+                batch_dims = int(nd.attrs.get("batch_dims", 0))
+                if batch_dims != 0:
+                    raise XmnpuError("E_ATTR_VALUE",
+                                     "GatherND interpret MVP supports batch_dims=0 only (got %d)" % batch_dims,
+                                     node=nd.name, op=op)
+                K = int(indices.shape[-1])
+                if K < 0 or K > drank:
+                    raise XmnpuError("E_SHAPE_MISMATCH",
+                                     "GatherND indices last dim K=%d must be in [0, rank(data)=%d]" % (K, drank),
+                                     node=nd.name, op=op)
+                out_shape = tuple(int(x) for x in indices.shape[:-1]) + tuple(int(x) for x in data.shape[K:])
+                out = np.empty(out_shape, dtype=data.dtype)
+                nrows = int(np.prod(indices.shape[:-1])) if indices.shape[:-1] else 1
+                flat_idx = indices.reshape(nrows, K)
+                out_flat = out.reshape((nrows,) + tuple(int(x) for x in data.shape[K:]))
+                for row_i in range(flat_idx.shape[0]):
+                    key = []
+                    for axis in range(K):
+                        idxv = int(flat_idx[row_i, axis])
+                        dim = int(data.shape[axis])
+                        orig = idxv
+                        if idxv < 0:
+                            idxv = idxv + dim
+                        if idxv < 0 or idxv >= dim:
+                            raise XmnpuError("E_INDEX_OOB",
+                                             "GatherND index out of bounds (row=%d axis=%d index=%d dim=%d)" % (row_i, axis, orig, dim),
+                                             node=nd.name, op=op)
+                        key.append(idxv)
+                    # gather slice
+                    if K == 0:
+                        src = data
+                    else:
+                        src = data[tuple(key)]
+                    if out_shape == ():
+                        out[()] = src
+                    else:
+                        out_flat[row_i] = src
+                if len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "GatherND expects 1 output", node=nd.name, op=op)
+                env[nd.outputs[0]] = np.array(out, copy=False)
+
                 continue
             if op == "Identity":
                 if len(ins) != 1 or len(nd.outputs) != 1:
