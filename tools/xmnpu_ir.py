@@ -439,6 +439,7 @@ EXTRA_OPS: Tuple[str, ...] = (
     "ReduceProd",
     "Tile",
     "Expand",
+    "ScatterND",
     "QLinearMatMul",
     "QLinearAdd",
     "QLinearGlobalAveragePool",
@@ -462,6 +463,7 @@ OP_CATEGORY: Dict[str, str] = {
     "QLinearAdd": "quant",
     "QLinearGlobalAveragePool": "quant",
     "FusedPointwise": "elementwise",
+    "ScatterND": "index",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -1230,6 +1232,100 @@ class Graph:
             "num_nodes": len(self.nodes),
             "ops": dict(sorted(ops.items())),
         }
+
+    # -- host interpretation (minimal, for MVP/validation) ------------------
+    def interpret(self, feeds: Dict[str, Any]) -> Dict[str, Any]:
+        """Minimal host interpreter for IR v2 graphs.
+
+        Currently supports ScatterND (MVP) plus value/const plumbing. This is
+        host-only reference execution (no device/lowering). Unsupported ops
+        raise E_UNSUPPORTED_OP.
+        """
+        import numpy as np
+        g = self.topo_sort()
+        env: Dict[str, Any] = {}
+        # consts
+        for name, v in g.values.items():
+            if v.is_const:
+                env[name] = np.array(v.const_array(), copy=True)
+        # inputs
+        for name in g.inputs:
+            if name not in feeds:
+                raise XmnpuError("E_GRAPH", "interpret: missing feed for input %r" % (name,))
+            arr = np.asarray(feeds[name])
+            v = g.values.get(name)
+            if v is not None:
+                # cast to declared dtype where representable
+                try:
+                    dt = numpy_dtype(v.dtype)
+                    arr = np.array(arr, dtype=dt).reshape(v.shape)
+                except Exception:
+                    arr = np.array(arr).reshape(v.shape)
+            env[name] = arr
+        for idx, nd in enumerate(g.nodes):
+            op = nd.op
+            ins = [env[i] for i in nd.inputs]
+            if op == "ScatterND":
+                if len(ins) != 3:
+                    raise XmnpuError("E_GRAPH", "ScatterND interpret expects 3 inputs", node=nd.name, op=op)
+                data, indices, updates = ins
+                data = np.array(data, copy=True)
+                indices = np.asarray(indices)
+                if indices.dtype != np.int64:
+                    # ONNX requires int64; be strict.
+                    raise XmnpuError("E_DTYPE", "ScatterND indices must be int64 at interpret time", node=nd.name, op=op)
+                updates = np.asarray(updates)
+                out = np.array(data, copy=True)
+                dshape = out.shape
+                drank = out.ndim
+                if indices.ndim < 1:
+                    raise XmnpuError("E_SHAPE_INFER", "ScatterND indices rank must be >= 1", node=nd.name, op=op)
+                K = int(indices.shape[-1])
+                if K != drank:
+                    raise XmnpuError("E_SCATTER_UNSUPPORTED", "ScatterND interpret MVP requires K == rank(data)", node=nd.name, op=op)
+                expected_updates = tuple(int(x) for x in indices.shape[:-1])
+                if tuple(int(x) for x in updates.shape) != expected_updates:
+                    raise XmnpuError("E_SHAPE_INFER", "ScatterND updates shape mismatch at interpret time", node=nd.name, op=op)
+                flat_idx = indices.reshape(-1, K)
+                flat_up = updates.reshape(-1)
+                seen = set()
+                for row_i in range(flat_idx.shape[0]):
+                    key = []
+                    for axis in range(K):
+                        idxv = int(flat_idx[row_i, axis])
+                        dim = int(dshape[axis])
+                        if idxv < 0:
+                            idxv = idxv + dim
+                        if idxv < 0 or idxv >= dim:
+                            raise XmnpuError("E_INDEX_OOB",
+                                             "ScatterND index out of bounds at interpret time (row=%d axis=%d index=%d dim=%d)" % (row_i, axis, int(flat_idx[row_i, axis]), dim),
+                                             node=nd.name, op=op)
+                        key.append(idxv)
+                    tup = tuple(key)
+                    if tup in seen:
+                        raise XmnpuError("E_SCATTER_DUPLICATE_INDEX",
+                                         "ScatterND duplicate index tuple %r at interpret time" % (list(tup),),
+                                         node=nd.name, op=op)
+                    seen.add(tup)
+                    out[tup] = flat_up[row_i]
+                if len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "ScatterND expects 1 output", node=nd.name, op=op)
+                env[nd.outputs[0]] = out
+                continue
+            if op == "Identity":
+                if len(ins) != 1 or len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "Identity interpret expects 1 input/1 output", node=nd.name, op=op)
+                env[nd.outputs[0]] = np.array(ins[0], copy=True)
+                continue
+            raise XmnpuError("E_UNSUPPORTED_OP",
+                             "interpret: op %r is not supported by minimal IR host interpreter" % (op,),
+                             node=nd.name, op=op)
+        out = {}
+        for name in g.outputs:
+            if name not in env:
+                raise XmnpuError("E_GRAPH", "interpret: missing output %r" % (name,))
+            out[name] = np.array(env[name], copy=True)
+        return out
 
 
 __all__ = [
