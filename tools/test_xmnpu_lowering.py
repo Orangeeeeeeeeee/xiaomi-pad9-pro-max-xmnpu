@@ -2317,9 +2317,7 @@ def main():
         ("x2", TensorProto.FLOAT, [2, 5])],
         [("y4", TensorProto.FLOAT, [1, 5, 2, 3]),
          ("y3", TensorProto.FLOAT, [2, 3, 5]),
-         ("y2", TensorProto.FLOAT, [2, 5])],
-        {"cmin": np.asarray([-0.5], dtype=np.float32),
-         "cmax": np.asarray([0.5], dtype=np.float32)}, opset=14)
+         ("y2", TensorProto.FLOAT, [2, 5])], {}, opset=14)
     feeds = {"x4": x4, "x3": x3, "x2": x2}
     _rl, _cl, out_legacy = run_lowered(mp, feeds)
     res_tl, _ct, out_tileir = run_lowered(mp, feeds, tile_backend="tileir")
@@ -2352,9 +2350,7 @@ def main():
         ("x2", TensorProto.FLOAT, [2, 5])],
         [("y4", TensorProto.FLOAT, [1, 5, 2, 3]),
          ("y3", TensorProto.FLOAT, [2, 3, 5]),
-         ("y2", TensorProto.FLOAT, [2, 5])],
-        {"cmin": np.asarray([-0.5], dtype=np.float32),
-         "cmax": np.asarray([0.5], dtype=np.float32)}, opset=14)
+         ("y2", TensorProto.FLOAT, [2, 5])], {}, opset=14)
     feeds = {"x4": x4, "x3": x3, "x2": x2}
     _rl, _cl, out_legacy = run_lowered(mp, feeds)
     res_tl, _ct, out_tileir = run_lowered(mp, feeds, tile_backend="tileir")
@@ -2399,9 +2395,7 @@ def main():
         ("x2", TensorProto.FLOAT, [2, 5])],
         [("y4", TensorProto.FLOAT, [1, 5, 2, 3]),
          ("y3", TensorProto.FLOAT, [2, 3, 5]),
-         ("y2", TensorProto.FLOAT, [2, 5])],
-        {"cmin": np.asarray([-0.5], dtype=np.float32),
-         "cmax": np.asarray([0.5], dtype=np.float32)}, opset=14)
+         ("y2", TensorProto.FLOAT, [2, 5])], {}, opset=14)
     feeds = {"x4": x4, "x3": x3, "x2": x2}
     _rl, _cl, out_legacy = run_lowered(mp, feeds)
     res_tl, _ct, out_tileir = run_lowered(mp, feeds, tile_backend="tileir")

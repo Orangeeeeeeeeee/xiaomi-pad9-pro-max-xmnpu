@@ -1,4 +1,4 @@
-# xmnpu P2 Relu/Clip layout generalization
+# xmnpu P1 Relu/Clip layout generalization
 
 ## Changes
 - `tools/xmnpu_lowering.py`: `_lower_relu` and `_lower_clip` now reuse `_f32_activation_layout` and `_ready_after_f32_activation`, extending support from rank-4 NCHW/rank-2 NC to rank-4 NHWC, rank-3 NLC and rank-2 NC while retaining the f16 `tile_max`/`tile_min` compute chain and TileBackend `relu`/`clip` hooks.
