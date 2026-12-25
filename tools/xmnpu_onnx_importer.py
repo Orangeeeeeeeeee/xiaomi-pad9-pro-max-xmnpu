@@ -75,6 +75,7 @@ from xmnpu_ir import (
     MIN_OPSET,
     ONNX_ELEM_TO_DTYPE,
     P0_LOWERABLE_OPS,
+    RANGE_DTYPES,
     REAL_FLOAT_DTYPES,
     Diagnostic,
     Graph,
@@ -86,7 +87,10 @@ from xmnpu_ir import (
     nbytes_of,
     numel_of,
     numpy_dtype,
+    onehot_host,
     op_is_lowerable,
+    range_host,
+    range_length,
 )
 
 __all__ = [
@@ -1418,6 +1422,139 @@ class _HandlersMixin:
                 return [np.full(out_shape, fill, dtype=target)]
 
         return _OpResult([(fill_dt, out_shape)], [shp_name], attrs, fold, fold_always=True)
+
+    # =======================================================================
+    # Range / OneHot (P1 host MVP: const/static-shape, lowering fail-closed)
+    # =======================================================================
+    def _op_Range(self, ctx: _Ctx) -> _OpResult:
+        """ONNX Range (opset 13-17): three scalar inputs start/limit/delta of a
+        shared type T -> 1-D output of static length. v1 requires a static output
+        length, so all three inputs must be compile-time constants (initializer or
+        folded constant); non-constant inputs fail closed (E_DYNAMIC_SHAPE) rather
+        than being silently kept. Type T is restricted to the IR subset
+        {f32, f64, f16, i16, i32, i64}: the schema's T enumerates {f32, f64, i16,
+        i32, i64}, but the ONNX checker accepts float16 Range inputs and
+        onnx.reference computes them (float64 intermediate -> cast back), so f16
+        is supported with reference-matching semantics; bf16/complex are rejected
+        with a clear E_DTYPE. The
+        folded output is a constant; when folding is disabled or the length exceeds
+        the fold budget the node is kept and Graph.interpret recomputes it with
+        reference semantics. No attributes exist in opset 13-17 (stash_type is
+        opset 19+ and is rejected as an unknown attribute).
+        """
+        ctx.check_attrs(())  # opset 13-17 Range has no attributes (stash_type is opset 19+)
+        ctx.check_nouts({1})
+        ctx.check_inputs(3, 3)
+        start_n = ctx.iname(0, what="start")
+        limit_n = ctx.iname(1, what="limit")
+        delta_n = ctx.iname(2, what="delta")
+        # all three must be compile-time constants (const_array fails closed otherwise)
+        start_a = ctx.const_array(start_n, "start")
+        limit_a = ctx.const_array(limit_n, "limit")
+        delta_a = ctx.const_array(delta_n, "delta")
+        # shared type T
+        dt = ctx.dtype(start_n)
+        if ctx.dtype(limit_n) != dt or ctx.dtype(delta_n) != dt:
+            ctx.fail("E_DTYPE",
+                     f"Range start/limit/delta must share a single type T, got {dt}/{ctx.dtype(limit_n)}/{ctx.dtype(delta_n)}",
+                     hint="ONNX Range requires all three scalar inputs to have the same type T")
+        self._require_dtype(ctx, dt, RANGE_DTYPES, "Range type T")
+        # each input must be a scalar (single element)
+        for nm, what, a in ((start_n, "start", start_a), (limit_n, "limit", limit_a), (delta_n, "delta", delta_a)):
+            if a.size != 1:
+                ctx.fail("E_SHAPE_INFER", f"Range {what} input {nm!r} must be a scalar, got shape {list(a.shape)}")
+        if dt in FLOAT_DTYPES:
+            start_v = float(start_a.reshape(-1)[0])
+            limit_v = float(limit_a.reshape(-1)[0])
+            delta_v = float(delta_a.reshape(-1)[0])
+        else:
+            start_v = int(start_a.reshape(-1)[0])
+            limit_v = int(limit_a.reshape(-1)[0])
+            delta_v = int(delta_a.reshape(-1)[0])
+        if delta_v == 0:
+            ctx.fail("E_ATTR_VALUE", "Range delta must be non-zero, got 0",
+                      hint="ONNX ReferenceEvaluator / np.arange raise on delta == 0")
+        length = range_length(start_v, limit_v, delta_v, dt)
+        if length is None:  # unreachable: delta_v != 0
+            ctx.fail("E_ATTR_VALUE", "Range delta must be non-zero")
+        out_shape = (length,)
+        if length > self.max_numel:
+            ctx.fail("E_LIMIT", f"Range output length {length} exceeds max_numel {self.max_numel}",
+                      hint="raise max_numel if this model really needs larger tensors")
+
+        def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+            return [range_host(start_v, limit_v, delta_v, dt)]
+
+        return _OpResult([(dt, out_shape)], [start_n, limit_n, delta_n], {}, fold)
+
+    def _op_OneHot(self, ctx: _Ctx) -> _OpResult:
+        """ONNX OneHot (opset 16-17): indices (int32/int64, static shape, values may
+        be dynamic), depth (constant scalar integer > 0), values (constant 1-D
+        length 2 [off, on]). Output dtype = values dtype; output shape =
+        indices.shape[:axis] + [depth] + indices.shape[axis:] with axis normalised
+        as in the reference (axis < 0 -> axis + rank + 1; default -1; raw axis valid
+        in [-(rank+1), rank+1]). Negative in-range indices wrap (+depth); indices
+        still out of range after wrapping match no depth position (all off_value).
+        depth/values must be constant (non-constant fails closed); the node is kept
+        in the IR (static shape) when indices are dynamic and lowering is
+        fail-closed (E_LOWERING); when all three inputs are constant the node folds
+        to a constant (subject to the fold budget) and Graph.interpret returns the
+        folded value. Indices
+        are conservatively restricted to int32/int64 and depth to int32/int64 (ONNX
+        T1/T2 also allow other numerics); values dtype is restricted to the numeric
+        arithmetic subset ARITH_DTYPES (ONNX T3 also allows bool/string/complex).
+        """
+        ctx.check_attrs(("axis",))
+        ctx.check_nouts({1})
+        ctx.check_inputs(3, 3)
+        indices_n = ctx.iname(0, what="indices")
+        depth_n = ctx.iname(1, what="depth")
+        values_n = ctx.iname(2, what="values")
+        # indices: int32/int64, static shape (values may be dynamic)
+        idx_dt = ctx.dtype(indices_n)
+        if idx_dt not in ("i32", "i64"):
+            ctx.fail("E_DTYPE", f"OneHot indices must be int32/int64, got {idx_dt}",
+                      hint="v1 OneHot MVP restricts indices to int32/int64 (ONNX T1 also allows other numerics)")
+        idx_shape = ctx.shape(indices_n)
+        if any(d < 0 for d in idx_shape):
+            ctx.fail("E_DYNAMIC_SHAPE", f"OneHot indices shape {list(idx_shape)} has unresolved dimensions")
+        rank = len(idx_shape)
+        # axis attribute (default -1); raw axis valid in [-(rank+1), rank+1]
+        axis_raw = ctx.int_attr("axis", -1)
+        if axis_raw < -(rank + 1) or axis_raw > rank + 1:
+            ctx.fail("E_ATTR_VALUE", f"OneHot axis {axis_raw} out of range [-{rank + 1}, {rank + 1}] for rank {rank}",
+                      hint="axis is normalised as axis < 0 -> axis + rank + 1 into [0, rank + 1]")
+        # depth: constant scalar integer > 0
+        depth_a = ctx.const_array(depth_n, "depth")
+        depth_dt = ctx.dtype(depth_n)
+        if depth_dt not in ("i32", "i64"):
+            ctx.fail("E_DTYPE", f"OneHot depth must be int32/int64, got {depth_dt}",
+                      hint="v1 OneHot MVP restricts depth to int32/int64")
+        if depth_a.size != 1:
+            ctx.fail("E_SHAPE_INFER", f"OneHot depth must be a scalar, got shape {list(depth_a.shape)}")
+        depth = int(depth_a.reshape(-1)[0])
+        if depth <= 0:
+            ctx.fail("E_ATTR_VALUE", f"OneHot depth must be positive, got {depth}",
+                      hint="ONNX OneHot requires depth > 0")
+        # values: constant 1-D length 2 [off, on]; output dtype = values dtype
+        values_a = ctx.const_array(values_n, "values")
+        val_dt = ctx.dtype(values_n)
+        self._require_dtype(ctx, val_dt, ARITH_DTYPES, "OneHot values dtype")
+        if values_a.ndim != 1 or values_a.shape[0] != 2:
+            ctx.fail("E_SHAPE_INFER", f"OneHot values must be 1-D length 2 [off, on], got shape {list(values_a.shape)}")
+        # output shape = indices.shape[:axis] + [depth] + indices.shape[axis:]
+        axis = axis_raw + rank + 1 if axis_raw < 0 else axis_raw
+        out_shape = tuple(idx_shape[:axis]) + (depth,) + tuple(idx_shape[axis:])
+        if len(out_shape) > self.max_rank:
+            ctx.fail("E_LIMIT", f"OneHot output rank {len(out_shape)} exceeds max_rank {self.max_rank}")
+        if numel_of(out_shape) > self.max_numel:
+            ctx.fail("E_LIMIT", f"OneHot output numel {numel_of(out_shape)} exceeds max_numel {self.max_numel}",
+                      hint="raise max_numel if this model really needs larger tensors")
+
+        def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+            return [onehot_host(get(indices_n), depth, values_a, axis)]
+
+        return _OpResult([(val_dt, out_shape)], [indices_n, depth_n, values_n], {"axis": int(axis_raw)}, fold)
 
     # =======================================================================
     # Reshape / Flatten / Transpose / Squeeze / Unsqueeze
@@ -4275,9 +4412,7 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "GridSample": "GridSample is outside the current v1 op subset",
     "Attention": "Attention (opset 23) is outside the opset 13-17 subset; decompose into MatMul/Softmax",
     "GroupNormalization": "GroupNormalization is outside the current v1 op subset (opset 18+)",
-    "OneHot": "OneHot is outside the current v1 op subset",
     "NonZero": "NonZero produces dynamic output shapes and is outside v1 scope",
-    "Range": "Range produces dynamic-length outputs and is outside v1 scope",
     "Compress": "Compress produces dynamic output shapes and is outside v1 scope",
     "Gelu": "Gelu (opset 20 com.microsoft) is outside the opset 13-17 subset; decompose into Erf/Tanh-free form or use an approximation supported by the lowering",
     "Swish": "Swish is not a standard ONNX op; use Sigmoid + Mul or HardSwish",

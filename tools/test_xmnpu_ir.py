@@ -380,11 +380,11 @@ def test_ir_topo_sort_deterministic() -> None:
 
 @case
 def test_op_registry_and_coverage() -> None:
-    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 85
+    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 87
     assert set(IR.REQUIRED_OPS) <= set(IR.IR_OPS)
     assert set(IR.REQUIRED_OPS) <= set(IM.IMPLEMENTED_OPS)
     assert set(IM.IMPLEMENTED_OPS) == set(IR.IR_OPS)
-    assert len(IM.IMPLEMENTED_OPS) == 85
+    assert len(IM.IMPLEMENTED_OPS) == 87
     assert sorted(IM.IMPLEMENTED_OPS) == IM.implemented_ops()
     for op in IR.P0_LOWERABLE_OPS:
         assert IR.op_is_lowerable(op) is True and IR.IR_OPS[op]["lowerable"] is True
@@ -419,6 +419,12 @@ def test_op_registry_and_coverage() -> None:
     assert "ArgMin" in IR.IR_OPS and IR.op_is_lowerable("ArgMin") is False
     assert "ArgMax" in IM.IMPLEMENTED_OPS
     assert "ArgMin" in IM.IMPLEMENTED_OPS
+    # Range/OneHot host-side MVP (importer + IR interpret + constant folding) only:
+    # lowering is fail-closed (E_LOWERING), no device ABI.
+    assert "Range" in IR.IR_OPS and IR.op_is_lowerable("Range") is False
+    assert "Range" in IM.IMPLEMENTED_OPS
+    assert "OneHot" in IR.IR_OPS and IR.op_is_lowerable("OneHot") is False
+    assert "OneHot" in IM.IMPLEMENTED_OPS
     assert len(IR.P0_LOWERABLE_OPS) == 15
     for op in ("Conv", "QLinearConv", "Add", "Relu", "Slice", "Gather", "QuantizeLinear",
                "DequantizeLinear", "Upsample", "Resize", "Dropout"):
