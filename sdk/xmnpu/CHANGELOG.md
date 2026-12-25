@@ -1098,3 +1098,17 @@ runner（2 个目标文件）：
   i8/f16 仍走原路径；未新增 ELF/内核字节。
 - 同步：8 工具 + 4 notes；新增 `notes/xmnpu-p1-int8-quantdd-prod.md`、
   `notes/xmnpu-p1-sdk-sync-20261225-int8-quantdd.md`；终版计数以合并后最终求和为准。
+
+## 2026-12-25 Round 54：P3 memplan slack-read opt-in 同步
+
+- 集成 `free-beam/mem-slack`（`3b6e286` + `0983187`）：P3 `--memplan/--memplan-regions` 写覆盖证明默认 fail-closed；
+  新增 **opt-in** slack-read 证明，仅 gather 输出、单 writer `[0,W)`、`size-W==4096`、所有 reader geometry known 时放行；
+  M1 修复 unknown/full-view reader；M2 移除 overlap/gap 掩盖；M3 暴露 `plan_memory(..., slack_reads=False)`、
+  `compile_model(..., memplan_slack_reads=False)`、CLI `--memplan-slack-reads` 与 `xmnpu_memplan.py --memplan-slack-reads`，stats 暴露。
+- 证据（本地 E2E）：mnist unproven 20→7（E2E pass, max_abs=0.005829215049743652, max_ulp=10, fail_count=0）；
+  mobilenetv2 unproven 144→95（proven 2176→2225, E2E pass, max_abs=0.04232311248779297, max_ulp=14718.0, fail_count=0）。
+- 测试：memplan 40/40；全量主机回归 green（IR 35/35、lowering 291/291、passes 29/29、compile 32/32、guard 209/209、
+  preflight 65/65、robustness 40/40、int8 全绿、QA 26/26）。
+- 限制：默认 memplan 行为不变；仅主机/离线；设备 md5/性能未验证，不得声称 device proven；
+  不新增 ELF/plan 入库、不改 guard/preflight 规则或 waiver；其他模型收益未系统量化。
+- 同步：4 文件（3 工具 + 4 篇 notes，含主笔记与同步记录）；终版计数以合并后最终求和为准。

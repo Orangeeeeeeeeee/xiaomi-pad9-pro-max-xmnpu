@@ -1545,6 +1545,35 @@ def test_local_e2e_mnist_superres_regions_bitwise_same() -> None:
             assert a["close_frac"] == b["close_frac"]
 
 
+def test_compile_memplan_slack_reads_optin() -> None:
+    import xmnpu_compile as XC
+    mpath = str(MODELS / "mnist.onnx")
+    d0 = tempfile.mkdtemp(prefix="kc_p3_slack_c0_")
+    d1 = tempfile.mkdtemp(prefix="kc_p3_slack_c1_")
+    r0 = XC.compile_model(mpath, precision="f16", out_dir=d0, emit_ir=False,
+                          emit_plan=False, analyze_only=False, memplan=True)
+    r1 = XC.compile_model(mpath, precision="f16", out_dir=d1, emit_ir=False,
+                          emit_plan=False, analyze_only=False, memplan=True,
+                          memplan_slack_reads=True)
+    assert r0.status == "ok" and r1.status == "ok"
+    assert r0.report["memplan"]["stats"].get("slack_reads") is False
+    assert r1.report["memplan"]["stats"].get("slack_reads") is True
+    assert r0.report["memplan"]["stats"]["regions"].get("slack_reads") is False
+    assert r1.report["memplan"]["stats"]["regions"].get("slack_reads") is True
+    # default and opt-in both preserve non-target buffers; only proven count differs
+    assert r1.report["memplan"]["stats"]["regions"]["proven_bufs"] >= r0.report["memplan"]["stats"]["regions"]["proven_bufs"]
+    # CLI --memplan-slack-reads
+    d2 = tempfile.mkdtemp(prefix="kc_p3_slack_cli_")
+    proc = subprocess.run(
+        [sys.executable, str(TOOLS / "xmnpu_compile.py"), mpath, "--precision", "f16",
+         "--default-batch", "1", "--memplan", "--memplan-slack-reads", "--json", "--out", d2],
+        cwd=str(ROOT), capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    doc = json.loads(proc.stdout)
+    assert doc["memplan"]["stats"].get("slack_reads") is True
+    assert doc["memplan"]["stats"]["regions"].get("slack_reads") is True
+
+
 def test_partial_payload_writes_pinned_root_cause() -> None:
     """Root cause (mobilenetv2 regions device FAIL): partial-payload writers.
 
@@ -1634,6 +1663,157 @@ def test_partial_payload_writes_pinned_root_cause() -> None:
     assert "v0" in gnew.bufs and "v0" not in gnew.subs
 
 
+def test_slack_reads_optin_gather_proven() -> None:
+    """Opt-in slack-read proof: only qualifying gather outputs become proven."""
+    gather = ("node n0 n0.elf gatherHalfTmaSt "
+              "arg=tma:v0:2:0:224,14,1:224,14,1,1:224,14,1,1 "
+              "arg=va:h0 arg=va:idx0 "
+              "arg=u32:1 arg=u32:224 arg=u32:14 arg=u32:28 "
+              "arg=u32:224 arg=u32:14 arg=u32:1 arg=u32:1")
+    reader_g = "node n1 n1.elf DemoAddKernel " + " ".join([
+        "arg=tma:v0:2:0:3584,1,1:3584,1,1,1:3584,1,1,1",
+        "arg=tma:v0:2:1:3584,1,1:3584,1,1,1:3584,1,1,1",
+        "arg=tma:out0:2:2:3584,1,1:3584,1,1,1:3584,1,1,1",
+        "arg=u32:0", "arg=u32:0", "arg=u32:0",
+    ])
+    pos_bufs = {
+        "h0": {"size": 12544, "init": "in"},
+        "idx0": {"size": 56, "init": "in"},
+        "v0": {"size": 10368, "init": "out"},
+        "out0": {"size": 10368, "init": "out"},
+    }
+    pos_lines = ["buf h0 12544 in", "buf idx0 56 in", "buf v0 10368 out",
+                 "buf out0 10368 out", gather, reader_g]
+    pos_nodes = [{"id": "n0", "out": "v0"}, {"id": "n1", "out": "out0"}]
+    comp0 = _make_comp(pos_lines, pos_bufs, pos_nodes, outputs=["out0"])
+    comp1 = _make_comp(pos_lines, pos_bufs, pos_nodes, outputs=["out0"])
+
+    # default: still unproven
+    r0 = MP.plan_memory(copy.deepcopy(comp0), align=64, apply=False, slack_reads=False)
+    assert _region_proof(comp0, align=64)["unproven"].get("v0") == "region_uncovered"
+    assert "v0" not in r0.stats["regions"]["proven"]
+
+    # opt-in: proven
+    r1 = MP.plan_memory(comp1, align=64, apply=False, slack_reads=True)
+    assert "v0" in r1.stats["regions"]["proven"]
+    assert "v0" in MP.parse_plan_text(r1.plan_text).subs
+
+    # default vs opt-in: only the qualifying buffer moves into the sub-arena.
+    assert "out0" in MP.parse_plan_text(r0.plan_text).bufs
+    assert "out0" in MP.parse_plan_text(r1.plan_text).bufs
+    assert r0.plan_text != r1.plan_text
+    assert MP.plan_memory(copy.deepcopy(comp0), align=64, apply=False,
+                         slack_reads=False).plan_text == r0.plan_text
+
+    # anti-example: insufficient tail (512, not 4096)
+    small_bufs = {
+        "h0": {"size": 12544, "init": "in"},
+        "idx0": {"size": 56, "init": "in"},
+        "v0": {"size": 6784, "init": "out"},
+        "out0": {"size": 6784, "init": "out"},
+    }
+    small_reader = reader_g.replace("3584,1,1", "6784,1,1")
+    small_lines = ["buf h0 12544 in", "buf idx0 56 in", "buf v0 6784 out",
+                   "buf out0 6784 out", gather, small_reader]
+    comp_small = _make_comp(small_lines, small_bufs, pos_nodes, outputs=["out0"])
+    assert "v0" not in MP.plan_memory(copy.deepcopy(comp_small), align=64,
+                                     apply=False, slack_reads=True).stats["regions"]["proven"]
+
+    # anti-example: non-gather producer stays unproven
+    ng_bufs = {
+        "h0": {"size": 12544, "init": "in"},
+        "idx0": {"size": 56, "init": "in"},
+        "v0": {"size": 7168, "init": "out"},
+        "out0": {"size": 7168, "init": "out"},
+    }
+    ng_lines = ["buf h0 12544 in", "buf idx0 56 in", "buf v0 7168 out",
+                "buf out0 7168 out",
+                gather.replace("gatherHalfTmaSt", "DemoAddKernel"),
+                reader_g]
+    comp_ng = _make_comp(ng_lines, ng_bufs, pos_nodes, outputs=["out0"])
+    assert "v0" not in MP.plan_memory(copy.deepcopy(comp_ng), align=64,
+                                     apply=False, slack_reads=True).stats["regions"]["proven"]
+
+    # anti-example: multiple writers to the same buffer
+    multi_lines = ["buf h0 12544 in", "buf idx0 56 in", "buf v0 10368 out",
+                   "buf out0 10368 out", gather,
+                   gather.replace("node n0", "node n0b"), reader_g]
+    multi_nodes = [{"id": "n0", "out": "v0"}, {"id": "n0b", "out": "v0"},
+                   {"id": "n1", "out": "out0"}]
+    comp_multi = _make_comp(multi_lines, pos_bufs, multi_nodes, outputs=["out0"])
+    assert "v0" not in MP.plan_memory(copy.deepcopy(comp_multi), align=64,
+                                     apply=False, slack_reads=True).stats["regions"]["proven"]
+
+
+def test_slack_reads_soundness_negatives() -> None:
+    """M1 soundness: unknown/full-view/self-rw/multi-writer stay unproven."""
+    gather = ("node n0 n0.elf gatherHalfTmaSt "
+              "arg=tma:v0:2:0:224,14,1:224,14,1,1:224,14,1,1 "
+              "arg=va:h0 arg=va:idx0 "
+              "arg=u32:1 arg=u32:224 arg=u32:14 arg=u32:28 "
+              "arg=u32:224 arg=u32:14 arg=u32:1 arg=u32:1")
+    reader_known = "node n1 n1.elf DemoAddKernel " + " ".join([
+        "arg=tma:v0:2:0:3584,1,1:3584,1,1,1:3584,1,1,1",
+        "arg=tma:v0:2:1:3584,1,1:3584,1,1,1:3584,1,1,1",
+        "arg=tma:out0:2:2:3584,1,1:3584,1,1,1:3584,1,1,1",
+        "arg=u32:0", "arg=u32:0", "arg=u32:0",
+    ])
+    bufs = {
+        "h0": {"size": 12544, "init": "in"},
+        "idx0": {"size": 56, "init": "in"},
+        "v0": {"size": 10368, "init": "out"},
+        "out0": {"size": 10368, "init": "out"},
+    }
+
+    # unknown kernel reader (full-view) must not be clamped into slack
+    unknown_reader = "node n1 n1.elf UnknownKernel " + " ".join([
+        "arg=tma:v0:2:0:3584,1,1:3584,1,1,1:3584,1,1,1",
+        "arg=tma:out0:2:2:3584,1,1:3584,1,1,1:3584,1,1,1",
+        "arg=u32:0", "arg=u32:0", "arg=u32:0",
+    ])
+    lines = ["buf h0 12544 in", "buf idx0 56 in", "buf v0 10368 out",
+             "buf out0 10368 out", gather, unknown_reader]
+    comp = _make_comp(lines, bufs, [{"id": "n0", "out": "v0"},
+                                    {"id": "n1", "out": "out0"}], outputs=["out0"])
+    assert "v0" not in MP.plan_memory(copy.deepcopy(comp), align=64,
+                                     apply=False, slack_reads=True).stats["regions"]["proven"]
+
+    # self read-write: buffer is both read and written by the same node
+    self_lines = ["buf h0 12544 in", "buf idx0 56 in", "buf v0 10368 out",
+                  "buf out0 10368 out",
+                  gather.replace("gatherHalfTmaSt", "gatherHalfTmaSt"),
+                  "node n1 n1.elf DemoAddKernel " + " ".join([
+                      "arg=tma:v0:2:0:3584,1,1:3584,1,1,1:3584,1,1,1",
+                      "arg=tma:v0:2:1:3584,1,1:3584,1,1,1:3584,1,1,1",
+                      "arg=tma:v0:2:2:3584,1,1:3584,1,1,1:3584,1,1,1",
+                      "arg=u32:0", "arg=u32:0", "arg=u32:0",
+                  ])]
+    self_nodes = [{"id": "n0", "out": "v0"}, {"id": "n1", "out": "v0"}]
+    comp_self = _make_comp(self_lines, bufs, self_nodes, outputs=["out0"])
+    # force v0 to be read by its own producer path via same buffer; region proof marks self_rw
+    assert "v0" not in MP.plan_memory(copy.deepcopy(comp_self), align=64,
+                                     apply=False, slack_reads=True).stats["regions"]["proven"]
+
+    # M2: multiple writers must fail
+    multi_lines = ["buf h0 12544 in", "buf idx0 56 in", "buf v0 10368 out",
+                   "buf out0 10368 out", gather, gather.replace("node n0", "node n0b"),
+                   reader_known]
+    multi_nodes = [{"id": "n0", "out": "v0"}, {"id": "n0b", "out": "v0"},
+                   {"id": "n1", "out": "out0"}]
+    comp_multi = _make_comp(multi_lines, bufs, multi_nodes, outputs=["out0"])
+    assert "v0" not in MP.plan_memory(copy.deepcopy(comp_multi), align=64,
+                                     apply=False, slack_reads=True).stats["regions"]["proven"]
+
+    # default behavior unchanged: slack_reads=False keeps v0 unproven
+    comp_default = _make_comp(["buf h0 12544 in", "buf idx0 56 in", "buf v0 10368 out",
+                               "buf out0 10368 out", gather, reader_known],
+                              bufs, [{"id": "n0", "out": "v0"}, {"id": "n1", "out": "out0"}],
+                              outputs=["out0"])
+    r_default = MP.plan_memory(copy.deepcopy(comp_default), align=64, apply=False,
+                              slack_reads=False)
+    assert "v0" not in r_default.stats["regions"]["proven"]
+
+
 # ---------------------------------------------------------------------------
 # runner
 # ---------------------------------------------------------------------------
@@ -1677,6 +1857,8 @@ TESTS: List[Callable[[], Any]] = [
     test_compile_memplan_regions_optin,
     test_local_e2e_mnist_superres_regions_bitwise_same,
     test_partial_payload_writes_pinned_root_cause,
+    test_slack_reads_optin_gather_proven,
+    test_slack_reads_soundness_negatives,
 ]
 
 

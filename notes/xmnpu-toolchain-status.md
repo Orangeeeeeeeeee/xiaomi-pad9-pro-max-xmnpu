@@ -2519,3 +2519,36 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档与 SDK**：更新主笔记 `notes/xmnpu-p1-int8-quantdd-prod.md`（测试计数 13→14）；
   新增同步记录 `notes/xmnpu-p1-sdk-sync-20261225-int8-quantdd.md`；更新本文件 §106、acceptance、README；
   同步 9 文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版计数见同步记录。
+
+## §107 Round 54（P3 memplan slack-read opt-in，主机/离线/文档/SDK）
+
+- **范围**：集成 `free-beam/mem-slack`（commits `3b6e286` + `0983187`）到 `free-beam/integrate-mem`
+  （基线主仓 HEAD `9be1d8c`）；cherry-pick 原样带入，无内容改动。更新 4 个文件：
+  `tools/xmnpu_memplan.py`、`tools/xmnpu_compile.py`、`tools/test_xmnpu_memplan.py`、
+  `notes/xmnpu-p3-memplan-slack-reads.md`。不新增 ELF/内核字节；不改默认 memplan 行为。
+- **实现**：P3 `--memplan/--memplan-regions` 写覆盖证明默认 fail-closed。新增 **opt-in** slack-read 证明：
+  仅对满足严格前提的 gather 输出缓冲（kind eligible、单 writer `[0,W)`、writer nid == producer nid、
+  producer kernel `gather*...TmaSt`、`size-W == 4096`、所有 reader geometry known、read 裁剪到 `[0,W)`），
+  把尾部读取视为非语义 slack，允许进入 arena 复用。M1 修复 unknown/full-view reader 不再误判；M2 移除
+  overlap/gap 掩盖；M3 暴露 `plan_memory(..., slack_reads=False)`、`compile_model(..., memplan_slack_reads=False)`、
+  CLI `--memplan-slack-reads`（隐含 memplan）及 `xmnpu_memplan.py --memplan-slack-reads`，stats 暴露。
+  默认值保持 False，输出与现有 memplan 完全一致。
+- **证据（本地 E2E，仅主机）**：
+  - mnist：unproven 20 → 7（+13 gather 缓冲），E2E `status=pass`，`max_abs=0.005829215049743652`，
+    `max_ulp=10`，`fail_count=0`，与 base/regions 的误差一致。
+  - mobilenetv2：unproven 144 → 95（`no_writer` 13 不变，`region_uncovered` 131 → 82）；
+    proven 2176 → 2225；E2E `status=pass`，`max_abs=0.04232311248779297`，`max_ulp=14718.0`，
+    `fail_count=0`，与 regions baseline 一致。
+- **测试**：`tools/test_xmnpu_memplan.py` **40/40**；新增 gather 默认 unproven/opt-in proven、尾部不足、
+  非 gather、多 writer、unknown/full-view reader、self read-write、默认 vs opt-in、compile/CLI 开关与 stats 暴露。
+- **全量主机回归** `/tmp/free_eval/lead_integrate_mem/regress.log`（`OVERALL_RC=0`）：memplan 40/40、
+  compile 32/32、IR 35/35（5.99s）、lowering 291/291、passes 29/29（25.76s）、guard 209/209（7.901s）、
+  preflight 65/65（3.028s）、robustness 40/40、int8_quant_dd PASS、int8_qdq 6/6、
+  int8_graph_compile 14/14、QA 26/26（35.6s）。
+- **lead 核对**：free-beam 只读复核 PASS（未使用 iceman）；未修改仓库、未触设备/ADB/NPU。
+- **限制**：仅主机/离线；设备 md5/性能未验证，不得声称 device proven。GC 的 +4096 假设若改动，equality 条件必须同步收紧；
+  gather 输出尾部未来若被解释为语义数据，放行会破坏正确性，因此仅 gather 输出、单 writer 放行。
+  其他模型收益尚未系统量化；不新增 ELF/plan 入库、不改 guard/preflight 规则或 waiver。
+- **文档与 SDK**：更新主笔记 `notes/xmnpu-p3-memplan-slack-reads.md`；新增同步记录
+  `notes/xmnpu-p3-sdk-sync-20261225-memplan-slack.md`；更新本文件 §107、acceptance、README；
+  同步 4 文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版计数见同步记录。

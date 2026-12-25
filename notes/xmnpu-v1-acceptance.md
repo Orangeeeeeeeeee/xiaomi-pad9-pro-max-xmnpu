@@ -1032,3 +1032,15 @@ int8_qadd/int8_survey 与 mnist 编译示例；robustness 及其余本地测试�
 - 生产路径 `lower_native_qdq` quant 分支默认切到严格 DD 内核 `int8_quant_dd.elf`（u8）；保留近似路径开关。
 - 测试：int8_quant_dd PASS（19 节点/1,120,576 元素 0 mismatch）、int8_qdq 6/6、int8_graph_compile 14/14、guard 209/209、preflight 65/65；全量主机回归 green（IR 35/35、lowering 291/291、passes 29/29、compile 32/32、robustness 40/40、staticn 105/0、QA 26/26）。
 - 限制：仅主机/离线；未触设备/ADB/NPU；不得声称 device proven。`build_slice` 仍走近似 `quant.elf`；i8/f16 仍走原路径；scale=0 等退化输入不保证 gold 语义。未新增 ELF/内核字节，仅注册已有 alias+SHA。
+
+## Round 54（2026-12-25）：P3 memplan slack-read opt-in（主机/离线）
+
+- 集成 `free-beam/mem-slack`（`3b6e286` + `0983187`）到 `free-beam/integrate-mem`（基线主仓 HEAD `9be1d8c`）。
+- 新增 opt-in slack-read 证明（`--memplan-slack-reads`，默认关闭）：仅 gather 输出、单 writer、`size-W==4096`、
+  所有 reader geometry known 时放行；M1 修复 unknown/full-view reader；M2 移除 overlap/gap 掩盖；M3 暴露开关/CLI/stats。
+- 证据（本地 E2E）：mnist unproven 20→7（E2E pass, max_abs=0.005829215049743652, max_ulp=10, fail_count=0）；
+  mobilenetv2 unproven 144→95（proven 2176→2225, E2E pass, max_abs=0.04232311248779297, max_ulp=14718.0, fail_count=0）。
+- 测试：memplan 40/40；全量主机回归 green（IR 35/35、lowering 291/291、passes 29/29、compile 32/32、guard 209/209、
+  preflight 65/65、robustness 40/40、int8 全绿、QA 26/26）。
+- 限制：默认 memplan 行为不变；仅主机/离线；设备 md5/性能未验证，不得声称 device proven；
+  不新增 ELF/plan 入库、不改 guard/preflight 规则或 waiver；其他模型收益未系统量化。
