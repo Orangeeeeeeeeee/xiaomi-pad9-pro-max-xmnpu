@@ -304,7 +304,10 @@ def main():
     except XmnpuError as e:
         check("matmul rank-2 M=1 regression", False, "unexpected XmnpuError code=%s msg=%s" % (e.code, e))
 
-    # 13) Regression: rank-2 MatMul M>1 still fail-closed (existing behavior)
+    # 13) rank-2 MatMul M>1 is now SUPPORTED (previously fail-closed; the
+    # rank-2 M>1 extension lowers it as a per-row 1x1 conv GEMM).  Verify it
+    # lowers and matches the fp64 reference.  Full rank-2 M>1 coverage lives in
+    # test_xmnpu_onnx_matmul_rank2_m.py.
     try:
         a = rng.standard_normal((3, 3), dtype=np.float32)
         w = rng.standard_normal((3, 4), dtype=np.float32)
@@ -313,13 +316,33 @@ def main():
                         [("a", TensorProto.FLOAT, [3, 3])],
                         [("y", TensorProto.FLOAT, [3, 4])],
                         {"w": np.asarray(w, np.float32)})
-        gg = import_onnx(p)
-        L.lower_graph(gg, precision="f16")
-        check("matmul rank-2 M>1 rejected", False, "no exception")
+        gg = import_onnx(p, fold_constants=True, verify=True)
+        res = L.lower_graph(gg, precision="f16")
+        inp = res.io_layout["inputs"]["a"]
+        out_ent = list(res.io_layout["outputs"].values())[0]
+        assert inp["logical_layout"] == "NC", inp["logical_layout"]
+        M, K = [int(d) for d in inp["logical_shape"]]
+        Cp = int(inp["channel_pad"])
+        CpO = int(out_ent["channel_pad"])
+        phys = np.zeros((M, Cp), dtype=np.float16)
+        phys[:, :K] = np.asarray(a, dtype=np.float16)
+        ir = copy.deepcopy(res.legacy_ir)
+        for it in ir["inputs"]:
+            if it["name"] == inp["buffer"]:
+                it["init"] = "hex:" + phys.tobytes().hex()
+        comp = GC.compile_graph(ir)
+        env = GC.interpret(ir, comp)
+        ob = env[out_ent["buffer"]]
+        arr = np.frombuffer(ob, dtype=np.float16).astype(np.float32)
+        got = arr[:M * CpO].reshape(M, CpO)[:, :4]
+        ref = _ref_matmul(a.reshape(1, M, K), w).reshape(M, 4)
+        err = float(np.max(np.abs(got - ref)))
+        check("matmul rank-2 M>1 supported numeric (max_abs=%.4g)" % err,
+              list(got.shape) == [3, 4] and err <= ATOL,
+              "got=%s max_abs=%g" % (got.shape, err))
     except XmnpuError as e:
-        check("matmul rank-2 M>1 rejected E_LOWERING",
-              e.code == "E_LOWERING" and "M=3 > 1" in str(e),
-              "code=%s msg=%s" % (e.code, e))
+        check("matmul rank-2 M>1 supported", False,
+              "unexpected XmnpuError code=%s msg=%s" % (e.code, e))
 
     print("\nRESULT: %d passed, %d failed" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

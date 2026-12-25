@@ -42,8 +42,8 @@
 - `artifacts/xmnpu/qa/run_local_tests.py`：**26/26 PASS**（34.2s, FAILS []）
 
 ## 计数（实测；final main ff 后复核一致）
-- 最终 main（ff 后实测，主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目` 含未入库 artifacts）：root tools 275 py；notes 349 md / 352 files；sdk/xmnpu tools 275 py / notes 349 md / 352 files；`git ls-files sdk/xmnpu` tracked 770/19,572,250 B；`find sdk/xmnpu -type f` 1,502/297,985,613 B；`du -sb sdk/xmnpu`=298,047,913 B。
-- 集成 worktree（同代码提交链，无未入库 artifacts）实测：`git ls-files sdk/xmnpu` tracked 770/19,572,250 B；`find sdk/xmnpu -type f` 770/19,572,250 B；`du -sb sdk/xmnpu`=19,609,428 B（与 main tracked 文件数/字节一致；find/du 差异仅因主仓未入库 artifacts）。
+- 最终 main（ff 后实测，主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目` 含未入库 artifacts）：root tools 275 py；notes 349 md / 352 files；sdk/xmnpu tools 275 py / notes 349 md / 352 files；`git ls-files sdk/xmnpu` tracked 770/19,572,470 B；`find sdk/xmnpu -type f` 1,502/297,985,833 B；`du -sb sdk/xmnpu`=298,048,133 B。（Round73 校准：R72 记录曾误写为 19,572,250/297,985,613/298,047,913 B，差 220 B，为 lead 在 6adb5a9 实测的最终字节；本行已按 6adb5a9 实测校准。）
+- 集成 worktree（同代码提交链，无未入库 artifacts）实测：`git ls-files sdk/xmnpu` tracked 770/19,572,470 B；`find sdk/xmnpu -type f` 770/19,572,470 B；`du -sb sdk/xmnpu`=19,609,648 B（与 main tracked 文件数/字节一致；find/du 差异仅因主仓未入库 artifacts；worktree du 为同字节口径校准值）。
 - Round71 基线（e9b0ab9，实测，不误写）：root tools 274 py；notes 347 md / 350 files；sdk tracked 767/19,518,936 B；find 1,499/297,932,299 B；du-sb 297,994,423 B（主仓含未入库 artifacts 的 find/du 口径）。
 
 ## 限制

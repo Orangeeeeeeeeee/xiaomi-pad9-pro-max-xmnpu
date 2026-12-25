@@ -1,8 +1,9 @@
-# P1 batched MatMul 主机 lowering（A rank-3 [B,M,K] × B 常量 rank-2 [K,N]）
+# P1 MatMul 主机 lowering（batched rank-3 [B,M,K] + rank-2 materialized M>1）
 
-日期：2026-12-26。分支 `qwen/matmul-batch`（基线 main `e9b0ab9`，Round71）。
+日期：2026-12-26。分支 `qwen/matmul-batch`（基线 main `e9b0ab9`，Round71）实现 batched rank-3；
+分支 `qwen/matmul-rank2-m`（基线 `645e458`）扩展 rank-2 materialized A（M>1），见文末「扩展」节。
 **仅主机/离线**：不触设备/adb/su/NPU；不改 guard/preflight/ELF/内核库/plan ABI；不 push；
-不改变 rank-2 MatMul/Gemm 现有行为；不引入新默认行为/阈值。
+不改变 rank-2 MatMul `M==1`/Gemm 现有行为；不引入新默认行为/阈值。
 
 ## 目标
 
@@ -63,7 +64,8 @@ batch 维的 copy2d 抽取/拼装。核心恒等式：1x1 conv 计算
 - **A 非 NLC/物化 rank-3**（flatten 视图、rank-2/rank-4 操作数）→ `E_LOWERING` 带 hint(:5497-5503)。
 - **A/B 形状不兼容**（K/N 不匹配、A batch/M 与输出不符）→ `E_SHAPE_INFER`(:5486-5492)。
 - **单 batch GEMM 超 stock conv smem** → `_NeedConvGen` 转 `E_LOWERING`「batched MatMul per-batch GEMM … exceeds stock conv smem and xmnpu_convgen batched GEMM is not wired」(:5522-5527)。convgen batched GEMM 未接入本 lowering，属后续工作；实测 M≲512（Cp=OCp=16）在 smem 0x80000 内。
-- **rank-2 MatMul/Gemm 行为不变**：rank-2 `M==1` 仍走原路径；`M>1` 仍 `E_LOWERING`(:5412-5413)。
+- **rank-2 MatMul `M==1`/Gemm 行为不变**：rank-2 `M==1` 仍走原路径；Gemm `M>1` 仍 `E_LOWERING`。
+  （rank-2 MatMul `M>1` 已在 `qwen/matmul-rank2-m` 扩展中支持，见文末「扩展」节。）
 
 ## 数值与误差
 
@@ -115,3 +117,67 @@ tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_o
 
 **host-only / 无设备**：全部验证经 GC `interpret` 对拍独立 numpy 参考完成；未触设备/NPU，
 真机验证待后续（仅本地通过）。
+
+## 扩展：rank-2 materialized A（M>1）— 分支 `qwen/matmul-rank2-m`（基线 `645e458`）
+
+> 本节为 `qwen/matmul-rank2-m` 分支对 rank-2 materialized A（M>1）的扩展。上文「限制」节中
+> 「rank-2 MatMul `M>1` 仍 `E_LOWERING`」描述的是基线 `qwen/matmul-batch`（`645e458` 之前）行为；
+> 本分支已将 rank-2 MatMul `M>1` 纳入支持（Gemm 与 `M==1` 行为不变）。
+
+### 范围
+
+- ONNX `MatMul`，A rank-2 `[M,K]`（**物化**，M>1）× B 常量 rank-2 `[K,N]` → 输出 rank-2 `[M,N]`，
+  f16，静态 shape。
+- `M==1` 保持原单行路径（`conv_H=1`，字节一致）；`Gemm` rank-2 M>1 仍 fail-closed
+  （bias/alpha/beta 语义不变；batched/rank-2 Gemm M>1 不在范围）。
+
+### 实现（复用现有单图 1x1 conv GEMM，无新 ELF/内核/运行时/逐 batch copy2d）
+
+A `[M,K]` 物化为物理 `[M,Cp]` row-major（ready rank2 `N=M`、`Cp=_align(K)`）；现有单图
+1x1 conv GEMM 将其读作 `[H=M, W=1, C=Cp]`，**一次 conv 产生 M 行**。核心恒等式
+`out[h,oc] = Σ_{k<K} A[h,k]·W[k,oc]`，kernel 在 `c>=K`/`oc>=N` 处置零吸收通道 padding，
+与 f16 NC 布局约定一致。改动点（`tools/xmnpu_lowering.py`，rank-2 分支）：
+
+- fail-closed 条件改为 `if M != 1 and node.op != "MatMul"`（:5415-5418）——`Gemm` M>1 仍拒绝，
+  `MatMul` M>1 放行。
+- `conv_H = M`（:5423）：`M==1` → `conv_H=1`（原路径字节一致）；`M>1` → `conv_H=M` 行，
+  输出 `[M,OCp]` == rank-2 NC 物理 `[N=M, Cp=OCp]`。
+- `_emit_stock_conv` 抛 `_NeedConvGen` 且 `M>1` → 显式 `E_LOWERING`「rank-2 MatMul [M,K,N]
+  exceeds stock conv smem and convgen rank-2 M>1 lowering is not wired」（:5428-5434）；
+  `M==1` 仍走 convgen 回退（不变）。
+
+改动文件：`tools/xmnpu_lowering.py`（rank-2 分支 +18/-2）、`tools/test_xmnpu_onnx_matmul_batch.py`
+（第 13 项行为变更）、`tools/test_xmnpu_onnx_matmul_rank2_m.py`（新增）、本笔记。
+
+### 测试
+
+- 新增 `tools/test_xmnpu_onnx_matmul_rank2_m.py`（自包含，**24 项**）：
+  - 正例 8 组形状（M=2/3/4/5，K=3/4/5/7/8/16，N=3/4/5/6/8/16，含通道对齐与非对齐 padding）
+    各含 shape/layout + numeric 断言。
+  - 负例 5 项：非常量 B、B rank-3/broadcast、A rank-4、Gemm M>1、K 不匹配（断言错误码与关键消息）。
+  - 回归 2 项：rank-2 MatMul `M==1` 数值通过；rank-2 Gemm `M==1` 数值通过（bias/alpha/beta 不变）。
+- 旧 `tools/test_xmnpu_onnx_matmul_batch.py` 第 13 项由「rank-2 M>1 fail-closed」改为
+  「rank-2 M>1 supported numeric」（**行为变更**：该能力现已支持，非为变绿而改）。
+- **结果：新测试 24 passed, 0 failed；旧测试 19 passed, 0 failed。**
+
+### 数值与误差
+
+- 参考：独立 numpy fp64 累加、显式 row/col/k 循环的 MatMul（**不调用 `numpy.matmul`**），
+  并与 `numpy.matmul` 交叉验证参考自身（ref self-check）。
+- 对拍路径：`import_onnx → L.lower_graph(f16) → pack 物理 [M,Cp] → GC.compile_graph/interpret
+  → unpack [:,:N]`。
+- 容差：atol=rtol=2e-2。**实测最大误差 0.007284**（M=5,K=16,N=8），次大 0.004892（M=2,K=16,N=16），
+  其余 ≤0.0029，全部 << 2e-2。
+
+### 限制 / fail-closed（均结构化诊断，不静默降级）
+
+- `Gemm` rank-2 M>1 → 仍 `E_LOWERING`「A materialized rank-2 matmul with M=%d > 1 is unsupported」
+  （:5415-5418）；bias/alpha/beta 语义不变。
+- stock conv smem 不足且 `M>1` → `E_LOWERING`「convgen rank-2 M>1 lowering is not wired」
+  （:5428-5434）；convgen rank-2 M>1 未接入本 lowering，属后续工作。
+- B 非常量 / B rank-3 broadcast / A rank>3 / K 不匹配 → 均 `E_LOWERING` / `E_SHAPE_INFER` 结构化拒绝。
+
+### host-only / 无设备（扩展部分）
+
+仅主机/离线：全部验证经 GC `interpret` 对拍独立 numpy 参考完成；未触设备/adb/su/NPU；
+不改 guard/preflight/ELF/内核库/plan ABI；真机验证待后续（仅本地通过）。

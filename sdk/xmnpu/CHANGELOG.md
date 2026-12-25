@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-26 Round 73：MatMul rank-2 M>1 host lowering 集成（host-only）
+
+- 集成 `qwen/matmul-rank2-m@c2adf39`（仅该提交）于 Round72 基线（`6adb5a9`）：MatMul rank-2 materialized A `[M,K]`（`M>1`）× const B `[K,N]` → `[M,N]` 主机 lowering（复用单图 1x1 conv GEMM，`conv_H=M`，f16/NLC）；`M==1` 原路径字节不变。新增 `test_xmnpu_onnx_matmul_rank2_m.py` 24 tests；`matmul_batch` 第13项改为正向数值（19/19）。
+- 限制：仅 host lowering/MatMul；**Gemm rank-2 M>1 仍 fail-closed**；convgen M>1 未接入（显式 `E_LOWERING`）；B 必须常量 rank-2；rank-3 batched `[B,M,K]` 为 Round72 能力；无新 ELF/plan ABI/guard/preflight/阈值/默认行为。
+- R72 计数校准：R72 sync note 字节误记 tracked 19,572,250 B / find 297,985,613 B / du 298,047,913 B，实测（6adb5a9）应为 **19,572,470 B / 297,985,833 B / 298,048,133 B**（差 220 B，已校准并注明）。
+- 回归（全部 RC=0，fixtures 仅临时只读 symlink 后删除）：py_compile PASS；matmul_rank2_m 24/24；matmul_batch 19/19；lowering 311/311；IR 36/36；model_lib 8/8；convtranspose 33/33；ct_batch 24/24；conv1d_batch 19/19；conv_batch 15/15；conv1d 13/13；conv_diag 6/6；convgen 43/43；combo 1/1；passes 35/35；gather/scatter/gather_nd/gather_elements/scatter_elements/argmaxmin/topk/erf/gather_k64 全绿；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；fsr402_scale PASS（本地 full-chain）；QA 26/26。计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r73.md`。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。**不得写 device proven。**
+
 ## 2026-12-26 Round 72：batched MatMul host lowering 集成（host-only）
 
 - 集成 `qwen/matmul-batch@645e458`（lead 复核）：batched MatMul host lowering，A rank-3 `[B,M,K]` × B 常量 rank-2 `[K,N]` → `[B,M,N]`，逐 batch 1x1 conv GEMM（`xmnpu_lowering.py` +91；新增 `test_xmnpu_onnx_matmul_batch.py` 19 tests、`notes/xmnpu-p1-matmul-batch.md`）。rank-2 MatMul 行为不变。

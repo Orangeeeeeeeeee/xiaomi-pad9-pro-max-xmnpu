@@ -2773,6 +2773,15 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r71.md`。
 - 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。ConvTranspose1d N>1 仍 fail-closed；ScatterND lowering 仍暂停。**不得写 device proven**。
 
+## §126 Round 73（2026-12-26）：MatMul rank-2 M>1 host lowering 集成（仅主机/离线）
+
+- 基线/分支：`6adb5a9` / `ice/integrate-r73`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/ice_integration_r73`）。
+- 集成：`qwen/matmul-rank2-m@c2adf39`（仅该提交，不重复已在 main 的 645e458/4cc50fd）-> `3fbb7ba`：MatMul rank-2 materialized A `[M,K]`（`M>1`）× const B `[K,N]` → `[M,N]` 主机 lowering；复用单图 1x1 conv GEMM（`conv_H=M`，f16/NLC，`_ensure_ready` 产出 `[1,M,Cp]` padding/flat/mask；`copy2d`/`desc_word4`/`frame_out_bytes` 全量 `M*Cp*2`）；`M==1` 原单行路径字节不变。Gemm rank-2 `M>1` 仍 fail-closed；`_NeedConvGen` 且 `M>1` 显式 `E_LOWERING`（`xmnpu_convgen rank-2 M>1 GEMM is not wired`）。`test_xmnpu_onnx_matmul_batch.py` 第13项由 fail-closed 改为正向数值；新增 `test_xmnpu_onnx_matmul_rank2_m.py` 24 tests；`notes/xmnpu-p1-matmul-batch.md` 扩展节。
+- 限制（如实）：仅 host lowering/MatMul；B 必须常量 rank-2；rank-2 扩展现仅 MatMul（Gemm rank-2 M>1 仍 fail-closed）；convgen M>1 未接；rank-3 batched `[B,M,K]` 为 Round72 能力；A rank>3/rank-2 M==1 原路径/既有限制不变；无新 ELF/plan ABI/guard/preflight/阈值/默认行为。**未触设备/adb/su/NPU，不得写 device proven。**
+- R72 计数校准：R72 sync note 字节曾误记为 tracked 19,572,250 B / find 297,985,613 B / du 298,047,913 B；lead 在 `6adb5a9` 实测应为 **19,572,470 B / 297,985,833 B / 298,048,133 B**（差 220 B），已在 R72 sync note/镜像与 acceptance R72 条目校准并注明。
+- 回归（`.tmp_r73/`，fixtures 临时只读 symlink 后删除；全部 RC=0）：py_compile PASS；matmul_rank2_m 24/24；matmul_batch 19/19；lowering 311/311；IR 36/36；model_lib 8/8；convtranspose 33/33；ct_batch 24/24；conv1d_batch 19/19；conv_batch 15/15；conv1d 13/13；conv_diag 6/6；convgen 43/43；combo 1/1；passes 35/35；gather 12/12；scatter 12/12；gather_nd 15/15；gather_elements 15/15；scatter_elements 16/16；argmaxmin 18/18；topk 26/26；erf 12/12；gather_k64 13/13；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；fsr402_scale PASS（本地 full-chain）；QA 26/26（34.3s）。
+- 计数（最终 main ff 后实测校准，见 `notes/xmnpu-p3-sdk-sync-20261226-r73.md`）。
+
 ## §125 Round 72（2026-12-26）：batched MatMul host lowering 集成（仅主机/离线）
 
 - 基线/分支：`e9b0ab9` / `ice/integrate-r72`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/ice_integration_r72`）。
