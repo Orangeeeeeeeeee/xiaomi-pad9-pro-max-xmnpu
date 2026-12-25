@@ -6578,6 +6578,26 @@ def probe_lowering(graph: Graph, *, precision: str = "f16",
 
 
 # --------------------------------------------------------------- boundary io
+def _ncl_rank3(io_entry: Dict[str, Any], lshape: Tuple[int, ...]) -> Tuple[int, int, int, int]:
+    """Validate a rank-3 NCL io_entry and return (N, C, L, Cp).
+
+    Raises a clear ValueError (not KeyError/crash) when the entry is not a
+    valid NCL boundary: channel_pad < channel_logical would silently truncate
+    channels, and an inconsistent physical_shape means the entry was mislabeled
+    (e.g. an NLC [N,L,C] entry marked NCL).
+    """
+    N, C, L = lshape
+    Cp = int(io_entry["channel_pad"])
+    if Cp < C:
+        raise ValueError("NCL io_entry channel_pad %d < channel_logical %d "
+                         "(physical buffer would truncate channels)" % (Cp, C))
+    ps = io_entry.get("physical_shape")
+    if ps is not None and [int(x) for x in ps] != [N, 1, L, Cp]:
+        raise ValueError("NCL io_entry physical_shape %r inconsistent with logical_shape %r "
+                         "(expected %r)" % (list(ps), list(lshape), [N, 1, L, Cp]))
+    return N, C, L, Cp
+
+
 def pack_input(io_entry: Dict[str, Any], arr: np.ndarray) -> np.ndarray:
     """Host-side helper: logical NCHW/NC float array -> physical NHWC/NC f16 bytes array.
 
@@ -6585,8 +6605,14 @@ def pack_input(io_entry: Dict[str, Any], arr: np.ndarray) -> np.ndarray:
     channels >= C zero padded), suitable for patching legacy interpret env.
     """
     a = np.asarray(arr, dtype=np.float32)
-    lshape = tuple(int(x) for x in io_entry["logical_shape"])
-    Cp = int(io_entry["channel_pad"])
+    try:
+        lshape = tuple(int(x) for x in io_entry["logical_shape"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("io_entry missing/invalid logical_shape: %r" % (exc,)) from exc
+    try:
+        Cp = int(io_entry["channel_pad"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("io_entry missing/invalid channel_pad: %r" % (exc,)) from exc
     if a.shape != lshape:
         # allow f16 input with same logical shape
         if a.shape == lshape:
@@ -6607,9 +6633,18 @@ def pack_input(io_entry: Dict[str, Any], arr: np.ndarray) -> np.ndarray:
         phys = np.zeros((N, Cp), dtype=np.float16)
         phys[:, :C] = a.astype(np.float16)
     elif len(lshape) == 3:
-        N, L, C = lshape
-        phys = np.zeros((N, L, Cp), dtype=np.float16)
-        phys[:, :, :C] = a.astype(np.float16)
+        if io_entry.get("logical_layout") == "NCL":
+            # Conv1d rank-3 NCL logical [N,C,L] -> physical NHWC [N,1,L,Cp]
+            # (channel last, Cp-C zero pad). Transpose NCL -> NLC then write
+            # into phys[:, 0, :, :C]; padding columns stay zero.
+            N, C, L, Cp = _ncl_rank3(io_entry, lshape)
+            phys = np.zeros((N, 1, L, Cp), dtype=np.float16)
+            phys[:, 0, :, :C] = np.transpose(a, (0, 2, 1)).astype(np.float16)
+        else:
+            # legacy rank-3 NLC ("linear" or missing logical_layout)
+            N, L, C = lshape
+            phys = np.zeros((N, L, Cp), dtype=np.float16)
+            phys[:, :, :C] = a.astype(np.float16)
     else:
         raise ValueError("unsupported rank")
     return np.frombuffer(phys.astype("<f2").tobytes(), dtype=np.uint8).copy()
@@ -6617,8 +6652,14 @@ def pack_input(io_entry: Dict[str, Any], arr: np.ndarray) -> np.ndarray:
 
 def unpack_output(io_entry: Dict[str, Any], raw: np.ndarray) -> np.ndarray:
     """Host-side helper: physical f16 bytes -> logical f32 array (NCHW/NHWC/NLC/NC)."""
-    lshape = tuple(int(x) for x in io_entry["logical_shape"])
-    Cp = int(io_entry["channel_pad"])
+    try:
+        lshape = tuple(int(x) for x in io_entry["logical_shape"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("io_entry missing/invalid logical_shape: %r" % (exc,)) from exc
+    try:
+        Cp = int(io_entry["channel_pad"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("io_entry missing/invalid channel_pad: %r" % (exc,)) from exc
     if len(lshape) == 4:
         if io_entry.get("logical_layout") == "NHWC":
             N, H, W, C = lshape
@@ -6637,6 +6678,14 @@ def unpack_output(io_entry: Dict[str, Any], raw: np.ndarray) -> np.ndarray:
                              dtype="<f2").reshape(N, Cp)
         return np.ascontiguousarray(phys[:, :C].astype(np.float32))
     if len(lshape) == 3:
+        if io_entry.get("logical_layout") == "NCL":
+            # physical NHWC [N,1,L,Cp] -> logical NCL [N,C,L] f32: strip pad,
+            # transpose back, contiguous.
+            N, C, L, Cp = _ncl_rank3(io_entry, lshape)
+            phys = np.frombuffer(np.asarray(raw, dtype=np.uint8)[: N * 1 * L * Cp * 2].tobytes(),
+                                 dtype="<f2").reshape(N, 1, L, Cp)
+            out = np.transpose(phys[:, 0, :, :C].astype(np.float32), (0, 2, 1))
+            return np.ascontiguousarray(out)
         N, L, C = lshape
         phys = np.frombuffer(np.asarray(raw, dtype=np.uint8)[: N * L * Cp * 2].tobytes(),
                              dtype="<f2").reshape(N, L, Cp)
