@@ -122,10 +122,11 @@ def run_ge_case(data, indices, axis=0, dtype="f32", rtol=0, atol=0):
     # ReferenceEvaluator cross-check when available.
     try:
         from onnx.reference import ReferenceEvaluator
+    except ImportError:
+        ReferenceEvaluator = None
+    if ReferenceEvaluator is not None:
         ref2 = ReferenceEvaluator(model).run(None, {"data": data})[0]
         np.testing.assert_allclose(got, ref2, rtol=rtol, atol=atol)
-    except Exception:
-        pass
     return got
 
 
