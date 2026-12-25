@@ -7,6 +7,14 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 09:40 Round 48 P4 CI 自包含主机回归 17→21 项补同步
+
+- 触发：Round 48（lead；free-beam 只读复核 PASS，未使用 iceman）在 `.github/workflows/xmnpu-local-ci.yml` self-contained 步骤追加 4 个纯主机测试：`test_xmnpu_phase.py`、`test_xmnpu_kgraph_runner_cli.py`、`test_xmnpu_p3_queue.py`、`test_xmnpu_p4_queue.py`（17→21 项）。仅改 workflow 与文档，未改编译器/lowering/passes/内核/guard/preflight。
+- 干净归档：`git archive HEAD`（da5cea2）+ 覆盖 workflow，无 artifacts/prepared/golden → 21/21 rc=0（`/tmp/round46_clean_ci.log`；job `bash-5602ffcf4b344c8c`），YAML jobs=host-local,device-smoke、self_contained_commands=21；新增测试结果：phase 37/37、kgraph_runner_cli 19/19、p3_queue OK（19 tests）、p4_queue OK（13 tests）。
+- 主仓全量主机回归 EXIT=0（`/tmp/round46_regress.log`）：IR 35/35（5.93s）、lowering 275/275、passes 29/29（23.96s）、compile 32/32、guard 209/209（7.770s）、preflight 65/65（2.963s）、robustness 40/40（`--no-write`）、QA 26/26（34.5s）。
+- 复核：free-beam 只读 PASS（Timeline `p4-ci-more-review`、报告 `/tmp/free_eval/beam_r46/review.md`；未修改仓库、未触设备/ADB/NPU）：干净归档 21/21 rc=0、独立覆盖 workflow、YAML 21 项、新增测试结果一致、依赖审计无 NDK/设备依赖（`kgraph_runner_cli` 宿主 C++ CLI 测试需 g++，GitHub runner 自带）；残余风险：未触发远端 GitHub Actions、21 项非全部测试、clean run 用仓库 venv。
+- 文档：新增主笔记与同步记录 `notes/xmnpu-p4-ci-more.md`、`notes/xmnpu-p4-sdk-sync-20261225-ci-more.md`；更新 `notes/xmnpu-toolchain-status.md` §102、acceptance、README；终版 **247 tools / 298 notes.md**（notes/ 301 文件）、sdk/xmnpu **1,422 文件 / 297003629 B**。workflow/README 不进 SDK。
+
 ## 2026-12-25 09:10 Round 47 P2 LeakyRelu 布局通用化补同步
 
 - 触发：Round 47（lead 实现；free-beam 只读复核 PASS，未使用 iceman）在 `tools/xmnpu_lowering.py::_lower_leakyrelu` 改用 `_f32_activation_layout` / `_ready_after_f32_activation`，使 legacy 四算子与 TileBackend hook 都支持 rank-4 NCHW/NHWC、rank-3 NLC、rank-2 NC；默认 `tile_backend=None` 不变，未改 `tools/xmnpu_tilegen.py`。

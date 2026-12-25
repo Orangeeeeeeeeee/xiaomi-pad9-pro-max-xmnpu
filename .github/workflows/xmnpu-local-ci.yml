@@ -82,6 +82,10 @@ jobs:
           python tools/test_xmnpu_ops_kernels.py
           python tools/test_xmnpu_tileir_loop.py
           python tools/test_xmnpu_p2_tmaloop.py
+          python tools/test_xmnpu_phase.py
+          python tools/test_xmnpu_kgraph_runner_cli.py
+          python tools/test_xmnpu_p3_queue.py
+          python tools/test_xmnpu_p4_queue.py
 
       - name: P0 compile CLI + model library tests (only with untracked assets)
         run: |

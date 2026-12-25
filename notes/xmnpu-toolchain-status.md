@@ -2373,3 +2373,29 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   `notes/xmnpu-p2-sdk-sync-20261225-leakyrelu-layouts.md`；更新本文件、acceptance、README；同步
   2 个工具与 4 篇 notes；终版 **247 tools / 296 notes.md**（notes/ 299 文件）、sdk/xmnpu
   **1,420 文件 / 296985710 B**。
+
+## §102 Round 48（P4 CI 自包含主机回归 17→21 项，仅 CI/文档）
+
+- **范围**：Round 48（lead，free-beam 只读复核 **PASS**）在 `.github/workflows/xmnpu-local-ci.yml` 的
+  self-contained 步骤追加 4 个纯主机测试：`test_xmnpu_phase.py`、`test_xmnpu_kgraph_runner_cli.py`、
+  `test_xmnpu_p3_queue.py`、`test_xmnpu_p4_queue.py`；自包含主机回归 **17→21 项**。仅改 CI YAML 与文档，
+  未改编译器/lowering/passes/内核/guard/preflight、未触设备/ADB/NPU、无新 ELF/plan。工作流仅根仓库维护，不入 SDK。
+- **选择依据**：在 `git archive HEAD`（da5cea2）+ 覆盖 workflow 的无资产/prepared/golden 干净归档中预探测，
+  这 4 个测试通过；排除 `model_lib`、`fp8_decode`、`int8_qdq`、guard v5 registry 等依赖 models/golden 或 artifacts 的候选。
+- **新增测试结果**：phase `RESULT 37/37`；kgraph_runner_cli `19/19 PASS`；p3_queue `OK`（19 tests）；p4_queue `OK`（13 tests）。
+- **干净归档**（`/tmp/round46_clean_ci.log`，job `bash-5602ffcf4b344c8c`）：21/21 命令 `rc=0`、`OVERALL_RC=0`；
+  PyYAML 解析 OK（jobs=host-local,device-smoke、self_contained_commands=21）。
+- **主仓全量主机回归**（`/tmp/round46_regress.log`，job `bash-1665d58a13db4b0a`，`OVERALL_RC=0`）：
+  IR 35/35（5.93s）、lowering 275/275、passes 29/29（23.96s）、compile 32/32、guard 209/209（7.770s）、
+  preflight 65/65（2.963s）、robustness 40/40（`--no-write`）、QA 26/26（34.5s）。
+- **复核**：free-beam 只读复核 **PASS**（Timeline `p4-ci-more-review`，报告 `/tmp/free_eval/beam_r46/review.md`；
+  未修改仓库、未触设备/ADB/NPU）：HEAD `da5cea2bc7241ee0a25d116c2d498de39e282c03` + 覆盖 workflow 干净归档，
+  PyYAML OK（jobs=host-local,device-smoke、self_contained_commands=21），21/21 命令 `rc=0`；
+  phase 37/37、kgraph_runner_cli 19/19、p3_queue 19 tests OK、p4_queue 13 tests OK；依赖审计确认无 NDK/设备
+  默认依赖（kgraph_runner_cli 为宿主 C++ CLI 测试，需要 `g++`，GitHub Ubuntu runner 自带且本地环境也有；
+  phase 默认 local 不启用 `--verify`）；
+  workflow/笔记/toolchain/README 文档一致。残余风险：未触发远端 GitHub Actions、21 项仍非全部测试、
+  clean run 使用仓库 venv 而非全新 Ubuntu runner、无新编译器/内核/ELF/真机证据。
+- **限制**：仅本地 CI/文档，不触发 GitHub Actions 远端；21 项仍非全部测试（完整 e2e/device-smoke 依赖
+  artifacts/设备/NDK）；干净归档使用仓库 venv Python，而非全新 Ubuntu runner；无新增真机/内核证据。
+- **文档**：新增 `notes/xmnpu-p4-ci-more.md`；更新本文件、`notes/xmnpu-v1-acceptance.md`、`README.md` 与 SDK。
