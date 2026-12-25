@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """P1 lowering ConvTranspose (stride=1) host-only tests.
 
-ONNX ConvTranspose (rank-4 NCHW, N=1, f16 compute, constant w/bias) is mapped
-to an equivalent Conv: spatial-flipped grouped weights [OC, Cin/G, KH, KW]
+ONNX ConvTranspose (rank-4 NCHW, N>=1 f16 compute, constant w/bias; N>1 is
+lowered per-batch) is mapped to an equivalent Conv: spatial-flipped grouped
+weights [OC, Cin/G, KH, KW]
 and Conv pads = effK - 1 - pads_ct per side.  ONNX ``auto_pad`` SAME_* is
 resolved by the importer into pads (stride=1 still required), while direct IR
 attributes with auto_pad != NOTSET are rejected.  Tests compare lowering +
@@ -167,13 +168,13 @@ def check_case(name, path, feeds, ref, tol=2e-2):
     print(f"    {name}: max_abs={err:.6g} shape={tuple(got.shape)}")
 
 
-def check_diag(name, pb, needle):
+def check_diag(name, pb, needle, code="E_LOWERING"):
     err = pb.get("error") or {}
     msg = str(err.get("message", ""))
     diagnostics = pb.get("diagnostics") or []
     ok = (
         pb.get("supported") is False
-        and err.get("code") == "E_LOWERING"
+        and err.get("code") == code
         and needle in msg
         and err.get("op") == "ConvTranspose"
         and bool(err.get("node"))
@@ -370,7 +371,12 @@ def main():
         "group": 1, "kernel_shape": [3, 3],
     })
     g.add_output("y")
-    check_diag("diag_weight_rank3", L.probe_lowering(g), "rank=3")
+    # rank-3 weight with rank-4 input is a shape-consistency rejection (E_SHAPE_INFER),
+    # not an unsupported-feature rejection; expectation updated to match the actual
+    # (correct) diagnostic. Was stale: expected the old E_LOWERING "rank=3" path that
+    # predates the Stage-A input/weight rank-consistency check.
+    check_diag("diag_weight_rank3", L.probe_lowering(g), "does not match weight rank",
+               code="E_SHAPE_INFER")
 
     # dynamic weight (graph input, not initializer)
     mp = save_model(tmp, "ct_diag_dyn_weight", [
@@ -381,15 +387,13 @@ def main():
         [("y", TensorProto.FLOAT, [1, 3, 6, 6])], {})
     check_diag("diag_dynamic_weight", probe_model(mp), "constant initializer")
 
-    # batch N=2
-    mp = save_model(tmp, "ct_diag_batch2", [
-        helper.make_node("ConvTranspose", ["x", "w"], ["y"], name="ct_bad_batch",
-                         strides=[1, 1], pads=[0, 0, 0, 0], dilations=[1, 1],
-                         group=1, kernel_shape=[3, 3]),
-    ], [("x", TensorProto.FLOAT, [2, 2, 4, 4])],
-        [("y", TensorProto.FLOAT, [2, 3, 6, 6])],
-        {"w": (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32)})
-    check_diag("diag_batch2", probe_model(mp), "batch")
+    # batch N=2 (per-batch decomposition; stride=1, pad=0) — was a fail-closed
+    # diagnostic before batch-N lowering landed; now a positive numeric case.
+    x = (rng.standard_normal((2, 2, 4, 4)) * 0.5).astype(np.float32)
+    w = (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32)
+    mp = ct_model(tmp, "ct_batch2", x.shape, w, strides=(1, 1), pads=(0, 0, 0, 0))
+    ref = ref_convtranspose(x, w, strides=(1, 1), pads=(0, 0, 0, 0))
+    check_case("ct_batch2", mp, {"x": x}, ref)
 
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1

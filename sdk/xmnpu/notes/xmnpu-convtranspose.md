@@ -1,5 +1,7 @@
 # P1 ConvTranspose（stride=1）前端到 lowering 落地
 
+> 后续：batch N>1 主机 lowering 见 `notes/xmnpu-p1-convtranspose-batch.md`（rank-4 NCHW N>=1；
+> rank-3 ConvTranspose1d N>1 仍 fail-closed）。
 > 日期：2026-12-24 13:05 主机落地；14:35 CT16 真机单窗 · 实现：kc-lower（task-18）· 主机复核：kc-ir（task-19）
 > · CT16 独立复核：kc-guard3（task-22）
 > 状态：**主机本地 PASS（§1–§5） + CT16 f16 唯一真机单窗 PASS（§6；仅一个 16×16×16 case，性能/其它几何未测）**；
