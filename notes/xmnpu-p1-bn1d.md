@@ -8,6 +8,7 @@ rank-4 NCHW BN 既有行为（含 f32 affine 精度语义）**逐字节不变**�
 ## 范围（本提交落地）
 
 - worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/qwen_bn1d`，分支 `qwen/bn1d`，基线 main `7bd7670`。
+- 集成（Round 88）：仅 cherry-pick `1422979` 到 main `d18f9fe`（`flash/integrate-r88`，提交 `7d8db32`）；`_init_state` rank-3 NCL 消费者元组与 R87 `GlobalMaxPool` 冲突，按语义并集为**七者**（见 `notes/xmnpu-p3-sdk-sync-20261226-r88.md`）。下文行号以集成后 `tools/xmnpu_lowering.py` 为准（相对分支基线整体后移约 2 行）。
 - **Stage A**：`BatchNormalization` rank-3 **NCL** `[N,C,L]` 主机 lowering（1-D，H=1）。约束：**f16 计算、`training_mode=0`（inference only）、静态 shape、`N>=1`、单输出 Y**；`scale/B/mean/var` 为常量 `[C]`，dtype 与输入一致（遵循现有 importer/IR 约束）。
 - 输出逻辑 `[N,C,L]`、物理 `NHWC [N,1,L,Cp]`，`Cp=align16(C)`（`PAD_ALIGN=16`，f16 行 16B 对齐）。
 - **复用而非复制**：rank-3 NCL 经 `_init_state` 图输入 lift 升维到 rank-4 `[N,C,1,L]`（物理 `[N,1,L,Cp]`），standalone BN 在 lifted NHWC buffer 上跑**与 rank-4 完全相同的 f32 affine**（`dense_f16_f32 → tile_mul_f32 → tile_add_f32 → dense_f32_f16`，full32 向量按 `N*H*W=N*L` 重复）。**未新增 ELF/kernel/runtime/plan ABI**。
@@ -22,7 +23,7 @@ rank-4 NCHW BN 既有行为（含 f32 affine 精度语义）**逐字节不变**�
 ## 公式（inference，与 importer/lowering 一致）
 
 ONNX inference BN：`y = (x - mean) / sqrt(var + eps) * scale + bias`。
-lowering 预计算（`tools/xmnpu_lowering.py:568-570`，rank-agnostic）：
+lowering 预计算（`tools/xmnpu_lowering.py:570-572`，rank-agnostic）：
 
 ```
 inv = 1.0 / sqrt(var + eps)
@@ -35,10 +36,10 @@ importer 折叠参考（`tools/xmnpu_onnx_importer.py:3438-3444`）用同一公�
 
 ## 实现（`tools/xmnpu_lowering.py`，+88/-12）
 
-1. **`_init_state` rank-3 ncl_lift tuple**（`:478-486`，`BatchNormalization` 在 `:483`）：消费者元组加入 `"BatchNormalization"`（5→6）。rank-3 BN 图输入（NCL `[N,C,L]`）lift 到 rank-4 `[N,C,1,L]` 物理 `[N,1,L,Cp]`，使 standalone BN 的 f32 affine 跑在 lifted NHWC 上。**最小增量**：仅在既有 Conv/ConvTranspose/MaxPool/AveragePool/GlobalAveragePool 之后追加一个算子名，未改 lift 逻辑本身。
-2. **新增 `_ncl_operand_ready_for_bn(node, operand, N, C, L, Cp)`**（`:2741-2794`）：校验 rank-3 NCL 操作数是 lifted NCL buffer，接受两种 ncl1d ready 约定——rank-4 lifted `[N,C,1,L]`（H==1，图输入 lift/Conv1d 输出/standalone BN 输出）与 rank-3 GAP 输出 `[N,C,1]`（H==W==L==1，物理 `[N,1,1,Cp]`）；几何 `(N,C,L)` 与 `Cp` 不匹配 fail-closed（`E_SHAPE_INFER`/`E_LOWERING`）；NLC rank-3 输入显式拒绝（hint 指明改写 NCL）。
-3. **`_lower_standalone_bn` 扩展**（`:2796-2860`）：rank-4 走原 `_operand_ready_same`（路径不变）；rank-3 走 `_ncl_operand_ready_for_bn`，`H,W=1,L`，`ncl1d=True`；共享同一 f32 affine emit；末尾 ready 注册按 `ncl1d` 分支（rank-3 记 `logical_shape=(N,C,1,W)` + `ncl_logical_shape=out_shape`）。**rank-4 emit 序列与 ready 条目逐字节不变**。
-4. **模块 docstring**（`:26-30`）+ **`LOWERING_OPS` BN strategy**（`:180`）+ **未支持 op hint**（`:6492`）：补 rank-3 NCL standalone 说明。
+1. **`_init_state` rank-3 ncl_lift tuple**（`:483-485`，`BatchNormalization` 在 `:485`）：消费者元组加入 `"BatchNormalization"`（Qwen 分支基线 5→6；集成后 main 为**七者**：`Conv`/`ConvTranspose`/`MaxPool`/`AveragePool`/`GlobalAveragePool`/`GlobalMaxPool`/`BatchNormalization`，保留 R87 `GlobalMaxPool`）。rank-3 BN 图输入（NCL `[N,C,L]`）lift 到 rank-4 `[N,C,1,L]` 物理 `[N,1,L,Cp]`，使 standalone BN 的 f32 affine 跑在 lifted NHWC 上。**最小增量**：仅在既有消费者之后追加一个算子名，未改 lift 逻辑本身。
+2. **新增 `_ncl_operand_ready_for_bn(node, operand, N, C, L, Cp)`**（`:2743-2796`）：校验 rank-3 NCL 操作数是 lifted NCL buffer，接受两种 ncl1d ready 约定——rank-4 lifted `[N,C,1,L]`（H==1，图输入 lift/Conv1d 输出/standalone BN 输出）与 rank-3 GAP 输出 `[N,C,1]`（H==W==L==1，物理 `[N,1,1,Cp]`）；几何 `(N,C,L)` 与 `Cp` 不匹配 fail-closed（`E_SHAPE_INFER`/`E_LOWERING`）；NLC rank-3 输入显式拒绝（hint 指明改写 NCL）。
+3. **`_lower_standalone_bn` 扩展**（`:2798-2862`）：rank-4 走原 `_operand_ready_same`（路径不变）；rank-3 走 `_ncl_operand_ready_for_bn`，`H,W=1,L`，`ncl1d=True`；共享同一 f32 affine emit；末尾 ready 注册按 `ncl1d` 分支（rank-3 记 `logical_shape=(N,C,1,W)` + `ncl_logical_shape=out_shape`）。**rank-4 emit 序列与 ready 条目逐字节不变**。
+4. **模块 docstring**（`:26-30`）+ **`LOWERING_OPS` BN strategy**（`:181`）+ **未支持 op hint**（`:6552`）：补 rank-3 NCL standalone 说明。
 
 ### importer 未改动（语义保持）
 

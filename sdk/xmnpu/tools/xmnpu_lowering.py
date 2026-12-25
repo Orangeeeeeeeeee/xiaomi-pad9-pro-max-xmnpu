@@ -26,7 +26,8 @@ Lowering strategies (all deterministic):
 * ``BatchNormalization`` is folded into its neighbouring ``Conv`` weights
   (post-conv BN: scale/shift output channels; pre-conv BN: scale input channels
   and add ``sum(W*shift)`` to the conv bias).  A standalone BN is lowered with
-  tile_mul/tile_add broadcasts.
+  tile_mul/tile_add broadcasts (rank-4 NCHW) or the same f32 affine on the
+  lifted NHWC buffer for rank-3 NCL [N,C,L] (1-D, H=1).
 * Constant operands are broadcast with small hex constants + ``copy2d`` row
   replication (never full-size hex for bias/scalar broadcasts).
 * ``Add/Sub/Mul/Relu/Clip/LeakyRelu`` map to ``tile_*_f16`` ops, length =
@@ -177,7 +178,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Transpose": {"category": "layout", "strategy": "NHWC<->NCHW [0,2,3,1]/[0,3,1,2] zero-copy view; channel-last permutations via xmnpu_layout_ops.transpose: rank4 NCHW p[1]==1, NCHW->NHWC p[3]==1, NHWC->NCHW p[1]==3, NHWC->NHWC p[3]==3, rank3 NLC p[2]==2; pixel-shuffle pattern via xmnpu_layout_ops.pixel_shuffle_nhwc else gather+copy2d; other permutations E_LOWERING"},
     "Reshape": {"category": "structural", "strategy": "symbolic view (rank3 NLC<->rank2, NHWC4<->NLC, GEMM flatten, pixel-shuffle)"},
     "Flatten": {"category": "structural", "strategy": "symbolic view (rank3 NLC -> rank2 rows, GEMM flatten)"},
-    "BatchNormalization": {"category": "fold", "strategy": "folded into adjacent Conv weights/bias (post- or pre-conv); standalone tile_mul/tile_add"},
+    "BatchNormalization": {"category": "fold", "strategy": "folded into adjacent Conv weights/bias (post- or pre-conv); standalone f32 affine tile_mul/tile_add (rank-4 NCHW or rank-3 NCL [N,C,L] on lifted NHWC [N,1,L,Cp])"},
     "Add": {"category": "elementwise", "strategy": "tile_add_f16 (broadcast via hex/copy2d materialization)"},
     "Sub": {"category": "elementwise", "strategy": "tile_sub_f16"},
     "Mul": {"category": "elementwise", "strategy": "tile_mul_f16"},
@@ -473,16 +474,20 @@ class Lowerer:
                 # [N,C,1,L] = [N,1,L,Cp].  A 1-D GlobalAveragePool / GlobalMaxPool
                 # graph input is likewise NCL [N,C,L] (ONNX rank-3 GAP/GMP input is
                 # always NCL); it lifts to the same physical NHWC buffer [N,1,L,Cp].
+                # A rank-3 BatchNormalization graph input is NCL [N,C,L] too
+                # (ONNX BN channel dim is axis 1); it lifts to the same buffer so
+                # the standalone BN f32 affine runs on the lifted NHWC [N,1,L,Cp].
                 N, D1, D2 = shape
                 ncl_lift = False
                 for nd in g.nodes:
                     if nd.op in ("Conv", "ConvTranspose", "MaxPool", "AveragePool",
-                                 "GlobalAveragePool", "GlobalMaxPool") \
+                                 "GlobalAveragePool", "GlobalMaxPool",
+                                 "BatchNormalization") \
                             and nd.inputs and nd.inputs[0] == name:
                         ncl_lift = True
                         break
                 if ncl_lift:
-                    # Conv1d / 1-D pool / 1-D GAP / 1-D GMP NCL [N,C,L] lifted to
+                    # Conv1d / 1-D pool / 1-D GAP / 1-D GMP / 1-D BN NCL [N,C,L] lifted to
                     # NCHW [N,C,1,L]; physical NHWC [N,1,L,Cp].
                     C, L = D1, D2
                     Cp = _align(C)
@@ -2735,17 +2740,84 @@ class Lowerer:
         self.stats["dense_cvt"] += 1
         self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf)
 
+    def _ncl_operand_ready_for_bn(self, node: Node, operand: str,
+                                  N: int, C: int, L: int, Cp: int) -> Dict[str, Any]:
+        """Validate that a rank-3 NCL BatchNormalization operand is a lifted NCL buffer.
+
+        Accepts the two ncl1d ready-entry conventions:
+        - rank-4 lifted [N,C,1,L] (graph-input lift / Conv1d output / standalone BN
+          output), H==1, physical NHWC [N,1,L,Cp];
+        - rank-3 GAP output [N,C,1] (physical [N,1,1,Cp]), H==W==L==1.
+        NLC rank-3 inputs and geometry mismatches fail closed (E_LOWERING /
+        E_SHAPE_INFER); no silent reinterpretation.
+        """
+        x_val = self._resolve(operand)
+        xr = self._ensure_ready(operand)
+        xin = self._shape_of(x_val)
+        label = node.name or node.outputs[0]
+        if len(xin) != 3:
+            raise _err("E_LOWERING",
+                       "BatchNormalization %r: rank-3 NCL output requires a rank-3 [N,C,L] input, got %r"
+                       % (label, list(xin)), node=label, op=node.op,
+                       hint="1-D BatchNormalization expects NCL [N,C,L]; NLC [N,L,C] rank-3 tensors "
+                            "have no 1-D BN lowering (rewrite the graph to NCL)")
+        if not xr.get("ncl1d"):
+            raise _err("E_LOWERING",
+                       "BatchNormalization %r: input %r must be an NCL [N,C,L] tensor (lifted NCL "
+                       "buffer, physical NHWC [N,1,L,Cp]); NLC rank-3 input is not supported"
+                       % (label, operand), node=label, op=node.op,
+                       hint="1-D BatchNormalization expects NCL [N,C,L]; NLC [N,L,C] rank-3 tensors "
+                            "have no 1-D BN lowering (rewrite the graph to NCL)")
+        if xr["rank"] == 4:
+            if int(xr["H"]) != 1:
+                raise _err("E_LOWERING",
+                           "BatchNormalization %r: input %r is not a lifted NCL buffer "
+                           "(rank-4 [N,C,1,L], physical NHWC [N,1,L,Cp])" % (label, operand),
+                           node=label, op=node.op)
+            Ni, Ci, Li = int(xr["N"]), int(xr["C"]), int(xr["W"])
+        elif xr["rank"] == 3:
+            # rank-3 NCL GAP output convention: [N,C,1], physical [N,1,1,Cp]
+            if int(xr["H"]) != 1 or int(xr["W"]) != 1 or int(xr.get("L", 1)) != 1:
+                raise _err("E_LOWERING",
+                           "BatchNormalization %r: input %r rank-3 NCL buffer must be [N,C,1] "
+                           "(physical [N,1,1,Cp])" % (label, operand), node=label, op=node.op)
+            Ni, Ci, Li = int(xr["N"]), int(xr["C"]), 1
+        else:
+            raise _err("E_LOWERING",
+                       "BatchNormalization %r: input %r is not a lifted NCL buffer "
+                       "(rank-4 [N,C,1,L] or rank-3 [N,C,1], physical NHWC)" % (label, operand),
+                       node=label, op=node.op)
+        if (Ni, Ci, Li) != (N, C, L) or int(xr["Cp"]) != Cp:
+            raise _err("E_SHAPE_INFER",
+                       "BatchNormalization %r: input %r NCL geometry [N=%d,C=%d,L=%d,Cp=%d] != "
+                       "output [N=%d,C=%d,L=%d,Cp=%d]"
+                       % (label, operand, Ni, Ci, Li, int(xr["Cp"]), N, C, L, Cp),
+                       node=label, op=node.op)
+        return xr
+
     def _lower_standalone_bn(self, idx: int, node: Node) -> None:
         info = self.bn_standalone[idx]
         out = node.outputs[0]
         out_shape = self._shape_of(out)
-        if len(out_shape) != 4:
+        ncl1d = False
+        if len(out_shape) == 4:
+            N, C, H, W = out_shape
+            Cp = _align(C)
+            r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        elif len(out_shape) == 3:
+            # rank-3 NCL [N,C,L] (1-D): the input must be a lifted NCL buffer
+            # (physical NHWC [N,1,L,Cp]); the affine runs with H=1, W=L on the
+            # same buffer layout as the rank-4 path (single f16 rounding at the
+            # final store, identical f32 sc/sh semantics).
+            N, C, L = out_shape
+            H, W = 1, int(L)
+            Cp = _align(C)
+            r = self._ncl_operand_ready_for_bn(node, node.inputs[0], N, C, L, Cp)
+            ncl1d = True
+        else:
             raise _err("E_LOWERING", "BatchNormalization %r output rank=%d unsupported"
                        % (node.name or out, len(out_shape)), node=node.name or out, op=node.op)
-        N, C, H, W = out_shape
-        Cp = _align(C)
         n_el = N * H * W * Cp
-        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
         sc, sh = info["scale"], info["shift"]
         if sc.size != C or sh.size != C:
             raise _err("E_SHAPE_INFER", "BatchNormalization %r: scale/shift length %d/%d != C=%d"
@@ -2781,8 +2853,13 @@ class Lowerer:
         out_buf = self._out_buf(out)
         self._emit("dense_f32_f16", [cur], out_buf, len=int(n_el))
         self.stats["dense_cvt"] += 1
-        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
-                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        if ncl1d:
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": W,
+                               "C": C, "Cp": Cp, "logical_shape": (N, C, 1, W),
+                               "ncl1d": True, "ncl_logical_shape": out_shape}
+        else:
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
 
     # -------------------------------------------------------------- concat
     # ------------------------------------------- kc-asm missing-op nodes
@@ -6472,7 +6549,7 @@ class Lowerer:
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
                            hint="P1 lowering covers Conv/ConvTranspose(stride>=1,dilation>=1,output_padding,auto_pad=NOTSET; rank-4 NCHW N>=1, rank-3 NCL N>=1), "
-                                 "BatchNormalization(fused), Relu/Clip/LeakyRelu/HardSigmoid/HardSwish, "
+                                 "BatchNormalization(fused; standalone rank-4 NCHW and rank-3 NCL [N,C,L]), Relu/Clip/LeakyRelu/HardSigmoid/HardSwish, "
                                  "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool/GlobalMaxPool, "
                                  "ReduceMean/Sum/Max/Min/Prod(spatial {2,3}, single-axis H/W keepdims=1, rank-4 batch {0}/{0,2}/{0,2,3} keepdims=1, rank-3 NLC axis 1 keepdims 0/1, rank-3 batch {0} keepdims 0/1/{0,1} keepdims=1, rank-2 NC axis 0 keepdims=1), "
