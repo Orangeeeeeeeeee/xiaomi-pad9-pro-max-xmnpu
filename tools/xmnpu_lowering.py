@@ -5409,15 +5409,29 @@ class Lowerer:
             if ar["C"] != K:
                 raise _err("E_SHAPE_INFER", "%s %r: A logical C=%d != K=%d"
                            % (node.op, node.name or out, ar["C"], K), node=node.name or out, op=node.op)
-            if M != 1:
+            # MatMul rank-2 M>1 is supported below (per-row 1x1 conv GEMM); Gemm
+            # rank-2 M>1 keeps its original fail-closed behaviour (bias/alpha/beta
+            # semantics unchanged, batched Gemm not in scope).
+            if M != 1 and node.op != "MatMul":
                 raise _err("E_LOWERING", "%s %r: A materialized rank-2 matmul with M=%d > 1 is unsupported "
                            "by single-image conv lowering" % (node.op, node.name or out, M),
                            node=node.name or out, op=node.op)
+            # MatMul rank-2: A [M,K] materializes to physical [M,Cp] row-major (ready
+            # rank2 N=M, Cp=_align(K)); the 1x1 conv reads it as [H=M, W=1, C=Cp].
+            # M==1 -> conv_H=1 (the original single-row path, byte-identical);
+            # M>1 -> conv_H=M rows, output [M,OCp] == rank-2 NC physical [N=M, Cp=OCp].
+            conv_H = M
             Wconv = np.zeros((OCp, 1, 1, ar["Cp"]), dtype=np.float32)
             Wconv[:N, 0, 0, :K] = W_mat.T
             try:
-                self._emit_stock_conv(ar["buf"], Wconv.astype(F16), 1, 1, ar["Cp"], OCp, 1, 1, 0, conv_out)
+                self._emit_stock_conv(ar["buf"], Wconv.astype(F16), conv_H, 1, ar["Cp"], OCp, 1, 1, 0, conv_out)
             except _NeedConvGen:
+                if M > 1:
+                    raise _err("E_LOWERING",
+                               "%s %r: rank-2 MatMul [M=%d,K=%d,N=%d] exceeds stock conv smem and "
+                               "convgen rank-2 M>1 lowering is not wired"
+                               % (node.op, node.name or out, M, K, N),
+                               node=node.name or out, op=node.op)
                 cgen = getattr(CGEN, "lower_gemm", None) if CGEN is not None else None
                 if callable(cgen):
                     try:
