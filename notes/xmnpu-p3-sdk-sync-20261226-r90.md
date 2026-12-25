@@ -39,8 +39,8 @@
 
 ## 4. 计数（main ff 后实测）
 
-- root：tools **292** py（+1：`test_xmnpu_onnx_ncl1d_bcast.py`）；notes **376** md / **379** files（+3 md：`xmnpu-p1-ncl1d-bcast.md`、本同步记录，及 `xmnpu-p1-ncl1d-act.md`/`xmnpu-p1-bn1d.md` 为既有更新）。
-- sdk：tools 292 py；notes 376 md / 379 files；`git ls-files sdk/xmnpu` **815 files / 21,000,000 B**；`find sdk/xmnpu -type f` **1,547 files / 300,000,000 B**；`du -sb sdk/xmnpu` **300,000,000 B**。
+- root：tools **292** py（+1：`test_xmnpu_onnx_ncl1d_bcast.py`）；notes **377** md / **380** files（+2 md：`xmnpu-p1-ncl1d-bcast.md`、本同步记录；`xmnpu-p1-ncl1d-act.md`/`xmnpu-p1-bn1d.md` 为既有更新）。
+- sdk：tools 292 py；notes 377 md / 380 files；`git ls-files sdk/xmnpu` **815 files / 20,535,544 B**；`find sdk/xmnpu -type f` **1,547 files / 298,948,907 B**；`du -sb sdk/xmnpu` **299,013,771 B**。
 - 基线（main `eb08fcf`，Round89）：root tools 291 py；notes 375 md/378 files；sdk tracked 812 files/20,480,482 B；find 1,544 files/298,893,845 B；du 298,958,537 B。
 - SDK 增量：tracked +3 新文件（`tools/test_xmnpu_onnx_ncl1d_bcast.py`、`notes/xmnpu-p1-ncl1d-bcast.md`、`notes/xmnpu-p3-sdk-sync-20261226-r90.md`）；镜像更新/新增覆盖 root 本轮改动（`tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_ncl1d_bcast.py`、`notes/xmnpu-p1-ncl1d-bcast.md`、`notes/xmnpu-p1-ncl1d-act.md`、`notes/xmnpu-p1-bn1d.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-p3-sdk-sync-20261226-r90.md`）；SDK `README.md`/`CHANGELOG.md`、root `README.md` 新增 Round90 节；root/sdk 数字均已实测。
 - 同步范围：root `README.md`、`notes/xmnpu-toolchain-status.md` §144、`notes/xmnpu-v1-acceptance.md` Round90 条目、`notes/xmnpu-p1-ncl1d-bcast.md`、`notes/xmnpu-p1-ncl1d-act.md`、`notes/xmnpu-p1-bn1d.md`、本记录；SDK `README.md`/`CHANGELOG.md`；镜像 `sdk/xmnpu/tools/xmnpu_lowering.py`、`sdk/xmnpu/tools/test_xmnpu_onnx_ncl1d_bcast.py`、`sdk/xmnpu/notes/xmnpu-p1-ncl1d-bcast.md`、`sdk/xmnpu/notes/xmnpu-p1-ncl1d-act.md`、`sdk/xmnpu/notes/xmnpu-p1-bn1d.md`、`sdk/xmnpu/notes/xmnpu-toolchain-status.md`、`sdk/xmnpu/notes/xmnpu-v1-acceptance.md`、`sdk/xmnpu/notes/xmnpu-p3-sdk-sync-20261226-r90.md`。
