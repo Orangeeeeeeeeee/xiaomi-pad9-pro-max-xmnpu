@@ -105,6 +105,17 @@
 >   未改 guard/preflight 规则或 waiver；同步 2 工具与 4 篇 notes；终版 247 tools / 300 notes.md
 >   （notes/ 303 文件）、sdk/xmnpu 1,424 文件；见 `notes/xmnpu-p1-negabs-layouts.md`、
 >   `notes/xmnpu-p1-sdk-sync-20261225-negabs-layouts.md`、toolchain §103。
+> - **P1 Relu/Clip 布局扩展集成（Round 50，仅主机/离线/文档/SDK）**：集成
+>   `free-beam/reluclip-layout`（tip `6c6dd21`）到 `free-beam/integrate-reluclip`（基线主仓 HEAD
+>   `6188178`，含 Round 49 Neg/Abs）；`tools/xmnpu_lowering.py::_lower_relu` / `_lower_clip` 复用
+>   `_f32_activation_layout` / `_ready_after_f32_activation`，支持 rank-4 NHWC、rank-3 NLC、rank-2 NC；
+>   Clip 零拷贝与输入式界限、空张量 `E_LOWERING`；f16 计算链与 TileBackend hook 保持。
+>   `tools/test_xmnpu_lowering.py` 286→**291/291**（Neg/Abs 5 + Relu/Clip 11，无漏/重），
+>   tilegen 190/190；全量主机回归 IR 35/35、lowering 291/291、passes 29/29、compile 32/32、
+>   guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；仅主机/离线，未触设备/ADB、
+>   无新 ELF/plan、未改 guard/preflight 规则或 waiver；同步受影响文件；终版 247 tools / 302 notes.md
+>   （notes/ 305 文件）、sdk/xmnpu 1,426 文件；见 `notes/xmnpu-p1-reluclip-layouts.md`、
+>   `notes/xmnpu-p1-sdk-sync-20261225-reluclip-layouts.md`、toolchain §104。
 > - **R1c**：1080p 62 段需 per-node barrier + cache flush；生产 runner `xmnpu_kgraph_run_r1c_flush`
 >   sha `e3fd69a2…` 于 02:03 单窗 14/14 逐位 PASS；`--reuse-subgraph` 仍 opt-in，默认推荐 R2
 >   `--reuse-stream`；旧二进制勿用于共享 alias 全图。R2/R2M（`--frames 3`）已真机逐位 PASS。

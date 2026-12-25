@@ -2424,3 +2424,28 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   同步记录 `notes/xmnpu-p1-sdk-sync-20261225-negabs-layouts.md`；更新本文件 §103、acceptance、README；
   同步 2 个工具与 4 篇 notes；终版 **247 tools / 300 notes.md**（notes/ 303 文件）、sdk/xmnpu
   **1,424 文件**（字节以最终求和为准）。
+
+## §104 Round 50（P1 Relu/Clip 布局扩展集成、仅主机/文档/SDK）
+
+- **范围**：集成 `free-beam/reluclip-layout`（tip `6c6dd21`，含 `d3616c2` + 清理）到 `free-beam/integrate-reluclip`
+  （基线主仓 HEAD `6188178`，含 Round 49 Neg/Abs）；合并时 `tools/xmnpu_lowering.py` 自动合并，
+  `tools/test_xmnpu_lowering.py` 冲突最小 hunk 解决，同时保留 Neg/Abs 与 Relu/Clip 能力/测试。
+  仅改动功能文件 `tools/xmnpu_lowering.py`、`tools/test_xmnpu_lowering.py`、`notes/xmnpu-p1-reluclip-layouts.md`
+  （分支）+ 本轮文档/SDK 同步。
+- **实现**：`tools/xmnpu_lowering.py::_lower_relu` / `_lower_clip` 复用 `_f32_activation_layout` /
+  `_ready_after_f32_activation`，扩展 rank-4 NHWC、rank-3 NLC、rank-2 NC；Clip 零拷贝（both bounds None），
+  输入式界限 (`has_min`/`has_max`) 与移位 max-only 输入；空张量结构化 `E_LOWERING`；f16 计算链与
+  TileBackend `relu`/`clip` hook 保持；`LOWERING_OPS` 文案更新。
+- **测试**：`tools/test_xmnpu_lowering.py` 286→**291/291 PASS**（Neg/Abs 5 + Relu/Clip 11，无漏/重）；
+  `tools/test_xmnpu_tilegen.py` **190/190 PASS**；py_compile 通过。
+- **全量主机回归** `/tmp/free_eval/lead_integrate_reluclip/regress.log`（`OVERALL_RC=0`）：IR 35/35（8.49s）、
+  lowering 291/291、passes 29/29（31.78s）、compile 32/32、guard 209/209、preflight 65/65（3.114s）、
+  robustness 40/40、QA 26/26（37.8s）、tilegen 190/190。
+- **lead 核对**：branch lowering 286/0、tilegen 190；集成后 lowering 291/0；free-beam 只读复核
+  **PASS（无阻断 bug）**，未修改仓库、未触设备/ADB/NPU、未使用 iceman。
+- **限制**：仅主机/离线；Relu/Clip 仍为 f16 计算链，无 f32 激活转换；TileIR hook 依赖 stock ELF 资产；
+  未真机；未改 guard/preflight 规则或 waiver；未触设备/ADB/NPU。
+- **文档与 SDK**：主笔记 `notes/xmnpu-p1-reluclip-layouts.md`（补 lead 核对/集成/全回归/限制/分支来源）；
+  同步记录 `notes/xmnpu-p1-sdk-sync-20261225-reluclip-layouts.md`；更新本文件 §104、acceptance、README；
+  同步受影响文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版 **247 tools / 302 notes.md**
+  （notes/ 305 文件）、sdk/xmnpu **1,426 文件**（字节以最终求和为准）。

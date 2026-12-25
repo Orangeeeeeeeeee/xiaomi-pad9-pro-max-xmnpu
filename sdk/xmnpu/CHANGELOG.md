@@ -7,6 +7,16 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 10:25 Round 50 P1 Relu/Clip 布局扩展集成补同步
+
+- 触发：Round 50（lead 集成；free-beam 只读复核 PASS，未使用 iceman）集成 `free-beam/reluclip-layout`（tip `6c6dd21`）到 `free-beam/integrate-reluclip`（基线主仓 HEAD `6188178`，含 Round 49 Neg/Abs）；合并冲突最小 hunk 解决，同时保留 Neg/Abs 与 Relu/Clip。
+- 实现：`tools/xmnpu_lowering.py::_lower_relu` / `_lower_clip` 复用 `_f32_activation_layout` / `_ready_after_f32_activation`，支持 rank-4 NHWC、rank-3 NLC、rank-2 NC；Clip 零拷贝与输入式界限、空张量 `E_LOWERING`；f16 计算链与 TileBackend hook 保持。
+- 测试：`tools/test_xmnpu_lowering.py` 286→**291/291**（Neg/Abs 5 + Relu/Clip 11，无漏/重）；`tools/test_xmnpu_tilegen.py` **190/190**；py_compile 通过。
+- 主仓全量主机回归 `OVERALL_RC=0`：IR 35/35（8.49s）、lowering 291/291、passes 29/29（31.78s）、compile 32/32、guard 209/209、preflight 65/65（3.114s）、robustness 40/40、QA 26/26（37.8s）、tilegen 190/190。
+- 复核：free-beam 只读 PASS（lowering 291/291、tilegen 190/190；未修改仓库、未触设备/ADB/NPU、未使用 iceman）。
+- 文档：更新主笔记 `notes/xmnpu-p1-reluclip-layouts.md`、新增同步记录 `notes/xmnpu-p1-sdk-sync-20261225-reluclip-layouts.md`、更新 toolchain §104、acceptance；同步受影响文件；终版 **247 tools / 302 notes.md**（notes/ 305 文件）、sdk/xmnpu **1,426 文件**。workflow/README 不进 SDK；仅主机/离线、未触设备/未真机、无新 ELF/plan。
+
+
 ## 2026-12-25 10:15 Round 49 P1 Neg/Abs 布局扩展集成补同步
 
 - 触发：Round 49（lead 集成；free-beam 只读复核 PASS，未使用 iceman）集成 `free-beam/negabs-layout`（tip `025b9e2`）到 `free-beam/integrate-negabs`（基线 `900f102`）；`tools/xmnpu_lowering.py::_lower_neg_abs` 复用 `_f32_activation_layout` / `_ready_after_f32_activation`，支持 rank-4 NHWC；仅改动 3 个功能文件。

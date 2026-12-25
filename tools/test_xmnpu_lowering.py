@@ -2469,6 +2469,173 @@ def main():
     x162 = xu2.astype(np.float16).astype(np.float32)
     check("negabs_nchw_r4b_accuracy",
           maxabs(outs2["nx"], -x162) == 0.0 and maxabs(outs2["ax"], np.abs(x162)) == 0.0)
+    # ----------------------------------------------------------------- Relu
+    # Relu layout generalization: rank-4 NHWC (Transpose chain), rank-3 NLC
+    # and rank-2 NC in both the legacy and TileIR hook paths.
+    x4 = (rng.standard_normal((1, 5, 2, 3)) * 2.0).astype(np.float16).astype(np.float32)
+    x3 = (rng.standard_normal((2, 3, 5)) * 2.0).astype(np.float16).astype(np.float32)
+    x2 = (rng.standard_normal((2, 5)) * 2.0).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "relu_tileir_layouts", [
+        helper.make_node("Transpose", ["x4"], ["t"], perm=[0, 2, 3, 1]),
+        helper.make_node("Relu", ["t"], ["h"]),
+        helper.make_node("Transpose", ["h"], ["y4"], perm=[0, 3, 1, 2]),
+        helper.make_node("Relu", ["x3"], ["y3"]),
+        helper.make_node("Relu", ["x2"], ["y2"]),
+    ], [("x4", TensorProto.FLOAT, [1, 5, 2, 3]),
+        ("x3", TensorProto.FLOAT, [2, 3, 5]),
+        ("x2", TensorProto.FLOAT, [2, 5])],
+        [("y4", TensorProto.FLOAT, [1, 5, 2, 3]),
+         ("y3", TensorProto.FLOAT, [2, 3, 5]),
+         ("y2", TensorProto.FLOAT, [2, 5])], {}, opset=14)
+    feeds = {"x4": x4, "x3": x3, "x2": x2}
+    _rl, _cl, out_legacy = run_lowered(mp, feeds)
+    res_tl, _ct, out_tileir = run_lowered(mp, feeds, tile_backend="tileir")
+    relu_parity = True
+    relu_acc = True
+    for nm, xx in (("y4", x4), ("y3", x3), ("y2", x2)):
+        la = np.asarray(out_legacy[nm], dtype=np.float16)
+        lb = np.asarray(out_tileir[nm], dtype=np.float16)
+        ba = la.view(np.uint16).reshape(-1)
+        bb = lb.view(np.uint16).reshape(-1)
+        only_zero_sign = all((int(a) | int(b)) == 0x8000
+                             for a, b in zip(ba, bb) if a != b)
+        relu_parity = relu_parity and bool(np.array_equal(la, lb)) and only_zero_sign
+        ref = np.maximum(xx, np.float32(0.0)).astype(np.float16)
+        relu_acc = (relu_acc and maxabs(la, ref) <= 1e-3
+                    and maxabs(lb, ref) <= 1e-3)
+    check("relu_tileir_layouts_parity",
+          relu_parity
+          and res_tl.stats.get("tileir_ops") == 3
+          and res_tl.stats.get("tileir_nodes") == 3
+          and res_tl.stats.get("tileir_fallback") == 0,
+          f"stats={res_tl.stats}")
+    check("relu_tileir_layouts_accuracy", relu_acc, f"stats={res_tl.stats}")
+
+    # Relu NCHW regression (legacy only): direct rank-4/rank-2 shapes.
+    xr4 = (rng.standard_normal((1, 4, 2, 3)) * 2.0).astype(np.float16).astype(np.float32)
+    xr2 = (rng.standard_normal((3, 4)) * 2.0).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "relu_nchw_regression", [
+        helper.make_node("Relu", ["x4"], ["y4"]),
+        helper.make_node("Relu", ["x2"], ["y2"]),
+    ], [("x4", TensorProto.FLOAT, [1, 4, 2, 3]),
+        ("x2", TensorProto.FLOAT, [3, 4])],
+        [("y4", TensorProto.FLOAT, [1, 4, 2, 3]),
+         ("y2", TensorProto.FLOAT, [3, 4])], {}, opset=14)
+    feeds = {"x4": xr4, "x2": xr2}
+    _rl, _cl, out_legacy = run_lowered(mp, feeds)
+    check("relu_nchw_regression_accuracy",
+          maxabs(np.asarray(out_legacy["y4"], dtype=np.float16),
+                 np.maximum(xr4, np.float32(0.0)).astype(np.float16)) <= 1e-3
+          and maxabs(np.asarray(out_legacy["y2"], dtype=np.float16),
+                     np.maximum(xr2, np.float32(0.0)).astype(np.float16)) <= 1e-3,
+          "max_abs error")
+
+    # Relu rejection: empty tensor is a structured E_LOWERING.
+    mp = save_model(tmp, "relu_empty_rejected", [
+        helper.make_node("Relu", ["x"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [0, 4])],
+        [("y", TensorProto.FLOAT, [0, 4])], {})
+    try:
+        L.lower_graph(import_onnx(mp, fold_constants=True))
+        check("relu_empty_rejected", False, "no exception")
+    except XmnpuError as exc:
+        check("relu_empty_rejected", exc.code == "E_LOWERING", exc.format()[:120])
+
+    # ----------------------------------------------------------------- Clip
+    # Clip layout generalization with both bounds.
+    x4 = (rng.standard_normal((1, 5, 2, 3)) * 2.0).astype(np.float16).astype(np.float32)
+    x3 = (rng.standard_normal((2, 3, 5)) * 2.0).astype(np.float16).astype(np.float32)
+    x2 = (rng.standard_normal((2, 5)) * 2.0).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "clip_tileir_layouts", [
+        helper.make_node("Transpose", ["x4"], ["t"], perm=[0, 2, 3, 1]),
+        helper.make_node("Clip", ["t", "cmin", "cmax"], ["h"]),
+        helper.make_node("Transpose", ["h"], ["y4"], perm=[0, 3, 1, 2]),
+        helper.make_node("Clip", ["x3", "cmin", "cmax"], ["y3"]),
+        helper.make_node("Clip", ["x2", "cmin", "cmax"], ["y2"]),
+    ], [("x4", TensorProto.FLOAT, [1, 5, 2, 3]),
+        ("x3", TensorProto.FLOAT, [2, 3, 5]),
+        ("x2", TensorProto.FLOAT, [2, 5])],
+        [("y4", TensorProto.FLOAT, [1, 5, 2, 3]),
+         ("y3", TensorProto.FLOAT, [2, 3, 5]),
+         ("y2", TensorProto.FLOAT, [2, 5])],
+        {"cmin": np.asarray([-0.5], dtype=np.float32),
+         "cmax": np.asarray([0.5], dtype=np.float32)}, opset=14)
+    feeds = {"x4": x4, "x3": x3, "x2": x2}
+    _rl, _cl, out_legacy = run_lowered(mp, feeds)
+    res_tl, _ct, out_tileir = run_lowered(mp, feeds, tile_backend="tileir")
+    clip_parity = True
+    clip_acc = True
+    for nm, xx in (("y4", x4), ("y3", x3), ("y2", x2)):
+        la = np.asarray(out_legacy[nm], dtype=np.float16)
+        lb = np.asarray(out_tileir[nm], dtype=np.float16)
+        clip_parity = clip_parity and bool(np.array_equal(la, lb))
+        ref = np.clip(xx, -0.5, 0.5).astype(np.float16)
+        clip_acc = (clip_acc and maxabs(la, ref) <= 1e-3
+                    and maxabs(lb, ref) <= 1e-3)
+    check("clip_tileir_layouts_parity",
+          clip_parity
+          and res_tl.stats.get("tileir_ops") == 3
+          and res_tl.stats.get("tileir_nodes") == 3
+          and res_tl.stats.get("tileir_fallback") == 0,
+          f"stats={res_tl.stats}")
+    check("clip_tileir_layouts_accuracy", clip_acc, f"stats={res_tl.stats}")
+
+    # Clip lo/hi one-sided bounds and no-bounds (zero-copy) regression.
+    xn = (rng.standard_normal((2, 4)) * 2.0).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "clip_bounds_variants", [
+        helper.make_node("Clip", ["x", "cmin_lo"], ["ylo"]),
+        helper.make_node("Clip", ["x", "", "cmax_hi"], ["yhi"]),
+        helper.make_node("Clip", ["x"], ["yno"]),
+    ], [("x", TensorProto.FLOAT, [2, 4])],
+        [("ylo", TensorProto.FLOAT, [2, 4]),
+         ("yhi", TensorProto.FLOAT, [2, 4]),
+         ("yno", TensorProto.FLOAT, [2, 4])],
+        {"cmin_lo": np.asarray([0.0], dtype=np.float32),
+         "cmax_hi": np.asarray([0.0], dtype=np.float32)}, opset=14)
+    feeds = {"x": xn}
+    _rl, _cl, outs = run_lowered(mp, feeds)
+    check("clip_lo_only_accuracy",
+          maxabs(np.asarray(outs["ylo"], dtype=np.float16),
+                 np.clip(xn, 0.0, None).astype(np.float16)) <= 1e-3,
+          "lo-only")
+    check("clip_hi_only_accuracy",
+          maxabs(np.asarray(outs["yhi"], dtype=np.float16),
+                 np.clip(xn, None, 0.0).astype(np.float16)) <= 1e-3,
+          "hi-only")
+    check("clip_no_bounds_zero_copy",
+          np.array_equal(np.asarray(outs["yno"], dtype=np.float16),
+                         xn.astype(np.float16)),
+          "no-bounds")
+
+    # Clip input-form bounds (ONNX Clip inputs) and TileIR parity.
+    cmin = np.asarray([-0.25], dtype=np.float32)
+    cmax = np.asarray([0.25], dtype=np.float32)
+    mp = save_model(tmp, "clip_input_bounds", [
+        helper.make_node("Clip", ["x", "cmin", "cmax"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [2, 4])],
+        [("y", TensorProto.FLOAT, [2, 4])],
+        {"cmin": cmin, "cmax": cmax}, opset=14)
+    feeds = {"x": xn}
+    _rl, _cl, out_legacy = run_lowered(mp, feeds)
+    res_tl, _ct, out_tileir = run_lowered(mp, feeds, tile_backend="tileir")
+    check("clip_input_bounds_parity",
+          np.array_equal(np.asarray(out_legacy["y"], dtype=np.float16),
+                         np.asarray(out_tileir["y"], dtype=np.float16))
+          and res_tl.stats.get("tileir_ops") == 1
+          and res_tl.stats.get("tileir_nodes") == 1
+          and res_tl.stats.get("tileir_fallback") == 0,
+          f"stats={res_tl.stats}")
+
+    # Clip rejection: empty tensor is a structured E_LOWERING.
+    mp = save_model(tmp, "clip_empty_rejected", [
+        helper.make_node("Clip", ["x"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [0, 4])],
+        [("y", TensorProto.FLOAT, [0, 4])], {})
+    try:
+        L.lower_graph(import_onnx(mp, fold_constants=True))
+        check("clip_empty_rejected", False, "no exception")
+    except XmnpuError as exc:
+        check("clip_empty_rejected", exc.code == "E_LOWERING", exc.format()[:120])
 
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
