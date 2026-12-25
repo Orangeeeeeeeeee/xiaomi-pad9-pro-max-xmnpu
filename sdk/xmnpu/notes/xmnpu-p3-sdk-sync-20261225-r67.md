@@ -22,9 +22,10 @@
 - `test_xmnpu_compile.py` 32/32 PASS
 - `artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS（post-fix QA 日志：`.tmp_r67/qa_local_postfix.txt`）
 
-## 计数（本轮实测，提交前口径；最终提交/ff main 后需复核并校准）
-- worktree（本轮同步后）：root tools 270 py；notes 340 md / 343 files；sdk/xmnpu tools 270 py / notes 340 md / 343 files；sdk/xmnpu find 757/19,383,410 B；tracked `git ls-files sdk/xmnpu` 755/19,370,127 B；`du -sb sdk/xmnpu`=19,420,070 B（du 含本地未跟踪目录元数据，口径差异）。
-- R66 合入后 main（`1f068da`）实测基线：root tools 269 py；notes 338 md / 341 files；sdk/xmnpu tracked 753/19,358,209 B；sdk/xmnpu find 1,485/297,771,572 B；`du -sb sdk/xmnpu`=297,832,872 B（主仓含未入库 artifacts，本轮未改其 artifacts）。
+## 计数（本 worktree/提交实测；ff main 后按 main 实测复核）
+- 本 worktree（`ice/integrate-r67` @ `5dc424f`，无未入库 artifacts）：root tools 270 py；notes 340 md / 343 files；sdk/xmnpu tools 270 py / notes 340 md / 343 files；`git ls-files sdk/xmnpu` tracked 756/19,385,385 B；`find sdk/xmnpu -type f` 756/19,385,385 B；`du -sb sdk/xmnpu`=19,421,711 B。
+- R66 合入后 main（`1f068da`）实测基线：root tools 269 py；notes 338 md / 341 files；sdk/xmnpu tracked 753/19,358,209 B；`find sdk/xmnpu -type f` 1,485/297,771,572 B；`du -sb sdk/xmnpu`=297,832,872 B（主仓含未入库 artifacts，本轮未改其 artifacts）。
+- 最终 main ff 后实测见本记录末尾“最终 main 实测”段（若与本 worktree 口径不同，以 main 实测为准并已校准）。
 
 ## 限制
 - 仅主机/离线；未触设备/adb/su/NPU/真机，不得写 device proven。
