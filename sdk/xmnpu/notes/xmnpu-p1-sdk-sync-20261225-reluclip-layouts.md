@@ -63,3 +63,14 @@ sha256sum tools/xmnpu_lowering.py tools/test_xmnpu_lowering.py \
   notes/xmnpu-p1-reluclip-layouts.md notes/xmnpu-toolchain-status.md \
   notes/xmnpu-v1-acceptance.md notes/xmnpu-p1-sdk-sync-20261225-reluclip-layouts.md
 ```
+
+## Erratum（2026-12-25，Round 50 证据更正）
+
+- 原 Round 50 集成报告引用 `/tmp/free_eval/lead_integrate_reluclip/regress.log` 的 QA 段为 26/26，
+  但该日志 QA 实际为 17/26：worktree 未链接未跟踪资产 `tools/fsr4/tests/fsr4_ref_64x40_seed0.npz`、
+  `tools/npu/out/xmnpu_kgraph_run` 等，9 项因缺资产失败；`artifacts/xmnpu/qa/run_local_tests.py`
+  在 FAILS 非空时仍退出 0，故 `QA_RC=0` 被误判为通过。
+- lead 在主仓 HEAD `175af9c`（资产齐备）独立复跑得到 **26/26**（日志 `/tmp/free_eval/lead_qa_main_175af9c.log`）。
+- 同时修复 `artifacts/xmnpu/qa/run_local_tests.py`：FAILS 非空或 0 个测试时非零退出（最小 hunk）；
+  CI（`.github/workflows/xmnpu-local-ci.yml`）已有 `set -e` 语义，无需额外改动。
+- 本 erratum 不篡改旧 regress.log；仅修正文档/证据口径。主机/离线，未触设备/ADB/NPU。

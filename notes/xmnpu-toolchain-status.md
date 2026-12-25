@@ -2449,3 +2449,14 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   同步记录 `notes/xmnpu-p1-sdk-sync-20261225-reluclip-layouts.md`；更新本文件 §104、acceptance、README；
   同步受影响文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版 **247 tools / 302 notes.md**
   （notes/ 305 文件）、sdk/xmnpu **1,426 文件**（字节以最终求和为准）。
+
+### §104 Erratum（2026-12-25，QA 证据更正与 harness 退出码）
+
+- Round 50 集成报告引用 `/tmp/free_eval/lead_integrate_reluclip/regress.log` 的 QA 段原记 26/26；
+  实际该日志 QA 为 17/26（worktree 未链接未跟踪资产，9 项因缺资产失败），
+  且 `artifacts/xmnpu/qa/run_local_tests.py` 在 FAILS 非空时仍退出 0，导致误判。
+- lead 在主仓 HEAD `175af9c`（资产齐备）独立复跑得到 **26/26**
+  （日志 `/tmp/free_eval/lead_qa_main_175af9c.log`）。
+- 修复 `artifacts/xmnpu/qa/run_local_tests.py`：FAILS 非空或 0 个测试时非零退出（最小 hunk）；
+  CI 已有 `set -e` 语义，无需额外改动。
+- 不篡改旧 regress.log；仅修正文档/证据口径。主机/离线，未触设备/ADB/NPU。
