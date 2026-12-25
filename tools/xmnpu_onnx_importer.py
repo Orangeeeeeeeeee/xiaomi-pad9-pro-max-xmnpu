@@ -2018,6 +2018,66 @@ class _HandlersMixin:
         }
         return _OpResult([(dt, dshape)], [data, indices, updates], attrs, fold=None)
 
+    def _op_GatherND(self, ctx: _Ctx) -> _OpResult:
+        # P1 MVP: constant indices only, batch_dims=0, static shapes, host/IR interpret semantics.
+        # No runtime/device lowering (lowering fail-closed).
+        ctx.check_attrs(("batch_dims",))
+        ctx.check_nouts({1})
+        ctx.check_inputs(2, 2)
+        data = ctx.iname(0, what="data")
+        indices = ctx.iname(1, what="indices")
+        dt = ctx.dtype(data)
+        if dt not in DTYPES:
+            ctx.fail("E_DTYPE", f"GatherND data {data!r} has unsupported dtype {dt!r}")
+        idt = ctx.dtype(indices)
+        if idt != "i64":
+            # ONNX spec requires tensor(int64); keep strict for MVP (matches ScatterND).
+            ctx.fail("E_DTYPE",
+                     f"GatherND indices {indices!r} must be int64, got {idt!r} (MVP requires constant int64 indices)")
+        dshape = tuple(int(x) for x in ctx.shape(data))
+        ishape = tuple(int(x) for x in ctx.shape(indices))
+        drank = len(dshape)
+        irank = len(ishape)
+        if drank < 1:
+            ctx.fail("E_SHAPE_INFER", "GatherND data must have rank >= 1")
+        if irank < 1:
+            ctx.fail("E_SHAPE_INFER", "GatherND indices must have rank >= 1")
+        batch_dims = ctx.int_attr("batch_dims", 0)
+        if batch_dims != 0:
+            ctx.fail("E_ATTR_VALUE",
+                     f"GatherND batch_dims={batch_dims} is not supported by this MVP (only batch_dims=0)",
+                     hint="reshape/loop batch_dims cases before export, or extend MVP")
+        K = int(ishape[-1])
+        if K < 0 or K > drank:
+            ctx.fail("E_SHAPE_MISMATCH",
+                     f"GatherND indices last dim K={K} must be in [0, rank(data)={drank}] (batch_dims=0)")
+        # Indices must be constant initializer/folded const (static, auditable) for MVP.
+        if indices not in self.consts:
+            kind = "a runtime value" if indices in self.env else "undefined"
+            ctx.fail("E_GATHER_DYNAMIC_INDEX",
+                     f"GatherND indices {indices!r} must be a compile-time constant initializer, but it is {kind}",
+                     hint="MVP only supports constant indices; dynamic/runtime indices require future runtime kernel work")
+        ind_arr = self._get_const_array(indices).astype(np.int64)
+        if tuple(int(x) for x in ind_arr.shape) != ishape:
+            ctx.fail("E_SHAPE_INFER",
+                     f"GatherND indices const shape {list(ind_arr.shape)} disagrees with declared shape {list(ishape)}")
+        # Normalize negative indices and validate bounds (no silent/native IndexError).
+        flat = ind_arr.reshape(-1, K) if K > 0 else np.empty((int(np.prod(ishape[:-1])) if ishape[:-1] else 1, 0), dtype=np.int64)
+        for row_i in range(flat.shape[0]):
+            for axis in range(K):
+                idxv = int(flat[row_i, axis])
+                dim = int(dshape[axis])
+                orig = idxv
+                if idxv < 0:
+                    idxv = idxv + dim
+                if idxv < 0 or idxv >= dim:
+                    ctx.fail("E_INDEX_OOB",
+                             f"GatherND index out of bounds at row {row_i} axis {axis}: "
+                             f"index {orig} normalized to {idxv} for dim {dim} (data shape {list(dshape)})")
+        out_shape = tuple(int(x) for x in ishape[:-1]) + tuple(int(x) for x in dshape[K:])
+        attrs = {"batch_dims": int(batch_dims)}
+        return _OpResult([(dt, out_shape)], [data, indices], attrs, fold=None)
+
     def _op_ScatterElements(self, ctx: _Ctx) -> _OpResult:
         # P1 MVP: constant indices only, reduction=none, static shapes, indices/updates
         # same shape and same rank as data. Host/IR semantics only (numpy/ONNX reference).
@@ -4005,7 +4065,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "NonMaxSuppression": "NonMaxSuppression is outside v1 scope (no control flow / dynamic output shapes)",
     "TopK": "TopK is outside the current v1 op subset (dynamic K / sort kernels not yet available)",
     "Einsum": "Einsum is outside v1 scope; decompose it into MatMul/Transpose/ReduceSum before export",
-    "GatherND": "GatherND is outside the current v1 op subset (use Gather with reshaping)",
     "ScatterND": "ScatterND is outside the current v1 op subset",
     "QLinearMatMul": "QLinearMatMul is outside the current v1 op subset (IR v2 has MatMul/Gemm/QLinearConv only)",
     "ConvInteger": "ConvInteger is outside the current v1 op subset (use QLinearConv)",
