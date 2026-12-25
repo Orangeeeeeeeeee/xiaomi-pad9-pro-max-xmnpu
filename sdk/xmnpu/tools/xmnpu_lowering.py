@@ -46,6 +46,10 @@ Lowering strategies (all deterministic):
 * ``MaxPool``/``AveragePool``/``GlobalAveragePool`` use ``xmnpu_asm_pool``
   nodes when that module is present, otherwise a gather + tile_max/tile_add
   fallback (AvgPool accumulates in f16; documented limitation).
+* ``GlobalMaxPool`` (rank-4 NCHW, f16) reuses the ReduceMax spatial-reduction
+  primitive (``xmnpu_ops.reduce_f16`` mode="max", outer=N, D=H*W, inner=Cp) —
+  the same expansion as ReduceMax axes={2,3} keepdims=1; no new kernel/ABI.
+  rank-3 NCL / rank-5 3-D global pooling and NHWC logical views fail closed.
 * ``Reshape/Flatten/Squeeze/Unsqueeze`` create symbolic views: flattening to
   GEMM is handled at the GEMM; NCHW->6D reshape + transpose [0,1,4,2,5,3] +
   reshape to ``[N,C_out,H*r,W*r]`` is recognised as pixel shuffle and lowered
@@ -191,6 +195,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "MaxPool": {"category": "pool", "strategy": "xmnpu_asm_pool max kernels (NHWC, kernel/stride/pads/ceil_mode validated)"},
     "AveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool avg kernels (count_include_pad=0)"},
     "GlobalAveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool global avg kernel"},
+    "GlobalMaxPool": {"category": "pool", "strategy": "xmnpu_ops.reduce_f16 max over H*W (rank-4 NCHW f16; same primitive as ReduceMax axes={2,3} keepdims=1; NaN-propagating)"},
     "Conv": {"category": "conv", "strategy": "stock conv (p5+p6+p7<0x80000) -> row-band split copy2d+conv -> xmnpu_convgen.lower_conv (stride/dilation/group/OC chunks transparent)"},
     "ConvTranspose": {"category": "conv", "strategy": "ONNX ConvTranspose stride>=1/output_padding supported via zero-insertion upsampling + spatially flipped dense Conv weights per group [OC,Cin/G,KH,KW] + equivalent pads effK-1-pad_ct (+output_padding) -> existing Conv path (stock/row_split/convgen); rank-4 NCHW N>=1 per-batch (zero-insertion and conv both per batch); rank-3 NCL N>=1 (ConvTranspose1d) lifted H=1 into the same 2-D path, N>1 via per-batch decomposition"},
     "MatMul": {"category": "gemm", "strategy": "xmnpu_convgen.lower_gemm or fused flatten full-window conv / GAP+1x1 conv; 2-D only"},
@@ -4630,6 +4635,70 @@ class Lowerer:
                            "logical_shape": tuple(out_shape), "out_rank": 3,
                            "name": label}
 
+    def _lower_gmp(self, idx: int, node: Node) -> None:
+        """P1 Stage A: rank-4 NCHW GlobalMaxPool f16 host lowering.
+
+        Reuses the ReduceMax spatial-reduction primitive (``xmnpu_ops.reduce_f16``
+        mode="max", outer=N, D=H*W, inner=Cp) — the exact same expansion as
+        ReduceMax axes={2,3} keepdims=1 — so NaN/tie semantics match the existing
+        ReduceMax path (tile_max_f16 -> np.maximum; NaN propagates, matching the
+        importer's ``np.max`` fold).  No new kernel/ELF/plan ABI.
+
+        Supported: static rank-4 NCHW input [N,C,H,W] (N,C,H,W >= 1), f16
+        compute, output [N,C,1,1] on physical NHWC [N,1,1,Cp] (Cp=align16(C)).
+        NHWC graph inputs work through the existing Transpose [0,3,1,2] -> NCHW
+        view (same as GAP); a direct NHWC logical view is rejected.  rank-3 NCL
+        / rank-5 3-D global pooling, f64 graph inputs, dynamic shapes and wrong
+        output shapes fail closed with structured codes (GlobalMaxPool has no
+        attributes; nothing is silently truncated or ignored).
+        """
+        out = node.outputs[0]
+        label = node.name or out
+        xin = node.inputs[0]
+        in_shape = self._shape_of(xin)
+        if len(in_shape) != 4:
+            raise _err("E_LOWERING",
+                       "GlobalMaxPool %r: only rank-4 NCHW input is supported in P1 Stage A "
+                       "(got rank %d, shape %r); rank-3 NCL / rank-5 3-D global max pooling "
+                       "is not lowered yet" % (label, len(in_shape), list(in_shape)),
+                       node=label, op=node.op,
+                       hint="reshape the input to [N,C,H,W] before GlobalMaxPool")
+        out_shape = self._shape_of(out)
+        if len(out_shape) != 4 or out_shape[2] != 1 or out_shape[3] != 1:
+            raise _err("E_SHAPE_INFER",
+                       "GlobalMaxPool %r: output shape %r not [N,C,1,1]"
+                       % (label, list(out_shape)), node=label, op=node.op)
+        xops = self._require_xops(node, "GlobalMaxPool")
+        N, C, H, W = (int(d) for d in in_shape)
+        if N <= 0 or C <= 0 or H <= 0 or W <= 0:
+            raise _err("E_SHAPE_INFER", "GlobalMaxPool %r: non-positive input shape %r"
+                       % (label, list(in_shape)), node=label, op=node.op)
+        xr = self._ensure_ready(xin)
+        if xr.get("nhwc"):
+            raise _err("E_LOWERING",
+                       "GlobalMaxPool %r: NHWC logical input view is not supported; "
+                       "transpose the input to NCHW first (perm [0,3,1,2])" % (label,),
+                       node=label, op=node.op)
+        Cp = _align(C)
+        if xr.get("rank") != 4 or (xr["N"], xr["H"], xr["W"], xr["C"], xr["Cp"]) != (N, H, W, C, Cp):
+            raise _err("E_LOWERING", "GlobalMaxPool %r: input buffer layout mismatch" % (label,),
+                       node=label, op=node.op)
+        if out_shape[0] != N or out_shape[1] != C:
+            raise _err("E_SHAPE_INFER", "GlobalMaxPool %r: output shape %r != [%d,%d,1,1]"
+                       % (label, list(out_shape), N, C), node=label, op=node.op)
+        if Cp > xops.MAX_DIM:
+            raise _err("E_LOWERING",
+                       "GlobalMaxPool %r: channel pad Cp=%d exceeds MAX_DIM=%d"
+                       % (label, Cp, xops.MAX_DIM), node=label, op=node.op)
+        out_buf = self._out_buf(out)
+        xops.reduce(self, xr["buf"], out_buf, "max", N, H * W, Cp, dtype="f16")
+        self.stats["reduce_ops"] = self.stats.get("reduce_ops", 0) + 1
+        self.notes.append("GlobalMaxPool %r lowered via xmnpu_ops.reduce_f16 max over H*W "
+                          "(f16 max, NaN-propagating; same primitive as ReduceMax axes={2,3} keepdims=1)"
+                          % label)
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": 1,
+                           "C": C, "Cp": Cp, "logical_shape": tuple(out_shape)}
+
     def _pool_fallback(self, xr: Dict[str, Any], out_buf: str, N: int, H: int, W: int,
                        Cp: int, OH: int, OW: int, KH: int, KW: int, SH: int, SW: int,
                        pt: int, pl: int, pb: int, pr: int, mode: str,
@@ -6258,6 +6327,9 @@ class Lowerer:
                 if op == "GlobalAveragePool":
                     self._lower_gap(idx, node)
                     continue
+                if op == "GlobalMaxPool":
+                    self._lower_gmp(idx, node)
+                    continue
                 if op in ("Conv", "ConvTranspose"):
                     self._lower_conv(idx, node)
                     continue
@@ -6343,7 +6415,7 @@ class Lowerer:
                            hint="P1 lowering covers Conv/ConvTranspose(stride>=1,dilation>=1,output_padding,auto_pad=NOTSET; rank-4 NCHW N>=1, rank-3 NCL N>=1), "
                                  "BatchNormalization(fused), Relu/Clip/LeakyRelu/HardSigmoid/HardSwish, "
                                  "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
-                                 "MaxPool/AveragePool/GlobalAveragePool, "
+                                 "MaxPool/AveragePool/GlobalAveragePool/GlobalMaxPool, "
                                  "ReduceMean/Sum/Max/Min/Prod(spatial {2,3}, single-axis H/W keepdims=1, rank-4 batch {0}/{0,2}/{0,2,3} keepdims=1, rank-3 NLC axis 1 keepdims 0/1, rank-3 batch {0} keepdims 0/1/{0,1} keepdims=1, rank-2 NC axis 0 keepdims=1), "
                                  "Concat/Split/Slice, Gather(axis=0), Softmax, "
                                  "Reshape/Flatten/Squeeze/Unsqueeze/Identity/Dropout/Cast(f16<->f32)/Transpose(NHWC view/pixel-shuffle)")
