@@ -337,18 +337,18 @@ def main():
           res.io_layout["inputs"]["x"]["physical_shape"] == [3, 16]
           and res.io_layout["outputs"]["mn"]["physical_shape"] == [3, 16])
 
-    # non-constant broadcast remains a clear E_LOWERING diagnostic
+    # non-constant broadcast is now supported (P1 LayerNorm lowering): [1,C,1,1] + [N,C,H,W].
     mp = save_model(tmp, "max_noconst_bcast", [
         helper.make_node("Max", ["x", "y"], ["z"]),
     ], [("x", TensorProto.FLOAT, [1, 3, 4, 4]), ("y", TensorProto.FLOAT, [1, 3, 1, 1])],
         [("z", TensorProto.FLOAT, [1, 3, 4, 4])], {})
-    g = import_onnx(mp, fold_constants=True, verify=True)
-    try:
-        L.lower_graph(g, precision="f16")
-        max_bcast_diag = False
-    except XmnpuError as exc:
-        max_bcast_diag = exc.code == "E_LOWERING" and "does not match output shape" in str(exc)
-    check("max_nonconst_broadcast_diag", max_bcast_diag)
+    xbc = rng.standard_normal((1, 3, 4, 4)).astype(np.float16).astype(np.float32)
+    ybc = rng.standard_normal((1, 3, 1, 1)).astype(np.float16).astype(np.float32)
+    _r, _c, outs = run_lowered(mp, {"x": xbc, "y": ybc})
+    ref_bc = np.maximum(xbc, ybc)
+    max_bcast_ok = maxabs(outs["z"], ref_bc) <= 2e-3 and outs["z"].shape == (1, 3, 4, 4)
+    check("max_nonconst_broadcast_supported", max_bcast_ok,
+          f"max_abs={maxabs(outs['z'], ref_bc):.6f} shape={outs['z'].shape}")
 
     # variadic Max/Min (2+ inputs) -> left-to-right binary tile chain
     xv = rng.standard_normal((1, 4, 2, 3)).astype(np.float32)
@@ -1378,14 +1378,16 @@ def main():
           and pb["error"]["code"] == "E_LOWERING"
           and "keepdims=1" in pb["error"]["message"], str(pb.get("error")))
 
+    # Channel-axis rank-2 ReduceMean keepdims=1 is now supported (P1 LayerNorm lowering).
     mp = save_model(tmp, "rmean_nc_channel", [
         helper.make_node("ReduceMean", ["x"], ["y"], axes=[1], keepdims=1),
     ], [("x", TensorProto.FLOAT, [4, 3])],
         [("y", TensorProto.FLOAT, [4, 1])], {})
-    pb = L.probe_lowering(import_onnx(mp))
-    check("reduce_nc_channel_diag", pb["supported"] is False
-          and pb["error"]["code"] == "E_LOWERING"
-          and "unsupported rank-2" in pb["error"]["message"], str(pb.get("error")))
+    xnc = rng.standard_normal((4, 3)).astype(np.float16).astype(np.float32)
+    res_nc, _c, outs_nc = run_lowered(mp, {"x": xnc})
+    err_nc = maxabs(outs_nc["y"], xnc.mean(axis=1, keepdims=True))
+    check("reduce_nc_channel_supported", err_nc <= 2e-3 and outs_nc["y"].shape == (4, 1),
+          f"max_abs={err_nc:.6g} shape={outs_nc['y'].shape}")
 
     mp = save_model(tmp, "rh_inner_limit", [
         helper.make_node("ReduceMax", ["x"], ["y"], axes=[2], keepdims=1),
@@ -2636,6 +2638,145 @@ def main():
         check("clip_empty_rejected", False, "no exception")
     except XmnpuError as exc:
         check("clip_empty_rejected", exc.code == "E_LOWERING", exc.format()[:120])
+
+    # ------------------------------------------- P1 LayerNorm host lowering
+    # Channel-axis ReduceMean (axis=-1/C, keepdims 0/1) + non-const broadcast.
+    # Rank-2 [N,C] keepdims=1: mean shape [N,1], rows=N scalars.
+    x2 = rng.standard_normal((2, 5)).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "reducemean_c_r2_keep1", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[1], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 5])], [("y", TensorProto.FLOAT, [2, 1])], {})
+    _r, _c, outs = run_lowered(mp, {"x": x2})
+    ref = x2.mean(axis=1, keepdims=True).astype(np.float16).astype(np.float32)
+    err = maxabs(outs["y"], ref)
+    check("reducemean_c_rank2_keep1", err <= 2e-3 and outs["y"].shape == (2, 1),
+          f"max_abs={err:.6f} shape={outs['y'].shape}")
+
+    # Rank-3 [N,L,C] keepdims=1 and keepdims=0 (channel axis=2).
+    x3 = rng.standard_normal((2, 3, 5)).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "reducemean_c_r3_keep1", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[2], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [2, 3, 5])], [("y", TensorProto.FLOAT, [2, 3, 1])], {})
+    _r, _c, outs = run_lowered(mp, {"x": x3})
+    ref = x3.mean(axis=2, keepdims=True).astype(np.float16).astype(np.float32)
+    err = maxabs(outs["y"], ref)
+    check("reducemean_c_rank3_keep1", err <= 2e-3 and outs["y"].shape == (2, 3, 1),
+          f"max_abs={err:.6f} shape={outs['y'].shape}")
+    mp = save_model(tmp, "reducemean_c_r3_keep0", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[-1], keepdims=0),
+    ], [("x", TensorProto.FLOAT, [2, 3, 5])], [("y", TensorProto.FLOAT, [2, 3])], {})
+    _r, _c, outs = run_lowered(mp, {"x": x3})
+    ref = x3.mean(axis=-1, keepdims=False).astype(np.float16).astype(np.float32)
+    err = maxabs(outs["y"], ref)
+    check("reducemean_c_rank3_keep0", err <= 2e-3 and outs["y"].shape == (2, 3),
+          f"max_abs={err:.6f} shape={outs['y'].shape}")
+
+    # Rank-4 [N,C,H,W] channel-axis keepdims=1 (ONNX axis=1). Rows=N*H*W scalars.
+    x4 = rng.standard_normal((1, 5, 2, 2)).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "reducemean_c_r4_keep1", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[1], keepdims=1),
+    ], [("x", TensorProto.FLOAT, [1, 5, 2, 2])], [("y", TensorProto.FLOAT, [1, 1, 2, 2])], {})
+    _r, _c, outs = run_lowered(mp, {"x": x4})
+    ref = x4.mean(axis=1, keepdims=True).astype(np.float16).astype(np.float32)
+    err = maxabs(outs["y"], ref)
+    check("reducemean_c_rank4_keep1", err <= 3e-3 and outs["y"].shape == (1, 1, 2, 2),
+          f"max_abs={err:.6f} shape={outs['y'].shape}")
+
+    # Unsupported: rank-2 channel-axis keepdims=0 would produce rank-1 carrier.
+    mp = save_model(tmp, "reducemean_c_r2_keep0_rej", [
+        helper.make_node("ReduceMean", ["x"], ["y"], axes=[1], keepdims=0),
+    ], [("x", TensorProto.FLOAT, [2, 5])], [("y", TensorProto.FLOAT, [2])], {})
+    try:
+        L.lower_graph(import_onnx(mp, fold_constants=True))
+        check("reducemean_c_rank2_keep0_rejected", False, "no exception")
+    except XmnpuError as exc:
+        check("reducemean_c_rank2_keep0_rejected", exc.code == "E_LOWERING",
+              exc.format()[:160])
+
+    # Non-const elementwise broadcast: [1,C]+[N,C], [N,1]+[N,C], [1,C,1,1]+[N,C,H,W].
+    a = rng.standard_normal((1, 5)).astype(np.float16).astype(np.float32)
+    b = rng.standard_normal((2, 5)).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "bc_r2_1c", [helper.make_node("Add", ["a", "b"], ["y"])],
+                    [("a", TensorProto.FLOAT, [1, 5]), ("b", TensorProto.FLOAT, [2, 5])],
+                    [("y", TensorProto.FLOAT, [2, 5])], {})
+    _r, _c, outs = run_lowered(mp, {"a": a, "b": b})
+    check("broadcast_r2_1c_add", maxabs(outs["y"], a + b) <= 1e-3,
+          f"max_abs={maxabs(outs['y'], a+b):.6f}")
+    a1 = rng.standard_normal((2, 1)).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "bc_r2_n1", [helper.make_node("Mul", ["a", "b"], ["y"])],
+                    [("a", TensorProto.FLOAT, [2, 1]), ("b", TensorProto.FLOAT, [2, 5])],
+                    [("y", TensorProto.FLOAT, [2, 5])], {})
+    _r, _c, outs = run_lowered(mp, {"a": a1, "b": b})
+    check("broadcast_r2_n1_mul", maxabs(outs["y"], a1 * b) <= 1e-3,
+          f"max_abs={maxabs(outs['y'], a1*b):.6f}")
+    a4 = rng.standard_normal((1, 3, 1, 1)).astype(np.float16).astype(np.float32)
+    b4 = rng.standard_normal((2, 3, 4, 4)).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "bc_r4_c", [helper.make_node("Sub", ["b", "a"], ["y"])],
+                    [("a", TensorProto.FLOAT, [1, 3, 1, 1]), ("b", TensorProto.FLOAT, [2, 3, 4, 4])],
+                    [("y", TensorProto.FLOAT, [2, 3, 4, 4])], {})
+    _r, _c, outs = run_lowered(mp, {"a": a4, "b": b4})
+    check("broadcast_r4_c_sub", maxabs(outs["y"], b4 - a4) <= 2e-3,
+          f"max_abs={maxabs(outs['y'], b4-a4):.6f}")
+
+    # LayerNorm-like end-to-end graph (standard axis=-1/C, f16): mean/var -> norm -> affine.
+    # Covers: ReduceMean(channel axis), Sub/Mul with non-const broadcast, Pow(const=2),
+    # Add(const eps), Sqrt, Div(non-const positive denom via rsqrt path), Add/Mul affine.
+    eps = np.array([1e-5], dtype=np.float32)
+    scale = np.ones((1, 5), dtype=np.float32) * 1.1
+    bias = np.full((1, 5), 0.05, dtype=np.float32)
+    two = np.array([2.0], dtype=np.float32)
+    xln = rng.standard_normal((2, 5)).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "layernorm_like_r2", [
+        helper.make_node("ReduceMean", ["x"], ["mean"], axes=[-1], keepdims=1),
+        helper.make_node("Sub", ["x", "mean"], ["xc"]),
+        helper.make_node("Pow", ["xc", "two"], ["sq"]),
+        helper.make_node("ReduceMean", ["sq"], ["var"], axes=[-1], keepdims=1),
+        helper.make_node("Add", ["var", "eps"], ["var_eps"]),
+        helper.make_node("Sqrt", ["var_eps"], ["std"]),
+        helper.make_node("Div", ["xc", "std"], ["norm"]),
+        helper.make_node("Mul", ["norm", "scale"], ["scaled"]),
+        helper.make_node("Add", ["scaled", "bias"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [2, 5])],
+        [("y", TensorProto.FLOAT, [2, 5])],
+        {"eps": eps, "scale": scale, "bias": bias, "two": two})
+    res_ln, _c, outs = run_lowered(mp, {"x": xln})
+    mean = xln.mean(axis=-1, keepdims=True)
+    var = ((xln - mean) ** 2).mean(axis=-1, keepdims=True)
+    ref_ln = ((xln - mean) / np.sqrt(var + eps)) * scale + bias
+    err = maxabs(outs["y"], ref_ln.astype(np.float16).astype(np.float32))
+    # f16 LN accumulates error across mean/var/rsqrt/div/affine; bound is loose but
+    # catches wrong-axis/wrong-broadcast regressions (those give O(0.1+) or shape errors).
+    check("layernorm_like_r2_accuracy", err <= 5e-2 and outs["y"].shape == (2, 5),
+          f"max_abs={err:.6f} shape={outs['y'].shape}")
+    check("layernorm_like_r2_lowered_ops",
+          all(op in L.LOWERING_OPS for op in ("Pow", "Sqrt", "Div", "ReduceMean")),
+          f"LOWERING_OPS missing")
+
+    # Rank-3 LayerNorm-like [N,L,C] (common transformer shape) exercises rank-3
+    # channel-axis reduce keepdims0/1 and [1,1,C]/[N,L,1] broadcast.
+    xln3 = rng.standard_normal((2, 3, 4)).astype(np.float16).astype(np.float32)
+    scale3 = np.ones((1, 1, 4), dtype=np.float32) * 0.9
+    bias3 = np.zeros((1, 1, 4), dtype=np.float32)
+    mp = save_model(tmp, "layernorm_like_r3", [
+        helper.make_node("ReduceMean", ["x"], ["mean"], axes=[-1], keepdims=1),
+        helper.make_node("Sub", ["x", "mean"], ["xc"]),
+        helper.make_node("Pow", ["xc", "two"], ["sq"]),
+        helper.make_node("ReduceMean", ["sq"], ["var"], axes=[-1], keepdims=1),
+        helper.make_node("Add", ["var", "eps"], ["var_eps"]),
+        helper.make_node("Sqrt", ["var_eps"], ["std"]),
+        helper.make_node("Div", ["xc", "std"], ["norm"]),
+        helper.make_node("Mul", ["norm", "scale"], ["scaled"]),
+        helper.make_node("Add", ["scaled", "bias"], ["y"]),
+    ], [("x", TensorProto.FLOAT, [2, 3, 4])],
+        [("y", TensorProto.FLOAT, [2, 3, 4])],
+        {"eps": eps, "scale": scale3, "bias": bias3, "two": two})
+    _r, _c, outs = run_lowered(mp, {"x": xln3})
+    mean = xln3.mean(axis=-1, keepdims=True)
+    var = ((xln3 - mean) ** 2).mean(axis=-1, keepdims=True)
+    ref_ln3 = ((xln3 - mean) / np.sqrt(var + eps)) * scale3 + bias3
+    err = maxabs(outs["y"], ref_ln3.astype(np.float16).astype(np.float32))
+    check("layernorm_like_r3_accuracy", err <= 6e-2 and outs["y"].shape == (2, 3, 4),
+          f"max_abs={err:.6f} shape={outs['y'].shape}")
 
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
