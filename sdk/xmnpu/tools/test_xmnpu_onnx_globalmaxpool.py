@@ -22,7 +22,9 @@ Contract covered (import_onnx -> lower_graph(f16) -> compile -> interpret):
 
 Negatives (structured fail-closed, no silent truncation / attribute ignored):
   * rank-5 3-D global pooling        -> E_LOWERING (graph input rank 5)
-  * rank-3 NCL global pooling        -> E_LOWERING (only rank-4 in Stage A)
+  * rank-3 NCL bad output shape      -> E_SHAPE_INFER (rank-3 NCL GMP itself is
+    supported since Stage B; full rank-3 coverage lives in
+    test_xmnpu_onnx_gmp1d.py — this negative pins the output-shape gate)
   * f64 graph input                  -> E_LOWERING (unsupported dtype)
   * dynamic (unresolved) shape       -> E_DYNAMIC_SHAPE (importer)
   * wrong declared output shape      -> E_SHAPE_INFER (import shape inference)
@@ -275,11 +277,13 @@ def main():
             g = import_onnx(os.path.join(tmp, "neg_rank5.onnx"), fold_constants=True, verify=True)
             L.lower_graph(g, precision="f16")
 
-        def _rank3():
-            _gmp_model(os.path.join(tmp, "neg_rank3.onnx"),
+        def _rank3_badout():
+            # rank-3 NCL [1,4,8] GMP is supported (Stage B); a wrong declared
+            # output shape [1,4,2] must still fail closed at import shape inference.
+            _gmp_model(os.path.join(tmp, "neg_rank3_badout.onnx"),
                        "x", TensorProto.FLOAT16, [1, 4, 8],
-                       "y", TensorProto.FLOAT16, [1, 4, 1])
-            g = import_onnx(os.path.join(tmp, "neg_rank3.onnx"), fold_constants=True, verify=True)
+                       "y", TensorProto.FLOAT16, [1, 4, 2])
+            g = import_onnx(os.path.join(tmp, "neg_rank3_badout.onnx"), fold_constants=True, verify=True)
             L.lower_graph(g, precision="f16")
 
         def _f64():
@@ -332,7 +336,7 @@ def main():
             L.lower_graph(g, precision="f16")
 
         expect_err("neg rank5", _rank5, ("E_LOWERING", "E_SHAPE_INFER"))
-        expect_err("neg rank3", _rank3, ("E_LOWERING",))
+        expect_err("neg rank3 badout", _rank3_badout, ("E_SHAPE_INFER",))
         expect_err("neg f64", _f64, ("E_LOWERING",))
         expect_err("neg dynamic", _dynamic, ("E_DYNAMIC_SHAPE",))
         expect_err("neg badout spatial", _badout_spatial, ("E_SHAPE_INFER",))

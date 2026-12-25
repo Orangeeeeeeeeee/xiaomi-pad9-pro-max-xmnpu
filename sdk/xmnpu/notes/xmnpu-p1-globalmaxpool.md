@@ -1,8 +1,10 @@
-# P1 GlobalMaxPool：rank-4 NCHW 主机 lowering（Stage A，2026-12-26）
+# P1 GlobalMaxPool：rank-4 NCHW + rank-3 NCL 主机 lowering（Stage A/B，2026-12-26）
 
-状态：**本地 86/86 PASS**（`tools/test_xmnpu_onnx_globalmaxpool.py`，主机/离线，f16 计算 vs 独立 numpy fp32 显式 max 参考，**逐位一致，最大绝对误差 0.0**）。
+状态：**Stage A 本地 86/86 PASS**（`tools/test_xmnpu_onnx_globalmaxpool.py`，rank-4 NCHW）；**Stage B 本地 76/76 PASS**（`tools/test_xmnpu_onnx_gmp1d.py`，rank-3 NCL 1D）。两者均主机/离线，f16 计算 vs 独立 numpy fp32 显式 max 参考，**逐位一致，最大绝对误差 0.0**。
 **仅主机/离线**，不触设备/adb/su/NPU；不改 guard/preflight/阈值/默认行为/ELF/内核库/QA/waiver；不做 README/SDK/docs 同步；不 push。
 rank-4 2D 池化基线见 `notes/xmnpu-pooling.md`；rank-3 NCL 1D 池化见 `notes/xmnpu-p1-pool1d.md`；本提交**不改**上述路径，rank-4 MaxPool/AveragePool/GlobalAveragePool/Reduce/Conv 行为逐字节不变。
+
+> **Stage B 增量基线**：本 Stage B 在分支 `qwen/gmp-rank3`（基线 `c5e6d21`，即 Stage A rank-4 提交）之上追加，**不含** main 的 R84 GAP1d / R85 Pool1d B；只动 GMP 最小增量 + 测试 + 本笔记，未 merge/cherry-pick main。集成时 lead 只 cherry-pick `c5e6d21` 之后的增量 commit 到 main（main 已有 R84/R85）。**注意**：`_init_state` rank-3 消费者元组（`:478`）与 main R84/R85 同点修改，cherry-pick 到 main 时该 hunk 或需 trivial 冲突解决（语义一致：把 `GlobalMaxPool` 加入 rank-3 NCL 消费者）。
 
 ## 范围（本提交落地）
 
@@ -36,7 +38,7 @@ rank-4 2D 池化基线见 `notes/xmnpu-pooling.md`；rank-3 NCL 1D 池化见 `no
 
 | 条件 | 错误码 | 触发点 / 消息要点 |
 |---|---|---|
-| 输入 rank != 4（rank-3 NCL / rank-5 3-D） | `E_LOWERING` | `_lower_gmp`：`only rank-4 NCHW input is supported in P1 Stage A`（hint 指向 reshape 到 [N,C,H,W]）。rank-5 实际在**图输入 rank 门禁**先拒（`graph input 'x' has unsupported rank 5`） |
+| 输入 rank != 4 且 != 3（rank-5 3-D / rank-2 / rank-1） | `E_LOWERING` | `_lower_gmp`：`only rank-4 NCHW and rank-3 NCL input are supported ...`（hint 指向 reshape 到 [N,C,H,W] 或 [N,C,L]）。rank-5 实际在**图输入 rank 门禁**先拒（`graph input 'x' has unsupported rank 5`）。**rank-3 NCL 自 Stage B 起支持**（路由到 `_lower_gmp_rank3`，见下文） |
 | 输出 shape 非 `[N,C,1,1]`（rank!=4 或 H/W!=1） | `E_SHAPE_INFER` | `_lower_gmp`：`output shape %r not [N,C,1,1]`；上游 shape 推理对错误声明输出报 `E_SHAPE_INFER`（`declares shape ... but shape inference produced ...`） |
 | 输入非正维度（N/C/H/W<=0） | `E_SHAPE_INFER` | `_lower_gmp`：`non-positive input shape` |
 | NHWC 逻辑视图输入 | `E_LOWERING` | `_lower_gmp`：`NHWC logical input view is not supported; transpose the input to NCHW first (perm [0,3,1,2])`（需经 Transpose 视图，同 GAP） |
@@ -59,7 +61,7 @@ rank-4 2D 池化基线见 `notes/xmnpu-pooling.md`；rank-3 NCL 1D 池化见 `no
 
 ## 限制（Stage A 明确不支持，fail-closed）
 
-- **rank-3 NCL GlobalMaxPool**：`E_LOWERING`（本 Stage 仅 rank-4）。可后续复用 GAP1d/`_pool_common_1d` 升维路径顺带支持（见遗留）。
+- **rank-3 NCL GlobalMaxPool**：Stage A 仅 rank-4（`E_LOWERING`）；**Stage B 已落地 rank-3 NCL 支持**（见下文 Stage B 节，复用 ReduceMax 归约原语，非 GAP1d 升维路径）。
 - **rank-5 3-D global pooling**：图输入 rank 门禁拒绝。
 - **f64 图输入**：dtype 门禁拒绝（P1 内部计算恒 f16；f32 图输入经 staging 转 f16 支持）。
 - **动态 shape**：importer `E_DYNAMIC_SHAPE` 拒绝（P1 仅静态 shape）。
@@ -105,9 +107,109 @@ rank-4 2D 池化基线见 `notes/xmnpu-pooling.md`；rank-3 NCL 1D 池化见 `no
 
 - **fixture 说明**：`models/prepared` 与 `models/golden/mnist.npz` 为临时只读 symlink（指向主仓），**均被 `models/.gitignore` 忽略（`prepared/`、`golden/*`），不入库**。`tools/test_xmnpu_lowering.py:896` 的 `np.load(GOLDEN)` **无 skip 守卫、依赖该 golden**，故保留 symlink 以维持 311/311 可复现；`tools/test_xmnpu_ir.py` 的 prepared 测试在无 symlink 时优雅 SKIP。未提交 symlink/tmp/`__pycache__`（`__pycache__/`、`*.pyc` 均 gitignore）。
 
+---
+
+# Stage B：rank-3 NCL 1D GlobalMaxPool（本提交落地，2026-12-26）
+
+状态：**本地 76/76 PASS**（`tools/test_xmnpu_onnx_gmp1d.py`，主机/离线，f16 计算 vs 独立 numpy fp32 显式 max 参考，**逐位一致，最大绝对误差 0.0**）。仅主机/离线；不触设备/adb/su/NPU；不改 guard/preflight/阈值/默认行为/ELF/内核库/QA/waiver；不做 README/SDK/docs 同步；不 push。
+
+## Stage B 范围（落地）
+
+- 分支 `qwen/gmp-rank3`，基线 `c5e6d21`（Stage A rank-4）。**Stage B**：`GlobalMaxPool` rank-3 **NCL** `[N,C,L]` 主机 lowering。约束：**f16 计算、静态 shape、`N>=1`、`C,L>=1`**。
+- 输入/输出契约：逻辑输入 `NCL [N,C,L]`（rank-3 NCL 图输入经现有 ncl1d lift 为物理 `NHWC [N,1,L,Cp]`）；逻辑输出 `[N,C,1]`，物理 `NHWC [N,1,1,Cp]`，`Cp=align16(C)`。io_entry 符合现有 ncl1d 约定（`logical_shape [N,C,L]` / `physical [N,1,L,Cp]`，输出 `[N,C,1]` / `[N,1,1,Cp]`）。
+- **复用而非复制**：与 rank-4 路径同一归约原语 `xmnpu_ops.reduce_f16 mode="max"`（`outer=N, D=L, inner=Cp`，调用点 `tools/xmnpu_lowering.py:4691`）——即 `ReduceMax axes={2,3} keepdims=1` 在 `[N,1,L,Cp]` 上的同一展开。**未引入新 ELF/kernel/runtime/plan ABI**，未复制池化/归约算法，未新增 GAP1d/`_pool_common_1d` 依赖（避免与 main R84/R85 冲突）。
+- pack/unpack 复用现有 Stage C（`pack_input`/`unpack_output` 的 ncl1d 分支），未新增边界 helper。
+
+## Stage B 实现（`tools/xmnpu_lowering.py`，+83/-22）
+
+1. **`_init_state` rank-3 消费者元组**（`:478`）：把 `"GlobalMaxPool"` 加入 rank-3 NCL 消费者（原 `("Conv","ConvTranspose","MaxPool","AveragePool")`）→ GMP 消费的 rank-3 图输入触发 ncl1d lift（ready 条目 `rank=4, ncl1d=True, H=1, W=L, C, Cp, logical_shape (N,C,1,L)`）。
+2. **`_lower_gmp` dispatch**（`:4601-4603`）：`len(in_shape)==3` 时路由到新增 `_lower_gmp_rank3`；rank!=4 错误消息改为 "only rank-4 NCHW and rank-3 NCL input are supported ... rank-5 3-D global max pooling is not lowered yet"，hint 改 "[N,C,H,W] or [N,C,L]"。**rank-4 路径其余逐字节不变**。
+3. **新增 `_lower_gmp_rank3(node, in_shape)`**（`:4647-4698`，插在 `_lower_gmp` 与 `_pool_fallback` 之间）：校验输出 shape `[N,C,1]`（否则 `E_SHAPE_INFER`）；`N,C,L>=1`（否则 `E_SHAPE_INFER`）；`_ensure_ready(xin)`；**`if not xr.get("ncl1d") or xr.get("rank")!=4 or xr.get("H")!=1: raise E_LOWERING`**（plain NLC rank-3 buffer fail-closed）；`(N,W,C,Cp)!=(N,L,C,Cp)`→`E_LOWERING` layout mismatch；输出 N/C 不一致→`E_SHAPE_INFER`；`Cp>MAX_DIM`→`E_LOWERING`；发射 `xops.reduce(self, xr["buf"], out_buf, "max", N, L, Cp, dtype="f16")`；`stats["reduce_ops"]+=1`；注册 `ready[out]={"buf","rank":4,"N","H":1,"W":1,"C","Cp","logical_shape":(N,C,1,1),"ncl1d":True,"ncl_logical_shape":(N,C,1)}`（`ncl1d=True` 使 io_entry/pack/unpack 走 NCL 约定）。
+4. **`LOWERING_OPS`**（`:199`）与**模块 docstring**（`:49`）：strategy 更新为 "rank-4 NCHW and rank-3 NCL f16"。
+5. **dispatch 表**（`:6328-6329`）与未支持 op 提示：Stage A 已含 `GlobalMaxPool`，本 Stage 不变。
+
+### Stage B importer 未改动（语义保持）
+
+- `tools/xmnpu_onnx_importer.py` 的 `_pool_ctx`（`:3944-3969`）已支持 GlobalMaxPool rank 3..5 shape 推理与常量折叠 `np.max`（NaN 传播）；本 Stage **未改 importer**。rank-3 NCL 的图输入/输出 io_entry 由 lowering 层 ncl1d 约定处理。
+
+### Stage B fail-closed 门禁（新增/收紧，结构化错误码）
+
+| 条件 | 错误码 | 触发点 / 消息要点 |
+|---|---|---|
+| rank-3 输入非 ncl1d lift buffer（plain NLC rank-3 / const NLC） | `E_LOWERING` | `_lower_gmp_rank3`：`rank-3 input %r must be the NCL [N,C,L] lifted buffer (physical NHWC [N,1,L,Cp]); plain NLC rank-3 buffers are not supported` |
+| rank-3 输入 buffer 布局不匹配（N/W/C/Cp 不一致） | `E_LOWERING` | `_lower_gmp_rank3`：`input buffer layout mismatch` |
+| rank-3 输出 shape 非 `[N,C,1]`（rank!=3 或 L!=1） | `E_SHAPE_INFER` | `_lower_gmp_rank3`：`output shape %r not [N,C,1]`；上游 shape 推理对错误声明输出报 `E_SHAPE_INFER` |
+| rank-3 输出 N/C 与输入不一致 | `E_SHAPE_INFER` | `_lower_gmp_rank3`：`output shape != [N,C,1]` |
+| rank-3 输入非正维度（N/C/L<=0） | `E_SHAPE_INFER` | `_lower_gmp_rank3`：`non-positive input shape` |
+| rank-3 `Cp > MAX_DIM`（65535） | `E_LOWERING` | `_lower_gmp_rank3`：`channel pad Cp=%d exceeds MAX_DIM=%d` |
+| rank!=3 且 rank!=4（rank-5 3-D / rank-2 / rank-1） | `E_LOWERING` | `_lower_gmp`：`only rank-4 NCHW and rank-3 NCL input are supported ...`（rank-5 实际在图输入 rank 门禁先拒） |
+
+> rank-4 既有门禁（NHWC 逻辑视图、布局不匹配、输出 shape、非正维度、Cp>MAX_DIM、f64、动态 shape、属性）逐字节保留，见 Stage A 表。无任何静默截断/忽略属性。
+
+## Stage B 语义与数值
+
+- **max 语义**：对每个 `(n,c)` 取 `L` 窗口最大值；平局取首个（`np.maximum`/`tile_max_f16` 语义，与 ReduceMax 一致）。
+- **NaN 传播**：窗口内存在 NaN → 输出 NaN（`tile_max_f16 -> np.maximum` 传播 NaN；importer 折叠用 `np.max` 亦传播 NaN）。测试验证 NaN 位置与参考逐位一致、非 NaN 通道逐位一致。
+- **精度**：f16 计算。**max 在 f16 下逐位精确**（结果是输入值之一，无累加/舍入），与 fp32 显式参考**最大绝对误差 0.0**（bit-exact）。
+- **reduce 树**：`_reduce_rows_inner`（`tools/xmnpu_ops.py:481-542`）对 `D=L` 做对成树归约；`L=1` 走 `D==1` copy2d 快路径；奇数 `L` 有 tail 行；`inner=Cp` 需 `Cp%8==0` 且 `Cp<=MAX_DIM`（`Cp=align16(C)` 恒满足 `%8==0`）。
+- **边界转换**：图 f32 输入 staging（`pack_input`）转 f16；输出 buffer 恒 f16，host 读回（`unpack_output`）f16→fp32 对拍；参考为 f16 舍入后输入的 max。
+- **物理布局**：输出物理 `NHWC [N,1,1,Cp]`，`Cp>C` 时 padding 槽为 0（逻辑读回仅取前 C 通道）。
+
+## Stage B 限制（明确不支持，fail-closed）
+
+- **plain NLC rank-3 buffer / const NLC rank-3 buffer → GMP**：`E_LOWERING`（需 ncl1d lift buffer；const 在 `fold_constants=True` 下被 importer 常量折叠，`fold_constants=False` 下到达 lowering 并被本门禁拒）。
+- **rank-5 3-D global pooling**：图输入 rank 门禁拒绝（`E_LOWERING`）。
+- **f64 图输入**：dtype 门禁拒绝（P1 内部计算恒 f16；f32 图输入经 staging 转 f16 支持）。
+- **动态 shape**：importer `E_DYNAMIC_SHAPE` 拒绝。
+- **rank-3 通道交换视图（Transpose [0,2,1]）**：`E_LOWERING`（transpose 门禁仅 `p[2]==2`）。
+- **错误输出 shape**：`E_SHAPE_INFER` 拒绝。
+- **设备验证（Stage B）**：仅主机/离线；真机 NPU 执行不在本 Stage（不触设备）。reduce_f16 max 原语已在 ReduceMax 路径真机验证（同原语），预期无需新内核。
+
+## Stage B 测试与证据（主机/离线，2026-12-26）
+
+- 命令：`tools/mlvenv/bin/python tools/test_xmnpu_onnx_gmp1d.py` → **76/76 PASS**。
+- 参考：测试内 `_ref_gmp1d` 为**独立显式 numpy fp32 max**（per-(n,c) 循环 over L，无 reshape/axis 捷径），NaN 语义：任一 NaN→NaN，否则取大；平局保留。`_ref_gmp4` 为 rank-4 spot-check 参考。
+- 全链路：`import_onnx -> lower_graph(f16) -> compile_graph -> interpret`，输入经 `pack_input` staging（NCL→NHWC `[N,1,L,Cp]` f16）、输出经 `unpack_output` 读回（→逻辑 NCL `[N,C,1]` f32），并断言 io_entry 逻辑/物理布局与 `channel_pad`（Stage C ncl1d 边界）。
+
+### Stage B 覆盖矩阵（76 断言全 PASS）
+
+- **正例 shape/几何**：N=1/2/3；C 对齐（Cp==C，C=16/32）与 padding（Cp>C，C=3/5/6/7）；`L=1`（D=1 快路径）；非 2 的幂 L（12）；奇数 L（49，归约树 tail 行）；长 L=520（深归约树，多 band）；`L=8/64`（2 的幂）。
+- **数值**：负值/混合值/零/极值（±3.0e4）；全负/全正/全零扫描；f16 逐位一致（误差 0.0）。
+- **NaN**：输入 NaN → 输出 NaN（位置与参考一致），非 NaN 通道逐位一致。
+- **f32 图输入**：staging 转 f16，参考为 f16 舍入后 max（误差 0.0）。
+- **链式**：`GlobalMaxPool -> GlobalMaxPool`（[N,C,1] 上幂等，D=1）误差 0.0。
+- **rank-4 回归 spot-check**：NCHW `[N,C,H,W]`（2x5x3x4、1x16x1x1）io 布局 + 数值（误差 0.0），Stage A 行为不变。
+- **io 契约**：每例断言输入 `logical_layout=NCL`/`physical_layout=NHWC`/`logical_shape [N,C,L]`/`physical [N,1,L,Cp]`/`channel_pad=align16(C)`/`channel_logical=C`、输出 `logical_shape [N,C,1]`/`physical [N,1,1,Cp]`/`channel_pad`、输入 staging 成功。
+- **负例（结构化错误码）**：rank5→`E_LOWERING`；f64→`E_LOWERING`；动态→`E_DYNAMIC_SHAPE`；错误输出 shape（[N,C,2] / [N,C]）→`E_SHAPE_INFER`；rank-3 通道交换视图（Transpose [0,2,1]）→`E_LOWERING`；const NLC buffer（fold_constants=False）→`E_LOWERING`。
+- **lowering 表**：`GlobalMaxPool ∈ LOWERING_OPS`、`category=pool`、`∈ lowering_supported_ops()`。
+
+### Stage B 数值最大误差
+
+- **0.0（逐位一致）**：max 在 f16 下精确（无累加），所有正例与 fp32 显式参考 bit-exact。无 1–2 ULP 容差需求。
+
+## Stage B 回归结论（基线 c5e6d21，全部不退化）
+
+| 套件 | 结果 |
+|---|---|
+| `tools/test_xmnpu_onnx_gmp1d.py`（新增，Stage B） | 76/76 |
+| `tools/test_xmnpu_onnx_globalmaxpool.py`（Stage A rank-4） | 86/86 |
+| `tools/test_xmnpu_ir.py` | 36/36 |
+| `tools/test_xmnpu_lowering.py` | 311/311 |
+| `tools/test_xmnpu_onnx_pool1d.py` | 92/92 |
+| `tools/test_xmnpu_io_ncl1d.py` | 52/52 |
+| `tools/test_xmnpu_onnx_conv1d.py` | 13/13 |
+| `tools/test_xmnpu_onnx_conv1d_batch.py` | 19/19 |
+| `tools/test_xmnpu_onnx_conv_batch.py` | 15/15 |
+| `tools/test_xmnpu_p1_conv_diagnostics.py`（conv_diag） | 6/6 |
+| `py_compile`（`xmnpu_lowering.py` + 新测试 + Stage A 测试） | OK |
+
+- **fixture 说明**：`models/prepared/mnist.onnx` 与 `models/golden/mnist.npz` 为临时只读 symlink（指向主仓），跑完即删；`models/.gitignore` 忽略 `prepared/`、`golden/*`，不入库。未提交 symlink/tmp/`__pycache__`。
+
+---
+
 ## 遗留 / 后续（非本 Stage）
 
-- rank-3 NCL GlobalMaxPool：可复用 GAP1d/`_pool_common_1d` 升维（`[N,C,1,L]`）路径顺带支持（需确认 ReduceMax rank-3 分支与 NCL 物理布局）。
+- ~~rank-3 NCL GlobalMaxPool~~：**本 Stage B 已落地**（复用 ReduceMax 归约原语，非 GAP1d/`_pool_common_1d` 升维路径；避免与 main R84/R85 冲突）。
 - rank-5 3-D global pooling：需图输入 rank 门禁 + 3-D 归约原语扩展。
 - NHWC 直接逻辑视图：需 `_materialize`/布局感知归约（当前经 Transpose 视图支持）。
 - Stage B 真机 NPU 验证：reduce_f16 max 原语已在 ReduceMax 路径真机验证过（同原语），本 op 复用该原语，预期无需新内核；待 lead 排期真机最小用例（持锁/超时）。
