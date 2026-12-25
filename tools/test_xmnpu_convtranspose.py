@@ -315,6 +315,23 @@ def main():
                             group=2, output_padding=out_pad)
     check_case("ct_combo", mp, {"x": x}, ref)
 
+    # ONNX-accepted combination that ORT 1.32 runtime rejects for Col2im consistency:
+    # stride=(1,1), dilation=(2,1), output_padding=(1,0).  The ONNX upper bound is
+    # output_padding < max(stride,dilation) (=2 here), so it is accepted by the
+    # importer/lowering; the independent NumPy reference is used because ORT 1.32
+    # rejects this geometry at runtime.  Expected shape OH=8, OW=5.
+    x = (rng.standard_normal((1, 2, 3, 3)) * 0.5).astype(np.float32)
+    w = (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32)
+    strides = (1, 1)
+    dil = (2, 1)
+    out_pad = (1, 0)
+    pads = (0, 0, 0, 0)
+    mp = ct_model(tmp, "ct_outpad_dil_stride1", x.shape, w, strides=strides, pads=pads,
+                  dilations=dil, output_padding=out_pad)
+    ref = ref_convtranspose(x, w, strides=strides, pads=pads, dilations=dil,
+                            output_padding=out_pad)
+    check_case("ct_outpad_dil_stride1", mp, {"x": x}, ref)
+
     # auto_pad != NOTSET (IR attribute; note ONNX importer resolves auto_pad)
     x = (rng.standard_normal((1, 2, 4, 4)) * 0.5).astype(np.float32)
     w = (rng.standard_normal((2, 3, 3, 3)) * 0.2).astype(np.float32)
