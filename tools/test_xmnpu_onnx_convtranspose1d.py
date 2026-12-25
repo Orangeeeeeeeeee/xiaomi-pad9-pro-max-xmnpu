@@ -6,8 +6,9 @@ weights [C, M/group, K] / optional bias, auto_pad=NOTSET (ONNX auto_pad SAME_*
 is resolved by the importer into pads).  Lowering lifts H=1 into the existing
 2-D ConvTranspose path (exact stride zero-insertion upsampling + spatially
 flipped equivalent Conv), so stride/dilation/asymmetric pads/output_padding/
-group semantics are shared with the proven rank-4 CT path.  rank-3 N>1 and
-rank>3 fail closed with E_LOWERING (no silent wrong numerics); rank-4 CT
+group semantics are shared with the proven rank-4 CT path.  rank-3 N>1 is now
+lowered per-batch (Stage B; see test_xmnpu_onnx_convtranspose1d_batch.py);
+rank>3 still fails closed with E_LOWERING (no silent wrong numerics); rank-4 CT
 N=1/N>1 and Conv1d behavior are unchanged.
 
 Numeric reference is an independent numpy fp64 scatter-add ConvTranspose1d
@@ -313,12 +314,17 @@ def main():
     check_case("ct1d_stride2_dil2_opad", mp, {"x": x}, ref)
 
     # ------------------------------------------------------------- negatives
-    # 12) N=2 rank-3 fail-closed (Stage A is N=1 only)
+    # 12) N=2 rank-3 now lowers per-batch (Stage B) — regression guard that the
+    #     former fail-closed gate was removed; full N>1 numerics live in
+    #     test_xmnpu_onnx_convtranspose1d_batch.py
     x = (rng.standard_normal((2, 2, 5)) * 0.5).astype(np.float32)
     w = (rng.standard_normal((2, 3, 3)) * 0.2).astype(np.float32)
-    mp = _make_ct1d_model(tmp, x_shape=x.shape, w=w, name="ct1d_neg_n2",
+    mp = _make_ct1d_model(tmp, x_shape=x.shape, w=w, name="ct1d_n2_supported",
                           strides=(2,), pads=(1, 1))
-    check_diag("ct1d_neg_n2_rejected", _probe(mp), "rank-3 NCL output N=2")
+    pb = _probe(mp)
+    check("ct1d_n2_now_supported",
+          pb.get("supported") is True and not pb.get("error"),
+          "probe=%s" % (pb.get("error") or pb.get("supported")))
 
     # 13) dynamic weight (graph input, not initializer) fail-closed
     mp = _save_model(os.path.join(tmp, "ct1d_neg_dynw.onnx"),

@@ -7,9 +7,10 @@ stride=2, dilation=2, asymmetric pads, group/depthwise, group=2, kernel=1,
 bias/no-bias.  Lowering reuses the Stage B per-batch decomposition (copy2d
 extract -> single-image conv -> copy2d assemble -> single bias broadcast) on
 the lifted H=1, W=L geometry, so no new ELF/kernel/runtime and no N=1 behavior
-change.  ConvTranspose N>1 (rank-3 and rank-4) remain fail-closed with
-structured E_LOWERING diagnostics; auto_pad is normalized by the importer to
-equivalent pads (SAME_UPPER/VALID supported end-to-end).
+change.  ConvTranspose rank-4 N>1 is lowered per-batch and rank-3
+ConvTranspose1d N>1 is now lowered per-batch too (Stage B; see
+test_xmnpu_onnx_convtranspose1d_batch.py); auto_pad is normalized by the
+importer to equivalent pads (SAME_UPPER/VALID supported end-to-end).
 
 Numeric reference is an independent numpy fp32 Conv1d; comparison is run
 through the lowered legacy xkg IR interpreted by xmnpu_graph_compiler (f16
