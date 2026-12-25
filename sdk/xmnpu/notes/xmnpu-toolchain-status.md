@@ -3,6 +3,10 @@
 > **口径说明（14:30 终稿）**：§1–§15 为按时间追加的历史记录；当前状态与任务清单以 **§16 终稿**、`sdk/xmnpu/README.md`
 > 顶部状态块与最新增补为准。§1 表中的“未实现/gather/scatter”等过期行已被 §10–§16 覆盖（§4 历史遗留清单见
 > `notes/xmnpu-integration-qa.md` §4，已完成项不再跟踪）。
+>
+> **最新增补（Round 59，2026-12-25）**：主机/离线集成 ULP Phase 1 仿真、Conv 支持矩阵/诊断、Scatter 调研，无生产行为改动；
+> ULP Phase 1 仅为 host 仿真/设计/可行性（**非设备验证**，严格口径 Path A/C 待用户确认）；**Scatter 未实现**；见 §112 与
+> `notes/xmnpu-p3-sdk-sync-20261225-r59.md`。
 
 > 工作目录：`/vol1/1000/DeepSeek 工作区/小米Pad项目`。分层总览见 `notes/xmnpu-compiler-architecture.md`。
 > 设备：玄戒 O3（Pad 9 Pro Max），adb `192.168.233.158:5555`（root，`su -c`），设备目录 `/data/local/tmp/fsr4_npu/xmnpu`，
@@ -2637,3 +2641,39 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   int8 防回归：qdq 6/6、qadd 6/6、qgap 5/5、qmm 5/5、graph_compile 14/14、quant_dd PASS。
 - 限制：**默认关闭**（opt-in）；仅特定图模式；近似/非逐位；**未触设备/ADB/NPU，不得写 device proven**。
   未新增 ELF/plan；未改 guard/preflight/quantization policy；未改默认 pipeline；失败/不匹配时 skip 不改图。
+
+## §112 Round 59（2026-12-25）：ULP Phase 1 主机仿真 + Conv 支持矩阵/诊断 + Scatter 调研集成（仅主机/离线）
+
+- **集成范围（6 个源提交无冲突 cherry-pick；未改生产 lowering/默认行为/guard/阈值）**：
+  - `free-beam/ulp-fix`：`666dfd5`（ULP 累加器模型）、`692fec3`（设计笔记）、`68507bc`（MobileNet-like block 仿真）；
+    新增 `tools/xmnpu_ulp_accum_sim.py`、`tools/xmnpu_ulp_phase1_mobilenet.py`、两测试、`notes/xmnpu-p4-ulp-fix.md`。
+  - `free-beam/conv-general`：`90ab4e8`（conv 通用支持矩阵）、`c996181`（诊断测试）；仅 notes+tests，无生产代码。
+  - `ice/p1-scatter-survey`：`db682d6`（`notes/xmnpu-p1-scatter-survey.md`，调研笔记，无生产代码）。
+  - **未集成**：ULP Phase 2 报告、ULP 审计笔记、LN lowering、int8 keepdims。
+- **口径（严格）**：
+  - ULP Phase 1 仅 host 仿真/设计与可行性，**不是设备验证**；严格 ULP 口径决策（Path A/C）**仍待用户确认、未定**，
+    不得写成已定。
+  - Conv/Scatter 仅主机/离线：Conv 支持矩阵为文档与主机诊断测试；**Scatter 未实现、未设备验证**。
+  - 未触设备/adb/su/NPU，未 push；不得写 device proven。
+- **当前主机指针（实测）**：tools 顶层 262 个 `.py`（+6）、notes 322 篇 `.md` / 325 文件、sdk/xmnpu 730 文件 / `18,999,807` B；
+  主机回归 IR 36/36、lowering 291/291、passes 35/35、guard 209/209、preflight 65/65、runner_preflight 14/14、
+  frame_manifest 13/13、tilegen 190/190、conv_ops `--check-tpl` 17/17、QA 26/26。
+- **Round 59 证据**（主机/离线，TMPDIR=`/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r59`）：
+  - ULP host 仿真（默认 5 seeds）：`tools/xmnpu_ulp_accum_sim.py --json`：aggregate `max_current_vs_ref=94`、
+    `max_fused_vs_ref=1`、`max_bias_effect=95`；逐 seed `max_ulp_current_vs_ref` = 15/94/13/4/1，
+    `max_ulp_fused_vs_ref` = 0/1/0/0/0。`tools/xmnpu_ulp_phase1_mobilenet.py --json`：aggregate `current_max=1024`、
+    `fused_max=0`；逐 seed current 64/16/16/64/1024，fused 全 0。两测试脚本均 PASS（RC=0）。
+  - Conv 诊断：`test_xmnpu_p1_conv_diagnostics.py` **6/6 PASS**（rank3/rank5/N=2 → `E_LOWERING`；f32/f64 → `E_DTYPE`；
+    direct f64 → `E_LOWERING`）；`test_xmnpu_convgen_phase2_combos.py` **1/1 PASS**
+    （`group_nonsquare_asym_dilation`，max_ulp=0）；`test_xmnpu_convgen.py` **43/43 PASS**。
+  - 全量主机回归与基线一致：IR 36/36、lowering 291/291、passes 35/35、guard 209/209、preflight 65/65、
+    runner_preflight 14/14、frame_manifest 13/13、tilegen 190/190、`--check-tpl` 17/17、QA 26/26，全部 RC=0；
+    日志 `.tmp_r59/regress_r59.log` 与 `.tmp_r59/logs/`。
+  - QA 首跑 25/26，仅 `fsr402_p0` 因 worktree 缺 gitignored 构建产物 `tools/npu/out/xmnpu_kgraph_run` 失败（非回归）；
+    只在 worktree 建 ignored 的 `tools/npu/out/` 并只读软链主仓 `xmnpu_kgraph_run`/`xmnpu_elf_run`/`xmnpu_kgraph_run_tma`
+    后重跑 **26/26 PASS**（未提交任何二进制）。
+- **文档/SDK 同步**：README 状态/计数、`notes/xmnpu-v1-acceptance.md`、本文、3 篇新笔记及新增同步记录
+  `notes/xmnpu-p3-sdk-sync-20261225-r59.md`；`sdk/xmnpu` 同步 6 个新工具 + 4 篇新笔记（3 篇专题 + 同步记录）+
+  更新后的 toolchain/acceptance 镜像；文件字节 SHA 见同步记录。主仓磁盘口径与文件字节和均为实测值（见同步记录 §2）。
+- **限制与未完成项**：ULP 严格口径 Path A/C 待用户确认；ULP Phase 2 报告/审计笔记、LN lowering、int8 keepdims 未集成；
+  Scatter 未实现；本轮仅主机/离线，未做任何真机验证；未 push。

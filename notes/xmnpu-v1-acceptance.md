@@ -1,9 +1,9 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 09:33（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 15:45（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead / flash-r59（Round 59）
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§102。
-> 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§112。
+> 性质：交付支撑件／验收盘点。**§0 为 2026-12-25 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
 > 数字来源：仓库内冻结的报告、plan、guard/preflight 记录与各任务 notes（见每条证据）；本文件未触设备。
@@ -476,6 +476,19 @@
 >   compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；
 >   **未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；仅主机/离线，未真机验证。
 >   见 `notes/xmnpu-p1-slice-steps.md`、toolchain §90。
+> - **2026-12-25 15:45 P4 ULP Phase 1 主机仿真 + P1 Conv 支持矩阵/诊断 + P1 Scatter 调研（Round 59；仅主机/离线）**：
+>   无冲突 cherry-pick `free-beam/ulp-fix`（`666dfd5`/`692fec3`/`68507bc`）、`free-beam/conv-general`
+>   （`90ab4e8`/`c996181`）、`ice/p1-scatter-survey`（`db682d6`）；**未集成** ULP Phase 2 报告、ULP 审计笔记、
+>   LN lowering、int8 keepdims；**未改生产 lowering/默认行为/guard/阈值/验收口径**。
+>   ULP Phase 1 **仅为 host 仿真/设计与可行性，不是设备验证**，严格 ULP 口径决策（Path A/C）**仍待用户确认、未定**；
+>   Conv/Scatter 仅主机/离线调研与主机测试，**Scatter 未实现、未设备验证**。
+>   ULP 仿真累计 max current 94 ULP vs fused 1 ULP（seed 0–4 current 15/94/13/4/1，fused 0/1/0/0/0）；
+>   MobileNet-like block current max 1024 vs fused 0 ULP（current 64/16/16/64/1024，fused 全 0）。
+>   Conv 诊断 6/6、convgen 组合 1/1、convgen 43/43；全量主机回归 IR 36/36、lowering 291/291、passes 35/35、
+>   guard 209/209、preflight 65/65、runner_preflight 14/14、frame_manifest 13/13、tilegen 190/190、
+>   `--check-tpl` 17/17、QA 26/26，全部 RC=0；**未触设备/adb/su/NPU，不得写 device proven**；
+>   见 `notes/xmnpu-p4-ulp-fix.md`、`notes/xmnpu-p1-conv-general-support-matrix.md`、
+>   `notes/xmnpu-p1-scatter-survey.md`、`notes/xmnpu-p3-sdk-sync-20261225-r59.md`、toolchain §112。
 
 ---
 
@@ -1092,3 +1105,26 @@ int8_qadd/int8_survey 与 mnist 编译示例；robustness 及其余本地测试�
 - 变更：`tools/xmnpu_passes.py` 新增 opt-in `qdq_conv` pass（不在 `DEFAULT_PASSES`）；仅匹配特定 QDQ+Conv(f32)+QDQ 图且满足保守门控/误差界才改写为 QLinearConv。近似/非逐位。`tools/test_xmnpu_passes.py` 新增 6 用例（35/35）。
 - 证据（主机，`TMPDIR=/vol1/1000/DeepSeek 工作区/小米Pad项目/.tmp_r58_ice`）：passes 35/35、IR 36/36、lowering 291/291、compile 32/32、guard 209/209、preflight 65/65、runner_preflight 14 PASS、QA 26/26；int8 防回归 qdq 6/6、qadd 6/6、qgap 5/5、qmm 5/5、graph_compile 14/14、quant_dd PASS。
 - 限制：**默认关闭（opt-in）**；仅特定图模式；近似/非逐位；**未触设备/ADB/NPU，不得写 device proven**。未新增 ELF/plan；未改 guard/preflight/quantization policy/默认 pipeline。
+
+## Round 59（2026-12-25）：ULP Phase 1 主机仿真、Conv 支持矩阵/诊断、Scatter 调研集成（仅主机/离线）
+
+- 集成：工作树 `ice/integrate-r59`（基线主仓 main `b955a43`）无冲突 cherry-pick `free-beam/ulp-fix`
+  （`666dfd5`/`692fec3`/`68507bc`）、`free-beam/conv-general`（`90ab4e8`/`c996181`）、
+  `ice/p1-scatter-survey`（`db682d6`）；只读合入，不改生产 lowering/默认行为。
+- 变更：新增 `tools/xmnpu_ulp_accum_sim.py`、`tools/xmnpu_ulp_phase1_mobilenet.py`、两 ULP 测试、
+  `tools/test_xmnpu_convgen_phase2_combos.py`、`tools/test_xmnpu_p1_conv_diagnostics.py`；
+  新增 `notes/xmnpu-p4-ulp-fix.md`、`notes/xmnpu-p1-conv-general-support-matrix.md`、
+  `notes/xmnpu-p1-scatter-survey.md` 与本轮同步记录；更新 README、本文与 toolchain-status；同步 `sdk/xmnpu`。
+  **未集成** ULP Phase 2 报告、ULP 审计笔记、LN lowering、int8 keepdims。
+- 事实口径：**ULP Phase 1 仅 host 仿真/设计与可行性，不是设备验证**；严格 ULP 口径决策（Path A/C）
+  **仍待用户确认、未定**，不得写成已定。Conv 支持矩阵为文档 + 主机诊断测试；**Scatter 未实现、未设备验证**。
+  本轮未触设备/adb/su/NPU，未 push；不得写 device proven。
+- 证据（主机，`TMPDIR=/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r59`）：
+  ULP 仿真 aggregate `max_current_vs_ref=94`、`max_fused_vs_ref=1`、`max_bias_effect=95`；
+  MobileNet-like block aggregate `current_max=1024`、`fused_max=0`；ULP 两测试 PASS；
+  `test_xmnpu_p1_conv_diagnostics.py` 6/6、`test_xmnpu_convgen_phase2_combos.py` 1/1、
+  `test_xmnpu_convgen.py` 43/43；全量主机回归 IR 36/36、lowering 291/291、passes 35/35、guard 209/209、
+  preflight 65/65、runner_preflight 14/14、frame_manifest 13/13、tilegen 190/190、`--check-tpl` 17/17、
+  QA 26/26，全部 RC=0；日志 `.tmp_r59/regress_r59.log`、`.tmp_r59/logs/`。
+- 限制：仅主机/离线；未新增 ELF/plan；未改 guard/preflight/阈值/验收口径；未改默认 pipeline/runner 行为；
+  ULP 严格口径 Path A/C 待用户确认，Scatter 未实现，故不宣称 v1.0 全 gate 完成。

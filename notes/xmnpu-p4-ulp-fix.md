@@ -1,5 +1,11 @@
 # P4 f16 严格 ≤2 ULP 整改：可行性调查与阶段方案
 
+> **状态与口径（Round 59 集成审核，2026-12-25）**：本 note 仅为 **host 仿真 / 设计 / 可行性调查**记录，
+> **不是设备验证**（未触设备/ADB/NPU，不得写 device proven）；文中的 `fused_bias`/Phase 1 设计**未落地生产代码**，
+> 默认行为、guard、阈值与 device 路径均未修改。**ULP 严格口径决策（Path A/C）仍待用户确认，尚未定案**；
+> 下文“建议 / 验收口径建议”均为待确认的调查建议，不构成已定政策。背景 ULP 审计一分支（`free-beam/ulp-audit`）
+> 与 Phase 2 报告未在 Round 59 集成。
+>
 > 分支：`free-beam/ulp-fix`（`/tmp/free_eval/beam_ulp_fix`）  
 > 基线：`1ce40c8`；调查提交：`666dfd5`  
 > 背景审计：`/tmp/free_eval/ulp_audit/report.md`  
@@ -11,7 +17,7 @@
 - stock `convSplitHW` 不能融合 bias；bias 由 `tile_add_f16` 在 f16 输出后相加，存在 second rounding。
 - 主机仿真显示：bias second rounding 可造成最大 95 ULP；融合 bias 后最大 1 ULP（4×4, C=OC=8, K=3, 8 seeds）。
 - deep f16 模型仍会逐层舍入；当前证据不支持把 strict ≤2 ULP 作为 15 模型发布门禁。
-- 建议：保留默认 atol/rtol 门禁；strict ≤2 ULP 仅用于新增算子、单 kernel、小图回归与趋势记录。
+- 调查建议（**待用户确认，非已定口径**）：保留默认 atol/rtol 门禁；strict ≤2 ULP 仅用于新增算子、单 kernel、小图回归与趋势记录。
 
 ## 2. 已证实证据
 
@@ -68,7 +74,7 @@
 - 设备验证必须后续持锁、超时、最小规模进行。
 - f32 accum kernel 的性能/SMEM 可能劣于 stock；deep f16 storage 仍导致 ULP 累积。
 
-## 7. 验收口径建议
+## 7. 验收口径调查建议（待用户确认；Path A/C 决策未定）
 
 - 保留默认 atol/rtol 门禁为发布标准。
 - strict ≤2 ULP 仅用于新增算子、单 kernel、小图回归、趋势记录。

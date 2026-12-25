@@ -1,5 +1,9 @@
 # P1 Conv 通用支持矩阵（离线审计）
 
+> **状态与口径（Round 59 集成，2026-12-25）**：仅主机/离线审计与主机测试；**未新增 Conv 生产 lowering 代码**
+> （未修改 `_conv_weights` / `_lower_conv` 主逻辑，未改 guard/阈值）；未触设备/ADB/NPU，**未生成或验证 device ELF**，
+> 不得写 device proven。
+
 工作树：`/tmp/free_eval/beam_conv_general`，分支 `free-beam/conv-general`，HEAD `1ce40c8`。仅主机/离线；未触设备。
 
 ## 1. 导入器（`tools/xmnpu_onnx_importer.py`）

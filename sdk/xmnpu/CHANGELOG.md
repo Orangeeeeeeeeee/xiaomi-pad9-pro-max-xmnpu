@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 59：ULP Phase 1 主机仿真 + Conv 支持矩阵/诊断 + Scatter 调研集成同步
+
+- 集成：`ice/integrate-r59`（基线主仓 `b955a43`）无冲突 cherry-pick `free-beam/ulp-fix`（`666dfd5`/`692fec3`/`68507bc`）、`free-beam/conv-general`（`90ab4e8`/`c996181`）、`ice/p1-scatter-survey`（`db682d6`）；无 merge 分叉。
+- 代码/笔记：新增 `tools/xmnpu_ulp_accum_sim.py`、`tools/xmnpu_ulp_phase1_mobilenet.py`、`tools/test_xmnpu_ulp_accum_sim.py`、`tools/test_xmnpu_ulp_phase1_mobilenet.py`、`tools/test_xmnpu_convgen_phase2_combos.py`、`tools/test_xmnpu_p1_conv_diagnostics.py` 与 `notes/xmnpu-p4-ulp-fix.md`、`notes/xmnpu-p1-conv-general-support-matrix.md`、`notes/xmnpu-p1-scatter-survey.md`；无生产 lowering 改动。
+- 事实口径：**ULP Phase 1 仅 host 仿真/设计与可行性，非设备验证；严格 ULP 口径决策（Path A/C）仍待用户确认、未定**；Conv/Scatter 仅主机/离线，**Scatter 未实现、未设备验证**；未集成 ULP Phase 2 报告/ULP 审计笔记/LN lowering/int8 keepdims；未改 guard/阈值/默认行为/验收口径；**未触设备/ADB/NPU，不得写 device proven**。
+- 证据（主机，`TMPDIR=/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r59`）：ULP aggregate max_current_vs_ref 94 / max_fused_vs_ref 1 / max_bias_effect 95；phase1 current_max 1024 / fused_max 0；ULP 两测试 PASS、conv 诊断 6/6、convgen 组合 1/1、convgen 43/43；IR 36/36、lowering 291/291、passes 35/35、guard 209/209、preflight 65/65、runner_preflight 14/14、frame_manifest 13/13、tilegen 190/190、`--check-tpl` 17/17、QA 26/26。
+- SDK：同步 6 个新工具 + 4 篇新 notes（含本轮 sync note）+ 更新后的 toolchain/acceptance 镜像；root/SDK 共享文件 SHA-256 一致；终版 262 tools / 322 notes.md（notes/ 325 文件）、sdk/xmnpu 730 文件 / `18,999,807` B（worktree 磁盘口径）；主仓磁盘口径 1,462 文件 / `297,413,170` B（实测）。
+
 ## 2026-12-25 Round 58：P3 QDQ/Conv 保守融合原型同步
 
 - 集成：`ice/integrate-fusion`（基线 `ab7000b`）按序 cherry-pick `free-beam/fusion-impl`

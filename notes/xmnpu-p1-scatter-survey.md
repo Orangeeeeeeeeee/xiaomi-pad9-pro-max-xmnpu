@@ -1,5 +1,8 @@
 # P1 Scatter 覆盖可行性调研（主机只读）
 
+> **状态与口径（Round 59 集成，2026-12-25）**：仅主机/离线只读调研；**Scatter 尚未实现**
+> （ONNX importer v2 仍以 `E_UNSUPPORTED_OP` 拒绝），**未设备验证**；未改生产代码/guard/ABI，未新增 ELF/plan。
+
 - 日期：2026-12-25
 - 分支/基线：`ice/p1-scatter-survey @ ab7000b`
 - 任务：`Timeline: tree=tree-0660ddd2eb4d0074; tasks=p1-scatter-survey`
