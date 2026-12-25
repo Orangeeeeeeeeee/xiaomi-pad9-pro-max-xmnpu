@@ -34,10 +34,10 @@
 | 项 | 同步前 | 终版 |
 |---|---:|---:|
 | `sdk/xmnpu/tools/` 中 top-level `.py` 数 | 249 | 249 |
-| `sdk/xmnpu/notes/` 中 `.md` 数 | 304 | 305 |
-| `sdk/xmnpu/notes/` 中文件数 | 307 | 308 |
+| `sdk/xmnpu/notes/` 中 `.md` 数 | 304 | 306 |
+| `sdk/xmnpu/notes/` 中文件数 | 307 | 309 |
 | `sdk/xmnpu/` 总文件数 | 1431 | **1433** |
-| `sdk/xmnpu/` 总字节（文件大小求和） | 297100644 | 以合并后最终求和为准 |
+| `sdk/xmnpu/` 总字节（文件大小求和） | 297100644 | 297123015 |
 
 说明：tools 数不变；notes 新增主笔记与同步记录两篇 .md；未新增二进制/模型资产；`build_slice` 仍走近似 `quant.elf`。
 
