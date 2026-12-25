@@ -1507,7 +1507,8 @@ def _iv_covers(intervals: List[List[int]], a: int, b: int) -> bool:
     return intervals[lo - 1][0] <= a and intervals[lo - 1][1] >= b
 
 
-def _region_plan_proof(ctx: Dict[str, Any], *, align: int) -> Dict[str, Any]:
+def _region_plan_proof(ctx: Dict[str, Any], *, align: int,
+                      slack_reads: bool = False) -> Dict[str, Any]:
     """Try to prove region-level write coverage for soft-pinned buffers.
 
     Returns a dict with ``proven`` (name -> candidate), ``unproven``
@@ -1631,6 +1632,73 @@ def _region_plan_proof(ctx: Dict[str, Any], *, align: int) -> Dict[str, Any]:
                     reads[root].append((i, a, b - a, "__bad_range__"))
                 else:
                     reads[root].append((i, a, b - a, nid))
+
+    # ---- optional slack-read proof (opt-in) ------------------------------
+    # Only gather*TmaSt outputs whose writes form one contiguous prefix and
+    # whose trailing bytes are exactly the +4096 safety padding may have reads
+    # into that tail treated as non-semantic slack.  This never changes plan
+    # bytes; it only relaxes read-coverage for the proof.
+    slack_buffers: Set[str] = set()
+    slack_write_end: Dict[str, int] = {}
+    if slack_reads:
+        for name in plan.buf_order:
+            info = infos.get(name)
+            if info is None or info["kind"] not in REGION_ELIGIBLE_KINDS:
+                continue
+            if name in bad_roots:
+                continue
+            ws = sorted(writers.get(name, ()), key=lambda t: (t[1], t[0]))
+            if len(ws) != 1:
+                continue
+            # contiguous prefix [0, W) with no gaps
+            W = 0
+            contiguous = True
+            for (_i, off, ln, _nid) in ws:
+                if off == W:
+                    W += ln
+                elif off < W:
+                    W = max(W, off + ln)
+                else:
+                    contiguous = False
+                    break
+            if not contiguous or W <= 0:
+                continue
+            # single writer must be the producer
+            prod = info.get("producer")
+            prod_id = prod.get("id") if isinstance(prod, dict) else None
+            if prod_id is None or ws[0][3] != prod_id:
+                continue
+            # producer kernel must be gather*TmaSt
+            kernel = None
+            if isinstance(prod_id, str):
+                for pn in plan.nodes:
+                    if pn.get("id") == prod_id:
+                        kernel = pn.get("kernel")
+                        break
+            if not (isinstance(kernel, str)
+                    and kernel.startswith("gather")
+                    and kernel.endswith("TmaSt")):
+                continue
+            size = int(info.get("size") or 0)
+            if size <= 0 or W > size:
+                continue
+            # tail must be exactly the +4096 safety padding (fail-closed otherwise)
+            if size - W != 4096:
+                continue
+            slack_buffers.add(name)
+            slack_write_end[name] = W
+        for root in slack_buffers:
+            W = slack_write_end[root]
+            clamped: List[Tuple[int, int, int, str]] = []
+            for (i, off, ln, nid) in reads.get(root, ()):
+                if off >= W:
+                    continue  # entirely in slack tail
+                end = off + ln
+                if end > W:
+                    ln = W - off
+                if ln > 0:
+                    clamped.append((i, off, ln, nid))
+            reads[root] = clamped
 
     for name in plan.buf_order:
         info = infos.get(name)
@@ -1909,7 +1977,8 @@ def plan_memory(comp: Dict[str, Any], *,
                 zero_name: str = ZERO_NAME,
                 apply: bool = True,
                 include_liveness: bool = False,
-                regions: bool = False) -> MemPlanResult:
+                regions: bool = False,
+                slack_reads: bool = False) -> MemPlanResult:
     """Analyse liveness and (optionally) rewrite ``comp["plan"]``.
 
     Parameters
@@ -1999,7 +2068,8 @@ def plan_memory(comp: Dict[str, Any], *,
         "unlocked_by_reason": {}, "counts": {},
     }
     if share_arena:
-        regions_proof = _region_plan_proof(ctx, align=align)
+        regions_proof = _region_plan_proof(ctx, align=align,
+                                          slack_reads=slack_reads)
     else:
         regions_proof["disabled_reason"] = "arena_disabled"
     if regions_proof.get("disabled_reason"):

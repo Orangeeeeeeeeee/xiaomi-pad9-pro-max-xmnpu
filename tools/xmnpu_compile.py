@@ -425,6 +425,7 @@ def compile_model(
     passes: Optional[Sequence[str]] = None,
     memplan: bool = False,
     memplan_regions: bool = False,
+    memplan_slack_reads: bool = False,
     split_nodes: Optional[int] = None,
     segment_report: Optional[str] = None,
 ) -> CompileResult:
@@ -703,9 +704,10 @@ def compile_model(
     except Exception as exc:
         raise XmnpuError("E_LOWERING", f"graph compile failed: {type(exc).__name__}: {exc}") from exc
 
-    if memplan or memplan_regions:
+    if memplan or memplan_regions or memplan_slack_reads:
         from xmnpu_memplan import plan_memory  # late import: opt-in path only
-        mp = plan_memory(comp, apply=True, regions=memplan_regions)
+        mp = plan_memory(comp, apply=True, regions=memplan_regions,
+                         slack_reads=memplan_slack_reads)
         report["memplan"] = mp.to_dict()
     plan_text = comp["plan"] if isinstance(comp.get("plan"), str) else str(comp.get("plan", ""))
     if plan_text:
@@ -1026,6 +1028,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--memplan-regions", action="store_true",
                     help="兼容别名（隐含 --memplan）；写覆盖证明始终开启，与默认 memplan 产出"
                          "同一 plan（嵌套 arena subbuf + 节点顺序边；fail-closed）")
+    ap.add_argument("--memplan-slack-reads", action="store_true",
+                    help="opt-in：在 --memplan 基础上，允许 gather*TmaSt 输出缓冲的 +4096 "
+                         "安全尾部读取不阻断复用证明（默认关闭；其它模式仍 fail-closed）")
     ap.add_argument("--split-nodes", type=int, default=None, metavar="N",
                     help="大图自动分段：plan 节点 > %d 时自动按 %d 节点/段并在报告中给出 runner "
                          "--split-nodes N --no-inspect；显式 N 强制该段大小；0 关闭自动分段"
@@ -1093,8 +1098,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             optimize=args.optimize,
             passes=([p.strip() for p in args.passes.split(",") if p.strip()]
                     if args.passes else None),
-            memplan=args.memplan or args.memplan_regions,
+            memplan=args.memplan or args.memplan_regions or args.memplan_slack_reads,
             memplan_regions=args.memplan_regions,
+            memplan_slack_reads=args.memplan_slack_reads,
             split_nodes=args.split_nodes,
             segment_report=args.segment_report,
         )
