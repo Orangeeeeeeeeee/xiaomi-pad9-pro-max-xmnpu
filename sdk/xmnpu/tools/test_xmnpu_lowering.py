@@ -23,7 +23,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 try:
     from onnx.reference import ReferenceEvaluator
-except Exception:
+except ImportError:
     ReferenceEvaluator = None
 
 
@@ -693,7 +693,7 @@ def main():
     try:
         import onnxruntime as ort
         have_ort = True
-    except Exception:
+    except ImportError:
         ort = None
         have_ort = False
 

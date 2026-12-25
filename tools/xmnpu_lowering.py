@@ -12,8 +12,8 @@ padded to a multiple of 16 (``Cp = align16(C)``), f16 little-endian bytes.
 This module bridges the two:
 
 * ``lower_graph(graph, precision="f16") -> LoweringResult`` lowers every op of
-  the five P1 models (mnist, super_resolution, mobilenetv2, squeezenet11,
-  resnet18_v2) into a legacy IR dict accepted by
+  the supported P1 generic subset (see ``LOWERING_OPS`` / ``lowering_supported_ops()``)
+  into a legacy IR dict accepted by
   ``xmnpu_graph_compiler.compile_graph`` / ``interpret``.
 * Graph input tensors become physical ``[N,H,W,Cp]`` f16 buffers (declared
   ``init="in"``); the *host* is responsible for the NCHW f32 <-> NHWC f16
@@ -5822,7 +5822,7 @@ class Lowerer:
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
-                            hint="P1 lowering covers Conv/ConvTranspose(stride=1,output_padding=0), "
+                            hint="P1 lowering covers Conv/ConvTranspose(stride>=1,dilation>=1,output_padding,auto_pad=NOTSET), "
                                  "BatchNormalization(fused), Relu/Clip/LeakyRelu/HardSigmoid/HardSwish, "
                                  "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "

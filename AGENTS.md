@@ -89,6 +89,7 @@
   `dsh-opencode-go/iceman-contributor-free`（1M context）；**停用 `dsh-opencode-go/beam-contributor`**。
   持续用客观任务测试模型能力；遇到复杂任务可酌情选择 `dsh-opencode-go/deepseek-v4.1-flash`。
   **并发限制（2026-12-25 用户口径）：最多 6 个子代理同时工作，每个账号最多 3 个。**
+- **本地 Qwen 子代理（2026-12-25 用户口径）**：provider `orange`（model `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf`）可用作子代理，**可与免费模型同时使用**；本地服务单槽，**Qwen4 只能单并发**（并发会排队，压测并发曾致后端 503）。只读审计、小范围测试修补等边界清晰任务可交给 Qwen。
 - **提交规范**：本地 `git` 提交中文说明；不提交大二进制/tmp/token/中间数据；保持工作区可复现。
   GitHub 上传需要用户明确授权；OAuth 设备码/token 只在 `/tmp` 且用后清理。
 

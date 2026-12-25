@@ -23,9 +23,10 @@ Design rules
   ``Shape`` / ``ConstantOfShape`` are marked ``fold_always`` so shape
   computations stay constant; their folded outputs are ordinary constants.
 * Multi-output nodes in the supported subset: Split (variadic) and
-  QuantizeLinear/DequantizeLinear are single-output; MaxPool second
-  (Indices) output, BatchNormalization training outputs and all other
-  extra outputs are rejected with ``E_ATTR_VALUE``.
+  QuantizeLinear/DequantizeLinear are single-output; TopK produces two
+  outputs (Values/Indices). MaxPool second (Indices) output,
+  BatchNormalization training outputs and extra outputs on all other ops
+  (except Split/TopK) are rejected with ``E_ATTR_VALUE``.
 
 Public API (for the CLI / graph compiler)
 -----------------------------------------
