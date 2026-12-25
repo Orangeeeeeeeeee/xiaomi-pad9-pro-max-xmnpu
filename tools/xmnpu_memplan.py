@@ -1648,20 +1648,26 @@ def _region_plan_proof(ctx: Dict[str, Any], *, align: int,
             if name in bad_roots:
                 continue
             ws = sorted(writers.get(name, ()), key=lambda t: (t[1], t[0]))
+            # M2: require exactly one writer interval starting at 0.  Do not
+            # mask overlap/gap with max(); any extra interval fails closed.
             if len(ws) != 1:
                 continue
-            # contiguous prefix [0, W) with no gaps
-            W = 0
-            contiguous = True
-            for (_i, off, ln, _nid) in ws:
-                if off == W:
-                    W += ln
-                elif off < W:
-                    W = max(W, off + ln)
-                else:
-                    contiguous = False
+            (_wi, woff, wln, _wnid) = ws[0]
+            if woff != 0 or wln <= 0:
+                continue
+            W = wln
+            # M1: every read of this buffer must come from a known kernel.
+            # Unknown/full-view readers are not allowed to be silently
+            # clamped into the slack tail.
+            reads_known = True
+            for (ri, _roff, _rln, rnid) in reads.get(name, ()):
+                if rnid == "__bad_range__":
+                    reads_known = False
                     break
-            if not contiguous or W <= 0:
+                if ri < 0 or ri >= len(geos) or not geos[ri].get("known", False):
+                    reads_known = False
+                    break
+            if not reads_known:
                 continue
             # single writer must be the producer
             prod = info.get("producer")
@@ -2385,6 +2391,7 @@ def plan_memory(comp: Dict[str, Any], *,
         unproven_counts[reason] = unproven_counts.get(reason, 0) + 1
     stats["regions"] = {
         "enabled": True,
+        "slack_reads": bool(slack_reads),
         "disabled_reason": regions_proof.get("disabled_reason"),
         "proven_bufs": len(proven),
         "proven_bytes": sum(infos[n]["size"] for n in proven),
@@ -2413,6 +2420,7 @@ def plan_memory(comp: Dict[str, Any], *,
                                        "first": a["first"], "last": a["last"]}
         liveness_doc = live
 
+    stats["slack_reads"] = bool(slack_reads)
     result = MemPlanResult(
         stats=stats,
         warnings=warnings,
@@ -2636,6 +2644,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     action="store_true",
                     help="accepted alias: write-coverage proof and soft-pin "
                          "unlocking are always on")
+    ap.add_argument("--memplan-slack-reads", dest="memplan_slack_reads",
+                    action="store_true",
+                    help="opt-in: allow gather*TmaSt output +4096 tail reads to "
+                         "be treated as slack for the write-coverage proof")
     ap.add_argument("--out-plan", default=None, help="write rewritten plan text here")
     ap.add_argument("--json", action="store_true", help="JSON output")
     ap.add_argument("--out-json", default=None, help="write JSON report here")
@@ -2678,7 +2690,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 strong_edges=not args.no_strong_edges,
                 apply=False,
                 include_liveness=args.include_liveness,
-                regions=args.memplan_regions)
+                regions=args.memplan_regions,
+                slack_reads=args.memplan_slack_reads)
             doc = res.to_dict()
             doc["id"] = sp["id"]
             doc["elapsed_s"] = round(time.time() - t0, 2)
