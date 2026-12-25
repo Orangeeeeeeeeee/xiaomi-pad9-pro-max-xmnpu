@@ -110,3 +110,25 @@ cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
 tools/mlvenv/bin/python -m py_compile tools/xmnpu_runner_preflight.py tools/test_xmnpu_runner_preflight.py
 tools/mlvenv/bin/python tools/test_xmnpu_runner_preflight.py
 ```
+
+## 8. Phase A.2 主机增量（2026-12-25）
+
+- 新增 `tools/xmnpu_frame_manifest.py`：host-only 帧 manifest 与 seeded 输入校验。
+  - 复用 runner 的 splitmix64 重写算法（`load_in_files_frame_seeded`）与测试参考
+    `seeded_in_bytes`，生成每帧 `expected_sha256`/`effective_size`。
+  - 校验帧数、帧列表连续性、in-file 重复名、out-file 重复名/解析路径冲突、
+    `frames>1` 时 `{frame}` 模板、非法模板、缺失输入文件、空/非法参数；fail-closed。
+  - 支持 buffer size 最小值、unseeded 原始文件 hash、CLI JSON 与 manifest 校验。
+- 新增 `tools/test_xmnpu_frame_manifest.py`：13 项 host 测试，全部 PASS。
+- 限制：只生成/校验 manifest，不执行 runner；输出期望值不包含设备输出 hash；
+  大文件 hash 为流式但 seeded 仍按 8 字节块推进。
+- Phase A.1 回归：`tools/test_xmnpu_runner_preflight.py` 14/14 PASS；两个模块 py_compile OK。
+
+### 复现
+
+```bash
+cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
+tools/mlvenv/bin/python -m py_compile tools/xmnpu_frame_manifest.py tools/test_xmnpu_frame_manifest.py
+tools/mlvenv/bin/python tools/test_xmnpu_frame_manifest.py
+tools/mlvenv/bin/python tools/test_xmnpu_runner_preflight.py
+```
