@@ -2942,7 +2942,7 @@ class _HandlersMixin:
         scale = ctx.iname(1, what="Scale")
         bias = ctx.iname(2, required=False, what="B")
         dx = ctx.dtype(x)
-        self._require_dtype(ctx, dx, FLOAT_DTYPES, f"LayerNormalization input {x!r}")
+        self._require_dtype(ctx, dx, ("f16", "f32"), f"LayerNormalization input {x!r}")
         if ctx.dtype(scale) != dx:
             ctx.fail("E_DTYPE",
                      f"LayerNormalization Scale {scale!r} dtype {ctx.dtype(scale)!r} must match input dtype {dx!r}")

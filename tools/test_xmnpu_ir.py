@@ -2711,6 +2711,202 @@ def test_cli_importer_driver() -> None:
         assert proc5.returncode == 0 and "--onnx" in proc5.stdout
 
 
+
+@case
+def test_import_layernormalization_decomposition_and_fold() -> None:
+    rng = np.random.default_rng(12345)
+
+    # Dynamic decomposition: structure, dtype and shape for f32/f16.
+    for dtype in ("f32", "f16"):
+        x_shape = (2, 4, 5)
+        scale_shape = (5,)
+        bias_shape = (5,)
+        nodes = [helper.make_node("LayerNormalization", ["x", "scale", "bias"], ["y"],
+                                  axis=-1, epsilon=1e-3, stash_type=1)]
+        g, _, _ = import_model(
+            nodes,
+            [vi("x", dtype, x_shape), vi("scale", dtype, scale_shape), vi("bias", dtype, bias_shape)],
+            [vi("y", dtype, x_shape)],
+            fold_constants=False,
+        )
+        ops = [n.op for n in g.nodes]
+        if dtype == "f32":
+            expected_ops = ["ReduceMean", "Sub", "Mul", "ReduceMean", "Add", "Sqrt",
+                            "Div", "Mul", "Mul", "Add", "Identity"]
+        else:
+            expected_ops = ["Cast", "ReduceMean", "Sub", "Mul", "ReduceMean", "Add",
+                            "Sqrt", "Div", "Mul", "Cast", "Mul", "Add", "Identity"]
+        assert ops == expected_ops, (dtype, ops)
+        assert g.value("y").dtype == dtype and g.value("y").shape == x_shape
+        if dtype == "f32":
+            assert g.value(g.nodes[0].outputs[0]).dtype == "f32"
+            assert g.value(g.nodes[0].outputs[0]).shape == (2, 4, 1)
+            assert g.value(g.nodes[1].outputs[0]).dtype == "f32"
+            assert g.value(g.nodes[1].outputs[0]).shape == x_shape
+            assert g.value(g.nodes[7].outputs[0]).dtype == "f32"
+            assert g.value(g.nodes[7].outputs[0]).shape == x_shape
+            assert g.value(g.nodes[8].outputs[0]).dtype == "f32"
+            assert g.value(g.nodes[9].outputs[0]).dtype == "f32"
+        else:
+            assert g.value(g.nodes[0].outputs[0]).dtype == "f32"
+            assert g.value(g.nodes[0].outputs[0]).shape == x_shape
+            assert g.value(g.nodes[1].outputs[0]).dtype == "f32"
+            assert g.value(g.nodes[1].outputs[0]).shape == (2, 4, 1)
+            assert g.value(g.nodes[8].outputs[0]).dtype == "f32"
+            assert g.value(g.nodes[8].outputs[0]).shape == x_shape
+            assert g.value(g.nodes[9].outputs[0]).dtype == "f16"
+            assert g.value(g.nodes[9].outputs[0]).shape == x_shape
+            assert g.value(g.nodes[10].outputs[0]).dtype == "f16"
+            assert g.value(g.nodes[11].outputs[0]).dtype == "f16"
+
+    # Default stash_type is accepted and explicit stash_type=1 is accepted.
+    g_default, _, _ = import_model(
+        [helper.make_node("LayerNormalization", ["x", "scale"], ["y"], axis=-1)],
+        [vi("x", "f32", (2, 3)), vi("scale", "f32", (3,))],
+        [vi("y", "f32", (2, 3))],
+        fold_constants=False,
+    )
+    assert [n.op for n in g_default.nodes][:2] == ["ReduceMean", "Sub"]
+    g_explicit, _, _ = import_model(
+        [helper.make_node("LayerNormalization", ["x", "scale"], ["y"], axis=-1, stash_type=1)],
+        [vi("x", "f32", (2, 3)), vi("scale", "f32", (3,))],
+        [vi("y", "f32", (2, 3))],
+        fold_constants=False,
+    )
+    assert [n.op for n in g_explicit.nodes][:2] == ["ReduceMean", "Sub"]
+
+    # Error paths: diagnostics must be structured and non-crashing.
+    expect_error(
+        lambda: import_model(
+            [helper.make_node("LayerNormalization", ["x", "scale"], ["y"], stash_type=0)],
+            [vi("x", "f32", (2, 3)), vi("scale", "f32", (3,))],
+            [vi("y", "f32", (2, 3))],
+            fold_constants=False,
+        )[0],
+        "E_ATTR_VALUE",
+    )
+    expect_error(
+        lambda: import_model(
+            [helper.make_node("LayerNormalization", ["x", "scale"], ["y"], stash_type=2)],
+            [vi("x", "f32", (2, 3)), vi("scale", "f32", (3,))],
+            [vi("y", "f32", (2, 3))],
+            fold_constants=False,
+        )[0],
+        "E_ATTR_VALUE",
+    )
+    expect_error(
+        lambda: import_model(
+            [helper.make_node("LayerNormalization", ["x"], ["y"])],
+            [vi("x", "f32", (2, 3))],
+            [vi("y", "f32", (2, 3))],
+            fold_constants=False,
+        )[0],
+        "E_GRAPH",
+    )
+    expect_error(
+        lambda: import_model(
+            [helper.make_node("LayerNormalization", ["x", "scale"], ["y"])],
+            [vi("x", "f32", (2, 3)), vi("scale", "f16", (3,))],
+            [vi("y", "f32", (2, 3))],
+            fold_constants=False,
+        )[0],
+        "E_DTYPE",
+    )
+    expect_error(
+        lambda: import_model(
+            [helper.make_node("LayerNormalization", ["x", "scale"], ["y"])],
+            [vi("x", "f64", (2, 3)), vi("scale", "f64", (3,))],
+            [vi("y", "f64", (2, 3))],
+            fold_constants=False,
+        )[0],
+        "E_DTYPE",
+    )
+    expect_error(
+        lambda: import_model(
+            [helper.make_node("LayerNormalization", ["x", "scale"], ["y", "mean"])],
+            [vi("x", "f32", (2, 3)), vi("scale", "f32", (3,))],
+            [vi("y", "f32", (2, 3)), vi("mean", "f32", (2, 3))],
+            fold_constants=False,
+        )[0],
+        "E_ATTR_VALUE",
+    )
+    expect_error(
+        lambda: import_model(
+            [helper.make_node("LayerNormalization", ["x", "scale"], ["y"])],
+            [vi("x", "f32", (2, 3)), vi("scale", "f32", (3, 2))],
+            [vi("y", "f32", (2, 3))],
+            fold_constants=False,
+        )[0],
+        "E_SHAPE_INFER",
+    )
+    expect_error(
+        lambda: import_model(
+            [helper.make_node("LayerNormalization", ["x", "scale", "bias"], ["y"])],
+            [vi("x", "f32", (2, 3)), vi("scale", "f32", (3,)), vi("bias", "f32", (3, 2))],
+            [vi("y", "f32", (2, 3))],
+            fold_constants=False,
+        )[0],
+        "E_SHAPE_INFER",
+    )
+
+    # Constant folding vs ONNX ReferenceEvaluator: exact 0 ULP for the folded
+    # output (same f32 stage-1 reference formula and cast-back).
+    for dtype in ("f32", "f16"):
+        np_dtype = np.float32 if dtype == "f32" else np.float16
+        cases = [
+            ((4, 5), -1, (5,)),
+            ((2, 3, 4), 1, (3, 4)),
+            ((1, 3, 4, 4), -1, (4,)),
+            ((1, 3, 4, 4), 1, (3, 1, 1)),
+        ]
+        for shape, axis, scale_shape in cases:
+            x = (rng.standard_normal(shape).astype(np.float64) * 0.5).astype(np_dtype)
+            scale = (rng.standard_normal(scale_shape).astype(np.float64) * 0.3 + 1.0).astype(np_dtype)
+            bias = (rng.standard_normal(scale_shape).astype(np.float64) * 0.2).astype(np_dtype)
+            nodes = [helper.make_node("LayerNormalization", ["x", "scale", "bias"], ["y"],
+                                      axis=axis, epsilon=1e-4)]
+            inits = [init("x", x), init("scale", scale), init("bias", bias)]
+            raw, model = _const_model(nodes, [("y", dtype, list(x.shape))], inits)
+            g = IM.import_onnx(raw)
+            assert g.nodes == [], (dtype, shape, axis)
+            from onnx.reference import ReferenceEvaluator
+            ref = ReferenceEvaluator(model).run(None, {})[0]
+            actual = val_array(g, "y")
+            max_abs = float(np.max(np.abs(actual.astype(np.float64) - ref.astype(np.float64))))
+            assert max_abs == 0.0, (dtype, shape, axis, max_abs)
+            ort_out = ort_run(raw)["y"]
+            atol = 2e-3 if dtype == "f16" else 1e-6
+            assert_close(actual, ort_out, rtol=0, atol=atol,
+                         label=f"ln-fold-{dtype}-{shape}-{axis}")
+
+            # No-bias variant.
+            nodes_nb = [helper.make_node("LayerNormalization", ["x", "scale"], ["y"],
+                                         axis=axis, epsilon=1e-4)]
+            inits_nb = [init("x", x), init("scale", scale)]
+            raw_nb, model_nb = _const_model(nodes_nb, [("y", dtype, list(x.shape))], inits_nb)
+            g_nb = IM.import_onnx(raw_nb)
+            assert g_nb.nodes == []
+            ref_nb = ReferenceEvaluator(model_nb).run(None, {})[0]
+            actual_nb = val_array(g_nb, "y")
+            max_abs_nb = float(np.max(np.abs(actual_nb.astype(np.float64) - ref_nb.astype(np.float64))))
+            assert max_abs_nb == 0.0, (dtype, shape, axis, max_abs_nb)
+
+    # Standard LayerNormalization lowering is not supported in P1 and must fail
+    # with a structured E_LOWERING diagnostic rather than crashing.
+    import xmnpu_lowering as L
+    gdyn, _, _ = import_model(
+        [helper.make_node("LayerNormalization", ["x", "scale"], ["y"], axis=-1)],
+        [vi("x", "f32", (2, 4)), vi("scale", "f32", (4,))],
+        [vi("y", "f32", (2, 4))],
+        fold_constants=False,
+    )
+    try:
+        L.lower_graph(gdyn)
+    except IR.XmnpuError as exc:
+        assert exc.code == "E_LOWERING", exc.code
+    else:
+        raise AssertionError("expected E_LOWERING from standard LayerNormalization lowering")
+
 # ===========================================================================
 # Runner
 # ===========================================================================

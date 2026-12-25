@@ -5,7 +5,7 @@
 - ONNX `LayerNormalization`（opset 13–17，静态 shape）。
 - 输入：`X` + 必需 `Scale`，可选 `B`（2..3 个输入）。
 - 属性：`axis`（默认 -1）、`epsilon`（默认 1e-5，必须有限且 >0）、`stash_type`（默认 1，仅接受 1）。
-- dtype：浮点（`FLOAT_DTYPES`，f16/f32）；`Scale`/`B` dtype 必须与 `X` 一致，shape 必须可广播到 `X`。
+- dtype：浮点（仅 f16/f32；f64 在 LayerNormalization 路径被 `_require_dtype(..., ("f16","f32"))` 拒绝）；`Scale`/`B` dtype 必须与 `X` 一致，shape 必须可广播到 `X`。
 - 输出：单输出 `Y`（shape/dtype 与 `X` 相同）。ONNX 的 `Mean`/`InvStdDev` 额外输出在 v1 不支持，导入时 `E_ATTR_VALUE`。
 
 ## stash_type 语义（ONNX reference）
