@@ -38,6 +38,15 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 Round 60 — P1 LayerNormalization host lowering 集成（仅主机/离线）
+
+- 基线：`b4d5ab5`（Round 59）。分支 `ice/integrate-ln` cherry-pick `ice/ln-lowering` `cf6a611`/`e45c0d3`。
+- 变更：`tools/xmnpu_lowering.py` + `tools/test_xmnpu_lowering.py` + `notes/xmnpu-p1-layernorm-lowering.md`；Div 非常量分母/Sqrt 输入 fail-closed；rank2/3/4 已声明广播支持；真实 ONNX LayerNormalization e2e max_abs 0.00094–0.00244（f16 lowering）。无 guard/preflight/waiver/阈值/默认行为改动，无新 ELF/plan。
+- 文档修正：Round59 时间 15:45→15:33（按 b4d5ab5；`notes/xmnpu-v1-acceptance.md`、`sdk/xmnpu/README.md`）。
+- 回归（TMPDIR=.tmp_r60）：py_compile PASS；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen 组合 1/1；tilegen 190/190；conv_ops --check-tpl 17/17；QA 26/26；io_cache_plan 17 PASS；全部 RC=0。
+- 限制：仅主机/离线，未触设备/adb/su/NPU，非 device proven；Abs 正性保守/rank3 scalar docstring 为非阻塞遗留（记录不改）。
+- 计数（实测）：262 tools / 324 notes.md（notes/ 327 文件）/ sdk/xmnpu 732 文件 19,080,091 B（worktree）；主仓磁盘口径按 Round59 基线+净增推算 1,463/297,478,852 B（ff-only 后实测）。见 `notes/xmnpu-p3-sdk-sync-20261225-r60.md`。
+
 ## 2026-12-25 10:48 Round 52 P2 静态 N 行 TMA 离线生成器集成补同步
 
 - 触发：Round 52（lead 集成；free-beam 只读复核 PASS，未使用 iceman）集成 `free-beam/loop8-staticn`（commits `dd93fdf` + `bf27354`）到 `free-beam/integrate-staticn`（基线主仓 HEAD `64b5d5e`）；cherry-pick 原样带入，无内容改动。

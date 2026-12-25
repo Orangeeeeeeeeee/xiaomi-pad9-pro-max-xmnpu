@@ -4,9 +4,13 @@
 > 顶部状态块与最新增补为准。§1 表中的“未实现/gather/scatter”等过期行已被 §10–§16 覆盖（§4 历史遗留清单见
 > `notes/xmnpu-integration-qa.md` §4，已完成项不再跟踪）。
 >
-> **最新增补（Round 59，2026-12-25）**：主机/离线集成 ULP Phase 1 仿真、Conv 支持矩阵/诊断、Scatter 调研，无生产行为改动；
-> ULP Phase 1 仅为 host 仿真/设计/可行性（**非设备验证**，严格口径 Path A/C 待用户确认）；**Scatter 未实现**；见 §112 与
-> `notes/xmnpu-p3-sdk-sync-20261225-r59.md`。
+> **最新增补（Round 60，2026-12-25）**：主机/离线集成 P1 LayerNorm host lowering（`ice/ln-lowering` cf6a611/e45c0d3）；
+> 仅 importer/lowering/测试/笔记，未改 guard/阈值/默认行为。支持 f16/f32、stash_type=1、Scale 必填、Bias 可选、axis 含最后维且连续、
+> rank2/3/4 已声明广播；Div 非常量分母与 Sqrt 输入 fail-closed（`E_LOWERING`）。真实 ONNX LayerNormalization e2e（f16 lowering）
+> max_abs 0.00094–0.00244；非阻塞小遗留（Abs 正性保守、rank3 scalar docstring）记录不改行为。全量主机回归 IR 36/36、lowering 311/311、
+> passes 35/35、guard 209/209、preflight 65/65、runner_preflight 14/14、frame_manifest 13/13、convgen 43/43、ULP 2 PASS、
+> Conv 诊断 6/6、convgen 组合 1/1、tilegen 190/190、`--check-tpl` 17/17、QA 26/26。另修正 Round59 文档误写时间 15:45→15:33（b4d5ab5）。
+> 见 §113 与 `notes/xmnpu-p3-sdk-sync-20261225-r60.md`。
 
 > 工作目录：`/vol1/1000/DeepSeek 工作区/小米Pad项目`。分层总览见 `notes/xmnpu-compiler-architecture.md`。
 > 设备：玄戒 O3（Pad 9 Pro Max），adb `192.168.233.158:5555`（root，`su -c`），设备目录 `/data/local/tmp/fsr4_npu/xmnpu`，
@@ -2677,3 +2681,27 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   更新后的 toolchain/acceptance 镜像；文件字节 SHA 见同步记录。主仓磁盘口径与文件字节和均为实测值（见同步记录 §2）。
 - **限制与未完成项**：ULP 严格口径 Path A/C 待用户确认；ULP Phase 2 报告/审计笔记、LN lowering、int8 keepdims 未集成；
   Scatter 未实现；本轮仅主机/离线，未做任何真机验证；未 push。
+
+## §113 Round 60（2026-12-25）：P1 LayerNorm host lowering 集成（仅主机/离线）
+
+- **集成范围（2 个源提交 cherry-pick；无冲突）**：
+  - `ice/ln-lowering`：`cf6a611`（`xmnpu: P1 LayerNorm host lowering (channel-axis ReduceMean + broadcast)`）、
+    `e45c0d3`（`xmnpu: harden LN lowering fail-closed + real LN e2e tests`）；基于 `b955a43`。
+  - 变更文件：`tools/xmnpu_lowering.py`、`tools/test_xmnpu_lowering.py`、`notes/xmnpu-p1-layernorm-lowering.md`。
+  - **未集成**：int8 keepdims、ULP Phase2 报告、ULP 审计笔记或其他待排队分支。
+- **语义/限制（保持源码结论，不放宽）**：
+  - 仅 host lowering/interpret 路径；未新增 ELF/plan/guard/preflight 规则/waiver；未改默认行为。
+  - 支持：LayerNormalization（importer 已分解）在 lowering 侧的通道轴 ReduceMean、rank2/3/4 已声明广播、
+    f16/f32、stash_type=1、Scale 必填、Bias 可选、axis 含最后维且连续。
+  - fail-closed：Div 非常量分母、Sqrt 输入（非常量/非正）返回 `E_LOWERING`；不支持的广播/keepdims/shape 组合保持拒绝。
+  - 真实 ONNX LayerNormalization e2e（f16 lowering）max_abs 0.00094–0.00244。
+  - 非阻塞小遗留（记录，不改行为）：Abs 正性保守；rank3 scalar docstring。
+- **Round59 文档时间修正**：`notes/xmnpu-v1-acceptance.md` 与 `sdk/xmnpu/README.md` 中 Round59 误写
+  `2026-12-25 15:45` 已更正为 `2026-12-25 15:33`（`b4d5ab5` 实际提交时间 +0800）；历史 `notes/xmnpu-sr-fault-diag.md` 等旧时间未改。
+- **证据（主机/离线，`TMPDIR=/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r60`）**：
+  py_compile 通过；IR 36/36、lowering 311/311、passes 35/35、guard 209/209、preflight 65/65、
+  runner_preflight 14/14、frame_manifest 13/13、convgen 43/43、ULP 2 PASS、Conv 诊断 6/6、
+  convgen 组合 1/1、io_cache_plan 17 PASS、tilegen 190/190、`--check-tpl` 17/17、QA 26/26；全部 RC=0。
+  日志：`.tmp_r60/logs/`（batch1b/batch2/batch2b/batch3/batch3c/batch3d/r60_counts_scripts）。
+- **限制**：仅主机/离线；未触设备/adb/su/NPU；未 push；不得写 device proven。
+

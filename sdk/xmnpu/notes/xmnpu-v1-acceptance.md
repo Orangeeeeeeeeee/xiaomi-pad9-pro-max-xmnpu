@@ -1,6 +1,6 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 15:45（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead / flash-r59（Round 59）
+> 更新时间：2026-12-25 15:33（Asia/Shanghai，Round 59 集成提交实际时间；Round60 校准补记）· 原稿：kc-ir（task-99）· 本轮校准：lead / flash-r59（Round 59）
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
 > 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§112。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-25 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
@@ -476,7 +476,7 @@
 >   compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；
 >   **未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver**；仅主机/离线，未真机验证。
 >   见 `notes/xmnpu-p1-slice-steps.md`、toolchain §90。
-> - **2026-12-25 15:45 P4 ULP Phase 1 主机仿真 + P1 Conv 支持矩阵/诊断 + P1 Scatter 调研（Round 59；仅主机/离线）**：
+> - **2026-12-25 15:33 P4 ULP Phase 1 主机仿真 + P1 Conv 支持矩阵/诊断 + P1 Scatter 调研（Round 59；仅主机/离线；原文误写 15:45，按 b4d5ab5 提交时间修正）**：
 >   无冲突 cherry-pick `free-beam/ulp-fix`（`666dfd5`/`692fec3`/`68507bc`）、`free-beam/conv-general`
 >   （`90ab4e8`/`c996181`）、`ice/p1-scatter-survey`（`db682d6`）；**未集成** ULP Phase 2 报告、ULP 审计笔记、
 >   LN lowering、int8 keepdims；**未改生产 lowering/默认行为/guard/阈值/验收口径**。
@@ -489,6 +489,20 @@
 >   `--check-tpl` 17/17、QA 26/26，全部 RC=0；**未触设备/adb/su/NPU，不得写 device proven**；
 >   见 `notes/xmnpu-p4-ulp-fix.md`、`notes/xmnpu-p1-conv-general-support-matrix.md`、
 >   `notes/xmnpu-p1-scatter-survey.md`、`notes/xmnpu-p3-sdk-sync-20261225-r59.md`、toolchain §112。
+
+> - **2026-12-25 Round 60 P1 LayerNorm host lowering 集成（仅主机/离线；`ice/integrate-ln`）**：
+>   无冲突 cherry-pick `ice/ln-lowering` `cf6a611`（LayerNorm host lowering：通道轴 ReduceMean + 已声明广播）
+>   与 `e45c0d3`（fail-closed 加固 + 真实 ONNX LN e2e）；**未集成** int8 keepdims、ULP Phase2 报告、ULP 审计笔记等待排队分支。
+>   保持源码行为不放宽：支持 f16/f32、stash_type=1、Scale 必填、Bias 可选、axis 含最后维且连续、rank2/3/4 已声明广播，
+>   分解为 ReduceMean/Sub/Pow/Add/Sqrt/Div/Mul/Add；Div 非常量分母与 Sqrt 输入（非常量/非正）fail-closed `E_LOWERING`；
+>   不支持广播/keepdims/shape 组合保持拒绝。真实 ONNX LayerNormalization e2e（f16 lowering）max_abs 0.00094–0.00244。
+>   非阻塞小遗留（记录，不改行为）：Abs 正性保守；rank3 scalar docstring。
+>   全量主机回归（`TMPDIR=/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r60`）：py_compile PASS；IR 36/36；
+>   lowering **311/311**；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；
+>   convgen 43/43；ULP 两测试 PASS；Conv 诊断 6/6；convgen 组合 1/1；io_cache_plan 17 PASS；tilegen 190/190；
+>   `--check-tpl` 17/17；QA 26/26；全部 RC=0。**未触设备/adb/su/NPU，不得写 device proven**。
+>   同时修正 Round59 文档误写时间 15:45→15:33（b4d5ab5 实际提交时间）。见 `notes/xmnpu-p1-layernorm-lowering.md`、
+>   `notes/xmnpu-p3-sdk-sync-20261225-r60.md`、toolchain §113。
 
 ---
 
@@ -1128,3 +1142,20 @@ int8_qadd/int8_survey 与 mnist 编译示例；robustness 及其余本地测试�
   QA 26/26，全部 RC=0；日志 `.tmp_r59/regress_r59.log`、`.tmp_r59/logs/`。
 - 限制：仅主机/离线；未新增 ELF/plan；未改 guard/preflight/阈值/验收口径；未改默认 pipeline/runner 行为；
   ULP 严格口径 Path A/C 待用户确认，Scatter 未实现，故不宣称 v1.0 全 gate 完成。
+
+## Round 60（2026-12-25）：P1 LayerNorm host lowering 集成（仅主机/离线）
+
+- 集成：工作树 `ice/integrate-ln`（基线主仓 main `b4d5ab5`）无冲突 cherry-pick `ice/ln-lowering`
+  （`cf6a611`/`e45c0d3`）；仅 host lowering/测试/笔记，**未改生产默认行为/guard/阈值/验收口径**，未改 ELF/plan。
+- 变更：`tools/xmnpu_lowering.py`、`tools/test_xmnpu_lowering.py`、`notes/xmnpu-p1-layernorm-lowering.md`；
+  文档/SDK 同步（README/acceptance/toolchain-status/sdk README/CHANGELOG/同步记录）；修正 Round59 误写时间 15:45→15:33（b4d5ab5）。
+- 事实口径：LayerNorm 支持 f16/f32、stash_type=1、Scale 必填、Bias 可选、axis 含最后维且连续、rank2/3/4 已声明广播；
+  Div 非常量分母与 Sqrt 输入 fail-closed `E_LOWERING`；真实 ONNX LayerNormalization e2e（f16 lowering）max_abs 0.00094–0.00244。
+  非阻塞小遗留（记录，不改行为）：Abs 正性保守；rank3 scalar docstring。
+  **未触设备/adb/su/NPU，不得写 device proven**。
+- 证据（主机，`TMPDIR=/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r60`）：py_compile PASS；IR 36/36；
+  lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；
+  convgen 43/43；ULP 两测试 PASS；Conv 诊断 6/6；convgen 组合 1/1；io_cache_plan 17 PASS；tilegen 190/190；
+  `--check-tpl` 17/17；QA 26/26；全部 RC=0。日志 `.tmp_r60/logs/`。
+- 限制：仅主机/离线；未集成 int8 keepdims/ULP Phase2 报告/ULP 审计笔记；未 push。
+
