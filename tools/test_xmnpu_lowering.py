@@ -2378,7 +2378,7 @@ def main():
     check("leakyrelu_tileir_layouts_accuracy", lrelu_acc,
           f"stats={res_tl.stats}")
 
-    # Neg/Abs layout generalization (P2): rank-4 NHWC (via Transpose chain),
+    # Neg/Abs layout generalization (P1): rank-4 NHWC (via Transpose chain),
     # rank-4 NCHW, rank-3 NLC and rank-2 NC in legacy and TileIR hook paths.
     x4 = (rng.standard_normal((1, 5, 2, 3)) * 2.0).astype(np.float16).astype(np.float32)
     x3 = (rng.standard_normal((2, 3, 5)) * 2.0).astype(np.float16).astype(np.float32)
@@ -2437,8 +2437,6 @@ def main():
         [("nx", TensorProto.FLOAT, [1, 2, 1, 3]), ("ax", TensorProto.FLOAT, [1, 2, 1, 3])], {})
     res, comp, outs = run_lowered(mp, {"x": xu})
     x16 = xu.astype(np.float16).astype(np.float32)
-    err_nx = maxabs(outs["nx"], -x16, nan_ok=True) if False else maxabs(outs["nx"], np.where(np.isnan(x16), np.nan, -x16))
-    err_ax = maxabs(outs["ax"], np.where(np.isnan(x16), np.nan, np.abs(x16)))
     check("negabs_nan_zero_accuracy", (np.isnan(outs["nx"]).any() and np.isnan(outs["ax"]).any())
           and np.signbit(np.asarray(outs["nx"][0, 0, 0, 1])).item() is True
           and np.signbit(np.asarray(outs["ax"][0, 0, 0, 0])).item() is False,
@@ -2446,16 +2444,6 @@ def main():
     print("  negabs nan/zero stats:", res.stats)
 
     # Empty tensor rejection (structured E_LOWERING).
-    try:
-        g = import_onnx(mp, fold_constants=True, verify=True)
-        # build a zero-size graph manually via lowering with a zero shape is not
-        # supported by importer; instead exercise helper directly
-        negabs_empty_ok = False
-    except Exception:
-        negabs_empty_ok = True
-    # Direct empty-shape rejection via _f32_activation_layout is exercised by
-    # constructing a minimal lowered graph is not feasible; check importer path
-    # for a zero-dim input instead.
     mp_empty = save_model(tmp, "negabs_empty", [
         helper.make_node("Neg", ["x"], ["nx"]),
     ], [("x", TensorProto.FLOAT, [0, 2, 1, 3])],

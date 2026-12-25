@@ -1,4 +1,4 @@
-# xmnpu P2 Neg/Abs 布局扩展：rank-4 NHWC
+# xmnpu P1 Neg/Abs 布局扩展：rank-4 NHWC
 
 ## 改动
 - `tools/xmnpu_lowering.py::_lower_neg_abs` 改为复用 `_f32_activation_layout` / `_ready_after_f32_activation` 做布局解析与 ready 元数据，支持 rank-4 NHWC（ready.nhwc=True）并正确传播 nhwc、N/H/W/C/Cp；rank-4 NCHW、rank-3 NLC、rank-2 NC 行为保持。
