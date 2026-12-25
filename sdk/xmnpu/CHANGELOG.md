@@ -1,5 +1,14 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 58：P3 QDQ/Conv 保守融合原型同步
+
+- 集成：`ice/integrate-fusion`（基线 `ab7000b`）按序 cherry-pick `free-beam/fusion-impl`
+  （`6e0b614`/`9cb5917`/`ae315f6`/`ebcba0e`），无冲突/无 merge 分叉。
+- 代码：`tools/xmnpu_passes.py` 新增 opt-in `qdq_conv` pass（不在 `DEFAULT_PASSES`，默认关闭）；仅匹配特定 QDQ+Conv(f32)+QDQ 图且满足保守门控/误差界才改写为 QLinearConv；per-channel 对称 int8 权重量化为近似/非逐位。`tools/test_xmnpu_passes.py` 新增 6 用例（passes 35/35）。
+- 事实口径：opt-in、默认关闭、仅特定图模式、近似/非逐位、误差界门控；**仅主机/离线，未触设备/ADB/NPU，不得写 device proven**；未新增 ELF/plan；未改 guard/preflight/quantization policy/默认 pipeline。
+- 证据（主机，`TMPDIR=/vol1/1000/DeepSeek 工作区/小米Pad项目/.tmp_r58_ice`）：passes 35/35、IR 36/36、lowering 291/291、compile 32/32、guard 209/209、preflight 65/65、runner_preflight 14 PASS、QA 26/26；int8 qdq 6/6、qadd 6/6、qgap 5/5、qmm 5/5、graph_compile 14/14、quant_dd PASS。
+- SDK：同步 2 工具 + 5 篇 notes（含 `xmnpu-p3-fusion-survey.md`、`xmnpu-p3-fusion-qdq.md`、本轮 sync note、更新 status/acceptance）；root/SDK 共享文件 SHA-256 一致；终版 256 tools / 318 notes.md（notes/ 321 文件）、sdk/xmnpu 720 tracked 文件 / 18,931,931 B（worktree 磁盘口径；Round56 主仓磁盘口径同口径计算 1,452 文件 / 297,345,909 B）。
+
 ## 2026-12-25 Round 57：P1 ONNX 前端 v2 LayerNormalization importer 分解同步
 
 - 集成：`ice/integrate-frontend`（基线 `6778e1b`）按序 cherry-pick `free-beam/frontend-v2 @ e7dff22`
@@ -12,7 +21,7 @@
   guard 209/209、preflight 65/65、robustness 40/40、memplan 40/40、int8_quant_dd PASS、int8_qdq 6/6、int8_graph_compile 14/14、
   runner_preflight 14、frame_manifest 13、io_cache_plan 17、kgraph_runner_lifecycle 4/4、kgraph_runner_cli 19/19、tilegen 190/0、QA 26/26。
 - SDK：同步 2 工具 + 3 篇 notes（含 `xmnpu-p1-layernorm-decomp.md`、`xmnpu-p1-frontend-v2-survey.md`、本轮 sync note）；
-  root/SDK 共享文件 SHA-256 一致；终版 256 tools / 315 notes.md（notes/ 318 文件）、sdk/xmnpu 717 tracked 文件 / 18,886,714 B（worktree 磁盘口径；Round56 主仓磁盘口径合入后预计 1,449 文件 / 297,300,077 B）。
+  root/SDK 共享文件 SHA-256 一致；终版 256 tools / 315 notes.md（notes/ 318 文件）、sdk/xmnpu 717 tracked 文件 / 18,886,714 B（worktree 磁盘口径；Round56 主仓磁盘口径合入后预计 1,449 文件 / 297,300,692 B（主仓磁盘实测））。
 
 > 事实源是根工作区 `/vol1/1000/DeepSeek 工作区/小米Pad项目`；`sdk/xmnpu/` 是交付快照。
 > 自动同步范围：顶层 `tools/xmnpu_*.py`、`tools/test_xmnpu_*.py`、`notes/*.md`，以及 runner 源

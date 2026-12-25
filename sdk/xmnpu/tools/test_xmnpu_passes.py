@@ -1554,6 +1554,257 @@ def test_diagnostic_codes_all_known():
             "E_UNSUPPORTED_OP", "E_DYNAMIC_SHAPE"} <= known
 
 
+# ===========================================================================
+# qdq_conv opt-in pass tests (P3 fusion prototype)
+# ===========================================================================
+def _make_qdq_conv_graph(seed: int = 7, with_bias: bool = True,
+                         exact_weights: bool = True):
+    """Build a QDQ + f32 Conv + QDQ graph that is eligible for qdq_conv."""
+    rng = np.random.default_rng(seed)
+    C, OC, H, W, K = 2, 3, 6, 6, 3
+    xs = np.float32(0.05)
+    ys = np.float32(0.07)
+    w_scale = np.array([0.01, 0.02, 0.015], dtype=np.float32)
+    if exact_weights:
+        w_int = rng.integers(-4, 5, size=(OC, C, K, K)).astype(np.int8)
+        w = (w_int.astype(np.float32) * w_scale[:, None, None, None]).astype(np.float32)
+        b_int = rng.integers(-3, 4, size=(OC,)).astype(np.int64)
+        b = (b_int.astype(np.float64) * (float(xs) * w_scale)).astype(np.float32)
+    else:
+        w = rng.normal(size=(OC, C, K, K)).astype(np.float32) * np.float32(0.35)
+        b = rng.normal(size=(OC,)).astype(np.float32) * np.float32(0.1)
+    x = rng.uniform(-0.8, 0.8, size=(1, C, H, W)).astype(np.float32)
+
+    g = IR.Graph(name="qdq_conv")
+    g.add_input("x", "f32", (1, C, H, W))
+    g.add_const("xs", "f32", (1,), [float(xs)])
+    g.add_const("xzp", "i8", (1,), [0])
+    g.add_value("qx", "i8", (1, C, H, W))
+    g.add_node("QuantizeLinear", ["x", "xs", "xzp"], ["qx"], name="q0")
+    g.add_value("xdq", "f32", (1, C, H, W))
+    g.add_node("DequantizeLinear", ["qx", "xs", "xzp"], ["xdq"], name="d0")
+    g.add_const("w", "f32", tuple(w.shape), w)
+    out_shape = (1, OC, H, W)
+    g.add_value("conv_out", "f32", out_shape)
+    conv_inputs = ["xdq", "w"]
+    if with_bias:
+        g.add_const("b", "f32", (OC,), b)
+        conv_inputs.append("b")
+    g.add_node("Conv", conv_inputs, ["conv_out"],
+               attrs={"strides": [1, 1], "pads": [1, 1, 1, 1],
+                      "dilations": [1, 1], "kernel_shape": [K, K],
+                      "group": 1, "auto_pad": "NOTSET"},
+               name="conv0")
+    g.add_const("ys", "f32", (1,), [float(ys)])
+    g.add_const("yzp", "i8", (1,), [0])
+    g.add_value("qy", "i8", out_shape)
+    g.add_node("QuantizeLinear", ["conv_out", "ys", "yzp"], ["qy"], name="q1")
+    g.add_value("ydq", "f32", out_shape)
+    g.add_node("DequantizeLinear", ["qy", "ys", "yzp"], ["ydq"], name="d1")
+    g.add_output("ydq")
+    return g, float(xs), float(ys), w_scale, w, b if with_bias else None, x
+
+
+def _conv2d_f32(x, w, b, pads):
+    N, C, H, W = x.shape
+    OC, _, KH, KW = w.shape
+    ph0, pw0, ph1, pw1 = pads
+    H2 = (H + ph0 + ph1 - KH) // 1 + 1
+    W2 = (W + pw0 + pw1 - KW) // 1 + 1
+    out = np.zeros((N, OC, H2, W2), dtype=np.float64)
+    xp = np.pad(x.astype(np.float64), ((0, 0), (0, 0), (ph0, ph1), (pw0, pw1)))
+    for n in range(N):
+        for oc in range(OC):
+            for i in range(H2):
+                for j in range(W2):
+                    acc = 0.0
+                    for c in range(C):
+                        for kh in range(KH):
+                            for kw in range(KW):
+                                acc += xp[n, c, i + kh, j + kw] * float(w[oc, c, kh, kw])
+                    if b is not None:
+                        acc += float(b[oc])
+                    out[n, oc, i, j] = acc
+    return out.astype(np.float32)
+
+
+def test_qdq_conv_optin_and_rewrite():
+    g, xs, ys, w_scale, w, b, x = _make_qdq_conv_graph()
+    before = g.to_json(indent=None)
+    r = P.optimize_graph(g, passes=["qdq_conv", "dce"])
+    assert g.to_json(indent=None) == before, "optimize_graph mutated input"
+    assert "qdq_conv" in r.stats["passes"], r.stats
+    st = r.stats["passes"]["qdq_conv"]
+    assert st.get("qdq_conv_fused", 0) == 1, st
+    assert st.get("qdq_conv_removed_nodes", 0) == 3, st
+    assert any(nd.op == "QLinearConv" for nd in r.graph.nodes), [nd.op for nd in r.graph.nodes]
+    assert not any(nd.op == "Conv" for nd in r.graph.nodes), [nd.op for nd in r.graph.nodes]
+    assert r.graph.verify() == [], r.graph.verify()
+    assert P.verify_shapes(r.graph) == [], P.verify_shapes(r.graph)
+    g2, *_ = _make_qdq_conv_graph(seed=9)
+    r0 = P.optimize_graph(g2)
+    assert not any(nd.op == "QLinearConv" for nd in r0.graph.nodes)
+    assert "qdq_conv" not in r0.stats["passes"]
+
+
+def test_qdq_conv_lowering():
+    import xmnpu_lowering as L
+    g, *_ = _make_qdq_conv_graph(seed=11)
+    r = P.optimize_graph(g, passes=["qdq_conv", "dce"])
+    assert r.stats["passes"]["qdq_conv"].get("qdq_conv_fused", 0) == 1
+    lr = L.lower_graph(r.graph, precision="f32")
+    assert not lr.diagnostics, lr.diagnostics
+    ops = [n.get("op") for n in lr.legacy_ir.get("nodes", [])]
+    assert ops == ["quant_u8_f32", "qconv_i8", "dequant_u8_f32"], ops
+
+
+def test_qdq_conv_numeric_tolerance():
+    g, xs, ys, w_scale, w, b, x = _make_qdq_conv_graph(seed=21, with_bias=True)
+    qx = np.clip(np.rint(x / np.float32(xs)), -128, 127).astype(np.int8)
+    xdq = (qx.astype(np.float32) * np.float32(xs))
+    conv = _conv2d_f32(xdq, w, b, [1, 1, 1, 1])
+    qy_orig = np.clip(np.rint(conv / np.float32(ys)), -128, 127).astype(np.int8)
+    x_int = qx.astype(np.int32)
+    qw = np.zeros(w.shape, dtype=np.int8)
+    for oc in range(w.shape[0]):
+        qw[oc] = np.clip(np.rint(w[oc] / float(w_scale[oc])), -127, 127).astype(np.int8)
+    bias_int = None
+    if b is not None:
+        bias_int = np.rint(b / (xs * w_scale)).astype(np.int64).astype(np.int32)
+    N, C, H, W = x.shape
+    OC, _, KH, KW = w.shape
+    OH, OW = conv.shape[2], conv.shape[3]
+    acc = np.zeros((N, OC, OH, OW), dtype=np.int64)
+    xp = np.pad(x_int.astype(np.int64), ((0, 0), (0, 0), (1, 1), (1, 1)))
+    for n in range(N):
+        for oc in range(OC):
+            for i in range(OH):
+                for j in range(OW):
+                    s = 0
+                    for c in range(C):
+                        for kh in range(KH):
+                            for kw in range(KW):
+                                s += int(xp[n, c, i + kh, j + kw]) * int(qw[oc, c, kh, kw])
+                    if bias_int is not None:
+                        s += int(bias_int[oc])
+                    acc[n, oc, i, j] = s
+    factor = (xs * w_scale / ys).astype(np.float64)
+    real = acc.astype(np.float64) * factor.reshape(1, OC, 1, 1)
+    qy_fused = np.clip(np.rint(real), -128, 127).astype(np.int8)
+    max_unit_diff = int(np.max(np.abs(qy_orig.astype(np.int64) - qy_fused.astype(np.int64))))
+    assert max_unit_diff <= 1, max_unit_diff
+    g2 = IR.Graph.from_json(g.to_json())
+    r = P.optimize_graph(g2, passes=["qdq_conv", "dce"])
+    assert r.stats["passes"]["qdq_conv"].get("qdq_conv_fused", 0) == 1
+    assert r.graph.verify() == [] and P.verify_shapes(r.graph) == []
+
+
+def test_qdq_conv_skips():
+    cases = []
+    g, *_ = _make_qdq_conv_graph(seed=1)
+    g.values["xzp"] = IR.Value(name="xzp", dtype="i8", shape=(1,), layout=None,
+                               const=IR.array_to_bytes(np.array([5], dtype=np.int8), "i8"), meta={})
+    cases.append(("zp", g))
+    g, *_ = _make_qdq_conv_graph(seed=2)
+    g.values["xs"] = IR.Value(name="xs", dtype="f32", shape=(3,), layout=None,
+                               const=IR.array_to_bytes(np.array([0.05, 0.05, 0.05], dtype=np.float32), "f32"), meta={})
+    cases.append(("xscale", g))
+    g, *_ = _make_qdq_conv_graph(seed=3)
+    for nd in g.nodes:
+        if nd.op == "Conv":
+            nd.attrs["pads"] = [0, 1, 2, 1]
+    cases.append(("pads", g))
+    g, *_ = _make_qdq_conv_graph(seed=4)
+    for nm, sh in (("qx", (2, 2, 6, 6)), ("xdq", (2, 2, 6, 6)),
+                   ("conv_out", (2, 3, 6, 6)), ("qy", (2, 3, 6, 6)),
+                   ("ydq", (2, 3, 6, 6))):
+        g.values[nm].shape = sh
+    g.inputs = ["x"]
+    g.values["x"].shape = (2, 2, 6, 6)
+    cases.append(("batch", g))
+    g, *_ = _make_qdq_conv_graph(seed=5, with_bias=False)
+    w2 = np.zeros((2, 1, 3, 3), dtype=np.float32)
+    g.values["w"] = IR.Value(name="w", dtype="f32", shape=w2.shape, layout=None,
+                             const=IR.array_to_bytes(w2, "f32"), meta={})
+    for nm, sh in (("conv_out", (1, 2, 6, 6)), ("qy", (1, 2, 6, 6)), ("ydq", (1, 2, 6, 6))):
+        g.values[nm].shape = sh
+    for nd in g.nodes:
+        if nd.op == "Conv":
+            nd.attrs["group"] = 2
+            nd.attrs["kernel_shape"] = [3, 3]
+    cases.append(("group", g))
+    g, *_ = _make_qdq_conv_graph(seed=6)
+    for nm, sh in (("conv_out", (1, 3, 3, 3)), ("qy", (1, 3, 3, 3)), ("ydq", (1, 3, 3, 3))):
+        g.values[nm].shape = sh
+    for nd in g.nodes:
+        if nd.op == "Conv":
+            nd.attrs["strides"] = [2, 2]
+    cases.append(("stride", g))
+    g, *_ = _make_qdq_conv_graph(seed=7)
+    for nm, sh in (("conv_out", (1, 3, 4, 4)), ("qy", (1, 3, 4, 4)), ("ydq", (1, 3, 4, 4))):
+        g.values[nm].shape = sh
+    for nd in g.nodes:
+        if nd.op == "Conv":
+            nd.attrs["dilations"] = [2, 2]
+    cases.append(("dilation", g))
+    g, *_ = _make_qdq_conv_graph(seed=8)
+    for nd in g.nodes:
+        if nd.op == "Conv":
+            nd.attrs["auto_pad"] = "SAME_UPPER"
+    cases.append(("autopad", g))
+    g, *_ = _make_qdq_conv_graph(seed=9)
+    badw = np.zeros((3, 2, 3, 3), dtype=np.float32)
+    badw[0, 0, 0, 0] = np.nan
+    g.values["w"] = IR.Value(name="w", dtype="f32", shape=badw.shape, layout=None,
+                             const=IR.array_to_bytes(badw, "f32"), meta={})
+    cases.append(("nanw", g))
+    g, *_ = _make_qdq_conv_graph(seed=10)
+    badb = np.array([0.0, np.inf, 0.0], dtype=np.float32)
+    g.values["b"] = IR.Value(name="b", dtype="f32", shape=(3,), layout=None,
+                             const=IR.array_to_bytes(badb, "f32"), meta={})
+    cases.append(("nanb", g))
+    g, *_ = _make_qdq_conv_graph(seed=11)
+    g.add_value("extra", "f32", (1, 3, 6, 6))
+    g.add_node("Relu", ["conv_out"], ["extra"], name="extra_relu")
+    g.add_output("extra")
+    cases.append(("multiconsumer_conv", g))
+    g, *_ = _make_qdq_conv_graph(seed=12)
+    g.add_value("extra2", "i8", (1, 2, 6, 6))
+    g.add_node("Relu", ["qx"], ["extra2"], name="extra_qx")
+    g.add_output("extra2")
+    cases.append(("multiconsumer_qx", g))
+    g, *_ = _make_qdq_conv_graph(seed=13)
+    if "xdq" not in g.outputs:
+        g.outputs.append("xdq")
+    cases.append(("xdq_output", g))
+
+    for label, g in cases:
+        before = g.to_json(indent=None)
+        r = P.optimize_graph(g, passes=["qdq_conv", "dce"])
+        assert g.to_json(indent=None) == before, label
+        st = r.stats["passes"].get("qdq_conv", {})
+        assert st.get("qdq_conv_fused", 0) == 0, (label, st)
+        assert not any(nd.op == "QLinearConv" for nd in r.graph.nodes), label
+
+
+def test_qdq_conv_gate_skips_random_weights():
+    g, *_ = _make_qdq_conv_graph(seed=99, exact_weights=False)
+    before = g.to_json(indent=None)
+    r = P.optimize_graph(g, passes=["qdq_conv", "dce"])
+    assert g.to_json(indent=None) == before
+    st = r.stats["passes"].get("qdq_conv", {})
+    assert st.get("qdq_conv_fused", 0) == 0, st
+    assert st.get("qdq_conv_skipped", 0) >= 1, st
+    assert not any(nd.op == "QLinearConv" for nd in r.graph.nodes)
+
+
+def test_qdq_conv_default_not_enabled():
+    g, *_ = _make_qdq_conv_graph(seed=123)
+    r = P.optimize_graph(g)
+    assert "qdq_conv" not in r.stats["passes"]
+    assert not any(nd.op == "QLinearConv" for nd in r.graph.nodes)
+
+
 TESTS: List[Callable[[], None]] = [
     test_verify_shapes_basic_ok,
     test_verify_shapes_detects_errors,
@@ -1584,6 +1835,12 @@ TESTS: List[Callable[[], None]] = [
     test_e2e_local_models_bitwise,
     test_cli_passes_json_and_errors,
     test_diagnostic_codes_all_known,
+    test_qdq_conv_optin_and_rewrite,
+    test_qdq_conv_lowering,
+    test_qdq_conv_numeric_tolerance,
+    test_qdq_conv_skips,
+    test_qdq_conv_gate_skips_random_weights,
+    test_qdq_conv_default_not_enabled,
 ]
 
 # Tests that read the untracked models/prepared tree or call compile_model

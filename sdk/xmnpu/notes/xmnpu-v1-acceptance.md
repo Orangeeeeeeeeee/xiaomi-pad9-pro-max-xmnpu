@@ -1084,3 +1084,11 @@ int8_qadd/int8_survey 与 mnist 编译示例；robustness 及其余本地测试�
   tilegen 190/0、QA 26/26。日志：`/tmp/free_eval/lead_integrate_frontend/regress.log`。
 - 限制：仅主机/离线；未触设备/ADB/NPU；未新增 ELF/plan；未改 lowering/guard 阈值/默认行为/设备路径；
   未改默认 memplan/runner 行为。
+
+## Round 58（2026-12-25）：P3 QDQ/Conv 保守融合原型（主机/离线）
+
+- 集成：`ice/integrate-fusion`（基线 `ab7000b`）按序 cherry-pick `free-beam/fusion-impl`
+  （`6e0b614`/`9cb5917`/`ae315f6`/`ebcba0e`），无 merge 分叉。
+- 变更：`tools/xmnpu_passes.py` 新增 opt-in `qdq_conv` pass（不在 `DEFAULT_PASSES`）；仅匹配特定 QDQ+Conv(f32)+QDQ 图且满足保守门控/误差界才改写为 QLinearConv。近似/非逐位。`tools/test_xmnpu_passes.py` 新增 6 用例（35/35）。
+- 证据（主机，`TMPDIR=/vol1/1000/DeepSeek 工作区/小米Pad项目/.tmp_r58_ice`）：passes 35/35、IR 36/36、lowering 291/291、compile 32/32、guard 209/209、preflight 65/65、runner_preflight 14 PASS、QA 26/26；int8 防回归 qdq 6/6、qadd 6/6、qgap 5/5、qmm 5/5、graph_compile 14/14、quant_dd PASS。
+- 限制：**默认关闭（opt-in）**；仅特定图模式；近似/非逐位；**未触设备/ADB/NPU，不得写 device proven**。未新增 ELF/plan；未改 guard/preflight/quantization policy/默认 pipeline。

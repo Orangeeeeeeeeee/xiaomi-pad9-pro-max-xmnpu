@@ -2620,3 +2620,20 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   kgraph_runner_lifecycle 4/4、kgraph_runner_cli 19/19、tilegen 190/0、QA 26/26。
 - 限制：仅主机/离线；未触设备/ADB/NPU；不得写 device proven。未新增 ELF/plan；未改 lowering/guard 阈值/
   默认行为/设备路径；未改默认 memplan/runner 行为。Mean/InvStdDev 多输出、stash_type!=1、f64、动态 shape 仍拒绝。
+
+## §111 Round 58（P3 QDQ/Conv 保守融合原型，主机/离线/文档/SDK）
+
+- 范围（`ice/integrate-fusion`，基线 `ab7000b`）：按序 cherry-pick `free-beam/fusion-impl`
+  的 4 个提交 `6e0b614`（融合/布局差距调查）、`9cb5917`（P0 QDQ/Conv 设计记录）、`ae315f6`（qdq_conv 原型）、
+  `ebcba0e`（保守门控/边界检查/测试/笔记修正）；无 merge 分叉。
+- 代码：`tools/xmnpu_passes.py` 新增 opt-in `qdq_conv` pass（不在 `DEFAULT_PASSES`）；仅匹配
+  `QuantizeLinear(x)->DequantizeLinear(x)->Conv(f32)->QuantizeLinear(y)->DequantizeLinear(y)` 且满足保守门控
+  （对称 zp=0、标量正有限 f32 x/y scale、x 类型 i8/u8、f32 NCHW N==1、const f16/f32 权重、group=1、
+  stride/dilation=1、对称 pad、有限 bias、单消费者/无别名/非图输入输出中间值等）后改写为
+  `QuantizeLinear(x)->QLinearConv->DequantizeLinear(y)`。per-channel 对称 int8 权重量化为**近似**（非逐位）；
+  仅当最坏误差界 `max(bound) <= 0.5*ys` 时应用。`tools/test_xmnpu_passes.py` 新增 6 个用例（35/35）。
+- 证据（主机，`TMPDIR=/vol1/1000/DeepSeek 工作区/小米Pad项目/.tmp_r58_ice`）：passes 35/35、IR 36/36、
+  lowering 291/291、compile 32/32、guard 209/209、preflight 65/65、runner_preflight 14 PASS、QA 26/26；
+  int8 防回归：qdq 6/6、qadd 6/6、qgap 5/5、qmm 5/5、graph_compile 14/14、quant_dd PASS。
+- 限制：**默认关闭**（opt-in）；仅特定图模式；近似/非逐位；**未触设备/ADB/NPU，不得写 device proven**。
+  未新增 ELF/plan；未改 guard/preflight/quantization policy；未改默认 pipeline；失败/不匹配时 skip 不改图。

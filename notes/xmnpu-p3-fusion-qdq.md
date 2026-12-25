@@ -81,13 +81,16 @@ Run:
 
 `tools/mlvenv/bin/python tools/test_xmnpu_passes.py`
 
-Result: 34/35 pass; the sole unrelated failure is `test_conv_affine_densenet_local`
-missing `models/golden/densenet121.npz` in the worktree (environment artifact).
+Result (Round 58 integration, host/offline, `TMPDIR=/vol1/1000/DeepSeek 工作区/小米Pad项目/.tmp_r58_ice`): **35/35 PASS**.
+
+Round 58 anti-regression evidence (same host): IR 36/36、lowering 291/291、compile 32/32、guard 209/209、preflight 65/65、runner_preflight 14 PASS、QA 26/26；int8 qdq 6/6、qadd 6/6、qgap 5/5、qmm 5/5、graph_compile 14/14、quant_dd PASS。
 
 ## Limitations
 
-- Weight quantization is lossy; arbitrary f32 weights are not bit-identical.
-- No device/NPU execution was performed.
-- Guard/quantization policy in `xmnpu_lowering` and importer is unchanged.
+- Opt-in only (`qdq_conv` not in `DEFAULT_PASSES`); default pipeline unchanged/closed.
+- Matches only the specific QDQ+Conv(f32)+QDQ pattern above; other graphs are skipped (no mutation).
+- Weight quantization is lossy / approximate (not bit-identical); rewrite gated by conservative worst-case error bound (`max(bound) <= 0.5*ys`).
+- No device/NPU execution was performed; device unverified / no device proven.
+- No new ELF/plan; guard/preflight/quantization policy unchanged.
 - Bias is converted to int32 accumulator bias; extreme biases are skipped.
 PY

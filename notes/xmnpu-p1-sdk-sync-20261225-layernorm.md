@@ -38,7 +38,7 @@
 | `sdk/xmnpu/` 总文件数（本 worktree 磁盘 rglob） | 714（worktree 基线，不含主仓未入库 artifacts） | **717** |
 | `sdk/xmnpu/` 总字节（本 worktree 磁盘 rglob） | 18,850,235 | **18,886,714** |
 | `sdk/xmnpu/` 总文件数（Round56 主仓磁盘口径，含主仓未入库 sdk/xmnpu/artifacts） | 1,446 | **1,449（合入主仓后预计）** |
-| `sdk/xmnpu/` 总字节（同上口径） | 297,263,598（主仓实测） | **297,300,077（合入主仓后预计）** |
+| `sdk/xmnpu/` 总字节（同上口径） | 297,263,598（主仓实测） | **297,300,692（主仓磁盘实测）** |
 
 说明：tools 数不变（2 个修改）；notes 新增 3 篇 .md（survey、layernorm decomp、本 sync note）；未新增二进制/模型资产。
 
