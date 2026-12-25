@@ -23,8 +23,8 @@
 ## 3. 计数（main ff 后实测）
 
 - root：tools **278 py**；notes **353 md / 356 files**（含本轮新 `notes/xmnpu-p1-convtranspose1d.md` 与本同步记录）。
-- sdk/xmnpu：tools **278 py**；notes **353 md / 356 files**；`git ls-files sdk/xmnpu` **777 files / 19,676,835 B**；`find sdk/xmnpu -type f` **1,509 files / 298,090,198 B**（含未入库 `artifacts` 等）；`du -sb sdk/xmnpu` **298,152,946 B**。
-- 基线（main `ea2496e`，Round74）：tools 277 py；notes 351 md/354 files；sdk tracked 774/19,638,733 B；sdk find 1,506/298,052,096 B；du 298,114,656 B。本轮 SDK 增量：tracked +3 文件 / +38,102 B（新增 1 测试 + 2 notes + 同步 status/acceptance/README/CHANGELOG/文档）；find/du 同步增量（main 未入库 artifacts 不变）。
+- sdk/xmnpu：tools **278 py**；notes **353 md / 356 files**；`git ls-files sdk/xmnpu` **777 files / 19,684,905 B**；`find sdk/xmnpu -type f` **1,509 files / 298,098,268 B**（含未入库 `artifacts` 等）；`du -sb sdk/xmnpu` **298,161,016 B**。
+- 基线（main `ea2496e`，Round74）：tools 277 py；notes 351 md/354 files；sdk tracked 774/19,638,733 B；sdk find 1,506/298,052,096 B；du 298,114,656 B。本轮 SDK 增量：tracked +3 文件 / +46,172 B（新增 1 测试 + 2 notes + 同步 status/acceptance/README/CHANGELOG/文档）；find/du 同步增量（main 未入库 artifacts 不变）。
 - 同步范围（root 与 `sdk/xmnpu/` 同相对路径）：`xmnpu_lowering.py`、6 个测试文件（含新 `test_xmnpu_onnx_convtranspose1d.py`）、`notes/xmnpu-convtranspose.md`、`notes/xmnpu-p1-convtranspose1d.md`、`notes/xmnpu-toolchain-status.md`（补 Round74 §128 + 新增 §129）、`notes/xmnpu-v1-acceptance.md`（补 Round74 + 新增 Round75）、本记录；SDK `README.md`/`CHANGELOG.md` 新增 Round75 节。
 - 口径说明：main 的 `find`/`du` 含 `sdk/xmnpu/artifacts` 等未入库/被忽略目录；worktree 无该未入库内容但已链接 `artifacts` 在根（不在 sdk 下）。
 
