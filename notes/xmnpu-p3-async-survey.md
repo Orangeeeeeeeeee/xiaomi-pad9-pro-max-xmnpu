@@ -132,3 +132,24 @@ tools/mlvenv/bin/python -m py_compile tools/xmnpu_frame_manifest.py tools/test_x
 tools/mlvenv/bin/python tools/test_xmnpu_frame_manifest.py
 tools/mlvenv/bin/python tools/test_xmnpu_runner_preflight.py
 ```
+
+## 9. Phase A.3 主机增量（2026-12-25）
+
+- 新增 `tools/xmnpu_io_cache_plan.py`：host-only IO cache plan 与安全 tar 提取。
+  - 提供 `cache_plan`（content dedup、size mismatch fail-closed）、`extract_output_tar`
+    （strict missing member、corrupt/empty tar、unsafe member/destination fail-closed）、
+    `sha256_file` 与历史别名 `_cache_plan`/`_extract_output_tar`/`_sha256_file`。
+  - 不修改 `xmnpu_fsr402_full.py` 默认行为；未接 adb/设备，无设备访问。
+- 新增 `tools/test_xmnpu_io_cache_plan.py`：17 项 host 测试，全部 PASS。
+- 限制：未将原 FSR4 脚本改为 import 新模块（避免默认行为变化）；CLI 仅提供
+  cache-plan JSON；tar 提取仍要求调用方提供输出条目与目标路径。
+- A.1/A.2 回归：runner_preflight 14/14、frame_manifest 13/13、io_cache_plan 17/17 PASS；
+  所有新增模块 py_compile OK。
+
+### 复现
+
+```bash
+cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
+tools/mlvenv/bin/python -m py_compile tools/xmnpu_io_cache_plan.py tools/test_xmnpu_io_cache_plan.py
+tools/mlvenv/bin/python tools/test_xmnpu_io_cache_plan.py
+```
