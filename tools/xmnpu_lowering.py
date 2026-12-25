@@ -178,11 +178,11 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Neg": {"category": "elementwise", "strategy": "tile_mul_f16(x, -1) (f16)"},
     "Abs": {"category": "elementwise", "strategy": "tile_max_f16(x, tile_mul_f16(x, -1)) + tile_add_f16(0) (f16, canonical +0)"},
     "Div": {"category": "elementwise", "strategy": "constant denominator only: dense_f16_f32 + tile_mul_f32(1/c broadcast) + dense_f32_f16"},
-    "Relu": {"category": "elementwise", "strategy": "tile_max_f16(a, 0)"},
+    "Relu": {"category": "elementwise", "strategy": "tile_max_f16(a, 0); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; optional TileIR hook relu"},
     "LeakyRelu": {"category": "elementwise", "strategy": "tile_max_f16 + tile_mul/tile_add (alpha); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; optional TileIR hook"},
     "HardSigmoid": {"category": "elementwise", "strategy": "f32 affine (masked per-channel alpha/beta on channel pads) + f16 clamp [0,1]; rank4 NCHW/NHWC, rank3 NLC, rank2 NC"},
     "HardSwish": {"category": "elementwise", "strategy": "f32 x*clip(x/6+0.5,0,1) via dense/tile f32; rank4 NCHW/NHWC, rank3 NLC, rank2 NC"},
-    "Clip": {"category": "elementwise", "strategy": "tile_max/tile_min_f16 with min/max bounds"},
+    "Clip": {"category": "elementwise", "strategy": "tile_max/tile_min_f16 with min/max bounds (zero-copy when both bounds are None); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; optional TileIR hook clip"},
     "MaxPool": {"category": "pool", "strategy": "xmnpu_asm_pool max kernels (NHWC, kernel/stride/pads/ceil_mode validated)"},
     "AveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool avg kernels (count_include_pad=0)"},
     "GlobalAveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool global avg kernel"},
@@ -1744,21 +1744,8 @@ class Lowerer:
             self.ready[out]["L"] = L
 
     def _lower_relu(self, idx: int, node: Node) -> None:
-        out = node.outputs[0]
-        out_shape = self._shape_of(out)
-        if len(out_shape) == 4:
-            N, C, H, W = out_shape
-            Cp = _align(C)
-            n_el = N * H * W * Cp
-        elif len(out_shape) == 2:
-            N, C = out_shape
-            H = W = 1
-            Cp = _align(C)
-            n_el = N * Cp
-        else:
-            raise _err("E_LOWERING", "Relu output %r rank=%d unsupported" % (out, len(out_shape)),
-                       node=node.name or out, op=node.op)
-        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc) = \
+            self._f32_activation_layout(node, "Relu")
         out_buf = self._out_buf(out)
         tns = self._tile_nodes("relu", r["buf"], out_buf, int(n_el), "f16")
         if tns is not None:
@@ -1767,35 +1754,50 @@ class Lowerer:
             z = self._materialize_scalar(0.0, n_el)
             self._emit("tile_max_f16", [r["buf"], z], out_buf, len=int(n_el))
             self.stats["tile_ops"] += 1
-        self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
-                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
+                                         rank, L, nhwc, out_buf)
 
     def _scalar_attr_or_input(self, node: Node, attr: str, slot: int) -> Optional[float]:
-        a = node.attrs
+        a = node.attrs or {}
         if attr in a and a[attr] is not None:
             return float(a[attr])
-        if len(node.inputs) > slot and node.inputs[slot] and self._is_const(node.inputs[slot]):
-            arr = self._const_array(node.inputs[slot]).reshape(-1)
+        # Clip bounds may be importer-normalised (has_min/has_max) so that a
+        # max-only bound occupies input slot 1 instead of slot 2.
+        has_min = bool(a.get("has_min", False))
+        has_max = bool(a.get("has_max", False))
+        has_min_known = "has_min" in a
+        has_max_known = "has_max" in a
+        if attr == "min":
+            if has_min_known:
+                if not has_min:
+                    return None
+                idx = 1
+            elif len(node.inputs) > 1:
+                idx = 1
+            else:
+                return None
+        elif attr == "max":
+            if has_max_known:
+                if not has_max:
+                    return None
+                idx = 2 if has_min else 1
+            elif has_min and len(node.inputs) > 2:
+                idx = 2
+            elif len(node.inputs) > 1:
+                idx = 1 if not has_min else 2
+            else:
+                return None
+        else:
+            idx = slot
+        if len(node.inputs) > idx and node.inputs[idx] and self._is_const(node.inputs[idx]):
+            arr = self._const_array(node.inputs[idx]).reshape(-1)
             if arr.size == 1:
                 return float(arr[0])
         return None
 
     def _lower_clip(self, idx: int, node: Node) -> None:
-        out = node.outputs[0]
-        out_shape = self._shape_of(out)
-        if len(out_shape) == 4:
-            N, C, H, W = out_shape
-            Cp = _align(C)
-            n_el = N * H * W * Cp
-        elif len(out_shape) == 2:
-            N, C = out_shape
-            H = W = 1
-            Cp = _align(C)
-            n_el = N * Cp
-        else:
-            raise _err("E_LOWERING", "Clip output %r rank=%d unsupported" % (out, len(out_shape)),
-                       node=node.name or out, op=node.op)
-        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc) = \
+            self._f32_activation_layout(node, "Clip")
         lo = self._scalar_attr_or_input(node, "min", 1)
         hi = self._scalar_attr_or_input(node, "max", 2)
         if lo is None and hi is None:
@@ -1806,8 +1808,8 @@ class Lowerer:
         tns = self._tile_nodes("clip", r["buf"], out_buf, int(n_el), lo, hi, "f16")
         if tns is not None:
             self._emit_tile_nodes(tns)
-            self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H,
-                               "W": W, "C": C, "Cp": Cp, "logical_shape": out_shape}
+            self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
+                                             rank, L, nhwc, out_buf)
             return
         if lo is not None and hi is not None and float(np.float16(lo)) >= float(np.float16(hi)):
             # clamp to constant hi (min wins if min > max in ONNX Clip? spec: min(max(x,min),max))
@@ -1824,8 +1826,8 @@ class Lowerer:
             self._emit("tile_min_f16", [cur, hb], out_buf, len=int(n_el))
             self.stats["tile_ops"] += 1
             cur = out_buf
-        self.ready[out] = {"buf": cur, "rank": len(out_shape), "N": N, "H": H, "W": W,
-                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
+                                         rank, L, nhwc, out_buf)
 
     def _lower_leakyrelu(self, idx: int, node: Node) -> None:
         out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc = \
