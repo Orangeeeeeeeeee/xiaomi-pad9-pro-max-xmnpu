@@ -5,8 +5,8 @@
 - 目的：把 Round 52（集成 `free-beam/loop8-staticn`，commits `dd93fdf` + `bf27354`）的生成器、测试与文档
   同步进 SDK 快照。**仅主机/离线**；未触设备/ADB、无新 ELF/plan 入库、未改 guard/生产内核、
   未使用 iceman。
-- 结论：所有共享文件 root/SDK SHA-256 一致；终版 `sdk/xmnpu` **1,429 文件**（字节以最终求和为准）
-  （249 tools / 303 notes.md；notes/ 306 文件）。
+- 结论：所有共享文件 root/SDK SHA-256 一致；终版 `sdk/xmnpu` **1,431 文件**（字节以最终求和为准）
+  （249 tools / 304 notes.md；notes/ 307 文件）。
 
 ## 1. 同步文件表（root → sdk/xmnpu，SHA-256 一致）
 
@@ -31,8 +31,8 @@
 | `sdk/xmnpu/tools/` 中 top-level `.py` 数 | 247 | 249 |
 | `sdk/xmnpu/notes/` 中 `.md` 数 | 302 | 303 |
 | `sdk/xmnpu/notes/` 中文件数 | 305 | 306 |
-| `sdk/xmnpu/` 总文件数 | 1426 | **1429** |
-| `sdk/xmnpu/` 总字节（文件大小求和） | 297042797 | 以最终求和为准 |
+| `sdk/xmnpu/` 总文件数 | 1427 | **1431** |
+| `sdk/xmnpu/` 总字节（文件大小求和） | 297048269 | 297100656 |
 
 说明：tools 数 +2（新增生成器与测试）；notes 新增主笔记更新与同步记录两篇 .md；未新增二进制/模型资产。
 

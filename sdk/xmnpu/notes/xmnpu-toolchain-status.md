@@ -2485,5 +2485,5 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   未提交临时产物/大二进制。
 - **文档与 SDK**：更新主笔记 `notes/xmnpu-p2-staticn-variants.md`（测试计数 105、Round 52 集成）；
   新增同步记录 `notes/xmnpu-p2-sdk-sync-20261225-staticn.md`；更新本文件 §105、acceptance、README；
-  同步 3 文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版 249 tools / 303 notes.md
-  （notes/ 306 文件）、sdk/xmnpu 1,429 文件（字节以最终求和为准）。
+  同步 3 文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版 249 tools / 304 notes.md
+  （notes/ 307 文件）、sdk/xmnpu 1,431 文件（字节以最终求和为准）。
