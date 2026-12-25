@@ -1,0 +1,117 @@
+# P1 batched MatMul 主机 lowering（A rank-3 [B,M,K] × B 常量 rank-2 [K,N]）
+
+日期：2026-12-26。分支 `qwen/matmul-batch`（基线 main `e9b0ab9`，Round71）。
+**仅主机/离线**：不触设备/adb/su/NPU；不改 guard/preflight/ELF/内核库/plan ABI；不 push；
+不改变 rank-2 MatMul/Gemm 现有行为；不引入新默认行为/阈值。
+
+## 目标
+
+ONNX `MatMul` 的 **A rank-3 `[B,M,K]` × B 常量 rank-2 `[K,N]` → 输出 rank-3 `[B,M,N]`**
+的主机 lowering（f16、静态 shape）。保持现有 f16 数据/布局约定与数值语义；与独立 numpy
+参考数值一致、batch 之间无污染、rank-2 现有行为不变。未支持组合继续清晰 fail-closed。
+
+## 现状（基线 e9b0ab9）
+
+- `_lower_gemm`（`tools/xmnpu_lowering.py:5269`）对 `len(out_shape) != 2` 一律 `E_LOWERING`
+  （`batched/rank-%d MatMul is not supported in P1 lowering`，:5276-5278），即 batched/rank-d
+  MatMul 未支持；B 必须常量 initializer。
+- rank-2 路径：A 物化 rank-2 `[1,Cp]` 且 `M==1` 时走单图 1x1 conv GEMM；`M!=1` 报
+  `E_LOWERING`（`A materialized rank-2 matmul with M=%d > 1 is unsupported`，:5412-5413）。
+- rank-3 图输入（非 Conv/ConvTranspose 消费）注册为 NLC 线性 ready
+  `{"rank":3,"N":N,"L":L,"C":C,"Cp":_align(C)}`（`tools/xmnpu_lowering.py:482-488`），
+  IO 层 `_io_entry` rank-3 非 ncl1d → `logical/physical_layout="linear"`、
+  `physical_shape=[N,L,Cp]`（:6137-6147）。MatMul 的 A 保持该 NLC rank-3 布局。
+
+## 设计与实现（逐 batch 分解，复用现有单图 GEMM，无新 ABI/内核）
+
+每个 batch `b` 就是一次标准的单图 1x1 conv GEMM，host `interpret` 顺序执行；新增的只有
+batch 维的 copy2d 抽取/拼装。核心恒等式：1x1 conv 计算
+`out[b,h,oc] = Σ_{k<K} A[b,h,k]·W[k,oc]`，kernel 在 `c>=K` / `oc>=N` 处置零以吸收通道 padding，
+与 f16 NLC 布局约定一致。
+
+1. **分发**（`tools/xmnpu_lowering.py:5272-5275`）：`_lower_gemm` 开头
+   `if len(out_shape)==3: self._lower_matmul_batch(...); return`，在既有 `len!=2` 检查之前；
+   rank-2 路径（:5279+）完全未动。
+2. **`_lower_matmul_batch`**（`tools/xmnpu_lowering.py:5449-5534`）：
+   - 校验链（全部 fail-closed，见下）→ `W_mat = _const_array(B).astype(f32).reshape(K,N)`。
+   - A 必须是物化 rank-3 NLC `[B,M,Cp]`：`ar=_ensure_ready(A)`，要求 `ar["rank"]==3 且
+     ar["N"]==B 且 ar["L"]==M 且 ar["C"]==K 且 ar["Cp"]==_align(K)`（:5496-5505）。
+   - 1x1 conv 权重 `Wconv[oc,0,0,c]=W[c,oc]`（`Wconv[:N,0,0,:K]=W_mat.T`，:5510-5511），转 f16。
+   - 逐 batch：`copy2d(A_buf → xin_scratch, rows=M, copy=Cp, src_off=b*M*Cp)` 抽取
+     `A[b]`（:5517-5518）→ `_emit_stock_conv(xin, w16, H=M, W=1, C=Cp, OC=OCp, KH=KW=1, pad=0)`
+     到 `bout_scratch`（:5521）→ `copy2d(bout → out_buf, rows=M, copy=OCp, dst_off=b*M*OCp)`
+     拼装（:5528-5529）。
+   - 输出 ready：`{"rank":3,"N":B,"L":M,"C":N,"Cp":OCp,"logical_shape":out_shape}`（:5533-5534），
+     与 `_io_entry`/`unpack_output` 的 rank-3 线性约定一致（`phys[:,:,:N]`）。
+3. **缓冲定尺寸 batch-aware**：copy2d 输出 `need_dst=(dst_off+(rows-1)*dst_row+copy)*elem`
+   （`tools/xmnpu_graph_compiler.py:681,690-694`），末 batch 拼装把输出缓冲增长到
+   `B*M*OCp*2`；`_finish` 对写图输出的最后 copy2d 设 `out_bytes=2*B*M*OCp`（rank-3 分支，
+   `tools/xmnpu_lowering.py:5916-5917`）。GC `add_buf` 取 max（`graph_compiler:535`），无需改动。
+
+## 支持范围
+
+- `MatMul`，A rank-3 `[B,M,K]`（B≥1），B 常量 rank-2 `[K,N]` initializer，输出 `[B,M,N]`，f16，静态 shape。
+- 覆盖 B=1/2/3、M=1/2/4/5、K=3/4/8/16、N=3/4/6/16（含通道对齐与非对齐 padding 组合）。
+- 输出可作图输出或中间值（缓冲定尺寸由 copy2d `dst_off` 决定，与是否图输出无关）。
+
+## 限制 / fail-closed（均给出清晰诊断，不静默降级）
+
+- **B 非常量**（图输入/动态权重）→ `E_LOWERING`「B operand must be a constant initializer」(:5473-5475)。
+- **B rank-3 / broadcast** → `E_SHAPE_INFER`「batched MatMul B weight shape … unsupported (need rank-2 [K,N])」(:5477-5479)。本任务不要求 broadcast B。
+- **batched Gemm**（rank-3 输出）→ 由 importer 拒绝 `E_SHAPE_INFER`「Gemm requires 2-D A and B (use MatMul for batched inputs)」(`tools/xmnpu_onnx_importer.py:3163`)；不要求 batched Gemm。
+- **A rank>3**（如 rank-4）→ 落回 `len!=2/!=3` 分支 `E_LOWERING`「batched/rank-%d MatMul is not supported」(:5276-5278)。
+- **A 非 NLC/物化 rank-3**（flatten 视图、rank-2/rank-4 操作数）→ `E_LOWERING` 带 hint(:5497-5503)。
+- **A/B 形状不兼容**（K/N 不匹配、A batch/M 与输出不符）→ `E_SHAPE_INFER`(:5486-5492)。
+- **单 batch GEMM 超 stock conv smem** → `_NeedConvGen` 转 `E_LOWERING`「batched MatMul per-batch GEMM … exceeds stock conv smem and xmnpu_convgen batched GEMM is not wired」(:5522-5527)。convgen batched GEMM 未接入本 lowering，属后续工作；实测 M≲512（Cp=OCp=16）在 smem 0x80000 内。
+- **rank-2 MatMul/Gemm 行为不变**：rank-2 `M==1` 仍走原路径；`M>1` 仍 `E_LOWERING`(:5412-5413)。
+
+## 数值与误差
+
+- 参考：独立 numpy fp64 累加、显式 batch/row/col/k 循环的 MatMul（不调用 `numpy.matmul`）。
+- 对拍路径：`import_onnx → L.lower_graph(f16) → pack 物理 [B,M,Cp] → GC.compile_graph/interpret → unpack [:,:,:N]`。
+- 容差：atol=rtol=2e-2（与 conv1d/conv2d batch 套件一致）。f16 误差来源为操作数与累加结果的
+  f16 舍入；K 保持 modest 使累加误差远小于该界。**实测最大误差 0.0064**（B=2,M=2,K=16,N=16），
+  其余 ≤0.0037，全部 << 2e-2。
+
+## 测试
+
+新增 `tools/test_xmnpu_onnx_matmul_batch.py`（自包含，19 项）：
+- 正例 7 组形状（B=2/3/1，M=1/2/4/5，K=3/4/8/16，N=3/4/6/16）各含 shape/layout + numeric 断言。
+- 负例 5 项：非常量 B、batched Gemm、B rank-3、A rank-4、rank-2 M>1（均断言错误码与关键消息）。
+- rank-2 回归 2 项：rank-2 `M==1` 数值通过；rank-2 `M>1` 仍 fail-closed。
+- **结果：19 passed, 0 failed。**
+
+回归（主机）：
+- `tools/test_xmnpu_lowering.py`：**311/311**（需临时只读链接 `models/prepared/mnist.onnx` +
+  `models/golden/mnist.npz` 夹具，跑完删除；`models/.gitignore` 忽略 prepared//golden/*，夹具不入库）。
+- `tools/test_xmnpu_ir.py`：**36/36**（`models/prepared` 不存在时 `test_real_models_prepared` 跳过；
+  与夹具删除后的干净工作树一致）。
+- `tools/test_xmnpu_model_lib.py`：6/8，2 项失败为环境性（工作树缺 `models/onnx/super_resolution.onnx`、
+  `models/golden/mobilenetv2_int8.npz` 下载夹具，主仓存在），与本改动无关；MatMul/Gemm 回归在通过的 6 项内。
+- `py_compile`：`xmnpu_lowering.py`、`test_xmnpu_onnx_matmul_batch.py` 均通过。
+
+## 复现命令
+
+```bash
+cd "/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/qwen_matmul_batch"
+export TMPDIR="/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_qwen_matmul"
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_matmul_batch.py     # 19/19
+tools/mlvenv/bin/python tools/test_xmnpu_ir.py                    # 36/36（prepared 缺失则跳过）
+# lowering 311/311 需夹具（跑完删除）：
+MAIN="/vol1/1000/DeepSeek 工作区/小米Pad项目"
+mkdir -p models/prepared models/golden
+ln -sf "$MAIN/models/prepared/mnist.onnx" models/prepared/mnist.onnx
+ln -sf "$MAIN/models/golden/mnist.npz"    models/golden/mnist.npz
+tools/mlvenv/bin/python tools/test_xmnpu_lowering.py              # 311/311
+rm -f models/prepared/mnist.onnx models/golden/mnist.npz; rmdir models/prepared
+tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_onnx_matmul_batch.py
+```
+
+## 改动文件
+
+- `tools/xmnpu_lowering.py`：+91 行（rank-3 分发 :5272-5275 + `_lower_matmul_batch` :5449-5534）。
+- `tools/test_xmnpu_onnx_matmul_batch.py`：新增（19 项自包含测试）。
+- `notes/xmnpu-p1-matmul-batch.md`：本笔记。
+
+**host-only / 无设备**：全部验证经 GC `interpret` 对拍独立 numpy 参考完成；未触设备/NPU，
+真机验证待后续（仅本地通过）。

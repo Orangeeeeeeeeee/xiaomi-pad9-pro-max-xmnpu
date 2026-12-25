@@ -2773,6 +2773,15 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r71.md`。
 - 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。ConvTranspose1d N>1 仍 fail-closed；ScatterND lowering 仍暂停。**不得写 device proven**。
 
+## §125 Round 72（2026-12-26）：batched MatMul host lowering 集成（仅主机/离线）
+
+- 基线/分支：`e9b0ab9` / `ice/integrate-r72`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/ice_integration_r72`）。
+- 集成：`qwen/matmul-batch@645e458`（无冲突，`4cc50fd`）-> batched MatMul 主机 lowering（A rank-3 `[B,M,K]` × B 常量 rank-2 `[K,N]` → `[B,M,N]`，逐 batch 分解：`copy2d` 抽取 A[b] → 单图 1x1 conv GEMM（H=M,W=1）→ `copy2d` 拼装；复用现有 stock conv/f16 NLC 布局；无新 plan ABI/ELF/内核/guard/preflight）。rank-2 MatMul/Gemm 行为不变。
+- 语义/限制（如实）：支持 MatMul（A rank-3 `[B,M,K]`，B 常量 rank-2 `[K,N]`，f16 静态，B>=1）→ `[B,M,N]`；数值对拍独立 numpy fp64 参考（max 误差 0.0064 << atol/rtol 2e-2）。fail-closed：B 非常量 `E_LOWERING`；B rank-3/broadcast `E_SHAPE_INFER`（need rank-2 `[K,N]`，**不支持 B rank-3 broadcast**）；**batched Gemm 不支持**（importer `E_SHAPE_INFER`）；A rank>3 `E_LOWERING`；A rank-2 `M>1` 仍 `E_LOWERING`（原行为）；非 NLC/物化 rank-3 A `E_LOWERING`；A/B shape 不兼容 `E_SHAPE_INFER`；单 batch GEMM 超 stock conv smem -> `E_LOWERING`（`xmnpu_convgen batched GEMM is not wired`）。**convgen batched GEMM 未接入**。
+- 回归（`.tmp_r72/logs/r72_regress.log`，fixtures 临时只读 symlink 后删除；全部 RC=0）：py_compile PASS；matmul_batch 19/19；lowering 311/311；IR 36/36；model_lib 8/8；convtranspose 33/33；convtranspose_batch 24/24；conv1d_batch 19/19；conv_batch 15/15；conv1d 13/13；conv_diag 6/6；convgen 43/43；combo 1/1；passes 35/35；gather 12/12；scatter 12/12；gather_nd 15/15；gather_elements 15/15；scatter_elements 16/16；argmaxmin 18/18；topk 26/26；erf 12/12；gather_k64 13/13；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；fsr402_scale PASS（本地 full-chain）；QA 26/26（34.2s）。
+- 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r72.md`（final main ff 后实测校准；R71 基线 tools 274/notes 347md350/tracked 767/19,518,936B/find 1,499/297,932,299B/du 297,994,423B 未误写）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库/其他 worktree。ScatterND lowering 仍暂停。**不得写 device proven**。
+
 ## §123 Round 70（2026-12-25）：Conv1d Stage C batch N>1 主机 lowering（仅主机/离线）
 
 - 基线/分支：`3e28509` / `ice/integrate-r70`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/ice_integration_r70`）。

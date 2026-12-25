@@ -5269,6 +5269,10 @@ class Lowerer:
     def _lower_gemm(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
         out_shape = self._shape_of(out)
+        if len(out_shape) == 3:
+            # Batched MatMul: A rank-3 [B,M,K] x B-const rank-2 [K,N] -> [B,M,N].
+            self._lower_matmul_batch(node, out, out_shape)
+            return
         if len(out_shape) != 2:
             raise _err("E_LOWERING", "%s %r: batched/rank-%d MatMul is not supported in P1 lowering"
                        % (node.op, node.name or out, len(out_shape)), node=node.name or out, op=node.op)
@@ -5441,6 +5445,93 @@ class Lowerer:
             self._bias_broadcast(conv_out, bp, M, OCp, out_buf, _sanitize(out))
         self.ready[out] = {"buf": out_buf, "rank": 2, "N": M, "H": 1, "W": 1,
                            "C": N, "Cp": OCp, "logical_shape": out_shape}
+
+    def _lower_matmul_batch(self, node: Node, out: str, out_shape: Tuple[int, ...]) -> None:
+        """Batched MatMul host lowering: A rank-3 [B,M,K] x B-const rank-2 [K,N] -> [B,M,N].
+
+        Per-batch decomposition (no new plan ABI/ELF/kernel): for each batch b,
+        slice A[b] ([M,Cp] NLC row-major slice) into a scratch via copy2d, run the
+        stock 1x1 conv GEMM (H=M, W=1, C=Cp, OC=OCp, KH=KW=1, pad=0) into a
+        per-batch output scratch, then copy2d the [M,OCp] result into the rank-3
+        output buffer at element offset b*M*OCp.  The 1x1 conv computes
+        out[b,h,oc] = sum_{k<K} A[b,h,k]*W[k,oc]; kernel zeros for c>=K / oc>=N
+        absorb the channel padding, matching the f16 NLC layout convention.
+
+        Fail-closed: B must be a constant rank-2 initializer [K,N]; Gemm (rank-3
+        output), rank>3 A, rank-3/broadcast B, and non-NLC/materialized A are
+        rejected with clear E_LOWERING / E_SHAPE_INFER.  The rank-2 MatMul/Gemm
+        path above is untouched.  Host-only: verified via GC interpret against an
+        independent numpy fp32 reference; no device/kernel change.
+        """
+        label = node.name or out
+        B, M, N = int(out_shape[0]), int(out_shape[1]), int(out_shape[2])
+        if node.op != "MatMul":
+            raise _err("E_LOWERING", "%s %r: batched/rank-3 %s is not supported (MatMul only)"
+                       % (node.op, label, node.op), node=label, op=node.op)
+        a_name = node.inputs[0]
+        b_name = node.inputs[1]
+        if not self._is_const(b_name):
+            raise _err("E_LOWERING", "%s %r: B operand must be a constant initializer (dynamic weights unsupported)"
+                       % (node.op, label), node=label, op=node.op)
+        b_shape = self._shape_of(b_name)
+        if len(b_shape) != 2:
+            raise _err("E_SHAPE_INFER", "%s %r: batched MatMul B weight shape %r unsupported (need rank-2 [K,N])"
+                       % (node.op, label, list(b_shape)), node=label, op=node.op)
+        a = self._resolve(a_name)
+        a_shape = self._shape_of(a)
+        if len(a_shape) != 3:
+            raise _err("E_LOWERING", "%s %r: A operand %r rank %d unsupported for batched MatMul (need rank-3 [B,M,K])"
+                       % (node.op, label, a_name, len(a_shape)), node=label, op=node.op)
+        K = int(a_shape[2])
+        if int(a_shape[0]) != B or int(a_shape[1]) != M:
+            raise _err("E_SHAPE_INFER", "%s %r: A shape %r incompatible with batched output %r"
+                       % (node.op, label, list(a_shape), list(out_shape)), node=label, op=node.op)
+        K_b, N_b = int(b_shape[0]), int(b_shape[1])
+        if K_b != K or N_b != N:
+            raise _err("E_SHAPE_INFER", "%s %r: B shape %r incompatible with A K=%d / output N=%d"
+                       % (node.op, label, list(b_shape), K, N), node=label, op=node.op)
+        W_mat = self._const_array(b_name).astype(np.float32).reshape(K, N)  # [K,N]
+        # A must be a materialized rank-3 NLC buffer [B, M, Cp]; flatten views and
+        # rank-2/rank-4 operands are not batched matmul operands.
+        ar = self._ensure_ready(a_name)
+        if ar["rank"] != 3 or ar["N"] != B or ar["L"] != M or ar["C"] != K:
+            raise _err("E_LOWERING",
+                       "%s %r: A operand %r (%r, phys rank %d N=%d L=%s C=%s Cp=%s) is not a supported "
+                       "batched matmul operand (need rank-3 [B=%d,M=%d,K=%d] NLC)"
+                       % (node.op, label, a_name, list(a_shape), ar["rank"], ar["N"], ar.get("L"),
+                          ar["C"], ar["Cp"], B, M, K), node=label, op=node.op,
+                       hint="MatMul batched A must be a rank-3 [B,M,K] tensor materialized as NLC [B,M,Cp]")
+        if ar["Cp"] != _align(ar["C"]):
+            raise _err("E_LOWERING", "%s %r: A buffer Cp mismatch" % (node.op, label), node=label, op=node.op)
+        Cp = ar["Cp"]
+        OCp = _align(N)
+        out_buf = self._out_buf(out)
+        # 1x1 conv weight: Wconv[oc,0,0,c] = W[c,oc] for c<K, oc<N (zeros elsewhere).
+        Wconv = np.zeros((OCp, 1, 1, Cp), dtype=np.float32)
+        Wconv[:N, 0, 0, :K] = W_mat.T  # [N,K] -> Wconv[oc,0,0,k] = W[k,oc]
+        w16 = Wconv.astype(F16)
+        tag = _sanitize(out)
+        for b in range(B):
+            btag = "%s_b%d" % (tag, b)
+            xin_buf = self._scratch("xinb_%s" % btag)
+            self._copy2d(ar["buf"], xin_buf, rows=M, copy=Cp,
+                         src_row=Cp, dst_row=Cp, src_off=b * M * Cp, dst_off=0)
+            bout_buf = self._scratch("bout_%s" % btag)
+            try:
+                self._emit_stock_conv(xin_buf, w16, M, 1, Cp, OCp, 1, 1, 0, bout_buf)
+            except _NeedConvGen:
+                raise _err("E_LOWERING",
+                           "%s %r: batched MatMul per-batch GEMM [M=%d,K=%d,N=%d] (Cp=%d,OCp=%d) exceeds "
+                           "stock conv smem and xmnpu_convgen batched GEMM is not wired for batched lowering"
+                           % (node.op, label, M, K, N, Cp, OCp), node=label, op=node.op,
+                           hint="reduce per-batch M/K/N, or materialize A as rank-2 [M,K] and use the rank-2 path")
+            self._copy2d(bout_buf, out_buf, rows=M, copy=OCp,
+                         src_row=OCp, dst_row=OCp, src_off=0, dst_off=b * M * OCp)
+        self.stats["matmul_batch_nodes"] = self.stats.get("matmul_batch_nodes", 0) + 1
+        self.notes.append("%s %r lowered as per-batch 1x1 conv GEMM (B=%d, M=%d, K=%d, N=%d, Cp=%d, OCp=%d)"
+                          % (node.op, label, B, M, K, N, Cp, OCp))
+        self.ready[out] = {"buf": out_buf, "rank": 3, "N": B, "L": M, "C": N, "Cp": OCp,
+                           "logical_shape": out_shape}
 
     def _lower_gather(self, idx: int, node: Node) -> None:
         """Gather(axis=0) on a materialized table, via the stock gather kernel.

@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-26 Round 72：batched MatMul host lowering 集成（host-only）
+
+- 集成 `qwen/matmul-batch@645e458`（lead 复核）：batched MatMul host lowering，A rank-3 `[B,M,K]` × B 常量 rank-2 `[K,N]` → `[B,M,N]`，逐 batch 1x1 conv GEMM（`xmnpu_lowering.py` +91；新增 `test_xmnpu_onnx_matmul_batch.py` 19 tests、`notes/xmnpu-p1-matmul-batch.md`）。rank-2 MatMul 行为不变。
+- 限制：B 必须常量 rank-2；A rank>3 / rank-2 `M>1` 仍 fail-closed；**不支持 batched Gemm**；**不支持 B rank-3 broadcast**；stock conv smem 超限时转 `E_LOWERING`（convgen batched GEMM 未接入）。
+- 回归（全部 RC=0，fixtures 仅临时只读 symlink 后删除）：py_compile PASS；matmul_batch 19/19；lowering 311/311；IR 36/36；model_lib 8/8；convtranspose 33/33；convtranspose_batch 24/24；conv1d_batch 19/19；conv_batch 15/15；conv1d 13/13；conv_diag 6/6；convgen 43/43；combo 1/1；passes 35/35；gather/scatter/gather_nd/gather_elements/scatter_elements/argmaxmin/topk/erf/gather_k64 全绿；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；fsr402_scale PASS（本地 full-chain）；QA 26/26。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r72.md`。
+
 ## 2026-12-26 Round 71：ConvTranspose batch N>1 主机 lowering + 陈旧测试断言校准（host-only）
 
 - 集成 `qwen/convtranspose-batch@27c78a6`（Qwen 子代理，lead 复核）：rank-4 ConvTranspose f16 `N>1` 主机逐 batch lowering（逐 batch 复用现有单图 CT 路径；stride 零插入/上采样按 batch offset；单次 bias；`N==1` 逐字节不变）。rank-3 ConvTranspose1d N>1 仍 `E_LOWERING` fail-closed；下游 batch-aware 未验证；逐 batch 上采样缓冲随 `N` 线性增长；无设备/新 ELF/runtime/plan/kernel ABI。
