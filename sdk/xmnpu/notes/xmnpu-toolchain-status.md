@@ -2764,6 +2764,19 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - Round66 计数口径更正：R66 文档曾把主仓 R66 后实测写成“未合入主仓/R65 基线旧值”。main 已 ff 到 R66（`1f068da`）后主仓 sdk/xmnpu 实测（含未入库 artifacts，本轮未改其 artifacts）：find 1,485/297,771,572 B，`du -sb` 297,832,872 B，tracked 753/19,358,209 B；R65 erratum 后基线仍为 tracked 749/19,293,319 B、find 1,481/297,706,682 B、du-sb 297,767,784 B。已替换 README/toolchain/acceptance/R66 sync/sdk 镜像对应表述。
 - 计数（本轮实测，提交前口径；最终提交/ff main 后需复核并校准）：root tools 270 py；notes 340 md / 343 files；sdk/xmnpu tools 270 py / notes 340 md / 343 files；sdk/xmnpu find 757/19,383,410 B；tracked `git ls-files sdk/xmnpu` 755/19,370,127 B；`du -sb sdk/xmnpu`=19,420,070 B（du 含本地未跟踪目录元数据）。
 
+## §121 Round 68（2026-12-25）：Conv1d Stage A 集成 + 提示/注释/测试卫生清理（仅主机/离线）
+
+- 分支：`ice/integrate-r68`（基线 `main 3ecef7d` / Round67）。
+- 变更（无 guard/preflight/阈值/默认行为/ELF/内核库/设备改动）：
+  - cherry-pick `ice/conv-batch-rank3@efa41d7`（`5d7a8da`）：Conv1d rank-3 NCL Stage A host lowering（`_lower_conv1d`，仅 N=1；N>1 显式 `E_LOWERING` fail-closed；无 Stage B/plan/device/ELF/runtime）。
+  - 清理 3 条陈旧 `_UNSUPPORTED_HINTS`（`ScatterND`/`QLinearMatMul`/`Resize`，handler 已存在；不改 handler 行为）。
+  - Qwen 审计（lead 核验）注释/提示文案修正（无生产行为变更）：ConvTranspose fallback hint 泛化（stride>=1/dilation>=1/output_padding/auto_pad=NOTSET）；lowering 模块 docstring 去“五模型”硬编码；importer 多输出 docstring 补 TopK 并限定 extra-output 拒绝范围；IR `Graph.interpret` docstring 收窄为实际 dispatch 子集。
+  - cherry-pick `qwen/test-hygiene@15c97d9`（`aad881a`，Qwen 子代理，lead 核验）：`test_xmnpu_onnx_scatter.py` / `test_xmnpu_lowering.py` ReferenceEvaluator/onnxruntime 仅 `ImportError` 导入保护，断言不再被吞。
+  - `AGENTS.md` 补充本地 Qwen 子代理口径（2026-12-25）：provider `orange`（Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf）可作子代理、可与免费模型同时使用；本地服务单槽，Qwen4 只能单并发。
+- 回归（主机，TMPDIR `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r68`，fixtures 临时只读 symlink 后删除；全部 RC=0）：py_compile PASS；conv1d 13/13；conv diag 6/6；convgen 43/43；convgen combo 1/1；onnx_conv --local-only 9/9；erf 12/12；IR 36/36（registry 84）；lowering 311/311；passes 35/35；gather 12/12；scatter 12/12；gather_nd 15/15；gather_elements 15/15；scatter_elements 16/16；argmaxmin 18/18；topk 26/26；runner_preflight 14/14；frame_manifest 13/13；guard 209/209；preflight 65/65；ULP 2 PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；compile 32/32；QA 26/26（35.6s）。
+- 计数：见 `notes/xmnpu-p3-sdk-sync-20261225-r68.md`（含 Round67 256B 偏差校准；最终 main ff 后实测校准）。
+- 限制：Conv1d 仅 Stage A（N=1）host lowering；N>1/不支持形状显式 fail-closed；无设备证据/新 ELF/runtime；注释/提示/测试卫生清理不改变生产语义；未触设备/adb/su/NPU；未 push。
+
 ## §119 Round 66（2026-12-25）：P1 TopK host MVP 集成（仅主机/离线）
 
 - 分支/基线：`ice/integrate-r66`（base `fa04ddd`，main clean）；cherry-pick `ice/topk-mvp@e1bbf6e`（survey）+ `@05fe7b8`（TopK host MVP，base 85a6222）；按 hunk 解冲突保留 Round64/65 Gather/Scatter/ArgMax/ArgMin 全部 op + TopK；主机/离线，未触设备/adb/su/NPU，未 push。
