@@ -94,6 +94,38 @@ def _ref_conv1d(x, w, b, *, stride=1, dilation=1, pads=(0, 0), group=1):
     return y.astype(np.float32)
 
 
+def _ref_convtranspose1d(x, w, b=None, *, stride=1, dilation=1, pads=(0, 0),
+                         group=1, output_padding=0):
+    # Independent ONNX ConvTranspose1d reference (fp64 scatter-add).
+    # x [N,C,L], w [C, M/group, K], b [M] or None -> [N, M, OL] fp32.
+    # out[n, m, ix*s - pl + k*d] += x[n, c, ix] * w[c, m, k]  (per group).
+    x = np.asarray(x, dtype=np.float64)
+    w = np.asarray(w, dtype=np.float64)
+    N, C, Lx = x.shape
+    Cw, ocg, K = w.shape
+    assert Cw == C and C % group == 0
+    pl, pr = [int(p) for p in pads]
+    OL = stride * (Lx - 1) + int(output_padding) + dilation * (K - 1) + 1 - pl - pr
+    M = ocg * group
+    icg = C // group
+    y = np.zeros((N, M, OL), dtype=np.float64)
+    for n in range(N):
+        for g in range(group):
+            c0 = g * icg
+            o0 = g * ocg
+            for ic in range(icg):
+                for ix in range(Lx):
+                    xv = x[n, c0 + ic, ix]
+                    for k in range(K):
+                        ox = ix * stride - pl + k * dilation
+                        if ox < 0 or ox >= OL:
+                            continue
+                        y[n, o0:o0 + ocg, ox] += xv * w[c0 + ic, :, k]
+    if b is not None:
+        y += np.asarray(b, dtype=np.float64).reshape(1, M, 1)
+    return y.astype(np.float32)
+
+
 def _run_conv1d(model_path, x):
     # Stage C contract: rank-3 NCL logical <-> NHWC [N,1,L,Cp] physical.
     g = import_onnx(model_path, fold_constants=True, verify=True)
@@ -322,21 +354,21 @@ def main():
     err = float(np.max(np.abs(got - ref)))
     check("conv1d_batch N=1 sanity numeric (max_abs=%.4g)" % err, err <= ATOL, "max_abs=%g" % err)
 
-    # 10) Negative: ConvTranspose rank-3 still fail-closed
-    try:
-        x = rng.standard_normal((1, 2, 4), dtype=np.float32)
-        w = rng.standard_normal((2, 2, 3), dtype=np.float32)
-        gnode = helper.make_node("ConvTranspose", ["x", "w"], ["y"], kernel_shape=[3], pads=[1, 1])
-        p = _save_model(os.path.join(tmp, "ct1d.onnx"), [gnode],
-                        [("x", TensorProto.FLOAT, [1, 2, 4])], [("y", TensorProto.FLOAT, [1, 2, 4])],
-                        {"w": w})
-        gg = import_onnx(p)
-        L.lower_graph(gg, precision="f16")
-        check("convtranspose1d rank3 rejected", False, "no exception")
-    except XmnpuError as e:
-        check("convtranspose1d rank3 rejected E_LOWERING",
-              e.code == "E_LOWERING" and "rank-3 NCL output unsupported" in str(e),
-              "code=%s msg=%s" % (e.code, e))
+    # 10) ConvTranspose rank-3 N=1 now lowers numerically (Stage A ConvTranspose1d;
+    #     was fail-closed E_LOWERING "rank-3 NCL output unsupported" before).
+    x = rng.standard_normal((1, 2, 4), dtype=np.float32)
+    w = rng.standard_normal((2, 2, 3), dtype=np.float32)
+    gnode = helper.make_node("ConvTranspose", ["x", "w"], ["y"], kernel_shape=[3], pads=[1, 1])
+    p = _save_model(os.path.join(tmp, "ct1d.onnx"), [gnode],
+                    [("x", TensorProto.FLOAT, [1, 2, 4])], [("y", TensorProto.FLOAT, [1, 2, 4])],
+                    {"w": w})
+    got, _, inp, out_ent = _run_conv1d(p, x)
+    ref = _ref_convtranspose1d(x, w, pads=(1, 1))
+    err = float(np.max(np.abs(got - ref)))
+    check("convtranspose1d rank3 N=1 numeric (max_abs=%.4g)" % err,
+          list(got.shape) == [1, 2, 4] and inp["logical_layout"] == "NCL"
+          and out_ent["logical_layout"] == "NCL" and err <= ATOL,
+          "got=%s ref=%s max_abs=%g" % (got.shape, ref.shape, err))
 
     # 11) ConvTranspose rank-4 N=2 now lowers per-batch (was fail-closed with
     #     E_LOWERING "batch N=2" before batch-N ConvTranspose landed).

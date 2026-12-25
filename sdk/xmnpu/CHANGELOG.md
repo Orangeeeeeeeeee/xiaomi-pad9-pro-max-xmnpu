@@ -1,5 +1,14 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-26 Round 75：ConvTranspose1d rank-3 N=1 host lowering 集成（host-only）
+
+- 集成 `ice/ct1d-stage-a@e223119`（单提交，无冲突；保留 Round74 Gemm/MatMul 全部改动）：ONNX ConvTranspose rank-3 NCL `[N,C,L]` N=1 f16 主机 lowering，输入 lift `[N,C,1,L]`（物理 `[N,1,L,Cp]`、逻辑 NCL）、输出 lift `[N,M,1,OL]`，复用既有 2D CT 路径（zero-insertion 上采样 + 空间翻转等效 Conv；stride/dilation/非对称 pads/output_padding/group/bias）。rank-4 CT N=1/N>1 与 Conv1d 行为不变。
+- 限制：rank-3 N>1 fail-closed `E_LOWERING`（仅 N=1 Stage A，待下游 batch-aware）；rank>3、动态权重、直接 IR `auto_pad != NOTSET`、负等效 Conv pads fail-closed；importer：`output_padding` 越界 `E_ATTR_VALUE`、负输出空间维 `E_SHAPE_INFER`；仅主机/离线，无新 ELF/plan ABI/guard/preflight/阈值/默认行为/内核库改动。
+- 新增/更新测试：新增 `test_xmnpu_onnx_convtranspose1d.py` 30/30（11 正例 + 6 负例，独立 numpy fp64 scatter-add 对拍，f16 容差 2e-2/DW 3e-2，实测 max_abs 4.09e-4）；5 处陈旧负例更新（`test_xmnpu_convtranspose.py`、`test_xmnpu_onnx_conv1d.py`、`test_xmnpu_onnx_conv1d_batch.py`、`test_xmnpu_onnx_convtranspose_batch.py`、`test_xmnpu_p1_conv_diagnostics.py`）；新增 `notes/xmnpu-p1-convtranspose1d.md` 并同步 `notes/xmnpu-convtranspose.md`。
+- 回归（`.tmp_flash_r75c/`，全部 RC=0，fixtures 仅临时只读 symlink 后删除）：py_compile PASS；convtranspose1d 30/30；convtranspose 33/33；convtranspose_batch 24/24；conv1d 13/13；conv1d_batch 19/19；conv_batch 15/15；conv diag 6/6；convgen 43/43；convgen combo 1/1；model_lib 8/8；IR 36/36；lowering 311/311；passes 35/35；gather 12/12；gather_elements 15/15；gather_nd 15/15；scatter 12/12；scatter_elements 16/16；topk 26/26；erf 12/12；argmaxmin 18/18；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；gather_k64 13/13 + diagnostic OK；fsr402_scale PASS（本地 full-chain）；QA 26/26（36.2s, FAILS []）。
+- 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r75.md`（R74 基线：tools 277 py、notes 351 md/354 files、sdk tracked 774/19,638,733 B、find 1,506/298,052,096 B、du 298,114,656 B）。保持 R72/R73/R74 计数校准与 AGENTS §5 原样。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。**不得写 device proven。**
+
 ## 2026-12-26 Round 74：Gemm rank-2 M>1 host lowering 集成（host-only）
 
 - 集成 `qwen/gemm-rank2-m@25b4450`（仅该提交）：Gemm rank-2 materialized A `[M,K]`（`M>1`）× const B `[K,N]` → `[M,N]` 主机 lowering（复用单图 1x1 conv GEMM，`conv_H=M`，f16/NLC，per-batch bias）；`M==1` 原路径字节不变。`C` 仅支持标量/`[N]`/`[1,N]` 列广播；`[M,N]`/`[M,1]` 行广播 fail-closed `E_SHAPE_INFER`；`transA=1` fail-closed；convgen rank-2 M>1 未接入（显式 `E_LOWERING`）；batched/rank-3 Gemm importer 拒绝（rank-2 only）；MatMul 不变。仅 host lowering，无新 ELF/plan ABI/guard/preflight/阈值/默认行为。

@@ -351,15 +351,18 @@ def main():
         {"w": (rng.standard_normal((2, 3, 2, 2)) * 0.2).astype(np.float32)})
     check_diag("diag_negative_equiv_pad", probe_model(mp), "equivalent Conv pads")
 
-    # rank-3 (1-D ConvTranspose) rejected with clear E_LOWERING
+    # rank-3 (1-D ConvTranspose) N=1 now lowers (Stage A ConvTranspose1d support;
+    # was E_LOWERING "rank-3 NCL output unsupported" before).
     mp = save_model(tmp, "ct_diag_rank3", [
-        helper.make_node("ConvTranspose", ["x", "w"], ["y"], name="ct_bad_rank3",
+        helper.make_node("ConvTranspose", ["x", "w"], ["y"], name="ct_ok_rank3",
                          strides=[1], pads=[0, 0], dilations=[1],
                          group=1, kernel_shape=[3]),
     ], [("x", TensorProto.FLOAT, [1, 2, 4])],
         [("y", TensorProto.FLOAT, [1, 3, 6])],
         {"w": (rng.standard_normal((2, 3, 3)) * 0.2).astype(np.float32)})
-    check_diag("diag_rank3", probe_model(mp), "rank")
+    pb = probe_model(mp)
+    check("diag_rank3_lowers_N1", pb.get("supported") is True and not pb.get("error"),
+          "probe=%s" % (pb.get("error"),))
 
     # non-4D weight with rank-4 input/output (defensive direct-IR check)
     g = Graph(name="ct_diag_weight_rank3")

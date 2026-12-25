@@ -130,7 +130,8 @@ F16 = np.float16
 _CONVTRANSPOSE_HINT = (
     "P1 ConvTranspose supports general stride>=1 and output_padding (0 <= op < max(stride,dilation)), "
     "ONNX auto_pad SAME_* (resolved by the importer to pads; direct IR requires NOTSET), "
-    "rank-4 NCHW N>=1 f16 compute (N>1 via per-batch decomposition) with constant weights/bias; "
+    "rank-4 NCHW N>=1 f16 compute (N>1 via per-batch decomposition) and rank-3 NCL N=1 "
+    "(ConvTranspose1d, lifted H=1 into the 2-D path; rank-3 N>1 fail-closed) with constant weights/bias; "
     "equivalent Conv pads must be >= 0. "
     "Strided transpose is lowered by exact zero-insertion upsampling plus equivalent Conv."
 )
@@ -191,7 +192,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "AveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool avg kernels (count_include_pad=0)"},
     "GlobalAveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool global avg kernel"},
     "Conv": {"category": "conv", "strategy": "stock conv (p5+p6+p7<0x80000) -> row-band split copy2d+conv -> xmnpu_convgen.lower_conv (stride/dilation/group/OC chunks transparent)"},
-    "ConvTranspose": {"category": "conv", "strategy": "ONNX ConvTranspose stride>=1/output_padding supported via zero-insertion upsampling + spatially flipped dense Conv weights per group [OC,Cin/G,KH,KW] + equivalent pads effK-1-pad_ct (+output_padding) -> existing Conv path (stock/row_split/convgen); N>1 per-batch (zero-insertion and conv both per batch)"},
+    "ConvTranspose": {"category": "conv", "strategy": "ONNX ConvTranspose stride>=1/output_padding supported via zero-insertion upsampling + spatially flipped dense Conv weights per group [OC,Cin/G,KH,KW] + equivalent pads effK-1-pad_ct (+output_padding) -> existing Conv path (stock/row_split/convgen); rank-4 NCHW N>=1 per-batch (zero-insertion and conv both per batch); rank-3 NCL N=1 (ConvTranspose1d) lifted H=1 into the same 2-D path, rank-3 N>1 fail-closed"},
     "MatMul": {"category": "gemm", "strategy": "xmnpu_convgen.lower_gemm or fused flatten full-window conv / GAP+1x1 conv; 2-D only"},
     "Gemm": {"category": "gemm", "strategy": "same as MatMul (alpha/beta/bias/transB supported; flatten view fusion)"},
 }
@@ -4836,13 +4837,19 @@ class Lowerer:
         label = node.name or out
         rank1d = len(out_shape) == 3
         if is_ct and len(out_shape) != 4:
-            # Stage A supports rank-3 Conv (NCL, 1-D) only; ConvTranspose rank-3 is not lowered.
+            # Stage A: rank-3 ConvTranspose1d (NCL) is supported for N=1 by lifting
+            # H=1 into the existing 2-D CT path (zero-insertion + equivalent Conv);
+            # rank-3 N>1 and rank>3 fail closed (no silent wrong numerics).
             if len(out_shape) == 3:
-                raise _err("E_LOWERING",
-                           "ConvTranspose %r: rank-3 NCL output unsupported by P1 host lowering (Conv1d rank-3 is supported; ConvTranspose1d is not yet)"
-                           % (label,), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
-            raise _err("E_LOWERING", "ConvTranspose %r: output rank=%d unsupported (requires rank-4 NCHW)"
-                       % (label, len(out_shape)), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
+                if int(out_shape[0]) != 1:
+                    raise _err("E_LOWERING",
+                               "ConvTranspose %r: rank-3 NCL output N=%d > 1 unsupported by P1 host lowering "
+                               "(Stage A supports ConvTranspose1d N=1 only; rank-4 ConvTranspose N>1 per-batch lowering is supported)"
+                               % (label, int(out_shape[0])), node=label, op=node.op,
+                               hint=_CONVTRANSPOSE_HINT)
+            else:
+                raise _err("E_LOWERING", "ConvTranspose %r: output rank=%d unsupported (requires rank-4 NCHW or rank-3 NCL N=1)"
+                           % (label, len(out_shape)), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
         if (not is_ct) and len(out_shape) not in (3, 4):
             raise _err("E_LOWERING", "Conv %r: output rank=%d unsupported" % (node.name or out, len(out_shape)),
                        node=node.name or out, op=node.op)
@@ -4861,7 +4868,9 @@ class Lowerer:
         xin = self._shape_of(self._resolve(x_val))
         if xr["rank"] != 4:
             if is_ct:
-                raise _err("E_LOWERING", "ConvTranspose %r: input %r must be rank-4 NCHW"
+                raise _err("E_LOWERING",
+                           "ConvTranspose %r: input %r must be rank-4 (rank-4 NCHW for 2-D CT; rank-3 NCL lifted to "
+                           "[N,C,1,L] physical [N,1,L,Cp] for 1-D CT)"
                            % (label, x_val),
                            node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
             if rank1d:
@@ -6003,7 +6012,7 @@ class Lowerer:
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
-                            hint="P1 lowering covers Conv/ConvTranspose(stride>=1,dilation>=1,output_padding,auto_pad=NOTSET), "
+                           hint="P1 lowering covers Conv/ConvTranspose(stride>=1,dilation>=1,output_padding,auto_pad=NOTSET; rank-4 NCHW N>=1, rank-3 NCL N=1), "
                                  "BatchNormalization(fused), Relu/Clip/LeakyRelu/HardSigmoid/HardSwish, "
                                  "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "
