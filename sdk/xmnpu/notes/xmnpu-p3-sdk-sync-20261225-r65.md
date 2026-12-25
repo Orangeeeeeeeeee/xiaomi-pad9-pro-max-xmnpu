@@ -49,8 +49,8 @@ QA 环境说明：首次 QA 因 worktree 缺 `tools/fsr4/tests/fsr4_ref_64x40_se
 ## Round65 实测计数（worktree，文档同步后）
 - root：`tools` 顶层 **268** py；`notes` **335 md / 338 files**。
 - `sdk/xmnpu/tools` 顶层 **268** py；`sdk/xmnpu/notes` **335 md / 338 files**。
-- `sdk/xmnpu`（worktree，无未入库 artifacts）：find **749 files / 19,192,513 B**；`git ls-files sdk/xmnpu` tracked **750 / 19,192,513 B**（含本轮新增/更新后）；`du -sb sdk/xmnpu` **19,228,493 B**（近似，含目录元数据）。
-- 主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，本轮未改其 artifacts）：find **1,478 files / 297,668,170 B**，`du -sb` **297,729,100 B**，tracked **746 / 19,254,807 B**（Round64 合入后基线，未合入本轮）。
+- `sdk/xmnpu`（worktree，无未入库 artifacts）：find **749 files / 19,293,319 B**；`git ls-files sdk/xmnpu` tracked **749 / 19,293,319 B**；`du -sb sdk/xmnpu` **19,329,299 B**（worktree 无未入库 artifacts；近似含目录元数据）。
+- 主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，本轮未改其 artifacts）：find **1,481 files / 297,706,412 B**，`du -sb` **297,767,514 B**，tracked **749 / 19,293,319 B**（Round65 最终 ff-only 合入 main 后实测，2026-12-25）。
 
 ## SDK 同步
 - 镜像到 `sdk/xmnpu/`：`tools/xmnpu_ir.py`、`tools/xmnpu_onnx_importer.py`、`tools/xmnpu_lowering.py`、`tools/test_xmnpu_ir.py`、`tools/test_xmnpu_onnx_argmaxmin.py`、`notes/xmnpu-p1-argmaxmin-mvp.md`、`notes/xmnpu-p3-sdk-sync-20261225-r65.md`，以及本轮更新的 README/toolchain/acceptance/CHANGELOG/sdk README 对应镜像。

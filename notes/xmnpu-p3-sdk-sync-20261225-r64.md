@@ -82,7 +82,7 @@ cherry-pick（按 hunk 解冲突，保留 Round63 ScatterElements + 两条新 op
 - root：`tools` 顶层 **267** py；`notes` **333 md / 336 files**。
 - `sdk/xmnpu/tools` 顶层 **267** py；`sdk/xmnpu/notes` **333 md / 336 files**。
 - `sdk/xmnpu`（worktree，无未入库 artifacts）：find **749 文件 / 19,248,377 B**（以实际 `find`/`du` 为准）；`git ls-files sdk/xmnpu` tracked **749 文件 / 19,248,377 B**；`du -sb sdk/xmnpu` **19,284,185 B**。
-- 主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，未合入本轮）：find **1,473 / 297,606,464 B**，`du -sb` **297,667,096 B**，tracked **741 / 19,193,101 B**（本轮未改主仓）。
+- 主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，R64 当时主仓基线）：find **1,473 / 297,606,464 B**，`du -sb` **297,667,096 B**，tracked **741 / 19,193,101 B**（R64 当时未合入主仓）。
 
 > 口径说明：`find`/`du` 含目录/磁盘块开销差异；tracked bytes 为 `git ls-files` 对应 blob 字节和；主仓 `find/du` 含未入库 `sdk/xmnpu/artifacts`（本轮未提交/未变更）。
 
