@@ -7,6 +7,13 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 08:30 Round 45 P2 TileBackend HardSwish/LeakyRelu 生成 hook 补同步
+
+- 触发：Round 45（lead 实现；free-beam 只读复核 PASS，未使用 iceman）在 `tools/xmnpu_tilegen.py` 新增 `TileBackend.lower_hardswish` / `lower_leakyrelu`，`tools/xmnpu_lowering.py` 的 `_lower_hardswish` / `_lower_leakyrelu` 在 `tile_backend` 启用时优先走单 `tile_pointwise` 节点，否则保持 legacy 路径；默认 `tile_backend=None` 时 `tileir_ops=0`。
+- 语义：HardSwish 65536/65536 f16 位型与 legacy 一致；LeakyRelu 数值相等，除 `+0.0` 输入的 `±0` 符号差外位型一致；LeakyRelu 仍仅 rank-4 NCHW（未支持 NHWC/rank-3/rank-2），f32 dtype 未接入 lowering，alpha 按 f16 舍入，HardSigmoid 未接入。
+- 测试：`tools/test_xmnpu_lowering.py` 267→**269/269**；`tools/test_xmnpu_tilegen.py` **190/190**；主机全量回归 IR 35/35、lowering 269/269、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；**仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver、未真机**。
+- 文档：新增主笔记与同步记录 `notes/xmnpu-p2-act-tileir.md`、`notes/xmnpu-p2-sdk-sync-20261225-act-tileir.md`；更新 toolchain §99、acceptance、README；终版 **247 tools / 292 notes.md**（notes/ 295 文件）、sdk/xmnpu **1,416 文件 / 296931399 B**。
+
 ## 2026-12-25 07:56 Round 44 P1 Pad rank-3/rank-2 零填充 lowering 补同步
 
 - 触发：Round 44（free-beam 在隔离 worktree 实现，提交 `57fd174`；lead 复核后快进合入；独立只读复核 `beam-pad-review` PASS，未使用 iceman）在 `tools/xmnpu_lowering.py::_lower_pad` 新增 rank-3 `[N,L,C]`（pads 长度 6）与 rank-2 `[N,C]`（pads 长度 4）constant-zero lowering，rank-4 行为保留；channel pad 以 `Cp_out` 行步长、`pc0` 偏移写入，输出 ready/`io_layout.channel_pad` 一致；负 pad/空维/形状不匹配/reflect/edge/非零 constant/不支持的 rank/布局结构化拒绝；rank-3 channel pad 保留 N≤4096 copy2d 节点上限。仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver。

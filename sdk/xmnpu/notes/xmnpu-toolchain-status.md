@@ -2299,3 +2299,30 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **复核**：free-beam 自测 267/267；独立只读子代理 **beam-pad-review**（provider `dsh-opencode-go` / model `beam-contributor`，只写 `/tmp/free_eval/beam_pad_review/`）**PASS**：官方 lowering 267/267、独立探针 **39/39 PASS**（rank3 N/L、rank3 channel+N/L、rank2 无/有 channel pad、Cp 对齐过渡、N=4096 上限、错误路径、NumPy `np.pad` 对照、ready/io_layout 元数据）；报告 `/tmp/free_eval/beam_pad_review/review.md`、探针 `probe_pad.py`；未发现阻断性 correctness 问题；残余风险：reflect/edge/非零 constant 仍按 P1 口径不支持、多算子链与大 L 未专项压测。
 - **限制**：仅主机/离线、未真机、无性能数据；rank-1/5、NHWC 布局、reflect/edge、非零 constant、负 pad 不支持；rank3/2 的 reflect 即使零 pad 也拒绝（rank4 零 pad reflect 走复制，语义不一致但未改 rank4）；rank3 channel pad N≤4096 上限；无 channel pad 分支未设 N 节点上限（与既有 rank4 同类）。
 - **文档与 SDK**：新增 `notes/xmnpu-p1-pad-rank.md` 与同步记录 `notes/xmnpu-p1-sdk-sync-20261225-pad-rank.md`；更新本文件与 acceptance、README；同步 2 工具 + 4 篇 notes（新增 2 篇 notes）；root/SDK 共享文件 SHA-256 一致；终版 **247 tools / 290 notes.md**（notes/ 293 文件）、sdk/xmnpu **1,414 文件 / 296903093 B**。详见 `notes/xmnpu-p1-pad-rank.md` 与同步记录。提交见 Git 历史。
+
+## §99 Round 45（P2 TileBackend HardSwish / LeakyRelu 生成 hook，仅主机）
+
+> 日期：2026-12-25 08:24（Asia/Shanghai）· 实现：lead · 复核：free-beam（只读，进行中）
+
+- **目标**：P2 生成式内核后端增加 HardSwish/LeakyRelu 点式激活的可生成节点；仅当显式
+  `tile_backend="tileir"`/`"auto"` 时生效，默认 legacy 路径不变。
+- **实现**：`tools/xmnpu_tilegen.py` 新增 `TileBackend.lower_hardswish`（line 813）与
+  `lower_leakyrelu`（line 830）：单 `tile_pointwise` 节点、HardSwish f32 compute
+  `x*clip(x/6+0.5,0,1)`，LeakyRelu `max(x,0)+min(x,0)*alpha`；`tools/xmnpu_lowering.py`
+  的 `_lower_hardswish`（line 1991）/`_lower_leakyrelu`（line 1830）在构造 legacy 常量/节点前
+  优先调用 `self._tile_nodes(...)`，成功即 `_emit_tile_nodes` 并维护 ready/统计后返回，
+  否则保持原 legacy 路径；HardSwish 复用 `_ready_after_f32_activation`（保留 NHWC/NLC/NC 元数据）。
+- **语义差异**：HardSwish 与 legacy f32 链位级一致；LeakyRelu 数值相等，但 legacy 对负零输出
+  `-0.0`（0x8000），TileIR max/min 得 `+0.0`（0x0000），测试只允许该零符号差异（其余位型必须相同）。
+- **测试**：`tools/test_xmnpu_lowering.py` 267→**269/269**（新增 `hard_activations_tileir_parity`、
+  `hard_activations_tileir_stats`；C=5 padding、±0/±6/随机值，HardSwish 位级、LeakyRelu 数值+零符号）；
+  `tools/test_xmnpu_tilegen.py` 190 checks PASS；py_compile 通过。
+- **全量主机回归**：`/tmp/round43_regress.log`，`OVERALL_RC=0`；IR 35/35、lowering 269/269、
+  passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40（--no-write）、
+  QA 26/26。
+- **复核**：free-beam 只读复核 **PASS（无阻断 bug）**（报告 `/tmp/free_eval/beam_r43/review.md`，106 行）：HardSwish 65536/65536 f16 位型一致、lowering `hw_mismatch=0`；LeakyRelu 除 `+0.0` 输入的 `±0` 符号差异外位型一致；C=5→Cp=16 padded 路径通过；默认 legacy 不变（`tile_backend=None` 时 `tileir_ops=0`）；复核时点 lowering 269/269、tilegen 190/190。非阻断发现：LeakyRelu 仍只支持 rank-4 NCHW（未继承 HardSwish 的 NHWC/rank-3/rank-2 布局）、f32 dtype 未接入 lowering、stats 依赖单节点、alpha 按 f16 舍入；测试注释已按复核建议修正。
+- **限制**：仅主机/离线、未真机、无新 ELF/plan、未触设备/ADB；HardSwish/LeakyRelu 生成节点
+  只接入 P1 lowering 的 f16 logical 路径；HardSigmoid 未接入（padding channel 掩码语义）；
+  LeakyRelu 负零差异未规避、仍仅 rank-4 NCHW（未支持 NHWC/rank-3/rank-2）；alpha 按 f16 舍入；
+  未改 guard/preflight/waiver/内核字典。
+- **文档与 SDK**：主笔记 `notes/xmnpu-p2-act-tileir.md`；同步记录 `notes/xmnpu-p2-sdk-sync-20261225-act-tileir.md`；更新本文件与 acceptance、README；免费模型未使用 iceman。终版 **247 tools / 292 notes.md**（notes/ 295 文件）、sdk/xmnpu **1,416 文件 / 296931399 B**。

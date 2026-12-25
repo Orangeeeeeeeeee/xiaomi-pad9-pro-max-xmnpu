@@ -1839,6 +1839,12 @@ class Lowerer:
         r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
         alpha = float(node.attrs.get("alpha", 0.01))
         out_buf = self._out_buf(out)
+        tns = self._tile_nodes("leakyrelu", r["buf"], out_buf, int(n_el), alpha, "f16")
+        if tns is not None:
+            self._emit_tile_nodes(tns)
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            return
         z = self._materialize_scalar(0.0, n_el)
         pos = self._scratch("lrelu_pos_%s" % _sanitize(out))
         neg = self._scratch("lrelu_neg_%s" % _sanitize(out))
@@ -1981,6 +1987,13 @@ class Lowerer:
     def _lower_hardswish(self, idx: int, node: Node) -> None:
         (out, out_shape, r, N, H, W, C, Cp, rows, n_el, rank, L, nhwc) = \
             self._f32_activation_layout(node, "HardSwish")
+        out_buf = self._out_buf(out)
+        tns = self._tile_nodes("hardswish", r["buf"], out_buf, int(n_el), "f16")
+        if tns is not None:
+            self._emit_tile_nodes(tns)
+            self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L,
+                                              nhwc, out_buf)
+            return
         inv6 = self._full_f32(np.float32(1.0 / 6.0), n_el, "hsw_i6_%s" % _sanitize(out))
         half = self._full_f32(np.float32(0.5), n_el, "hsw_h_%s" % _sanitize(out))
         one = self._full_f32(np.float32(1.0), n_el, "hsw_1_%s" % _sanitize(out))
@@ -2003,7 +2016,6 @@ class Lowerer:
         p = self._scratch("hsw_mul_%s" % _sanitize(out))
         self._emit("tile_mul_f32", [x32, h], p, len=n_el)
         self.stats["tile_ops"] += 1
-        out_buf = self._out_buf(out)
         self._emit("dense_f32_f16", [p], out_buf, len=n_el)
         self.stats["dense_cvt"] += 1
         self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf)

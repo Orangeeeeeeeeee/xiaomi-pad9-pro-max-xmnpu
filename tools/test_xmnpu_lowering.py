@@ -2213,6 +2213,45 @@ def main():
     check("hard_activations_nhwc_chain_accuracy", err_hw <= 2e-3 and err_hs <= 2e-3,
           f"hw={err_hw:.6g} hs={err_hs:.6g} stats={res.stats}")
 
+    # TileIR backend generated pointwise hooks for HardSwish (f32 compute) and
+    # LeakyRelu (f16 compute): one generated node each. HardSwish is bitwise
+    # identical; LeakyRelu is numerically equal with bitwise equality except
+    # for the sign of zero possibly differing (TileIR min/max semantics).
+    # Both include channel padding (C=5 -> Cp=16).
+    xt = (rng.standard_normal((1, 5, 2, 3)) * 2.0).astype(np.float16).astype(np.float32)
+    xt[0, 0, 0, 0] = 0.0
+    xt[0, 0, 0, 1] = -0.0
+    xt[0, 1, 0, 0] = 6.0
+    xt[0, 1, 0, 1] = -6.0
+    mp = save_model(tmp, "hard_activations_tileir", [
+        helper.make_node("HardSwish", ["x"], ["hw"]),
+        helper.make_node("LeakyRelu", ["hw"], ["lr"], alpha=0.2),
+    ], [("x", TensorProto.FLOAT, [1, 5, 2, 3])],
+        [("hw", TensorProto.FLOAT, [1, 5, 2, 3]),
+         ("lr", TensorProto.FLOAT, [1, 5, 2, 3])], {}, opset=14)
+    _rl, _cl, out_legacy = run_lowered(mp, {"x": xt})
+    res_tl, _ct, out_tileir = run_lowered(mp, {"x": xt}, tile_backend="tileir")
+    hw_a = np.asarray(out_legacy["hw"], dtype=np.float16)
+    hw_b = np.asarray(out_tileir["hw"], dtype=np.float16)
+    lr_a = np.asarray(out_legacy["lr"], dtype=np.float16)
+    lr_b = np.asarray(out_tileir["lr"], dtype=np.float16)
+    hw_bits = np.array_equal(hw_a.view(np.uint16), hw_b.view(np.uint16))
+    lr_bits_a = lr_a.view(np.uint16)
+    lr_bits_b = lr_b.view(np.uint16)
+    lr_only_zero_sign = all(
+        (int(x) | int(y)) == 0x8000
+        for x, y in zip(lr_bits_a.reshape(-1), lr_bits_b.reshape(-1))
+        if x != y
+    )
+    check("hard_activations_tileir_parity",
+          hw_bits and np.array_equal(lr_a, lr_b) and lr_only_zero_sign,
+          f"stats={res_tl.stats}")
+    check("hard_activations_tileir_stats",
+          res_tl.stats.get("tileir_ops") == 2
+          and res_tl.stats.get("tileir_fallback") == 0
+          and res_tl.stats.get("tileir_nodes") == 2,
+          f"stats={res_tl.stats}")
+
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 

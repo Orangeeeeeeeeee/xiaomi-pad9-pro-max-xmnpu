@@ -742,6 +742,11 @@ class TileBackend:
       * ``lower_clip(x, out, n, lo, hi, dtype)`` -- max(lo) then min(hi) order
       * ``lower_exp(x, out, n, dtype='f16')`` -- 14-node chain, bitwise equal to
         ``xmnpu_ops._expand_tile_exp`` for finite f16 inputs.
+      * ``lower_hardswish(x, out, n, dtype)`` -- f32 affine/clamp/mul chain;
+        bitwise equal to the P1 f32-computed HardSwish lowering.
+      * ``lower_leakyrelu(x, out, n, alpha, dtype)`` -- f16 compute chain with
+        the same max/min/mul/add order as the P1 lowering; numerically equal
+        (negative-zero sign follows the TileIR min/max semantics).
     """
 
     name = "tileir"
@@ -804,6 +809,37 @@ class TileBackend:
         return self._pw("p2_clip_%s" % dtype, [x], out, expr, dtype=dtype,
                         compute=compute or dtype, n=n,
                         notes="P2 Lowerer hook: legacy tile_max/tile_min order")
+
+    def lower_hardswish(self, x, out, n, dtype="f16", compute=None):
+        n = int(n)
+        dtype = str(dtype)
+        if n < 1 or dtype not in ("f16", "f32"):
+            return None
+        a = T.ld("a")
+        expr = T.mul(
+            a,
+            T.min_(
+                T.max_(T.add(T.mul(a, T.c(1.0 / 6.0)), T.c(0.5)), T.c(0.0)),
+                T.c(1.0),
+            ),
+        )
+        return self._pw("p2_hardswish_%s" % dtype, [x], out, expr, dtype=dtype,
+                        compute=compute or "f32", n=n,
+                        notes="P2 Lowerer hook: legacy HardSwish f32 chain")
+
+    def lower_leakyrelu(self, x, out, n, alpha=0.01, dtype="f16", compute=None):
+        n = int(n)
+        dtype = str(dtype)
+        if n < 1 or dtype not in ("f16", "f32"):
+            return None
+        a = T.ld("a")
+        expr = T.add(
+            T.max_(a, T.c(0.0)),
+            T.mul(T.min_(a, T.c(0.0)), T.c(float(alpha))),
+        )
+        return self._pw("p2_leakyrelu_%s" % dtype, [x], out, expr, dtype=dtype,
+                        compute=compute or dtype, n=n,
+                        notes="P2 Lowerer hook: legacy LeakyRelu chain order")
 
     def lower_exp(self, x, out, n, dtype="f16"):
         n = int(n)
