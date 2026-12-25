@@ -54,7 +54,7 @@ def _model_conv(rank, N, d, w_shape, pads):
 
 def main():
     d = tempfile.mkdtemp()
-    # rank3 ConvTranspose (Conv1d rank-3 NCL Conv is supported since Round67 Stage A; ConvTranspose1d is not)
+    # rank3 ConvTranspose N=1 (Conv1d rank-3 NCL Conv supported since Round67 Stage A; ConvTranspose1d N=1 now supported by Stage A)
     m = helper.make_model(helper.make_graph(
         [helper.make_node("ConvTranspose", ["x", "w"], ["y"], kernel_shape=[3], pads=[1,1])],
         "g",
@@ -68,9 +68,8 @@ def main():
     res = XC.compile_model(p, out_dir=os.path.join(d, "o1"), precision="f16", lowering="p1")
     lo = res.report.get("lowering") or {}
     err = lo.get("error") or {}
-    check("rank3 ConvTranspose -> lowering_unsupported E_LOWERING",
-          res.status == "lowering_unsupported" and err.get("code") == "E_LOWERING"
-          and "rank-3 NCL output unsupported" in str(err.get("message")),
+    check("rank3 ConvTranspose N=1 -> lowers successfully (Stage A ConvTranspose1d)",
+          res.status == "ok" and not err,
           "status=%s err=%s" % (res.status, err))
     # rank5
     m = _model_conv(5, 1, d, (2, 2, 2, 2, 2), [])

@@ -281,7 +281,7 @@ def main():
             check("ct1d rank3 N>1 rejected", False, "no exception")
         except XmnpuError as e:
             check("ct1d rank3 N>1 rejected E_LOWERING",
-                  e.code == "E_LOWERING" and "rank-3 NCL output unsupported" in str(e),
+                  e.code == "E_LOWERING" and "Stage A supports ConvTranspose1d N=1 only" in str(e),
                   f"code={e.code} msg={e}")
 
         # 12) per-batch independence: N=2 output[n] == independent N=1 run on x[n:n+1]
