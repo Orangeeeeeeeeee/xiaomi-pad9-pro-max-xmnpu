@@ -63,7 +63,7 @@ import xmnpu_ir as IR  # noqa: E402
 PASSES_VERSION = "1.0"
 FUSED_OP = "FusedPointwise"
 
-PASS_NAMES = ("fold", "simplify", "identity", "fuse", "conv_affine", "dce")
+PASS_NAMES = ("fold", "simplify", "identity", "fuse", "conv_affine", "qdq_conv", "dce")
 DEFAULT_PASSES = ("fold", "simplify", "identity", "fuse", "dce")
 # conv_affine must run before fuse: otherwise the Conv->BN->Mul->Add chain is
 # already collapsed into a FusedPointwise node and the affine fold cannot see it.
@@ -2344,6 +2344,289 @@ def has_fused_nodes(graph: IR.Graph) -> bool:
 # dead code elimination
 # ===========================================================================
 
+def _pass_qdq_conv(graph: IR.Graph, stats: Dict[str, Any], notes: List[str]) -> int:
+    """Fuse QDQ + f32 Conv + QDQ into QLinearConv (opt-in, non-bitwise).
+
+    Pattern:
+      QuantizeLinear(x) -> DequantizeLinear(x) -> Conv(f32) -> QuantizeLinear(y)
+      -> DequantizeLinear(y)
+    becomes:
+      QuantizeLinear(x) -> QLinearConv -> DequantizeLinear(y)
+
+    The f32 Conv weight is quantized to int8 (per-output-channel symmetric
+    scale).  This is NOT bit-identical to the original float Conv: declared
+    tolerance is at most 1 in the quantized output domain.
+    """
+    for k in ("qdq_conv_fused", "qdq_conv_removed_nodes", "qdq_conv_skipped"):
+        stats.setdefault(k, 0)
+    outputs_set = set(graph.outputs)
+    while True:
+        producer: Dict[str, int] = {}
+        consumers: Dict[str, List[int]] = {}
+        for i, nd in enumerate(graph.nodes):
+            for o in nd.outputs:
+                if o:
+                    producer[o] = i
+            for x in nd.inputs:
+                if x:
+                    consumers.setdefault(x, []).append(i)
+        fused = False
+        for conv_idx, conv in enumerate(graph.nodes):
+            if conv.op != "Conv" or len(conv.outputs) != 1:
+                continue
+            if conv.domain not in ("ai.onnx", "", None):
+                continue
+            conv_out = conv.outputs[0]
+            if (not conv_out or conv_out in outputs_set or conv_out in graph.inputs):
+                continue
+            if len(conv.inputs) < 2 or not conv.inputs[1]:
+                continue
+            xdq_name = conv.inputs[0]
+            w_name = conv.inputs[1]
+            bias_name = conv.inputs[2] if len(conv.inputs) > 2 else ""
+            xdq_v = graph.values.get(xdq_name)
+            if (xdq_v is None or xdq_v.const is not None
+                    or len(xdq_v.shape) != 4):
+                continue
+            x_shape = tuple(int(d) for d in xdq_v.shape)
+            if x_shape[0] != 1:
+                continue
+            if _canonical_dt(xdq_v.dtype) != "f32":
+                continue
+            N, C, H, W = x_shape
+            d0_idx = producer.get(xdq_name)
+            if d0_idx is None:
+                continue
+            d0 = graph.nodes[d0_idx]
+            if (d0.op != "DequantizeLinear" or len(d0.outputs) != 1
+                    or d0.outputs[0] != xdq_name or len(d0.inputs) < 3):
+                continue
+            qx_name, xs_name, xzp_name = d0.inputs[0], d0.inputs[1], d0.inputs[2]
+            qx_v = graph.values.get(qx_name)
+            if (qx_v is None or qx_v.const is not None
+                    or qx_name in outputs_set or qx_name in graph.inputs):
+                continue
+            qx_dt = _canonical_dt(qx_v.dtype)
+            if qx_dt not in ("i8", "u8"):
+                continue
+            if consumers.get(qx_name) != [d0_idx]:
+                continue
+            if consumers.get(xdq_name) != [conv_idx]:
+                continue
+            q0_idx = producer.get(qx_name)
+            if q0_idx is None:
+                continue
+            q0 = graph.nodes[q0_idx]
+            if (q0.op != "QuantizeLinear" or len(q0.outputs) != 1
+                    or q0.outputs[0] != qx_name or len(q0.inputs) < 3
+                    or q0.inputs[1] != xs_name or q0.inputs[2] != xzp_name):
+                continue
+            xs_v = graph.values.get(xs_name)
+            xzp_v = graph.values.get(xzp_name)
+            if xs_v is None or xs_v.const is None or xzp_v is None or xzp_v.const is None:
+                continue
+            xs_arr = _const_array(graph, xs_name)
+            xzp_arr = _const_array(graph, xzp_name)
+            if xs_arr is None or xs_arr.size != 1 or xzp_arr is None or xzp_arr.size != 1:
+                continue
+            xs = float(np.asarray(xs_arr, dtype=np.float64).reshape(-1)[0])
+            xzp = int(np.asarray(xzp_arr).reshape(-1)[0])
+            if not np.isfinite(xs) or xs <= 0 or xzp != 0:
+                continue
+            if _canonical_dt(xs_v.dtype) != "f32" or _canonical_dt(xzp_v.dtype) != qx_dt:
+                continue
+            wv = graph.values.get(w_name)
+            conv_out_v = graph.values.get(conv_out)
+            if (wv is None or wv.const is None or len(wv.shape) != 4
+                    or _canonical_dt(wv.dtype) not in ("f16", "f32")
+                    or conv_out_v is None or conv_out_v.const is not None
+                    or len(conv_out_v.shape) != 4):
+                continue
+            out_shape = tuple(int(d) for d in conv_out_v.shape)
+            if out_shape[0] != 1:
+                continue
+            OC = out_shape[1]
+            if int(wv.shape[0]) != OC:
+                continue
+            try:
+                w_arr = np.asarray(_const_array(graph, w_name), dtype=np.float32).reshape(
+                    tuple(int(d) for d in wv.shape))
+            except Exception:
+                continue
+            if not np.all(np.isfinite(w_arr)):
+                continue
+            attrs = conv.attrs or {}
+            try:
+                strides = [int(x) for x in attrs.get("strides", [1, 1])]
+                dilations = [int(x) for x in attrs.get("dilations", [1, 1])]
+                pads = [int(x) for x in attrs.get("pads", [0, 0, 0, 0])]
+                group = int(attrs.get("group", 1))
+                kernel = attrs.get("kernel_shape")
+                if kernel is None:
+                    kernel = [int(wv.shape[2]), int(wv.shape[3])]
+                kernel = [int(x) for x in kernel]
+            except Exception:
+                continue
+            if strides != [1, 1] or dilations != [1, 1]:
+                continue
+            if (len(pads) != 4 or pads[0] != pads[2] or pads[1] != pads[3]
+                    or any(p < 0 for p in pads)):
+                continue
+            if group != 1:
+                continue
+            if w_arr.shape != (OC, C, kernel[0], kernel[1]):
+                continue
+            bias_arr = None
+            if bias_name:
+                bv = graph.values.get(bias_name)
+                if (bv is None or bv.const is None):
+                    continue
+                try:
+                    bias_arr = np.asarray(_const_array(graph, bias_name),
+                                          dtype=np.float64).reshape(-1)
+                except Exception:
+                    continue
+                if bias_arr.size not in (1, OC) or not np.all(np.isfinite(bias_arr)):
+                    continue
+                if bias_arr.size == 1:
+                    bias_arr = np.broadcast_to(bias_arr, (OC,)).copy()
+            q1_candidates = consumers.get(conv_out, [])
+            if len(q1_candidates) != 1:
+                continue
+            q1_idx = q1_candidates[0]
+            q1 = graph.nodes[q1_idx]
+            if (q1.op != "QuantizeLinear" or len(q1.outputs) != 1):
+                continue
+            qy_name = q1.outputs[0]
+            if (not qy_name or qy_name in outputs_set or qy_name in graph.inputs
+                    or q1.inputs[0] != conv_out or len(q1.inputs) < 3):
+                continue
+            ys_name = q1.inputs[1]
+            yzp_name = q1.inputs[2]
+            qy_v = graph.values.get(qy_name)
+            if (qy_v is None or qy_v.const is not None):
+                continue
+            qy_dt = _canonical_dt(qy_v.dtype)
+            if qy_dt not in ("i8", "u8"):
+                continue
+            ys_v = graph.values.get(ys_name)
+            yzp_v = graph.values.get(yzp_name)
+            if ys_v is None or ys_v.const is None or yzp_v is None or yzp_v.const is None:
+                continue
+            ys_arr = _const_array(graph, ys_name)
+            yzp_arr = _const_array(graph, yzp_name)
+            if ys_arr is None or ys_arr.size != 1 or yzp_arr is None or yzp_arr.size != 1:
+                continue
+            ys = float(np.asarray(ys_arr, dtype=np.float64).reshape(-1)[0])
+            yzp = int(np.asarray(yzp_arr).reshape(-1)[0])
+            if not np.isfinite(ys) or ys <= 0 or yzp != 0:
+                continue
+            if _canonical_dt(ys_v.dtype) != "f32" or _canonical_dt(yzp_v.dtype) != qy_dt:
+                continue
+            d1_candidates = consumers.get(qy_name, [])
+            if len(d1_candidates) != 1:
+                continue
+            d1_idx = d1_candidates[0]
+            d1 = graph.nodes[d1_idx]
+            if (d1.op != "DequantizeLinear" or len(d1.outputs) != 1
+                    or d1.inputs[0] != qy_name or d1.inputs[1] != ys_name
+                    or d1.inputs[2] != yzp_name):
+                continue
+            ydq_name = d1.outputs[0]
+            if not ydq_name:
+                continue
+            if len({q0_idx, d0_idx, conv_idx, q1_idx, d1_idx}) != 5:
+                continue
+            wmax = np.max(np.abs(w_arr), axis=(1, 2, 3))
+            w_scale = np.where(wmax == 0, np.float32(1.0),
+                               (wmax / np.float32(127.0)).astype(np.float32))
+            qw = np.zeros(w_arr.shape, dtype=np.int8)
+            for oc in range(OC):
+                if wmax[oc] != 0:
+                    qw[oc] = np.clip(np.rint(w_arr[oc] / float(w_scale[oc])),
+                                      -127, 127).astype(np.int8)
+            bias_int = None
+            if bias_arr is not None:
+                bint = np.zeros(OC, dtype=np.int64)
+                for oc in range(OC):
+                    bint[oc] = int(np.rint(bias_arr[oc] / (xs * float(w_scale[oc]))))
+                if np.any(np.abs(bint) > 2147483647):
+                    continue
+                bias_int = bint.astype(np.int32)
+            base = _affine_safe_name(conv.name or conv_out)
+            wname_new = _affine_unique_name(graph, "K_qdqconv_w_" + base)
+            wsname_new = _affine_unique_name(graph, "K_qdqconv_ws_" + base)
+            wzname_new = _affine_unique_name(graph, "K_qdqconv_wzp_" + base)
+            qy_new = _affine_unique_name(graph, "K_qdqconv_qy_" + base)
+            graph.values[wname_new] = IR.Value(
+                name=wname_new, dtype="i8", shape=tuple(int(d) for d in w_arr.shape),
+                layout=wv.layout,
+                const=IR.array_to_bytes(np.ascontiguousarray(qw, dtype=np.int8), "i8"),
+                meta=copy.deepcopy(wv.meta))
+            graph.values[wsname_new] = IR.Value(
+                name=wsname_new, dtype="f32", shape=(OC,), layout=None,
+                const=IR.array_to_bytes(np.ascontiguousarray(w_scale, dtype=np.float32), "f32"),
+                meta={})
+            graph.values[wzname_new] = IR.Value(
+                name=wzname_new, dtype="i8", shape=(OC,), layout=None,
+                const=IR.array_to_bytes(np.zeros((OC,), dtype=np.int8), "i8"),
+                meta={})
+            bname_new = None
+            if bias_int is not None:
+                bname_new = _affine_unique_name(graph, "K_qdqconv_b_" + base)
+                graph.values[bname_new] = IR.Value(
+                    name=bname_new, dtype="i32", shape=(OC,), layout=None,
+                    const=IR.array_to_bytes(np.ascontiguousarray(bias_int, dtype=np.int32), "i32"),
+                    meta={})
+            graph.values[qy_new] = IR.Value(
+                name=qy_new, dtype=qy_dt, shape=out_shape, layout=qy_v.layout,
+                const=None, meta=copy.deepcopy(qy_v.meta))
+            qconv_inputs = [qx_name, xs_name, xzp_name, wname_new, wsname_new,
+                            wzname_new, ys_name, yzp_name]
+            if bname_new is not None:
+                qconv_inputs.append(bname_new)
+            qconv = IR.Node(
+                op="QLinearConv", domain="ai.onnx", name="qdqconv_" + base,
+                inputs=qconv_inputs, outputs=[qy_new],
+                attrs={
+                    "auto_pad": attrs.get("auto_pad", "NOTSET"),
+                    "pads": [int(p) for p in pads],
+                    "strides": [1, 1],
+                    "dilations": [1, 1],
+                    "group": 1,
+                    "kernel_shape": [int(kernel[0]), int(kernel[1])],
+                })
+            graph.nodes[d1_idx].inputs[0] = qy_new
+            old_nodes = list(graph.nodes)
+            new_nodes = []
+            for i, nd in enumerate(old_nodes):
+                if i in (d0_idx, conv_idx, q1_idx):
+                    continue
+                if i == d1_idx:
+                    new_nodes.append(qconv)
+                new_nodes.append(nd)
+            graph.nodes = new_nodes
+            keep = set(graph.inputs) | set(graph.outputs)
+            for nd in graph.nodes:
+                for x in nd.inputs:
+                    if x:
+                        keep.add(x)
+                for o in nd.outputs:
+                    if o:
+                        keep.add(o)
+            for nm in list(graph.values):
+                if nm not in keep:
+                    del graph.values[nm]
+            stats["qdq_conv_fused"] += 1
+            stats["qdq_conv_removed_nodes"] += 3
+            fused = True
+            break
+        if not fused:
+            break
+    return stats.get("qdq_conv_fused", 0)
+
+
+
 def _pass_dce(graph: IR.Graph, stats: Dict[str, Any], notes: List[str]) -> int:
     stats.setdefault("dead_nodes", 0)
     stats.setdefault("dead_values", 0)
@@ -2547,6 +2830,13 @@ def optimize_graph(graph: IR.Graph, *, passes: Optional[Sequence[str]] = None,
         if "conv_affine" in pass_list and "fuse" in pass_list:
             pass_list.remove("conv_affine")
             pass_list.insert(pass_list.index("fuse"), "conv_affine")
+        # qdq_conv consumes QDQ+Conv; run it before fuse and after conv_affine.
+        if "qdq_conv" in pass_list and "fuse" in pass_list:
+            pass_list.remove("qdq_conv")
+            idx = pass_list.index("fuse")
+            if "conv_affine" in pass_list and pass_list.index("conv_affine") < idx:
+                idx = pass_list.index("conv_affine") + 1
+            pass_list.insert(idx, "qdq_conv")
     max_iter = max(1, int(max_iterations))
     t0 = time.perf_counter()
     shape_report: Dict[str, Any] = {}
@@ -2594,6 +2884,8 @@ def optimize_graph(graph: IR.Graph, *, passes: Optional[Sequence[str]] = None,
             _pass_fuse(g, st, notes)
         elif p == "conv_affine":
             _pass_conv_affine(g, st, notes)
+        elif p == "qdq_conv":
+            _pass_qdq_conv(g, st, notes)
         elif p == "dce":
             _pass_dce(g, st, notes)
 
@@ -2658,6 +2950,7 @@ def optimize_graph(graph: IR.Graph, *, passes: Optional[Sequence[str]] = None,
         "identity_removed": per_pass.get("identity", {}).get("identity_removed", 0),
         "fused_groups": per_pass.get("fuse", {}).get("fused_groups", 0),
         "affine_folded_groups": per_pass.get("conv_affine", {}).get("affine_folded_groups", 0),
+        "qdq_conv_fused": per_pass.get("qdq_conv", {}).get("qdq_conv_fused", 0),
         "affine_removed_nodes": per_pass.get("conv_affine", {}).get("affine_removed_nodes", 0),
         "dead_nodes": per_pass.get("dce", {}).get("dead_nodes", 0),
     }
