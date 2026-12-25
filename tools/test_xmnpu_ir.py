@@ -380,11 +380,11 @@ def test_ir_topo_sort_deterministic() -> None:
 
 @case
 def test_op_registry_and_coverage() -> None:
-    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 77
+    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 78
     assert set(IR.REQUIRED_OPS) <= set(IR.IR_OPS)
     assert set(IR.REQUIRED_OPS) <= set(IM.IMPLEMENTED_OPS)
     assert set(IM.IMPLEMENTED_OPS) == set(IR.IR_OPS)
-    assert len(IM.IMPLEMENTED_OPS) == 77
+    assert len(IM.IMPLEMENTED_OPS) == 78
     assert sorted(IM.IMPLEMENTED_OPS) == IM.implemented_ops()
     for op in IR.P0_LOWERABLE_OPS:
         assert IR.op_is_lowerable(op) is True and IR.IR_OPS[op]["lowerable"] is True
@@ -394,9 +394,11 @@ def test_op_registry_and_coverage() -> None:
     for op in ("QLinearMatMul", "QLinearAdd", "QLinearGlobalAveragePool", "FusedPointwise"):
         assert op in IR.IR_OPS and IR.op_is_lowerable(op) is False
         assert op not in IR.P0_LOWERABLE_OPS
-    # ScatterND MVP is host-side (importer + IR interpret) only: no lowering.
+    # ScatterND/ScatterElements MVP is host-side (importer + IR interpret) only: no lowering.
     assert "ScatterND" in IR.IR_OPS and IR.op_is_lowerable("ScatterND") is False
     assert "ScatterND" in IM.IMPLEMENTED_OPS
+    assert "ScatterElements" in IR.IR_OPS and IR.op_is_lowerable("ScatterElements") is False
+    assert "ScatterElements" in IM.IMPLEMENTED_OPS
     assert len(IR.P0_LOWERABLE_OPS) == 15
     for op in ("Conv", "QLinearConv", "Add", "Relu", "Slice", "Gather", "QuantizeLinear",
                "DequantizeLinear", "Upsample", "Resize", "Dropout"):

@@ -246,15 +246,15 @@ def test_scatternd_lowering_fail_closed():
 
 
 @case
-def test_scatterelements_still_unsupported():
-    # ScatterElements must remain clearly unsupported (distinct from ScatterND MVP).
+def test_scatterelements_dynamic_indices_rejected():
+    # ScatterElements const-index MVP is supported; dynamic (non-const) indices remain rejected.
     model = mk_model(
         [helper.make_node("ScatterElements", ["data", "indices", "updates"], ["y"], axis=0)],
         [vi("data", "f32", [2, 3]), vi("indices", "i64", [2, 3]), vi("updates", "f32", [2, 3])],
         [vi("y", "f32", [2, 3])],
         [],
     )
-    expect_error(lambda: IM.import_onnx(model.SerializeToString(), fold_constants=True), "E_UNSUPPORTED_OP", "ScatterElements")
+    expect_error(lambda: IM.import_onnx(model.SerializeToString(), fold_constants=True), "E_SCATTER_DYNAMIC_INDEX", "ScatterElements")
 
 
 @case
