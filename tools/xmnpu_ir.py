@@ -96,6 +96,11 @@ INT_DTYPES = SIGNED_INT_DTYPES | UNSIGNED_INT_DTYPES
 NUMERIC_DTYPES = FLOAT_DTYPES | INT_DTYPES | FP8_DTYPES
 ARITH_DTYPES = FLOAT_DTYPES | INT_DTYPES  # non-fp8 arithmetic
 REAL_FLOAT_DTYPES = FLOAT_DTYPES  # excludes fp8 for compute ops
+# CumSum host MVP supported input dtypes: ONNX CumSum T constraint
+# (uint32/uint64/int32/int64/float16/float/double/bfloat16) intersected with
+# the IR dtype registry. bfloat16 is part of ONNX T but absent from DTYPES,
+# so it is honestly rejected (E_DTYPE) instead of silently accepted.
+CUMSUM_DTYPES: frozenset = frozenset(("f32", "f16", "f64", "i32", "i64", "u32", "u64"))
 
 # ONNX TensorProto.DataType -> IR dtype name (None = unsupported)
 ONNX_ELEM_TO_DTYPE: Dict[int, str] = {
@@ -448,6 +453,7 @@ EXTRA_OPS: Tuple[str, ...] = (
     "ArgMin",
     "TopK",
     "Erf",
+    "CumSum",
     "QLinearMatMul",
     "QLinearAdd",
     "QLinearGlobalAveragePool",
@@ -479,6 +485,7 @@ OP_CATEGORY: Dict[str, str] = {
     "ArgMin": "reduction",
     "TopK": "index",
     "Erf": "elementwise",
+    "CumSum": "reduce",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -561,6 +568,35 @@ for _op in REQUIRED_OPS + EXTRA_OPS:
 def op_is_lowerable(op: str) -> bool:
     info = IR_OPS.get(op)
     return bool(info and info["lowerable"])
+
+
+def cumsum_host(x: "np.ndarray", axis: int, exclusive: int, reverse: int) -> "np.ndarray":
+    """ONNX CumSum reference semantics on the host.
+
+    Exact mirror of ``onnx.reference.ops.op_cum_sum``: ``reverse=1`` flips
+    along ``axis`` before accumulation and flips the result back;
+    ``exclusive=1`` zeroes the first element along the (possibly flipped)
+    axis and accumulates ``x[:-1]`` into ``res[1:]``. Accumulation dtype
+    equals ``x.dtype`` (integer overflow wraps like numpy). ``axis`` must be
+    already normalized (non-negative) and in range; callers validate.
+    """
+    import numpy as np
+    if reverse:
+        rev = [slice(0, s) for s in x.shape]
+        rev[axis] = slice(None, None, -1)
+        x = x[tuple(rev)]
+    if exclusive:
+        ic = [slice(0, s) for s in x.shape]
+        idd = [slice(0, s) for s in x.shape]
+        ic[axis] = slice(0, -1)
+        idd[axis] = slice(1, x.shape[axis])
+        res = np.zeros(x.shape, dtype=x.dtype)
+        np.cumsum(x[tuple(ic)], axis=axis, out=res[tuple(idd)])
+    else:
+        res = np.cumsum(x, axis=axis, dtype=x.dtype)
+    if reverse:
+        res = res[tuple(rev)]
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -1255,7 +1291,7 @@ class Graph:
         Host-only reference execution (no device/lowering) for a narrow
         registered dispatch subset: const/value plumbing plus Identity, Erf,
         Gather, GatherND, GatherElements, ScatterND, ScatterElements, ArgMax,
-        ArgMin, and TopK. Other ops are not interpreted here and raise
+        ArgMin, TopK, and CumSum. Other ops are not interpreted here and raise
         ``E_UNSUPPORTED_OP``.
         """
         import numpy as np
@@ -1606,6 +1642,32 @@ class Graph:
                 env[nd.outputs[0]] = np.array(values, copy=False).astype(x.dtype, copy=False)
                 env[nd.outputs[1]] = np.array(indices, dtype=np.int64, copy=False)
                 continue
+            if op == "CumSum":
+                if len(ins) != 2 or len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "CumSum interpret expects 2 inputs (X, axis) / 1 output", node=nd.name, op=op)
+                x = np.asarray(ins[0])
+                if x.ndim < 1:
+                    raise XmnpuError("E_SHAPE_INFER", "CumSum requires input X rank >= 1 (got scalar)", node=nd.name, op=op)
+                allowed_np = {np.dtype(numpy_dtype(d)) for d in CUMSUM_DTYPES}
+                if x.dtype not in allowed_np:
+                    raise XmnpuError("E_DTYPE", "CumSum interpret supports %r, got %r" % (sorted(CUMSUM_DTYPES), str(x.dtype)), node=nd.name, op=op)
+                axis_arr = np.asarray(ins[1])
+                if axis_arr.dtype not in (np.int32, np.int64):
+                    raise XmnpuError("E_DTYPE", "CumSum axis must be int32/int64 at interpret time, got %r" % (str(axis_arr.dtype),), node=nd.name, op=op)
+                if axis_arr.ndim != 0:
+                    raise XmnpuError("E_SHAPE_INFER", "CumSum axis must be a scalar (rank-0) tensor at interpret time, got rank %d" % axis_arr.ndim, node=nd.name, op=op)
+                axis_raw = int(axis_arr.reshape(-1)[0])
+                axis = axis_raw + x.ndim if axis_raw < 0 else axis_raw
+                if axis < 0 or axis >= x.ndim:
+                    raise XmnpuError("E_ATTR_VALUE", "CumSum axis %d out of range for rank %d" % (axis_raw, x.ndim), node=nd.name, op=op)
+                exclusive = int((nd.attrs or {}).get("exclusive", 0))
+                reverse = int((nd.attrs or {}).get("reverse", 0))
+                if exclusive not in (0, 1):
+                    raise XmnpuError("E_ATTR_VALUE", "CumSum exclusive must be 0 or 1, got %r" % (exclusive,), node=nd.name, op=op)
+                if reverse not in (0, 1):
+                    raise XmnpuError("E_ATTR_VALUE", "CumSum reverse must be 0 or 1, got %r" % (reverse,), node=nd.name, op=op)
+                env[nd.outputs[0]] = cumsum_host(x, axis, exclusive, reverse)
+                continue
             raise XmnpuError("E_UNSUPPORTED_OP",
                              "interpret: op %r is not supported by minimal IR host interpreter" % (op,),
                              node=nd.name, op=op)
@@ -1627,6 +1689,7 @@ __all__ = [
     "DIAGNOSTIC_CODES", "Diagnostic", "XmnpuError",
     "P0_LOWERABLE_OPS", "REQUIRED_OPS", "EXTRA_OPS", "OP_CATEGORY", "IR_OPS",
     "COM_MICROSOFT_DOMAIN", "COM_MICROSOFT_OPS",
+    "CUMSUM_DTYPES", "cumsum_host",
     "op_is_lowerable", "Value", "Node", "Graph",
 ]
 

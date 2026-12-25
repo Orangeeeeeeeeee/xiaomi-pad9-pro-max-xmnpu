@@ -6005,6 +6005,13 @@ class Lowerer:
                                node=label, op=op,
                                hint="Erf MVP is host-side only (elementwise float, static shape); "
                                     "do not route to device/plan lowering")
+                if op == "CumSum":
+                    raise _err("E_LOWERING",
+                               "lowering: CumSum is not supported by P1 plan lowering (node %r); "
+                               "host IR/importer MVP exists but no device/kernel/runtime cumsum ABI is wired" % (label,),
+                               node=label, op=op,
+                               hint="CumSum MVP is host-side only (const scalar int32/int64 axis, static X rank>=1, "
+                                    "attrs exclusive/reverse in {0,1}); do not route to device/plan lowering")
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
