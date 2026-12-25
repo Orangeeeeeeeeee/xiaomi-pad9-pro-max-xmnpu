@@ -17,8 +17,8 @@ rank-3 NCL 图上的 Conv1d / CT1d / Pool1d / GAP1d / BN1d 输出 ready 是 `ncl
 - **Stage A（必做，已完成）**：`Relu` 支持 rank-3 NCL 输入/输出。X、Y 均为逻辑 `[N,C,L]`、物理
   `[N,1,L,Cp]`；N≥1、f16、静态 shape。覆盖链：`Conv1d→Relu`、`MaxPool1d→Relu`、`AveragePool1d→Relu`、
   `GlobalAveragePool1d→Relu`、`BatchNormalization1d→Relu`（前驱 ready 为 ncl1d lifted rank-4 或 rank-3 GAP）。
-- **Stage B（可选，已完成，改动小且安全）**：`Add/Sub/Mul` 在两个 rank-3 NCL 张量之间、或一个 rank-3 NCL
-  与**标量**常量广播之间。NCL 通道/位置广播未实现，fail-closed。
+- **Stage B（可选，已完成，改动小且安全）**：`Add/Sub/Mul` 在两个 rank-3 NCL 张量之间、一个 rank-3 NCL
+  与**标量**常量广播之间（Round 90 起另支持常量 `[C,1]`/`[1,C,1]` 通道偏置广播，见 `notes/xmnpu-p1-ncl1d-bcast.md`）；NCL 位置/批次广播仍未实现，fail-closed。
 - **不做**：不重写整个元素级布局框架；保持 rank2 / rank3 NLC / rank4 NCHW 及其它算子行为不变；不新增
   ELF/kernel/runtime/plan ABI；不改 `xmnpu_ir.py`/guard/importer 行为；不改主仓/其他 worktree/README/SDK/docs/阈值/默认行为。
 
@@ -42,7 +42,7 @@ Unary 激活沿用既有 f16 原语（`tile_relu_f16` 等），仅布局/ready �
 
 ### 3.4 `_lower_elementwise`（rank-3 NCL 上下文）
 - 预扫描 `ncl1d_ctx`：rank-3 且任一非 const operand 的 ready 带 `ncl1d` → 按 NCL 分解 `N,C,L`。
-- const 非标量广播 **fail-closed** `E_LOWERING`（仅支持标量；NCL 通道/位置广播未实现）。
+- const 广播：标量常量、Round 90 起 `[C,1]`/`[1,C,1]` 通道偏置（helper `_ncl1d_const_bias_buf`）支持；其余非标量（位置/批次）广播 **fail-closed** `E_LOWERING`/`E_SHAPE_INFER`。
 - ncl1d operand 直接 `buf` + 几何校验（rank-4 / rank-3 GAP）；非 ncl1d operand 抛 `E_LOWERING`
   「mixed NLC/NCL layout」。输出 ready 写 rank-4 lifted ncl1d。
 
@@ -63,8 +63,9 @@ f64/f32 compile、动态 shape、NLC/NCL 混用、广播不支持形状 → `E_L
 
 ## 5. 限制 / 已知边界
 
-- **NCL 通道/位置广播未实现**：`Add/Sub/Mul` 仅支持标量常量广播与双 ncl1d 张量；非标量常量广播
-  fail-closed（shape inference 或 lowering 拦截）。
+- **通道偏置 `[C,1]`/`[1,C,1]` 已支持（Round 90 补齐）；其他非标量广播（NCL 位置/批次广播等）未实现**：
+  `Add/Sub/Mul` 支持标量常量广播、双 ncl1d 张量与通道偏置常量广播；其余非标量常量广播 fail-closed
+  （shape inference 或 lowering 拦截）。
 - **rank-5 / f64 / f32 compile / 动态 shape / NLC-NCL 混用**：fail-closed，清晰 `E_*` 错误。
 - GAP1d→Relu 仅支持 L==1（GAP 输出天然 `[N,C,1]`）。
 - 未新增 ELF/kernel/runtime/plan ABI；未改 importer/guard/`xmnpu_ir.py`。

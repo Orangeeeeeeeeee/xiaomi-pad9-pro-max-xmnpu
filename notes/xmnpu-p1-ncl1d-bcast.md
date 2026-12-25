@@ -1,7 +1,8 @@
 # P1 rank-3 NCL（1-D）逐点通道偏置广播主机 lowering（Stage B 补全）
 
-> 分支 `qwen/ncl1d-bcast`，基线 `3a80c6c`（rank-3 NCL Relu/Add/Sub/Mul Stage A/B；该分支尚未合入 main，
-> Round89 正在集成，本增量排在后续 Round90 只 cherry-pick `3a80c6c` 之后的提交）。
+> 分支 `qwen/ncl1d-bcast`，基线 `3a80c6c`（rank-3 NCL Relu/Add/Sub/Mul Stage A/B）。**已集成（Round 90）**：仅 cherry-pick 本分支
+> `1cacd66` 单提交到 main `eb08fcf`（未 pick `3a80c6c`，其内容已在 main `ac2968b`），提交 `3434553`；详见
+> `notes/xmnpu-p3-sdk-sync-20261226-r90.md`。
 > 仅主机/离线，不触设备/adb/su/NPU，不 push；不改 README/toolchain/acceptance/SDK 同步文档（集成轮做）。
 > 本文记录语义、支持范围、fail-closed、限制、复现与实测误差/测试计数。
 
@@ -114,5 +115,5 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_ncl1d_bcast.py
 
 ## 9. 集成说明
 
-未来集成（Round90+）只 cherry-pick 本分支 `3a80c6c` 之后的提交（本笔记 + lowering + 测试三个文件）。
-基线 `3a80c6c` 本身尚未合入 main（Round89 集成中），本增量依赖其 `_lower_elementwise` ncl1d_ctx 结构。
+已集成（Round 90）：只 cherry-pick 本分支 `1cacd66` 单提交（本笔记 + lowering + 测试三个文件），未 pick `3a80c6c`
+（Stage A，内容已在 main `ac2968b`）；`_lower_elementwise` ncl1d_ctx 结构由 Round 89 提供，合并无文本冲突。

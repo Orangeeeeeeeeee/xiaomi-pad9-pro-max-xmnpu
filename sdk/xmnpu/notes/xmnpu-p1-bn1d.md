@@ -88,7 +88,7 @@ importer 折叠参考（`tools/xmnpu_onnx_importer.py:3438-3444`）用同一公�
 ## 限制（Stage A 明确不支持，fail-closed）
 
 - rank-2 / rank-5 输入；NLC rank-3 `[N,L,C]` 布局；f64/f32 compile（图输入须 f16）；动态 shape；`training_mode=1`；`spatial != 1`；extra outputs。
-- **BN→逐点链在 rank-3 已部分支持（Round 89 更新，`notes/xmnpu-p1-ncl1d-act.md`，main `ac2968b`）**：BN 输出（rank-4 ncl1d lifted buffer）现可接 `Relu`（及同路径一元激活 `Neg`/`Abs`/`Clip`/`LeakyRelu`/`HardSigmoid`/`HardSwish`）与 `Add`/`Sub`/`Mul`（两个 ncl1d 同形张量，或一个 ncl1d + 常量标量广播）；**其余非标量广播（NCL 通道/位置广播等）仍不支持**，fail-closed（`E_LOWERING`/`E_SHAPE_INFER`）；`GAP1d→Relu` 仅 `L==1`；rank5/f64/f32 compile/动态 shape/NLC-NCL 混用 fail-closed。R88 原“`_lower_elementwise`/`_f32_activation_layout` 不接受 ncl1d lifted buffer”的限制已由 R89 解除；R88 以 BN→BN 链验证链式幂等的记录保留为历史。
+- **BN→逐点链在 rank-3 已部分支持（Round 89 更新，`notes/xmnpu-p1-ncl1d-act.md`，main `ac2968b`）**：BN 输出（rank-4 ncl1d lifted buffer）现可接 `Relu`（及同路径一元激活 `Neg`/`Abs`/`Clip`/`LeakyRelu`/`HardSigmoid`/`HardSwish`）与 `Add`/`Sub`/`Mul`（两个 ncl1d 同形张量、一个 ncl1d + 常量标量广播，以及常量 `[C,1]`/`[1,C,1]` 通道偏置广播；**Round 90 补齐通道偏置**）；**其他非标量广播（NCL 位置/批次广播等）仍不支持**，fail-closed（`E_LOWERING`/`E_SHAPE_INFER`）；`GAP1d→Relu` 仅 `L==1`；rank5/f64/f32 compile/动态 shape/NLC-NCL 混用 fail-closed。R88 原“`_lower_elementwise`/`_f32_activation_layout` 不接受 ncl1d lifted buffer”的限制已由 R89 解除；R88 以 BN→BN 链验证链式幂等的记录保留为历史。
 - Conv1d 相邻 BN 折叠（post/pre-conv）基线即 rank-agnostic 支持，本提交未扩展其 rank-3 专用形态（折叠只改 conv 权重，无需 rank-3 专用 lowering）。
 
 ## 测试证据

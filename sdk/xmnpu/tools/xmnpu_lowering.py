@@ -1955,6 +1955,52 @@ class Lowerer:
                    % (op, label, rank, list(src_shape), list(dst_shape)),
                    node=label, op=op)
 
+    def _ncl1d_const_bias_buf(self, node: Node, operand: str, arr: np.ndarray,
+                              out_shape: Tuple[int, ...], N: int, C: int, L: int,
+                              Cp: int) -> str:
+        """Materialise a rank-3 NCL constant operand to a full physical f16 buffer.
+
+        Stage B channel-bias broadcast: constants of shape ``[C,1]`` or
+        ``[1,C,1]`` that ONNX broadcasts onto the NCL output ``[N,C,L]`` — one
+        bias value per channel, replicated across N and L.  The physical buffer
+        is NHWC ``[N,1,L,Cp]`` (row-major: N*L rows of Cp f16); each row holds
+        the C bias values followed by (Cp-C) zero padding, matching the
+        zero-pad convention of ``_full_from_const_array``.  Materialisation
+        reuses the cached full hex-buffer path (``_materialize_vector_repeat``);
+        no new kernel/ELF/runtime/plan ABI.
+
+        Fail-closed for everything else: scalar constants (size 1) keep the
+        existing scalar path; any other non-scalar shape (e.g. ``[C,L]``,
+        ``[1,C,L]``, ``[N,C,1]``, rank-1 ``[C]``, rank-4/5) raises
+        E_LOWERING/E_SHAPE_INFER with a structured diagnostic — never a silent
+        wrong broadcast or truncation.
+        """
+        label = node.name or node.outputs[0]
+        shp = tuple(int(d) for d in arr.shape)
+        ch = None
+        if len(shp) == 2 and shp[1] == 1:
+            ch = shp[0]
+        elif len(shp) == 3 and shp[0] == 1 and shp[2] == 1:
+            ch = shp[1]
+        if ch is None:
+            raise _err("E_LOWERING",
+                       "elementwise %s %r: constant operand %r shape %r cannot be broadcast "
+                       "on a rank-3 NCL output (only scalar and channel-bias [C,1]/[1,C,1] "
+                       "constants are supported; other channel/position broadcasts are not "
+                       "implemented)"
+                       % (node.op, label, operand, list(shp)),
+                       node=label, op=node.op)
+        if ch != C:
+            raise _err("E_SHAPE_INFER",
+                       "elementwise %s %r: channel-bias constant %r shape %r has C=%d but the "
+                       "output NCL shape is %r (channel count mismatch)"
+                       % (node.op, label, operand, list(shp), ch, list(out_shape)),
+                       node=label, op=node.op)
+        vals = np.asarray(arr, dtype=np.float32).reshape(-1).astype(np.float16)
+        row = np.zeros(Cp, dtype=np.float16)
+        row[:C] = vals
+        return self._materialize_vector_repeat(row, N * L, "nclbc_" + _sanitize(node.outputs[0]))
+
     def _lower_elementwise(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
         out_shape = self._shape_of(out)
@@ -2005,19 +2051,17 @@ class Lowerer:
             if self._is_const(operand) and self._resolve(operand) not in self.ready and self._resolve(operand) not in self.views:
                 arr = self._const_array(operand)
                 if ncl1d_ctx and arr.size > 1:
-                    raise _err("E_LOWERING",
-                               "elementwise %s %r: constant operand %r shape %r cannot be broadcast "
-                               "on a rank-3 NCL output (only scalar broadcast is supported; NCL "
-                               "channel/position broadcast is not implemented)"
-                               % (node.op, node.name or out, operand, list(arr.shape)),
-                               node=node.name or out, op=node.op)
-                try:
-                    np.broadcast_shapes(tuple(arr.shape), out_shape)
-                except Exception:
-                    raise _err("E_SHAPE_INFER", "elementwise %s: operand %r shape %r not broadcastable to %r"
-                               % (node.op, operand, list(arr.shape), list(out_shape)),
-                               node=node.name or out, op=node.op)
-                buf = self._full_from_const_array(arr, out_shape, n_el, Cp, "bc_" + _sanitize(out))
+                    # Stage B: channel-bias broadcast [C,1]/[1,C,1] -> [N,C,L];
+                    # every other non-scalar shape fails closed inside the helper.
+                    buf = self._ncl1d_const_bias_buf(node, operand, arr, out_shape, N, C, L, Cp)
+                else:
+                    try:
+                        np.broadcast_shapes(tuple(arr.shape), out_shape)
+                    except Exception:
+                        raise _err("E_SHAPE_INFER", "elementwise %s: operand %r shape %r not broadcastable to %r"
+                                   % (node.op, operand, list(arr.shape), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                    buf = self._full_from_const_array(arr, out_shape, n_el, Cp, "bc_" + _sanitize(out))
             else:
                 r = self._ensure_ready(operand)
                 in_shape = tuple(int(d) for d in self._shape_of(self._resolve(operand)))
