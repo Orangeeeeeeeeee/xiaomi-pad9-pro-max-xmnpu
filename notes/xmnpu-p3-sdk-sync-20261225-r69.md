@@ -28,8 +28,8 @@
 - QA `artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS（34.3s, FAILS []）
 
 ## 计数（实测；final main ff 后复核一致）
-- 最终 main（ff 后实测，主仓含未入库 artifacts）：root tools 272 py；notes 343 md / 346 files；sdk/xmnpu tools 272 py / notes 343 md / 346 files；`git ls-files sdk/xmnpu` tracked 761/19,446,457 B；`find sdk/xmnpu -type f` 1,493/297,859,820 B；`du -sb sdk/xmnpu`=297,921,343 B。
-- 集成 worktree（同代码提交链，无未入库 artifacts）实测：`git ls-files sdk/xmnpu` tracked 761/19,446,457 B；`find sdk/xmnpu -type f` 761/19,446,457 B；`du -sb sdk/xmnpu`=19,483,061 B（与 main tracked 文件数/字节一致；find/du 差异仅因主仓未入库 artifacts）。
+- 最终 main（ff 后实测，主仓含未入库 artifacts）：root tools 272 py；notes 344 md / 347 files；sdk/xmnpu tools 272 py / notes 344 md / 347 files；`git ls-files sdk/xmnpu` tracked 762/19,453,213 B；`find sdk/xmnpu -type f` 1,494/297,866,576 B；`du -sb sdk/xmnpu`=297,928,368 B。
+- 集成 worktree（同代码提交链，无未入库 artifacts）实测：`git ls-files sdk/xmnpu` tracked 762/19,453,213 B；`find sdk/xmnpu -type f` 762/19,453,213 B；`du -sb sdk/xmnpu`=19,489,883 B（与 main tracked 文件数/字节一致；find/du 差异仅因主仓未入库 artifacts）。
 - Round68 基线（526bd24，实测）：root tools 271 py；notes 342 md / 345 files；sdk tracked 759/19,422,388 B；find 1,491/297,835,751 B；du-sb 297,897,371 B。
 
 ## 限制
