@@ -43,10 +43,10 @@ cherry-pick 到 `ice/integrate-ln` 无冲突；未集成 int8 keepdims / ULP Pha
 | `notes/` 中文件数 | 326 |
 | `sdk/xmnpu/` 总文件数（worktree 磁盘口径） | 731 |
 | `sdk/xmnpu/` 总字节（worktree 磁盘口径） | 19071636 |
-| `sdk/xmnpu/` 总文件数（主仓磁盘口径，含未入库 artifacts） | 1463（= 1462 实测基数 + 本轮新增 1 文件：本记录） |
-| `sdk/xmnpu/` 总字节（主仓磁盘口径） | 297484999（= 297,413,170 实测基数 + worktree 增量 71829 B） |
+| `sdk/xmnpu/` 总文件数（主仓磁盘口径，含未入库 artifacts，Round60 合入后实测） | 1,464（`find . -not -path './.git/*' -type f`；取代先前基线+净增推算 1,463） |
+| `sdk/xmnpu/` 总字节（主仓磁盘口径，Round60 合入后实测） | 297,493,454 B（find -printf sum）；`du -sb .` = 297,553,576 B（取代先前推算 297,478,852 B） |
 
-计数口径与 Round59 相同：worktree `python3 rglob+stat().st_size` 实测；主仓磁盘口径以本轮开始前主仓实测 1,462 文件 / 297,413,170 B 为基数，加本轮 `sdk/xmnpu` worktree 增量（含 LN note/同步记录/文档更新）。合并后可按同法复核。
+计数口径与 Round59 相同：worktree `python3 rglob+stat().st_size` 实测；主仓磁盘口径以 Round60 合入 main 后实测为准（find 1,464 / 297,493,454 B，du -sb 297,553,576 B），修正先前“Round59 基线+净增”推算值。
 
 ## 4. 主机回归证据（全部 RC=0，TMPDIR=`/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r60`）
 

@@ -4,13 +4,13 @@
 > 顶部状态块与最新增补为准。§1 表中的“未实现/gather/scatter”等过期行已被 §10–§16 覆盖（§4 历史遗留清单见
 > `notes/xmnpu-integration-qa.md` §4，已完成项不再跟踪）。
 >
-> **最新增补（Round 60，2026-12-25）**：主机/离线集成 P1 LayerNorm host lowering（`ice/ln-lowering` cf6a611/e45c0d3）；
-> 仅 importer/lowering/测试/笔记，未改 guard/阈值/默认行为。支持 f16/f32、stash_type=1、Scale 必填、Bias 可选、axis 含最后维且连续、
-> rank2/3/4 已声明广播；Div 非常量分母与 Sqrt 输入 fail-closed（`E_LOWERING`）。真实 ONNX LayerNormalization e2e（f16 lowering）
-> max_abs 0.00094–0.00244；非阻塞小遗留（Abs 正性保守、rank3 scalar docstring）记录不改行为。全量主机回归 IR 36/36、lowering 311/311、
-> passes 35/35、guard 209/209、preflight 65/65、runner_preflight 14/14、frame_manifest 13/13、convgen 43/43、ULP 2 PASS、
-> Conv 诊断 6/6、convgen 组合 1/1、tilegen 190/190、`--check-tpl` 17/17、QA 26/26。另修正 Round59 文档误写时间 15:45→15:33（b4d5ab5）。
-> 见 §113 与 `notes/xmnpu-p3-sdk-sync-20261225-r60.md`。
+> **最新增补（Round 61，2026-12-25）**：主机/离线集成 int8 `reduce_mean_f32` keepdims=1 小步增量（`ice/int8-reduce-keepdims @ 015fe7a`）；
+> cherry-pick 到 `ice/integrate-keepdims`（基线 a660c63）并 ff-only 入 main。仅 `f32/NHWC/rank4/N=1/axes=[2,3]`：keepdims=1 输出逻辑 `[1,C,1,1]`/物理 `[1,1,1,C]`，
+> keepdims=0 契约不变（`[1,C]/NC|logical`）；计算链路不变（copy2d+tile_add sequential sum+exact /N+flat copy）；其它 keepdims/axes/rank/N>1/非 f32 仍 fail-closed（`E_INT8_OP_UNSUPPORTED`）。
+> 无新增 ELF/plan/guard/preflight/waiver/默认行为改动。仅主机/离线，未触设备/adb/su/NPU，未真机。全量主机回归：py_compile PASS；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；
+> preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen 组合 1/1；io_cache_plan 17 PASS；memplan 40/40；
+> tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26；全部 RC=0（日志 `.tmp_r61/logs/`）。
+> Round60 主仓磁盘口径推算值已更正为实测（见 §113/同步记录）。见 §114 与 `notes/xmnpu-p3-sdk-sync-20261225-r61.md`。
 
 > 工作目录：`/vol1/1000/DeepSeek 工作区/小米Pad项目`。分层总览见 `notes/xmnpu-compiler-architecture.md`。
 > 设备：玄戒 O3（Pad 9 Pro Max），adb `192.168.233.158:5555`（root，`su -c`），设备目录 `/data/local/tmp/fsr4_npu/xmnpu`，
@@ -2705,3 +2705,13 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
   日志：`.tmp_r60/logs/`（batch1b/batch2/batch2b/batch3/batch3c/batch3d/r60_counts_scripts）。
 - **限制**：仅主机/离线；未触设备/adb/su/NPU；未 push；不得写 device proven。
 
+
+
+## §114 Round 61（2026-12-25）：int8 `reduce_mean_f32` keepdims=1 host lowering 集成（仅主机/离线）
+
+- 分支：`ice/integrate-keepdims`（基线 `a660c63`）cherry-pick `ice/int8-reduce-keepdims@015fe7a`（base 6778e1b，单提交 `d3d2f0e` in worktree）。无冲突。
+- 变更：`tools/xmnpu_int8_ops.py`、`tools/test_xmnpu_int8_graph_compile.py`、`notes/xmnpu-int8-lowering.md`（§21）。无新增 ELF/plan/guard/preflight/waiver/默认行为改动。
+- 语义（保持已验证范围）：`reduce_mean_f32` native lowering 支持 `keepdims=1`，仅 `f32/NHWC/rank4/N=1/axes=[2,3]`；keepdims=1 输出逻辑 `[1,C,1,1]`、layout `NHWC`（物理 `[1,1,1,C]`，与 keepdims=0 同一 flat C 元素缓冲）；keepdims=0 契约不变（`[1,C]/NC|logical`）。计算链路不变：49 逻辑面 copy2d + 48 tile_add sequential sum + 14 tile exact `/N`（simple2/DD）+ `_flat_copy_nodes`。不支持的 keepdims/shape/layout/axes/N/dtype 仍 `E_INT8_OP_UNSUPPORTED`。
+- 证据（host-only，TMPDIR=.tmp_r61）：py_compile PASS；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen 组合 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26；全部 RC=0（日志 `.tmp_r61/logs/`）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；未真机；不得写 device proven。keepdims=1 仅指定域；未扩展其它 axes/rank/N>1/非 f32；未声明真实模型端到端覆盖。
+- Round60 文档校准：主仓磁盘口径推算值（1,463/297,478,852 B）更正为 Round60 合入后实测（find 1,464 文件 / 297,493,454 B，`du -sb .`=297,553,576 B）。

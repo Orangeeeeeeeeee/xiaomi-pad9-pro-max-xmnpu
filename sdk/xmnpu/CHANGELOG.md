@@ -1,5 +1,21 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25（Round 61：int8 reduce_mean_f32 keepdims=1 host lowering 集成，ice/integrate-keepdims；仅主机/离线，未触设备）
+
+- cherry-pick `ice/int8-reduce-keepdims@015fe7a`（base 6778e1b）到 `ice/integrate-keepdims`（base a660c63）；无新增 ELF/plan/guard/preflight/waiver/阈值/默认行为改动。
+- 语义：`reduce_mean_f32` keepdims=1 仅 `f32/NHWC/rank4/N=1/axes=[2,3]`；输出逻辑 `[1,C,1,1]`/物理 `[1,1,1,C]`；keepdims=0 契约不变（`[1,C]/NC|logical`）；计算链路不变（copy2d+tile_add sequential sum+exact /N+flat copy）。其它 keepdims/axes/rank/N>1/非 f32 仍 fail-closed（`E_INT8_OP_UNSUPPORTED`）。
+- 回归：py_compile PASS；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen 组合 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26；全部 RC=0（`.tmp_r61/logs/`）。
+- 计数（实测）：262 tools / 325 notes.md（notes/ 328 文件）；sdk/xmnpu tracked 733 文件 / 19,103,146 B，sdk/xmnpu 全部文件 733 / 19,103,146 B，`du -sb sdk/xmnpu`=19,138,212 B；主仓磁盘口径（含未入库 artifacts）Round61 合入后实测：sdk/xmnpu find 1,465 文件 / 297,516,307 B（Round60 实测 1,464/297,493,454 B + 本轮 sdk delta +1/+23,055 B）；`du -sb sdk/xmnpu` 合入后实测见报告。
+- 口径更正：Round60 主仓磁盘口径推算值更正为实测（find 1,464 / 297,493,454 B，du -sb 297,553,576 B）。见 `notes/xmnpu-p3-sdk-sync-20261225-r61.md`。
+
+## 2026-12-25（Round 60：P1 LayerNorm host lowering 集成，ice/integrate-ln；仅主机/离线，未触设备）
+
+- cherry-pick `ice/ln-lowering`（`cf6a611`/`e45c0d3`，基于 b955a43）到 `ice/integrate-ln`（基线 b4d5ab5）并 ff-only 入 main（`a660c63`）；无新增 ELF/plan/guard/preflight/waiver/阈值/默认行为改动。
+- 语义：Div 非常量分母 / Sqrt 输入 fail-closed（`E_LOWERING`）；rank2/3/4 已声明广播支持；真实 ONNX `LayerNormalization` e2e（f16 lowering）max_abs 0.00094–0.00244。非阻塞遗留（记录不改）：Abs 正性保守、rank3 scalar mean/var docstring。
+- 回归：py_compile PASS；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen 组合 1/1；tilegen 190/190；conv_ops --check-tpl 17/17；QA 26/26；io_cache_plan 17 PASS；全部 RC=0（`.tmp_r60/logs/`）。
+- 计数（实测）：262 tools / 324 notes.md（notes/ 327 文件）/ sdk/xmnpu 732 文件 19,080,091 B（worktree）；主仓磁盘口径（含未入库 sdk/xmnpu/artifacts）Round60 合入后实测：find 1,464 文件 / 297,493,454 B，du -sb 297,553,576 B（取代先前基线+净增推算）。
+- 口径更正：Round59 文档时间 15:45→15:33（按 b4d5ab5）。见 `notes/xmnpu-p3-sdk-sync-20261225-r60.md`。
+
 ## 2026-12-25 Round 59：ULP Phase 1 主机仿真 + Conv 支持矩阵/诊断 + Scatter 调研集成同步
 
 - 集成：`ice/integrate-r59`（基线主仓 `b955a43`）无冲突 cherry-pick `free-beam/ulp-fix`（`666dfd5`/`692fec3`/`68507bc`）、`free-beam/conv-general`（`90ab4e8`/`c996181`）、`ice/p1-scatter-survey`（`db682d6`）；无 merge 分叉。
@@ -45,7 +61,7 @@
 - 文档修正：Round59 时间 15:45→15:33（按 b4d5ab5；`notes/xmnpu-v1-acceptance.md`、`sdk/xmnpu/README.md`）。
 - 回归（TMPDIR=.tmp_r60）：py_compile PASS；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen 组合 1/1；tilegen 190/190；conv_ops --check-tpl 17/17；QA 26/26；io_cache_plan 17 PASS；全部 RC=0。
 - 限制：仅主机/离线，未触设备/adb/su/NPU，非 device proven；Abs 正性保守/rank3 scalar docstring 为非阻塞遗留（记录不改）。
-- 计数（实测）：262 tools / 324 notes.md（notes/ 327 文件）/ sdk/xmnpu 732 文件 19,080,091 B（worktree）；主仓磁盘口径按 Round59 基线+净增推算 1,463/297,478,852 B（ff-only 后实测）。见 `notes/xmnpu-p3-sdk-sync-20261225-r60.md`。
+- 计数（实测）：262 tools / 324 notes.md（notes/ 327 文件）/ sdk/xmnpu 732 文件 19,080,091 B（worktree）；主仓磁盘口径（含未入库 sdk/xmnpu/artifacts）Round60 合入后实测：find 1,464 文件 / 297,493,454 B，du -sb 297,553,576 B（取代先前基线+净增推算）。见 `notes/xmnpu-p3-sdk-sync-20261225-r60.md`。
 
 ## 2026-12-25 10:48 Round 52 P2 静态 N 行 TMA 离线生成器集成补同步
 

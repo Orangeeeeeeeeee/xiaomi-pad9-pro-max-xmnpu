@@ -504,6 +504,13 @@
 >   同时修正 Round59 文档误写时间 15:45→15:33（b4d5ab5 实际提交时间）。见 `notes/xmnpu-p1-layernorm-lowering.md`、
 >   `notes/xmnpu-p3-sdk-sync-20261225-r60.md`、toolchain §113。
 
+> - **2026-12-25 Round 61 P1 int8 `reduce_mean_f32` keepdims=1 host lowering 集成（仅主机/离线；`ice/integrate-keepdims`）**：
+>   无冲突 cherry-pick `ice/int8-reduce-keepdims@015fe7a`（base 6778e1b）到 `ice/integrate-keepdims`（base a660c63）。**未集成** 其它待排队分支。
+>   保持语义不放宽：`reduce_mean_f32` native 仅支持 `keepdims=1` 在 `f32/NHWC/rank4/N=1/axes=[2,3]`；keepdims=1 输出逻辑 `[1,C,1,1]`/物理 `[1,1,1,C]`；keepdims=0 契约不变（`[1,C]/NC|logical`）；计算链路不变（copy2d+tile_add sequential sum+exact /N+flat copy）；其它 keepdims/axes/rank/N>1/非 f32 仍 fail-closed（`E_INT8_OP_UNSUPPORTED`）。无新增 ELF/plan/guard/preflight/waiver/阈值/默认行为改动。
+>   全量主机回归（`TMPDIR=/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_r61`）：py_compile PASS；IR 36/36；lowering **311/311**；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv 诊断 6/6；convgen 组合 1/1；io_cache_plan 17 PASS（实际 `test_xmnpu_io_cache_plan.py`）；memplan 40/40；tilegen 190/190；`--check-tpl` 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26；全部 RC=0。**未触设备/adb/su/NPU，未真机，不得写 device proven**。
+>   Round60 主仓磁盘口径推算值（1,463/297,478,852 B）已更正为合入后实测（find 1,464 文件 / 297,493,454 B，`du -sb .`=297,553,576 B）。
+>   见 `notes/xmnpu-int8-lowering.md` §21、`notes/xmnpu-p3-sdk-sync-20261225-r61.md`、toolchain §114。
+
 ---
 
 ## 0. 一页结论（TL;DR，2026-12-24 校准）

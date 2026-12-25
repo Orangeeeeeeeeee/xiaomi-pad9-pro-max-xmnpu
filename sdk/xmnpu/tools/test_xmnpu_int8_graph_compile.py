@@ -594,6 +594,128 @@ class Int8QdqGraphCompileTests(unittest.TestCase):
         _assert_quant_tokens(self, raw_plan, MOBILE_QUANT_U8_REFS,
                              MOBILE_QUANT_STOCK_REFS)
 
+    def test_reduce_mean_keepdims1_native_compile_and_interp(self):
+        """reduce_mean_f32 keepdims=1 (N=1, NHWC rank4, axes=[2,3]) native lowering."""
+        # Small deterministic [1,C,H,W] logical / [1,H,W,C] physical input.
+        C, H, W = 3, 2, 4
+        x = np.arange(1 * C * H * W, dtype=np.float32).reshape(1, C, H, W) / 7.0
+        x_nhwc = np.ascontiguousarray(np.transpose(x, (0, 2, 3, 1)))
+        # Semantic IR (as produced by lowering for a keepdims=1 ReduceMean).
+        ir = {
+            "inputs": [{"name": "in", "bytes": x_nhwc.nbytes,
+                        "init": "hex:" + x_nhwc.tobytes().hex()}],
+            "outputs": ["out"],
+            "buffers": {
+                "in": {"dtype": "f32", "shape": [1, C, H, W],
+                       "physical_shape": [1, H, W, C], "layout": "NHWC",
+                       "role": "input", "logical_name": "x"},
+                "out": {"dtype": "f32", "shape": [1, C, 1, 1],
+                        "physical_shape": [1, 1, 1, C], "layout": "NHWC",
+                        "role": "output", "logical_name": "y"},
+            },
+            "nodes": [{"op": "reduce_mean_f32", "name": "rm", "in": ["in"],
+                       "out": "out", "attrs": {"axes": [2, 3], "keepdims": 1}}],
+        }
+        # Reference: semantic interpreter / NumPy reference.
+        ref = I8.interpret_ir(copy.deepcopy(ir), {"x": x})["y"]
+        want = np.mean(x, axis=(2, 3), keepdims=True).astype(np.float32)
+        np.testing.assert_allclose(ref, want, rtol=0, atol=1e-6)
+
+        # Native lowering expands to GC primitives (in place; returns expanded count).
+        ir2 = copy.deepcopy(ir)
+        n_expanded = I8OPS.lower_graph(ir2)
+        self.assertGreater(int(n_expanded), 0)
+        ops = {n["op"] for n in ir2["nodes"]}
+        self.assertNotIn("reduce_mean_f32", ops)
+        self.assertIn("copy2d", ops)
+        self.assertIn("tile_add_f32", ops)
+
+        # GC compile + interpret on the lowered native IR.
+        compiled = GC.compile_graph(ir2)
+        env = GC.interpret(ir2, compiled)
+        raw = env["out"][:C * 4].tobytes()
+        got_phys = np.frombuffer(raw, dtype="<f4").reshape(1, 1, 1, C)
+        got = np.transpose(got_phys, (0, 3, 1, 2))
+        # Native recipe is sequential sum + exact /N (same as keepdims=0);
+        # it may differ from np.mean by 1 f32 ulp on some values, but must
+        # match the semantic interpreter reference's numeric intent closely.
+        np.testing.assert_allclose(got, want, rtol=0, atol=1e-6)
+        np.testing.assert_allclose(got, ref, rtol=0, atol=1e-6)
+        # Also verify exactness against the same sequential+exact-div recipe
+        # the builder uses (deterministic, bit-level for this domain).
+        seq = np.zeros((C,), dtype=np.float32)
+        for k in range(H * W):
+            seq = (seq + x[0, :, k // W, k % W].astype(np.float32)).astype(np.float32)
+        n_sp = H * W
+        ih = np.float32(np.float32(1.0) / np.float32(n_sp))
+        q0 = (seq * ih).astype(np.float32)
+        p = (q0 * np.float32(n_sp)).astype(np.float32)
+        c = (q0 * np.float32(4097.0)).astype(np.float32)
+        t = (c - q0).astype(np.float32)
+        ah = (c - t).astype(np.float32)
+        al = (q0 - ah).astype(np.float32)
+        e1 = (ah * np.float32(n_sp)).astype(np.float32)
+        e2 = (e1 - p).astype(np.float32)
+        e3 = (al * np.float32(n_sp)).astype(np.float32)
+        e = (e2 + e3).astype(np.float32)
+        r1 = (seq - p).astype(np.float32)
+        r = (r1 - e).astype(np.float32)
+        c2 = (r * ih).astype(np.float32)
+        q = (q0 + c2).astype(np.float32)
+        np.testing.assert_array_equal(got.reshape(-1), q)
+        # keepdims=1 must preserve logical [1,C,1,1] / NHWC physical [1,1,1,C].
+        self.assertEqual(list(got.shape), [1, C, 1, 1])
+
+    def test_reduce_mean_keepdims1_negative_cases(self):
+        """keepdims=1 native lowering rejects unsupported shapes/attrs; keepdims=0 still ok."""
+        def mk(keepdims=1, oshape=None, olayout="NHWC", ophys=None, axes=(2, 3), xshape=(1, 3, 2, 4)):
+            C = xshape[1]
+            if oshape is None:
+                oshape = [1, C, 1, 1] if keepdims == 1 else [1, C]
+            if ophys is None:
+                ophys = [1, 1, 1, C] if keepdims == 1 else [1, C]
+            return {
+                "inputs": [], "outputs": ["out"],
+                "buffers": {
+                    "in": {"dtype": "f32", "shape": list(xshape),
+                           "physical_shape": [xshape[0], xshape[2], xshape[3], xshape[1]],
+                           "layout": "NHWC", "role": "input"},
+                    "out": {"dtype": "f32", "shape": list(oshape),
+                            "physical_shape": list(ophys), "layout": olayout,
+                            "role": "output"},
+                },
+                "nodes": [{"op": "reduce_mean_f32", "name": "rm", "in": ["in"],
+                           "out": "out", "attrs": {"axes": list(axes), "keepdims": keepdims}}],
+            }
+
+        # keepdims=0 positive control (must still compile).
+        ir0 = mk(keepdims=0, oshape=[1, 3], olayout="NC", ophys=[1, 3])
+        n0 = I8OPS.lower_graph(ir0)
+        self.assertGreater(int(n0), 0)
+
+        # keepdims=1 wrong output shape (kept rank-2) -> reject.
+        with self.assertRaises(IR.XmnpuError) as cm:
+            I8OPS.lower_graph(mk(keepdims=1, oshape=[1, 3], olayout="NC", ophys=[1, 3]))
+        self.assertEqual(cm.exception.code, "E_INT8_OP_UNSUPPORTED")
+        self.assertIn("keepdims=1", str(cm.exception))
+
+        # keepdims=1 wrong layout.
+        with self.assertRaises(IR.XmnpuError) as cm:
+            I8OPS.lower_graph(mk(keepdims=1, oshape=[1, 3, 1, 1], olayout="NC", ophys=[1, 1, 1, 3]))
+        self.assertEqual(cm.exception.code, "E_INT8_OP_UNSUPPORTED")
+
+        # unsupported keepdims value.
+        with self.assertRaises(IR.XmnpuError) as cm:
+            I8OPS.lower_graph(mk(keepdims=2, oshape=[1, 3, 1, 1], olayout="NHWC", ophys=[1, 1, 1, 3]))
+        self.assertEqual(cm.exception.code, "E_INT8_OP_UNSUPPORTED")
+        self.assertIn("keepdims", str(cm.exception))
+
+        # non-batch-1 still rejected for keepdims=1.
+        with self.assertRaises(IR.XmnpuError) as cm:
+            I8OPS.lower_graph(mk(keepdims=1, xshape=(2, 3, 2, 4)))
+        self.assertEqual(cm.exception.code, "E_INT8_OP_UNSUPPORTED")
+        self.assertIn("batch", str(cm.exception).lower())
+
     def test_quant_elf_token_split_no_flat_basename_conflict(self):
         """B6 回归：quant.elf/quant_stock.elf 在 flat 目录并存且内核各自可解析。"""
         import shutil
