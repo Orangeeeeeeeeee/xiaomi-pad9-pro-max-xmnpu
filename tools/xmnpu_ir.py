@@ -1252,9 +1252,11 @@ class Graph:
     def interpret(self, feeds: Dict[str, Any]) -> Dict[str, Any]:
         """Minimal host interpreter for IR v2 graphs.
 
-        Currently supports ScatterND/ScatterElements (MVP) plus value/const plumbing.
-        This is host-only reference execution (no device/lowering). Unsupported ops
-        raise E_UNSUPPORTED_OP.
+        Host-only reference execution (no device/lowering) for the registered
+        host-interpretable subset (value/const plumbing plus elementwise/broadcast/
+        shape/layout/index/reduction/quant/math ops implemented in this method,
+        including Gather/GatherND/GatherElements/ScatterND/ScatterElements,
+        ArgMax/ArgMin, TopK, Erf, etc.). Unsupported ops raise E_UNSUPPORTED_OP.
         """
         import numpy as np
         g = self.topo_sort()

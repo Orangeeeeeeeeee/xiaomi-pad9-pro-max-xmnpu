@@ -24,7 +24,7 @@ import xmnpu_lowering as L  # noqa: E402
 
 try:
     from onnx.reference import ReferenceEvaluator  # type: ignore
-except Exception:  # ImportError etc.
+except ImportError:
     ReferenceEvaluator = None  # type: ignore
 
 PASS = FAIL = 0
@@ -33,7 +33,7 @@ os.makedirs(_TMPDIR, exist_ok=True)
 os.environ.setdefault("TMPDIR", _TMPDIR)
 tempfile.tempdir = _TMPDIR
 
-TP = {"f32": TensorProto.FLOAT, "f16": TensorProto.FLOAT16, "i32": TensorProto.INT32}
+TP = {"f32": TensorProto.FLOAT, "f16": TensorProto.FLOAT16, "f64": TensorProto.DOUBLE, "i32": TensorProto.INT32}
 
 
 def test(name, fn):
@@ -114,6 +114,28 @@ def test_erf_f16_rank4():
     x = np.linspace(-1.5, 1.5, 2 * 1 * 3 * 4, dtype=np.float16).reshape(2, 1, 3, 4)
     _assert_erf(_mk_erf_model(x.shape, "f16"), x)
 
+def test_erf_f64_rank2():
+    x = np.array([[-1.5, -0.5, 0.0, 0.5, 1.5], [2.0, -2.0, 0.1, -0.1, 3.0]], dtype=np.float64)
+    _assert_erf(_mk_erf_model(x.shape, "f64"), x)
+
+
+def test_erf_nan_inf():
+    # ONNX Erf edge semantics: erf(nan)=nan, erf(+inf)=+1, erf(-inf)=-1.
+    for dtype, atol in [("f32", 1e-6), ("f16", 1e-3)]:
+        x = np.array([np.nan, np.inf, -np.inf, 0.0, -0.5], dtype=np.float32 if dtype == "f32" else np.float16)
+        model = _mk_erf_model(x.shape, dtype)
+        g = IM.import_onnx(model.SerializeToString())
+        y = g.interpret({"X": x})["Y"]
+        assert y.dtype == x.dtype, (dtype, y.dtype)
+        assert np.isnan(y[0]), (dtype, y[0])
+        np.testing.assert_allclose(y[1:3].astype(np.float32), np.array([1.0, -1.0], dtype=np.float32), atol=atol, rtol=0)
+        np.testing.assert_allclose(y[3:].astype(np.float32), _ref_erf(x[3:]).astype(np.float32), atol=atol, rtol=(1e-3 if dtype == "f16" else 0))
+        if ReferenceEvaluator is not None:
+            yr = ReferenceEvaluator(model).run(None, {"X": x})[0]
+            assert np.isnan(yr[0])
+            np.testing.assert_allclose(yr[1:3].astype(np.float32), np.array([1.0, -1.0], dtype=np.float32), atol=atol, rtol=0)
+
+
 
 def test_erf_const_fold():
     x = np.array([[0.1, -0.2], [0.3, -0.4]], dtype=np.float32)
@@ -181,15 +203,14 @@ def test_invalid_input_count_rejected():
     g = helper.make_graph([node], "g", [x, x2], [y])
     m = helper.make_model(g, opset_imports=[helper.make_opsetid("", 13)])
     m.ir_version = 8
-    # onnx checker may reject this; build anyway to test importer robustness
+    # onnx checker may reject this schema-invalid graph; importer path should still give structured XmnpuError.
     try:
         IM.import_onnx(m.SerializeToString())
         assert False, "should reject"
     except IR.XmnpuError as e:
-        assert e.code in ("E_ATTR_VALUE", "E_GRAPH", "E_UNSUPPORTED_OP", "E_DTYPE"), (e.code, e.message)
-    except Exception:
-        # onnx checker/import parse errors are not ideal, but should not be silent; accept as defensive.
-        pass
+        assert e.code == "E_GRAPH", (e.code, e.message)
+        assert "Erf expects at most 1 input" in e.message, (e.code, e.message)
+        assert "got 2" in e.message, (e.code, e.message)
 
 
 def main():
@@ -199,6 +220,8 @@ def main():
     test("erf f32 rank4", test_erf_f32_rank4)
     test("erf f16 rank2", test_erf_f16_rank2)
     test("erf f16 rank4", test_erf_f16_rank4)
+    test("erf f64 rank2", test_erf_f64_rank2)
+    test("erf nan/inf boundary", test_erf_nan_inf)
     test("erf const fold", test_erf_const_fold)
     test("dtype rejected i32", test_dtype_rejected_i32)
     test("dynamic shape rejected", test_dynamic_shape_rejected)
