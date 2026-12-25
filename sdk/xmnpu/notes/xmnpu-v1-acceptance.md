@@ -1069,3 +1069,18 @@ int8_qadd/int8_survey 与 mnist 编译示例；robustness 及其余本地测试�
 - 限制：这些仅是 host-only 工具/测试增量，不代表已实现常驻 runner、权重常驻、双缓冲或零拷贝；
   未触设备/ADB/NPU；不得写 device proven。未新增 ELF/plan；未改 guard/preflight 规则或 waiver；
   未改默认 memplan/runner 行为。
+
+## Round 57（2026-12-25）：P1 ONNX 前端 v2 LayerNormalization importer 分解（主机/离线）
+
+- 集成：`ice/integrate-frontend`（基线 `6778e1b`）按序 cherry-pick `free-beam/frontend-v2 @ e7dff22`
+  （`d5c028c`/`b924ae8`/`a0ad874`/`e7dff22`），无冲突/无 merge 分叉。
+- 变更：`tools/xmnpu_onnx_importer.py` 新增 LayerNormalization importer 分解与常量折叠（f16/f32；stash_type 默认/仅 1；
+  Scale 必填；Bias 可选；分解为 ReduceMean/Sub/Mul/Add/Sqrt/Div + 可选 Mul/Add）；`tools/test_xmnpu_ir.py` 新增语义/诊断/边界测试（36/36）。
+- 事实口径：LayerNormalization 仅 importer 分解与常量折叠；标准 LayerNorm 在 P1 lowering 仍不可端到端 interpret
+  （ReduceMean 通道轴、elementwise 非恒定广播、Cast f32 alias；返回 E_LOWERING）。不得写 device proven。
+- 证据（主机）：IR 36/36、lowering 291/291、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、
+  robustness 40/40、memplan 40/40、int8_quant_dd PASS、int8_qdq 6/6、int8_graph_compile 14/14、
+  runner_preflight 14、frame_manifest 13、io_cache_plan 17、kgraph_runner_lifecycle 4/4、kgraph_runner_cli 19/19、
+  tilegen 190/0、QA 26/26。日志：`/tmp/free_eval/lead_integrate_frontend/regress.log`。
+- 限制：仅主机/离线；未触设备/ADB/NPU；未新增 ELF/plan；未改 lowering/guard 阈值/默认行为/设备路径；
+  未改默认 memplan/runner 行为。

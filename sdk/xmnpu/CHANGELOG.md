@@ -1,5 +1,19 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 57：P1 ONNX 前端 v2 LayerNormalization importer 分解同步
+
+- 集成：`ice/integrate-frontend`（基线 `6778e1b`）按序 cherry-pick `free-beam/frontend-v2 @ e7dff22`
+  （`d5c028c`/`b924ae8`/`a0ad874`/`e7dff22`），无冲突/无 merge 分叉。
+- 代码：`tools/xmnpu_onnx_importer.py` 新增 LayerNormalization importer 分解与常量折叠（f16/f32；stash_type 默认/仅 1；
+  Scale 必填；Bias 可选；分解为 ReduceMean/Sub/Mul/Add/Sqrt/Div + 可选 Mul/Add）；`tools/test_xmnpu_ir.py` 新增语义/诊断/边界测试（IR 36/36）。
+- 事实口径：LayerNormalization 仅 importer 分解与常量折叠；标准 LayerNorm 在 P1 lowering 仍不可端到端 interpret
+  （ReduceMean 通道轴、elementwise 非恒定广播、Cast f32 alias；返回 E_LOWERING）。仅主机/离线，未触设备/ADB/NPU，不得写 device proven。
+- 证据（主机，`/tmp/free_eval/lead_integrate_frontend/regress.log`）：IR 36/36、lowering 291/291、passes 29/29、compile 32/32、
+  guard 209/209、preflight 65/65、robustness 40/40、memplan 40/40、int8_quant_dd PASS、int8_qdq 6/6、int8_graph_compile 14/14、
+  runner_preflight 14、frame_manifest 13、io_cache_plan 17、kgraph_runner_lifecycle 4/4、kgraph_runner_cli 19/19、tilegen 190/0、QA 26/26。
+- SDK：同步 2 工具 + 3 篇 notes（含 `xmnpu-p1-layernorm-decomp.md`、`xmnpu-p1-frontend-v2-survey.md`、本轮 sync note）；
+  root/SDK 共享文件 SHA-256 一致；终版 256 tools / 315 notes.md（notes/ 318 文件）、sdk/xmnpu 717 tracked 文件 / 18,886,714 B（worktree 磁盘口径；Round56 主仓磁盘口径合入后预计 1,449 文件 / 297,300,077 B）。
+
 > 事实源是根工作区 `/vol1/1000/DeepSeek 工作区/小米Pad项目`；`sdk/xmnpu/` 是交付快照。
 > 自动同步范围：顶层 `tools/xmnpu_*.py`、`tools/test_xmnpu_*.py`、`notes/*.md`，以及 runner 源
 > `tools/npu/src/xmnpu_kgraph_run.cpp` → `sdk/xmnpu/src/xmnpu_kgraph_run.cpp` 与

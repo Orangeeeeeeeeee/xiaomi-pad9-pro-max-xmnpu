@@ -2602,3 +2602,21 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档与 SDK**：更新主笔记 `notes/xmnpu-p3-async-survey.md`；新增同步记录
   `notes/xmnpu-p3-sdk-sync-20261225-async-survey.md`；更新本文件 §109、acceptance、README；
   同步 8 个文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版计数见同步记录。
+
+## §110 Round 57（P1 ONNX 前端 v2：LayerNormalization importer 分解，主机/离线/文档/SDK）
+
+- 范围（`ice/integrate-frontend`，基线 `6778e1b`）：按序 cherry-pick `free-beam/frontend-v2 @ e7dff22`
+  的 4 个提交 `d5c028c`（差距调查）、`b924ae8`（LayerNorm 分解）、`a0ad874`（stash_type=1/stage1 f32/cast-back 修正）、
+  `e7dff22`（测试 + f16/f32 dtype 收紧 + 笔记）；无冲突、无 merge 分叉。
+- 代码：`tools/xmnpu_onnx_importer.py` 新增 `LayerNormalization` importer 分解（axis/epsilon/stash_type 校验，
+  仅单输出 Y；Scale 必填、Bias 可选；分解为 ReduceMean/Sub/Mul/Add/Sqrt/Div + 可选 Mul/Add；常量 eps/one 注入；
+  常量 fold 路径按 numpy 参考）。`tools/test_xmnpu_ir.py` 新增 LayerNorm 语义/诊断/边界测试（36/36）。
+- 事实口径（必须如实）：LayerNormalization 仅 importer 分解与常量折叠（f16/f32；stash_type 默认/仅 1；
+  Scale 必填；f64 拒绝）。标准 LayerNorm 在 P1 lowering 仍**不可**端到端 interpret：
+  ReduceMean 通道轴、elementwise 非恒定广播、Cast f32 alias 均会在 lowering 返回 `E_LOWERING`（测试已覆盖）。
+- 证据（主机，`/tmp/free_eval/lead_integrate_frontend/regress.log`）：IR 36/36、lowering 291/291、passes 29/29、
+  compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、memplan 40/40、int8_quant_dd PASS、
+  int8_qdq 6/6、int8_graph_compile 14/14、runner_preflight 14、frame_manifest 13、io_cache_plan 17、
+  kgraph_runner_lifecycle 4/4、kgraph_runner_cli 19/19、tilegen 190/0、QA 26/26。
+- 限制：仅主机/离线；未触设备/ADB/NPU；不得写 device proven。未新增 ELF/plan；未改 lowering/guard 阈值/
+  默认行为/设备路径；未改默认 memplan/runner 行为。Mean/InvStdDev 多输出、stash_type!=1、f64、动态 shape 仍拒绝。
