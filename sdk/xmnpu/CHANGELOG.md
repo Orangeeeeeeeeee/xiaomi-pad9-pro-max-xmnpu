@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-26 Round 71：ConvTranspose batch N>1 主机 lowering + 陈旧测试断言校准（host-only）
+
+- 集成 `qwen/convtranspose-batch@27c78a6`（Qwen 子代理，lead 复核）：rank-4 ConvTranspose f16 `N>1` 主机逐 batch lowering（逐 batch 复用现有单图 CT 路径；stride 零插入/上采样按 batch offset；单次 bias；`N==1` 逐字节不变）。rank-3 ConvTranspose1d N>1 仍 `E_LOWERING` fail-closed；下游 batch-aware 未验证；逐 batch 上采样缓冲随 `N` 线性增长；无设备/新 ELF/runtime/plan/kernel ABI。
+- 陈旧测试断言校准（非 lowering 修复）：main 0f8923d 上 `test_xmnpu_convtranspose.py` 原 31/32（`diag_weight_rank3` 期待旧 `E_LOWERING`，实际正确行为 `E_SHAPE_INFER`）→ 校准后 33/33（含 batch2 正向数值用例，max_abs=0.000421405）。
+- 回归（`.tmp_r71/`，全部 RC=0，fixtures 临时只读 symlink 后删除）：py_compile PASS；convtranspose 33/33；convtranspose_batch 24/24；conv1d_batch 19/19；conv1d 13/13；conv_batch 15/15；onnx_conv --local-only 9/9；convgen 43/43；convgen combo 1/1；diag 6/6；IR 36/36；lowering 311/311；passes 35/35；erf/gather/scatter/gather_nd/gather_elements/scatter_elements/argmaxmin/topk 全绿；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache/memplan/tilegen/conv_ops/int8/compile 全绿；gather_k64 13/13+diag OK；int8_qadd 6/6；fsr402_scale PASS；QA 26/26。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r71.md`。
+
 ## 2026-12-25 Round 70：Conv1d Stage C batch N>1 主机 lowering（host-only）
 
 - 集成 `qwen/conv1d-batch@d8729e6`（Qwen 子代理，lead 复核）：Conv1d rank-3 NCL f16 `N>1` Stage C 主机逐 batch lowering（`extract(copy2d) -> 单 batch Conv1d（复用现有单图路径） -> assemble(copy2d)`；单次 bias；`N==1` 路径不变）。Conv2D rank-4 / Conv1d rank-3 `N>1` 走逐 batch 分解；ConvTranspose N>1 仍 `E_LOWERING` fail-closed；图 IO 已是 N-aware；下游 batch-aware 与 `pack_input/unpack_output` rank-3 NLC/NCL staging 为既有/后续限制；无设备/新 ELF/runtime/plan/kernel ABI。
