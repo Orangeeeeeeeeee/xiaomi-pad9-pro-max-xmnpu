@@ -15,10 +15,11 @@ the Stage A Conv1d suite; channel counts are kept modest so f16 accumulation
 error stays well inside that bound (actual max errors are printed).
 
 Stage C extends batch support to rank-3 Conv1d N>1 (per-batch decomposition on
-the lifted H=1, W=L geometry).  ConvTranspose rank-4 N>1 is now lowered per-batch
+the lifted H=1, W=L geometry).  ConvTranspose rank-4 N>1 is lowered per-batch
 (zero-insertion upsampling and the equivalent Conv both run per batch); rank-3
-ConvTranspose1d remains fail-closed.  N=1 Conv2D is sanity-checked here to guard
-against regression.
+ConvTranspose1d N>1 is now lowered per-batch too (Stage B; see
+test_xmnpu_onnx_convtranspose1d_batch.py).  N=1 Conv2D is sanity-checked here to
+guard against regression.
 
 No device, no NPU, no guard/preflight/ELF/kernel-lib changes.
 """

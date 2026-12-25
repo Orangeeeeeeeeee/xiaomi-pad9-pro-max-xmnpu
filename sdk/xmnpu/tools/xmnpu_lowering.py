@@ -130,8 +130,8 @@ F16 = np.float16
 _CONVTRANSPOSE_HINT = (
     "P1 ConvTranspose supports general stride>=1 and output_padding (0 <= op < max(stride,dilation)), "
     "ONNX auto_pad SAME_* (resolved by the importer to pads; direct IR requires NOTSET), "
-    "rank-4 NCHW N>=1 f16 compute (N>1 via per-batch decomposition) and rank-3 NCL N=1 "
-    "(ConvTranspose1d, lifted H=1 into the 2-D path; rank-3 N>1 fail-closed) with constant weights/bias; "
+    "rank-4 NCHW N>=1 f16 compute (N>1 via per-batch decomposition) and rank-3 NCL N>=1 "
+    "(ConvTranspose1d, lifted H=1 into the 2-D path; N>1 via per-batch decomposition) with constant weights/bias; "
     "equivalent Conv pads must be >= 0. "
     "Strided transpose is lowered by exact zero-insertion upsampling plus equivalent Conv."
 )
@@ -192,7 +192,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "AveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool avg kernels (count_include_pad=0)"},
     "GlobalAveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool global avg kernel"},
     "Conv": {"category": "conv", "strategy": "stock conv (p5+p6+p7<0x80000) -> row-band split copy2d+conv -> xmnpu_convgen.lower_conv (stride/dilation/group/OC chunks transparent)"},
-    "ConvTranspose": {"category": "conv", "strategy": "ONNX ConvTranspose stride>=1/output_padding supported via zero-insertion upsampling + spatially flipped dense Conv weights per group [OC,Cin/G,KH,KW] + equivalent pads effK-1-pad_ct (+output_padding) -> existing Conv path (stock/row_split/convgen); rank-4 NCHW N>=1 per-batch (zero-insertion and conv both per batch); rank-3 NCL N=1 (ConvTranspose1d) lifted H=1 into the same 2-D path, rank-3 N>1 fail-closed"},
+    "ConvTranspose": {"category": "conv", "strategy": "ONNX ConvTranspose stride>=1/output_padding supported via zero-insertion upsampling + spatially flipped dense Conv weights per group [OC,Cin/G,KH,KW] + equivalent pads effK-1-pad_ct (+output_padding) -> existing Conv path (stock/row_split/convgen); rank-4 NCHW N>=1 per-batch (zero-insertion and conv both per batch); rank-3 NCL N>=1 (ConvTranspose1d) lifted H=1 into the same 2-D path, N>1 via per-batch decomposition"},
     "MatMul": {"category": "gemm", "strategy": "xmnpu_convgen.lower_gemm or fused flatten full-window conv / GAP+1x1 conv; 2-D only"},
     "Gemm": {"category": "gemm", "strategy": "same as MatMul (alpha/beta/bias/transB supported; flatten view fusion)"},
 }
@@ -4837,18 +4837,13 @@ class Lowerer:
         label = node.name or out
         rank1d = len(out_shape) == 3
         if is_ct and len(out_shape) != 4:
-            # Stage A: rank-3 ConvTranspose1d (NCL) is supported for N=1 by lifting
+            # Stage B: rank-3 ConvTranspose1d (NCL) is supported for N>=1 by lifting
             # H=1 into the existing 2-D CT path (zero-insertion + equivalent Conv);
-            # rank-3 N>1 and rank>3 fail closed (no silent wrong numerics).
-            if len(out_shape) == 3:
-                if int(out_shape[0]) != 1:
-                    raise _err("E_LOWERING",
-                               "ConvTranspose %r: rank-3 NCL output N=%d > 1 unsupported by P1 host lowering "
-                               "(Stage A supports ConvTranspose1d N=1 only; rank-4 ConvTranspose N>1 per-batch lowering is supported)"
-                               % (label, int(out_shape[0])), node=label, op=node.op,
-                               hint=_CONVTRANSPOSE_HINT)
-            else:
-                raise _err("E_LOWERING", "ConvTranspose %r: output rank=%d unsupported (requires rank-4 NCHW or rank-3 NCL N=1)"
+            # the stride zero-insertion and the conv loop below are both per-batch,
+            # so N>1 reuses the proven per-batch decomposition.  rank>3 fails closed
+            # (no silent wrong numerics).
+            if len(out_shape) != 3:
+                raise _err("E_LOWERING", "ConvTranspose %r: output rank=%d unsupported (requires rank-4 NCHW or rank-3 NCL)"
                            % (label, len(out_shape)), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
         if (not is_ct) and len(out_shape) not in (3, 4):
             raise _err("E_LOWERING", "Conv %r: output rank=%d unsupported" % (node.name or out, len(out_shape)),
@@ -4858,10 +4853,11 @@ class Lowerer:
             OH, OW = 1, int(OL)
         else:
             N, OC, OH, OW = out_shape
-        # N>1: rank-3 Conv1d (lifted H=1, W=L geometry), rank-4 Conv2D and
-        # rank-4 ConvTranspose all fall through to the per-batch decomposition
-        # below (the ConvTranspose stride zero-insertion is per-batch as well,
-        # so each sample is upsampled independently).
+        # N>1: rank-3 Conv1d and rank-3 ConvTranspose1d (lifted H=1, W=L
+        # geometry), rank-4 Conv2D and rank-4 ConvTranspose all fall through to
+        # the per-batch decomposition below (the ConvTranspose stride
+        # zero-insertion is per-batch as well, so each sample is upsampled
+        # independently).
         pre = self.conv_pre_bn.get(idx)
         x_val = pre["input"] if pre is not None else node.inputs[0]
         xr = self._ensure_ready(x_val)

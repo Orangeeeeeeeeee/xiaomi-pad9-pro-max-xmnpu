@@ -9,7 +9,7 @@
 
 ## 1. 结果
 
-- ONNX **ConvTranspose**（**rank-3 NCL** `[N,C,L]`、**N=1**、f16 计算、常量权重 `[C, M/group, K]`、
+- ONNX **ConvTranspose**（**rank-3 NCL** `[N,C,L]`、**N=1/N>1**（Stage B）、f16 计算、常量权重 `[C, M/group, K]`、
   可选 bias、静态 shape）现在可被 `import_onnx(..., verify=True)` 接收、经
   `xmnpu_lowering.lower_graph` 降到既有 2-D ConvTranspose 路径，并由主机 `interpret` 正确执行。
 - 复用 2D CT 已支持的语义：**stride、dilation、非对称 pads、output_padding、group、bias**。
@@ -39,7 +39,7 @@ ONNX ConvTranspose1d 权重 `[C, M/G, K]`。lowering 将其 lift 为 2D：输入
 
 ## 3. 支持范围与限制
 
-- **支持**：rank-3 NCL、N=1、f16、静态 shape、常量权重 `[C, M/group, K]`、可选 bias、
+- **支持**：rank-3 NCL、N=1/N>1（Stage B）、f16、静态 shape、常量权重 `[C, M/group, K]`、可选 bias、
   stride≥1、dilation≥1、非对称 pads、output_padding（`0 <= op < max(stride,dilation)`）、group、
   ONNX `auto_pad` SAME_*（由 importer 解析为 pads；直接 IR 要求 `NOTSET`）。
 - **限制（未做 / fail-closed）**：
@@ -88,8 +88,8 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_convtranspose1d.py        # 30/30
 
 ## 6. 改动文件
 
-- `tools/xmnpu_lowering.py`：rank-3 CT N=1 放行（lift H=1 入 2D 路径）；rank-3 N>1 / rank>3 显式
-  `E_LOWERING`；`_CONVTRANSPOSE_HINT`/`LOWERING_OPS`/不支持算子 hint 文案更新。
+- `tools/xmnpu_lowering.py`：rank-3 CT N=1 放行（lift H=1 入 2D 路径）；Stage B 移除 rank-3 N>1
+  fail-closed 门并复用逐 batch 分解；rank>3 显式 `E_LOWERING`；`_CONVTRANSPOSE_HINT`/`LOWERING_OPS`/不支持算子 hint 文案更新。
 - `tools/test_xmnpu_onnx_convtranspose1d.py`：新增（30 检查）。
 - 既有测试中 5 处 stale 负例改为正例/更新 needle：`test_xmnpu_convtranspose.py`（diag_rank3）、
   `test_xmnpu_onnx_conv1d.py`（#8）、`test_xmnpu_onnx_conv1d_batch.py`（#10，新增 `_ref_convtranspose1d`）、

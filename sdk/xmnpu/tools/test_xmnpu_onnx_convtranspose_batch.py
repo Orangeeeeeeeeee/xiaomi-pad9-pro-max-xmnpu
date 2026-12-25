@@ -11,8 +11,8 @@ are concatenated back, so each batch is numerically identical to an independent
 N=1 run (verified by the per-batch-independence case).  N=1 behaviour is
 byte-identical to the pre-batch single-image path.
 
-rank-3 ConvTranspose1d N>1 remains fail-closed (E_LOWERING, structured
-diagnostic) — it is NOT silently passed through an unverified path.
+rank-3 ConvTranspose1d N>1 is now lowered per-batch (Stage B; see
+test_xmnpu_onnx_convtranspose1d_batch.py); rank>3 still fails closed.
 
 Numeric reference is an independent numpy fp64 scatter-add ConvTranspose
 (not a Conv reference); comparison runs through the lowered legacy xkg IR
@@ -35,7 +35,6 @@ from onnx import TensorProto, helper, numpy_helper
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from xmnpu_ir import XmnpuError  # noqa: E402
 from xmnpu_onnx_importer import import_onnx  # noqa: E402
 import xmnpu_graph_compiler as GC  # noqa: E402
 import xmnpu_lowering as L  # noqa: E402
@@ -264,25 +263,23 @@ def main():
         ref = ref_convtranspose(x, w, b, strides=(1, 1))
         check_case("ct_batch N=1 sanity", p, {"x": x}, ref)
 
-        # 11) rank-3 ConvTranspose1d N>1 remains fail-closed (not silently passed)
-        try:
-            x3 = rng.standard_normal((2, 2, 4), dtype=np.float32)
-            w3 = rng.standard_normal((2, 2, 3), dtype=np.float32)
-            node = helper.make_node("ConvTranspose", ["x", "w"], ["y"], kernel_shape=[3],
-                                    pads=[1, 1], strides=[1])
-            graph = helper.make_graph([node], "g",
-                                      [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 2, 4])],
-                                      [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 2, 4])],
-                                      [numpy_helper.from_array(w3, "w")])
-            m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]); m.ir_version = 8
-            onnx.checker.check_model(m)
-            p3 = os.path.join(tmp, "ct1d.onnx"); onnx.save(m, p3)
-            L.lower_graph(import_onnx(p3), precision="f16")
-            check("ct1d rank3 N>1 rejected", False, "no exception")
-        except XmnpuError as e:
-            check("ct1d rank3 N>1 rejected E_LOWERING",
-                  e.code == "E_LOWERING" and "Stage A supports ConvTranspose1d N=1 only" in str(e),
-                  f"code={e.code} msg={e}")
+        # 11) rank-3 ConvTranspose1d N>1 now lowers per-batch (Stage B) —
+        #     regression guard that the former fail-closed gate was removed;
+        #     full N>1 numerics live in test_xmnpu_onnx_convtranspose1d_batch.py
+        x3 = rng.standard_normal((2, 2, 4), dtype=np.float32)
+        w3 = rng.standard_normal((2, 2, 3), dtype=np.float32)
+        node = helper.make_node("ConvTranspose", ["x", "w"], ["y"], kernel_shape=[3],
+                                pads=[1, 1], strides=[1])
+        graph = helper.make_graph([node], "g",
+                                  [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 2, 4])],
+                                  [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 2, 4])],
+                                  [numpy_helper.from_array(w3, "w")])
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]); m.ir_version = 8
+        onnx.checker.check_model(m)
+        p3 = os.path.join(tmp, "ct1d.onnx"); onnx.save(m, p3)
+        res3 = L.lower_graph(import_onnx(p3), precision="f16")
+        check("ct1d rank3 N>1 now supported", len(res3.diagnostics) == 0,
+              f"diagnostics={res3.diagnostics}")
 
         # 12) per-batch independence: N=2 output[n] == independent N=1 run on x[n:n+1]
         x = rng.standard_normal((2, 3, 5, 5), dtype=np.float32) * 0.5

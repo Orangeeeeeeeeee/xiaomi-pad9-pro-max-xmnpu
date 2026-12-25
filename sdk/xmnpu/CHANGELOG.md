@@ -1,5 +1,14 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-26 Round 76：ConvTranspose1d rank-3 N>1 host lowering 集成（host-only）
+
+- 集成 `qwen/ct1d-stage-b@642fe93`（父 `e223119` Stage A，单提交，无冲突；保留 Round75 全部内容）：ONNX ConvTranspose rank-3 NCL `[N,C,L]` f16 N≥1（Stage B 补齐 N>1）主机 lowering；移除 rank-3 CT N>1 fail-closed 门（保留 rank>3 拒绝），复用既有逐 batch 分解（stride 零插入上采样与等效 Conv 逐 batch、`bias` 每 batch 仅一次）于抬升 H=1、W=L 几何；N=1（Stage A）、rank-4 CT N=1/N>1 与 Conv1d 行为不变；无新 lowering 代码路径。
+- 限制：仅 host lowering/interpret（未真机/未生成 ELF）；rank>3、动态权重/偏置、直接 IR `auto_pad != NOTSET`、负等效 Conv pads fail-closed `E_LOWERING`；importer：`output_padding` 越界 `E_ATTR_VALUE`、负输出空间维 `E_SHAPE_INFER`；逐 batch 上采样缓冲随 `N` 线性增长；下游 batch-aware 消费者未验证；仅主机/离线，无新 ELF/plan ABI/guard/preflight/阈值/默认行为/内核库/QA/waiver 改动。
+- 新增/更新测试：新增 `tools/test_xmnpu_onnx_convtranspose1d_batch.py` 35/35（13 正向 N=2/3 数值对拍 + 2 逐 batch 独立性（带 bias，与独立 N=1 逐位一致 `max_abs=0`）+ 5 负例，f16 容差 2e-2/DW 3e-2，实测 max_abs 3.84e-4）；3 处陈旧测试断言更新（`test_xmnpu_onnx_convtranspose1d.py` #12、`test_xmnpu_onnx_convtranspose_batch.py` #11、`test_xmnpu_onnx_conv1d_batch.py`/`test_xmnpu_onnx_conv_batch.py` docstring）；`notes/xmnpu-p1-convtranspose1d.md` 增补 §8 并校准 §1/§3 支持口径为 N=1/N>1。
+- 回归（`.tmp_flash_r76/`，全部 RC=0，46 套件；fixtures `models/prepared`、`models/golden`、`tools/fsr4/tests/*.npz` 仅临时只读 symlink 后删除）：py_compile PASS；convtranspose1d_batch 35/35；convtranspose1d 30/30；convtranspose 33/33；convtranspose_batch 24/24；conv1d 13/13；conv1d_batch 19/19；conv_batch 15/15；conv diag 6/6；convgen 43/43；convgen combo 1/1；model_lib 8/8；IR 36/36；lowering 311/311；passes 35/35；gather 12/12；gather_elements 15/15；gather_nd 15/15；scatter 12/12；scatter_elements 16/16；topk 26/26；erf 12/12；argmaxmin 18/18；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；gather_k64 13/13 + diagnostic OK；matmul_batch 19/19；matmul_rank2_m 24/24；gemm_rank2_m 30/30；fsr402_scale PASS（本地 full-chain）；QA 26/26（43.5s, FAILS []）。
+- 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r76.md`（R75 基线：tools 278 py、notes 353 md/356 files、sdk tracked 777/19,684,905 B、find 1,509/298,098,268 B、du 298,161,016 B）。保持 R72/R73/R74/R75 计数校准与 AGENTS §5 原样。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库/QA/waiver。**不得写 device proven。**
+
 ## 2026-12-26 Round 75：ConvTranspose1d rank-3 N=1 host lowering 集成（host-only）
 
 - 集成 `ice/ct1d-stage-a@e223119`（单提交，无冲突；保留 Round74 Gemm/MatMul 全部改动）：ONNX ConvTranspose rank-3 NCL `[N,C,L]` N=1 f16 主机 lowering，输入 lift `[N,C,1,L]`（物理 `[N,1,L,Cp]`、逻辑 NCL）、输出 lift `[N,M,1,OL]`，复用既有 2D CT 路径（zero-insertion 上采样 + 空间翻转等效 Conv；stride/dilation/非对称 pads/output_padding/group/bias）。rank-4 CT N=1/N>1 与 Conv1d 行为不变。
