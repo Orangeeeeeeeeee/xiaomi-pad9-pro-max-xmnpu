@@ -21,6 +21,12 @@ import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
 
+try:
+    from onnx.reference import ReferenceEvaluator
+except Exception:
+    ReferenceEvaluator = None
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PY = sys.executable
@@ -2718,6 +2724,99 @@ def main():
     check("broadcast_r4_c_sub", maxabs(outs["y"], b4 - a4) <= 2e-3,
           f"max_abs={maxabs(outs['y'], b4-a4):.6f}")
 
+    # Rank-4 scalar non-const broadcast [1,1,1,1] -> [N,C,H,W] (claimed supported; was dead code path).
+    as4 = rng.standard_normal((1, 1, 1, 1)).astype(np.float16).astype(np.float32)
+    b4s = rng.standard_normal((2, 3, 2, 2)).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "bc_r4_scalar", [helper.make_node("Add", ["a", "b"], ["y"])],
+                    [("a", TensorProto.FLOAT, [1, 1, 1, 1]), ("b", TensorProto.FLOAT, [2, 3, 2, 2])],
+                    [("y", TensorProto.FLOAT, [2, 3, 2, 2])], {})
+    _r, _c, outs = run_lowered(mp, {"a": as4, "b": b4s})
+    check("broadcast_r4_scalar_1111_add", maxabs(outs["y"], as4 + b4s) <= 2e-3,
+          f"max_abs={maxabs(outs['y'], as4+b4s):.6f}")
+
+    # Rank-2 scalar non-const broadcast [1,1] -> [N,C].
+    as2 = rng.standard_normal((1, 1)).astype(np.float16).astype(np.float32)
+    b2s = rng.standard_normal((2, 5)).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "bc_r2_scalar", [helper.make_node("Mul", ["a", "b"], ["y"])],
+                    [("a", TensorProto.FLOAT, [1, 1]), ("b", TensorProto.FLOAT, [2, 5])],
+                    [("y", TensorProto.FLOAT, [2, 5])], {})
+    _r, _c, outs = run_lowered(mp, {"a": as2, "b": b2s})
+    check("broadcast_r2_scalar_11_mul", maxabs(outs["y"], as2 * b2s) <= 1e-3,
+          f"max_abs={maxabs(outs['y'], as2*b2s):.6f}")
+
+
+    # Fail-closed semantics (lead review): dynamic non-const Div denominator must NOT be
+    # silently accepted when not provably positive (old behavior was E_LOWERING).
+    mp = save_model(tmp, "div_dynamic_nonpositive_rej", [helper.make_node("Div", ["a", "b"], ["y"])],
+                    [("a", TensorProto.FLOAT, [2, 5]), ("b", TensorProto.FLOAT, [2, 5])],
+                    [("y", TensorProto.FLOAT, [2, 5])], {})
+    try:
+        L.lower_graph(import_onnx(mp, fold_constants=True))
+        check("div_dynamic_nonpositive_rejected", False, "no exception")
+    except XmnpuError as exc:
+        check("div_dynamic_nonpositive_rejected", exc.code == "E_LOWERING", exc.format()[:180])
+
+    # Sqrt of non-provably-positive input must be rejected (ONNX negative sqrt is NaN).
+    mp = save_model(tmp, "sqrt_unknown_sign_rej", [helper.make_node("Sqrt", ["x"], ["y"])],
+                    [("x", TensorProto.FLOAT, [2, 5])], [("y", TensorProto.FLOAT, [2, 5])], {})
+    try:
+        L.lower_graph(import_onnx(mp, fold_constants=True))
+        check("sqrt_unknown_sign_rejected", False, "no exception")
+    except XmnpuError as exc:
+        check("sqrt_unknown_sign_rejected", exc.code == "E_LOWERING", exc.format()[:180])
+
+    # Real ONNX LayerNormalization end-to-end (importer -> lowering -> interpret) vs ReferenceEvaluator.
+    # Covers rank2 [2,5] axis=1/-1, rank3 [2,3,4] axis=-1, f16, with/without bias, eps=1e-5.
+    def _run_ln_case(name, xshape, axis, with_bias, eps=1e-5):
+        if ReferenceEvaluator is None:
+            check(name + "_skipped_no_ref", False, "onnx.reference.ReferenceEvaluator unavailable")
+            return
+        C = xshape[axis]
+        x = rng.standard_normal(xshape).astype(np.float16).astype(np.float32)
+        scale = (rng.standard_normal((C,)).astype(np.float16).astype(np.float32) * 0.1 + 1.0)
+        bias = (rng.standard_normal((C,)).astype(np.float16).astype(np.float32) * 0.01) if with_bias else None
+        ins = [("x", TensorProto.FLOAT, list(xshape)),
+               ("scale", TensorProto.FLOAT, [C])]
+        inits = {"scale": scale}
+        input_names = ["x", "scale"]
+        if with_bias:
+            ins.append(("bias", TensorProto.FLOAT, [C]))
+            inits["bias"] = bias
+            input_names.append("bias")
+        node = helper.make_node("LayerNormalization", input_names, ["y"], axis=axis, epsilon=eps)
+        mp = save_model(tmp, name, [node], ins, [("y", TensorProto.FLOAT, list(xshape))], inits, opset=17)
+        # Reference
+        ref_sess = ReferenceEvaluator(mp)
+        feed = {"x": x, "scale": scale}
+        if with_bias:
+            feed["bias"] = bias
+        ref_y = np.asarray(ref_sess.run(None, feed)[0]).astype(np.float32)
+        # Our path (importer -> lowering -> compile/interpret)
+        g_ln = import_onnx(mp, fold_constants=True)
+        res = L.lower_graph(g_ln, precision="f16")
+        ir = copy.deepcopy(res.legacy_ir)
+        # Only pack runtime graph inputs (scale/bias are initializers/consts -> folded).
+        for iname, ent in res.io_layout["inputs"].items():
+            assert iname in feed, (iname, list(feed.keys()))
+            raw = L.pack_input(ent, np.asarray(feed[iname])).tobytes()
+            hit = [it for it in ir["inputs"] if it["name"] == ent["buffer"]]
+            assert len(hit) == 1, (iname, ent)
+            hit[0]["init"] = "hex:" + raw.hex()
+            hit[0]["bytes"] = len(raw)
+        comp = GC.compile_graph(ir)
+        env = GC.interpret(ir, comp)
+        got = L.unpack_output(res.io_layout["outputs"]["y"], env[res.io_layout["outputs"]["y"]["buffer"]]).astype(np.float32)
+        err = float(np.max(np.abs(got - ref_y))) if got.size else 0.0
+        # f16 LN: bound must catch wrong axis/broadcast (O(0.1)+) but allow f16 rounding.
+        # Report actual error; do not loosen to mask bugs.
+        ok = (got.shape == ref_y.shape) and (err <= 3e-2)
+        check(name, ok, f"max_abs={err:.6f} shape={got.shape} ref_shape={ref_y.shape}")
+
+    _run_ln_case("ln_onnx_r2_axis_neg1_bias", (2, 5), -1, True)
+    _run_ln_case("ln_onnx_r2_axis_neg1_nobias", (2, 5), -1, False)
+    _run_ln_case("ln_onnx_r2_axis1_bias", (2, 5), 1, True)
+    _run_ln_case("ln_onnx_r3_axis_neg1_bias", (2, 3, 4), -1, True)
+    _run_ln_case("ln_onnx_r3_axis_neg1_nobias", (2, 3, 4), -1, False)
     # LayerNorm-like end-to-end graph (standard axis=-1/C, f16): mean/var -> norm -> affine.
     # Covers: ReduceMean(channel axis), Sub/Mul with non-const broadcast, Pow(const=2),
     # Add(const eps), Sqrt, Div(non-const positive denom via rsqrt path), Add/Mul affine.

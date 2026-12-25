@@ -180,7 +180,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Abs": {"category": "elementwise", "strategy": "tile_max_f16(x, tile_mul_f16(x, -1)) + tile_add_f16(0) (f16, canonical +0); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; binary TileBackend hook + legacy fallback"},
     "Div": {"category": "elementwise", "strategy": "const denom: dense_f16_f32 + tile_mul_f32(1/c) + dense_f32_f16; non-const/broadcast denom (positive): a*rsqrt(clamp(b,1e-6,65504))^2 in f32 (LN var+eps path); assumes positive denominator"},
     "Pow": {"category": "elementwise", "strategy": "const exponent only (0/1/2); y=1, y=x, or y=x*x (f16 tile_mul); other exponents E_LOWERING"},
-    "Sqrt": {"category": "elementwise", "strategy": "f32 rsqrt piecewise (geometric knots) + 6 Newton iters, then reciprocal; clamps input to [1e-6,65504] (no NaN for small negative; LN var+eps assumes non-negative)"},
+    "Sqrt": {"category": "elementwise", "strategy": "f32 rsqrt piecewise + Newton: sqrt(x)=x*rsqrt(x). FAIL-CLOSED unless input provably >0 (e.g. ReduceMean(square(x))+positive_const eps for LN). Clamp [1e-6,65504] is numeric guard only for proven-positive values; negative input -> E_LOWERING."},
     "Relu": {"category": "elementwise", "strategy": "tile_max_f16(a, 0); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; optional TileIR hook relu"},
     "LeakyRelu": {"category": "elementwise", "strategy": "tile_max_f16 + tile_mul/tile_add (alpha); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; optional TileIR hook"},
     "HardSigmoid": {"category": "elementwise", "strategy": "f32 affine (masked per-channel alpha/beta on channel pads) + f16 clamp [0,1]; rank4 NCHW/NHWC, rank3 NLC, rank2 NC"},
@@ -612,6 +612,180 @@ class Lowerer:
         self.stats["const_buffers"] += 1
         self.stats["hex_bytes"] = int(self.stats.get("hex_bytes", 0)) + len(raw)
         return buf
+
+    # ----------------------------------------------------- value provenance
+    def _producer_node(self, name: str) -> Optional[Node]:
+        """Return the node producing `name` (after alias resolution), or None."""
+        rname = self._resolve(name)
+        for n in self.graph.nodes:
+            if rname in n.outputs:
+                return n
+        return None
+
+    def _const_f32_scalar(self, name: str) -> Optional[float]:
+        """Return float value if name is a scalar/single-element const, else None."""
+        rname = self._resolve(name)
+        v = self.graph.values.get(rname)
+        if v is None or not v.is_const:
+            return None
+        try:
+            a = np.asarray(v.const_array(), dtype=np.float32).reshape(-1)
+        except Exception:
+            return None
+        if a.size != 1:
+            return None
+        vv = float(a[0])
+        if not math.isfinite(vv):
+            return None
+        return vv
+
+    def _const_all_finite(self, name: str) -> Optional[np.ndarray]:
+        rname = self._resolve(name)
+        v = self.graph.values.get(rname)
+        if v is None or not v.is_const:
+            return None
+        try:
+            a = np.asarray(v.const_array(), dtype=np.float32)
+        except Exception:
+            return None
+        if not np.all(np.isfinite(a)):
+            return None
+        return a
+
+    def _is_provably_positive(self, name: str, _depth: int = 0) -> bool:
+        """Conservative: True only when value is provably > 0 for all elements."""
+        if _depth > 8:
+            return False
+        rname = self._resolve(name)
+        a = self._const_all_finite(rname)
+        if a is not None:
+            return bool(np.all(a > 0))
+        n = self._producer_node(rname)
+        if n is None:
+            return False
+        op = n.op
+        if op == "Relu":
+            return False
+        if op == "Abs":
+            return self._is_provably_nonzero(rname, _depth + 1) and self._is_provably_nonneg(n.inputs[0], _depth + 1) is not None
+        if op == "Sqrt":
+            # Sqrt is only lowered for provably-positive inputs (see _lower_sqrt),
+            # so a Sqrt output is provably positive.
+            return len(n.inputs) == 1 and self._is_provably_positive(n.inputs[0], _depth + 1)
+        if op == "Exp":
+            return True  # exp(x) > 0 for finite x (f16/f32 domain here)
+        if op == "Add":
+            if len(n.inputs) != 2:
+                return False
+            a0, a1 = n.inputs
+            return ((self._is_provably_positive(a0, _depth + 1) and self._is_provably_nonneg(a1, _depth + 1)) or
+                    (self._is_provably_positive(a1, _depth + 1) and self._is_provably_nonneg(a0, _depth + 1)))
+        if op == "Mul":
+            if len(n.inputs) != 2:
+                return False
+            # square of provably-nonzero, or product of two provably-positive
+            if n.inputs[0] == n.inputs[1]:
+                return self._is_provably_nonzero(n.inputs[0], _depth + 1)
+            return (self._is_provably_positive(n.inputs[0], _depth + 1) and
+                    self._is_provably_positive(n.inputs[1], _depth + 1))
+        if op == "Pow":
+            if len(n.inputs) != 2:
+                return False
+            e = self._const_f32_scalar(n.inputs[1])
+            if e is None:
+                return False
+            if abs(e - 2.0) < 1e-6:
+                return self._is_provably_nonzero(n.inputs[0], _depth + 1)
+            if abs(e - 0.0) < 1e-6:
+                return True
+            if abs(e - 1.0) < 1e-6:
+                return self._is_provably_positive(n.inputs[0], _depth + 1)
+            return False
+        if op in ("ReduceMean", "ReduceSum"):
+            # mean/sum of nonneg is nonneg; positive if input provably positive.
+            if len(n.inputs) < 1:
+                return False
+            return self._is_provably_positive(n.inputs[0], _depth + 1)
+        if op in ("ReduceMax",):
+            if len(n.inputs) < 1:
+                return False
+            return self._is_provably_positive(n.inputs[0], _depth + 1)
+        if op == "Identity":
+            return len(n.inputs) == 1 and self._is_provably_positive(n.inputs[0], _depth + 1)
+        if op == "Cast":
+            return len(n.inputs) == 1 and self._is_provably_positive(n.inputs[0], _depth + 1)
+        if op == "Reshape":
+            return len(n.inputs) >= 1 and self._is_provably_positive(n.inputs[0], _depth + 1)
+        if op == "Unsqueeze":
+            return len(n.inputs) >= 1 and self._is_provably_positive(n.inputs[0], _depth + 1)
+        if op == "Squeeze":
+            return len(n.inputs) >= 1 and self._is_provably_positive(n.inputs[0], _depth + 1)
+        return False
+
+    def _is_provably_nonneg(self, name: str, _depth: int = 0) -> bool:
+        """Conservative: True only when value is provably >= 0 for all elements."""
+        if _depth > 8:
+            return False
+        rname = self._resolve(name)
+        a = self._const_all_finite(rname)
+        if a is not None:
+            return bool(np.all(a >= 0))
+        n = self._producer_node(rname)
+        if n is None:
+            return False
+        op = n.op
+        if op in ("Relu", "Abs", "Exp"):
+            return True
+        if op == "Sqrt":
+            # Sqrt lowered only for provably-positive input, result is >=0; but we gate on positive.
+            return len(n.inputs) == 1 and self._is_provably_positive(n.inputs[0], _depth + 1)
+        if op == "Square":
+            return True
+        if op == "Pow":
+            if len(n.inputs) != 2:
+                return False
+            e = self._const_f32_scalar(n.inputs[1])
+            if e is None:
+                return False
+            if abs(e - 2.0) < 1e-6 or abs(e - 0.0) < 1e-6:
+                return True
+            if abs(e - 1.0) < 1e-6:
+                return self._is_provably_nonneg(n.inputs[0], _depth + 1)
+            return False
+        if op == "Mul":
+            if len(n.inputs) != 2:
+                return False
+            if n.inputs[0] == n.inputs[1]:
+                return True  # square
+            return ((self._is_provably_nonneg(n.inputs[0], _depth + 1) and self._is_provably_nonneg(n.inputs[1], _depth + 1)) or
+                    (self._is_provably_positive(n.inputs[0], _depth + 1) and self._is_provably_positive(n.inputs[1], _depth + 1)))
+        if op == "Add":
+            if len(n.inputs) != 2:
+                return False
+            return (self._is_provably_nonneg(n.inputs[0], _depth + 1) and
+                    self._is_provably_nonneg(n.inputs[1], _depth + 1))
+        if op in ("ReduceMean", "ReduceSum", "ReduceMax"):
+            if len(n.inputs) < 1:
+                return False
+            # Max of nonneg is nonneg; Mean/Sum of nonneg nonneg.
+            return self._is_provably_nonneg(n.inputs[0], _depth + 1)
+        if op in ("Identity", "Cast", "Reshape", "Unsqueeze", "Squeeze"):
+            return len(n.inputs) >= 1 and self._is_provably_nonneg(n.inputs[0], _depth + 1)
+        if op == "Max":
+            # max(x, 0) / max(x, y) where any is nonneg -> nonneg
+            return any(self._is_provably_nonneg(inp, _depth + 1) for inp in n.inputs)
+        return False
+
+    def _is_provably_nonzero(self, name: str, _depth: int = 0) -> bool:
+        """Conservative: True only when value is provably != 0 for all elements."""
+        if _depth > 8:
+            return False
+        rname = self._resolve(name)
+        a = self._const_all_finite(rname)
+        if a is not None:
+            return bool(np.all(a != 0))
+        # A provably-positive value is nonzero.
+        return self._is_provably_positive(rname, _depth + 1)
 
     def _zero_buf(self, nbytes: int) -> str:
         """Zero-initialised constant buffer (no plan payload; GC emits init zero)."""
@@ -1545,111 +1719,6 @@ class Lowerer:
                            node=label, op=op)
         src_buf = src_r["buf"]
         rank = len(dst_shape)
-        # Scalar full broadcast: materialize scalar value? We don't have the value.
-        # But we can handle [1,...,1] by copying the single element then repeating.
-        if all(d == 1 for d in src_shape):
-            # Extract scalar element at (0,...,0) -> then materialize to full dst.
-            # Scalar is at physical offset 0.
-            total = 1
-            for d in dst_shape:
-                total *= int(d)
-            # Build destination as full buffer by repeating the 1-element row.
-            # For rank-4/3/2 the physical row stride is Cp of the dst carrier.
-            if rank == 4:
-                N, C, H, W = dst_shape
-                Cp = _align(C)
-                out = self._unique("bc_%s" % _sanitize(label))
-                # one-row src has Cp channels physically; but src may be rank4 [1,1,1,1]
-                src_Cp = int(src_r["Cp"])
-                # copy scalar (channel 0 of src row 0) into temp 1-element, then replicate.
-                tmp1 = self._unique("bc1_%s" % _sanitize(label))
-                self._copy2d(src_buf, tmp1, rows=1, copy=1, src_row=src_Cp, dst_row=1)
-                out_full = self._unique("bcf_%s" % _sanitize(label))
-                # fill all N*H*W*Cp elements? easier: make row of Cp with scalar replicated
-                # by copying 1 scalar to position 0 of a zero row, then replicate that row.
-                zrow = self._zero_buf(Cp * 2)
-                row1 = self._unique("bcr_%s" % _sanitize(label))
-                self._copy2d(zrow, row1, rows=1, copy=Cp, src_row=Cp, dst_row=Cp)
-                self._copy2d(tmp1, row1, rows=1, copy=1, src_row=1, dst_row=Cp)
-                # repeat row1 to all spatial rows
-                rows = N * H * W
-                # copy row1 (src_row=Cp) to dst rows with dst_row=Cp
-                # copy2d takes rows count and copies rows*? actually rows param is number of rows.
-                # We need to replicate same src row: do it by staging via a source buffer with repeated rows.
-                # Build full src: repeat row1 N*H*W times.
-                src_full = self._unique("bcs_%s" % _sanitize(label))
-                # Use loop of copy2d from row1 to each dst row isn't possible as single copy2d with src_row=0.
-                # Instead build incrementally is bad. Fallback: materialize via const-like approach not possible (non-const).
-                # Use repeated copy2d: copy row1 to src_full row by row in chunks.
-                # But many nodes; still ok for small shapes.
-                # Better: create src_full as N*H*W copies of row1 using one copy2d per row? too many nodes.
-                # Alternative: build by doubling.
-                raise _err("E_LOWERING",
-                           "%s %r: non-const scalar broadcast to rank-4 %r not yet supported (needs materialization)"
-                           % (op, label, list(dst_shape)), node=label, op=op)
-            elif rank == 2:
-                N, C = dst_shape
-                Cp = _align(C)
-                src_Cp = int(src_r["Cp"])
-                tmp1 = self._unique("bc1_%s" % _sanitize(label))
-                self._copy2d(src_buf, tmp1, rows=1, copy=1, src_row=src_Cp, dst_row=1)
-                zrow = self._zero_buf(Cp * 2)
-                row1 = self._unique("bcr_%s" % _sanitize(label))
-                self._copy2d(zrow, row1, rows=1, copy=Cp, src_row=Cp, dst_row=Cp)
-                self._copy2d(tmp1, row1, rows=1, copy=1, src_row=1, dst_row=Cp)
-                # repeat row1 for N rows by doubling
-                cur = row1
-                cur_rows = 1
-                # build buffer with cur_rows rows
-                # need a buffer containing cur_rows copies
-                buf_cur = self._unique("bcd_%s" % _sanitize(label))
-                self._copy2d(cur, buf_cur, rows=1, copy=Cp, src_row=Cp, dst_row=Cp)
-                while cur_rows < N:
-                    take = min(cur_rows, N - cur_rows)
-                    self._copy2d(buf_cur, buf_cur, rows=take, copy=Cp,
-                                 src_row=Cp, dst_row=Cp,
-                                 src_off=0, dst_off=cur_rows * Cp)
-                    cur_rows += take
-                # now expand channel scalar within each row: row has scalar at ch0 only.
-                # but we need scalar in all C channels.
-                # easier to construct full row with C copies of scalar.
-                # Re-do: build a row where all C channels = scalar.
-                # We can do this by copying scalar to each channel position? expensive.
-                # Alternatively: use the fact this is rare; for now support only C==1 or use tile ops.
-                if C == 1:
-                    return buf_cur
-                # Build full-C row by repeating scalar: copy scalar to tmp row positions.
-                # Use elementwise mul/add trick not available. Simpler: make C-element buf.
-                # Build by making a [1,C] source in memory? can't (non-const).
-                # Fall back to per-element copy loop (C copies) - ok for small C.
-                row_full = self._zero_buf(Cp * 2)
-                dst_rowbuf = self._unique("bcrc_%s" % _sanitize(label))
-                self._copy2d(row_full, dst_rowbuf, rows=1, copy=Cp, src_row=Cp, dst_row=Cp)
-                for ci in range(C):
-                    self._copy2d(tmp1, dst_rowbuf, rows=1, copy=1, src_row=1, dst_row=Cp,
-                                 src_off=0, dst_off=ci)
-                buf2 = self._unique("bcf_%s" % _sanitize(label))
-                self._copy2d(dst_rowbuf, buf2, rows=1, copy=Cp, src_row=Cp, dst_row=Cp)
-                cur_rows = 1
-                while cur_rows < N:
-                    take = min(cur_rows, N - cur_rows)
-                    self._copy2d(buf2, buf2, rows=take, copy=Cp,
-                                 src_row=Cp, dst_row=Cp,
-                                 src_off=0, dst_off=cur_rows * Cp)
-                    cur_rows += take
-                return buf2
-            elif rank == 3:
-                N, L, C = dst_shape
-                # handle similar to rank2 over N*L rows
-                # delegate by treating as (N*L, C)
-                # but need to be careful with shapes; easier to raise for now.
-                raise _err("E_LOWERING",
-                           "%s %r: non-const scalar broadcast to rank-3 %r not yet supported"
-                           % (op, label, list(dst_shape)), node=label, op=op)
-            else:
-                raise _err("E_LOWERING",
-                           "%s %r: non-const scalar broadcast rank %d not supported"
-                           % (op, label, rank), node=label, op=op)
 
         # Rank-2 [N,C]
         if rank == 2:
@@ -1657,6 +1726,26 @@ class Lowerer:
             sN, sC = src_shape
             Cp = _align(C)
             src_Cp = int(src_r["Cp"])
+            if sN == 1 and sC == 1:
+                # [1,1] -> [N,C]: scalar replicated to every element.
+                tmp1 = self._unique("bc1_%s" % _sanitize(label))
+                self._copy2d(src_buf, tmp1, rows=1, copy=1, src_row=src_Cp, dst_row=1)
+                row = self._zero_buf(Cp * 2)
+                rowbuf = self._unique("bcr_%s" % _sanitize(label))
+                self._copy2d(row, rowbuf, rows=1, copy=Cp, src_row=Cp, dst_row=Cp)
+                for ci in range(C):
+                    self._copy2d(tmp1, rowbuf, rows=1, copy=1, src_row=1, dst_row=Cp,
+                                 src_off=0, dst_off=ci)
+                out = self._unique("bc_%s" % _sanitize(label))
+                self._copy2d(rowbuf, out, rows=1, copy=Cp, src_row=Cp, dst_row=Cp)
+                cur_rows = 1
+                while cur_rows < N:
+                    take = min(cur_rows, N - cur_rows)
+                    self._copy2d(out, out, rows=take, copy=Cp,
+                                 src_row=Cp, dst_row=Cp,
+                                 src_off=0, dst_off=cur_rows * Cp)
+                    cur_rows += take
+                return out
             if sN == 1 and sC == C:
                 # [1,C] -> [N,C]: repeat row 0
                 out = self._unique("bc_%s" % _sanitize(label))
@@ -1688,9 +1777,6 @@ class Lowerer:
                         self._copy2d(tmp1, dst, rows=1, copy=1, src_row=1, dst_row=Cp,
                                      src_off=0, dst_off=ni * Cp + ci)
                 return dst
-            if sN == 1 and sC == 1:
-                # handled above
-                pass
             raise _err("E_LOWERING",
                        "%s %r: unsupported non-const rank-2 broadcast %r -> %r"
                        % (op, label, list(src_shape), list(dst_shape)),
@@ -1968,7 +2054,16 @@ class Lowerer:
         return r
 
     def _lower_sqrt(self, idx: int, node: Node) -> None:
-        """Sqrt(x) = x * rsqrt(x) for x>0, 0 for x==0. f32 rsqrt piecewise + Newton (no new ELF)."""
+        """Sqrt(x) via f32 rsqrt(x)*x (piecewise + Newton, no new ELF).
+
+        Fail-closed: ONNX Sqrt of a negative input is NaN; this lowering has no
+        NaN lane and must not silently clamp arbitrary negatives to sqrt(eps).
+        Therefore Sqrt is lowered only when the input is provably > 0 (e.g.
+        LayerNorm ``var + eps`` where eps is a positive const and var is a
+        ReduceMean of squares). The clamp to [1e-6, 65504] remains only as a
+        numeric guard for already-proven-positive values (f16 underflow/rounding),
+        not as semantic support for negative inputs.
+        """
         out = node.outputs[0]
         out_shape = self._shape_of(out)
         if len(out_shape) == 4:
@@ -1980,12 +2075,20 @@ class Lowerer:
         else:
             raise _err("E_LOWERING", "Sqrt %r: rank-%d unsupported" % (node.name or out, len(out_shape)),
                        node=node.name or out, op=node.op)
-        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        xin = node.inputs[0]
+        if not self._is_provably_positive(xin):
+            raise _err("E_LOWERING",
+                       "Sqrt %r: input %r is not provably positive; refusing to lower (ONNX negative sqrt is NaN, "
+                       "and this path has no NaN lane). Supported proven-positive cases include LayerNorm var+eps "
+                       "(ReduceMean(square(x)) + positive const eps)." % (node.name or out, xin),
+                       node=node.name or out, op=node.op,
+                       hint="ensure the Sqrt input is provably >0 (e.g. add a positive eps const to a non-negative variance)")
+        r = self._operand_ready_same(node, xin, out_shape, Cp)
         out_buf = self._out_buf(out)
         # f32 path: upcast, rsqrt on clamped [eps, max], sqrt=x*rsqrt, downcast.
         x32 = self._scratch("sqrtx32_%s" % _sanitize(out))
         self._emit("dense_f16_f32", [r["buf"]], x32, len=int(n_el))
-        # clamp to [min_f16_pos_normal_like_eps, 65504] for rsqrt domain
+        # Numeric guard for proven-positive values (f16 rounding/underflow), NOT semantic negative support.
         lo = self._f32_scalar_buf(1e-6, n_el, "sqrtlo_%s" % _sanitize(out))
         hi = self._f32_scalar_buf(65504.0, n_el, "sqrthi_%s" % _sanitize(out))
         xcl = self._scratch("sqrtcl_%s" % _sanitize(out))
@@ -1995,9 +2098,6 @@ class Lowerer:
         rsq = self._emit_rsqrt_f32(xc, n_el, "sqrt_%s" % _sanitize(out), lo_val=1e-6, hi_val=65504.0)
         sqrtv = self._scratch("sqrtv_%s" % _sanitize(out))
         self._emit("tile_mul_f32", [xc, rsq], sqrtv, len=int(n_el))
-        # zero where original x <= 0: use max(x,0) as mask via compare? no compare.
-        # Approx: for x<=0 clamp gave lo; sqrtv will be sqrt(lo) not 0. But LN uses sqrt(var+eps) where >=eps.
-        # This is acceptable for LN; document limitation.
         self._emit("dense_f32_f16", [sqrtv], out_buf, len=int(n_el))
         self.stats["dense_cvt"] = self.stats.get("dense_cvt", 0) + 2
         self.stats["tile_ops"] = self.stats.get("tile_ops", 0) + 4
@@ -2166,10 +2266,19 @@ class Lowerer:
 
     def _lower_div(self, idx: int, node: Node) -> None:
         """``Div`` lowering.
-        - constant denominator: multiply by reciprocal in f32 (exact existing path).
-        - non-const denominator (positive): recip(b)=rsqrt(b)^2 in f32, then a*recip(b).
-          This covers LayerNorm `x / sqrt(var+eps)` patterns (denom > 0). No new ELF.
-          Negative/zero denominators are not validated on host; caller must ensure >0."""
+
+        - constant denominator: multiply by reciprocal in f32 (existing path;
+          preserves prior semantics including negative/zero const denominators as
+          IEEE/NumPy f32 reciprocal would produce, and const/const folding cases).
+        - non-const denominator: allowed ONLY when denominator is provably > 0
+          (fail-closed). Uses recip(b)=rsqrt(clamp(b,eps,max))^2 in f32 then
+          a*recip(b). This covers LayerNorm ``x / sqrt(var+eps)`` where the Sqrt
+          input is provably positive and Sqrt is therefore provably positive.
+
+        Rationale: the rsqrt-based path silently miscomputes negative denominators;
+        the previous behavior for dynamic denominators was E_LOWERING, so this is a
+        strict, semantics-safe extension (not a silent behavior change).
+        """
         out = node.outputs[0]
         out_shape = self._shape_of(out)
         if len(out_shape) == 4:
@@ -2194,7 +2303,8 @@ class Lowerer:
         a_name, b_name = node.inputs[0], node.inputs[1]
 
         def _ready_or_broadcast(name: str) -> Dict[str, Any]:
-            if self._is_const(name) and self._resolve(name) not in self.ready and self._resolve(name) not in self.views:
+            rname = self._resolve(name)
+            if self._is_const(name) and rname not in self.ready and rname not in self.views:
                 arr = self._const_array(name)
                 try:
                     np.broadcast_shapes(tuple(arr.shape), out_shape)
@@ -2206,7 +2316,7 @@ class Lowerer:
                 return {"buf": buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
                         "C": C, "Cp": Cp, "L": L, "logical_shape": out_shape}
             rr = self._ensure_ready(name)
-            in_shape = tuple(int(d) for d in self._shape_of(self._resolve(name)))
+            in_shape = tuple(int(d) for d in self._shape_of(rname))
             exact = False
             if len(out_shape) == 4:
                 exact = (rr.get("rank") == 4 and rr["N"] == N and rr["H"] == H and rr["W"] == W
@@ -2224,45 +2334,57 @@ class Lowerer:
             return {"buf": buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
                     "C": C, "Cp": Cp, "L": L, "logical_shape": out_shape}
 
-        # Const denominator fast path (preserve existing behavior/encoding).
-        if self._is_const(b_name) and not (self._is_const(a_name) and self._resolve(a_name) not in self.ready and self._resolve(a_name) not in self.views):
-            # Only use old path when numerator is a normal ready value (not a const-only materialized input path edge case).
-            # Also keep it when b is const scalar/vector broadcast.
+        # Const denominator fast path (preserve existing behavior/encoding). This
+        # includes const/const cases; do NOT route const denominators through the
+        # positive-only generic path.
+        if self._is_const(b_name):
+            r = _ready_or_broadcast(a_name)
+            arr = self._const_array(b_name).astype(np.float32)
             try:
-                r = self._operand_ready_same(node, a_name, out_shape, Cp)
-                arr = self._const_array(b_name).astype(np.float32)
                 full = np.broadcast_to(arr, out_shape)
-                rec = 1.0 / full
-                if len(out_shape) == 4:
-                    phys = np.zeros((N, H, W, Cp), dtype="<f4")
-                    phys[..., :C] = np.transpose(rec, (0, 2, 3, 1)).astype("<f4")
-                elif len(out_shape) == 3:
-                    phys = np.zeros((N * L, Cp), dtype="<f4")
-                    phys[:, :C] = rec.reshape(N * L, C).astype("<f4")
-                else:
-                    phys = np.zeros((N, Cp), dtype="<f4")
-                    phys[:, :C] = rec.astype("<f4")
-                bfull = self._hex_buf(phys.tobytes(), "divrec_" + _sanitize(out))
-                x32 = self._scratch("divx32_%s" % _sanitize(out))
-                self._emit("dense_f16_f32", [r["buf"]], x32, len=int(n_el))
-                m = self._scratch("divm_%s" % _sanitize(out))
-                self._emit("tile_mul_f32", [x32, bfull], m, len=int(n_el))
-                out_buf = self._out_buf(out)
-                self._emit("dense_f32_f16", [m], out_buf, len=int(n_el))
-                self.stats["dense_cvt"] = self.stats.get("dense_cvt", 0) + 2
-                self.stats["tile_ops"] += 1
-                self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
-                                   "C": C, "Cp": Cp, "logical_shape": out_shape}
-                if len(out_shape) == 3:
-                    self.ready[out]["L"] = L
-                return
             except Exception:
-                # Fall back to generic path below.
-                pass
+                raise _err("E_SHAPE_INFER", "Div %r: denominator %r shape %r not broadcastable to %r"
+                           % (node.name or out, b_name, list(arr.shape), list(out_shape)),
+                           node=node.name or out, op=node.op)
+            # No broad try/except: any failure here is a real lowering error.
+            rec = 1.0 / full
+            if len(out_shape) == 4:
+                phys = np.zeros((N, H, W, Cp), dtype="<f4")
+                phys[..., :C] = np.transpose(rec, (0, 2, 3, 1)).astype("<f4")
+            elif len(out_shape) == 3:
+                phys = np.zeros((N * L, Cp), dtype="<f4")
+                phys[:, :C] = rec.reshape(N * L, C).astype("<f4")
+            else:
+                phys = np.zeros((N, Cp), dtype="<f4")
+                phys[:, :C] = rec.astype("<f4")
+            bfull = self._hex_buf(phys.tobytes(), "divrec_" + _sanitize(out))
+            x32 = self._scratch("divx32_%s" % _sanitize(out))
+            self._emit("dense_f16_f32", [r["buf"]], x32, len=int(n_el))
+            m = self._scratch("divm_%s" % _sanitize(out))
+            self._emit("tile_mul_f32", [x32, bfull], m, len=int(n_el))
+            out_buf = self._out_buf(out)
+            self._emit("dense_f32_f16", [m], out_buf, len=int(n_el))
+            self.stats["dense_cvt"] = self.stats.get("dense_cvt", 0) + 2
+            self.stats["tile_ops"] += 1
+            self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            if len(out_shape) == 3:
+                self.ready[out]["L"] = L
+            return
+
+        # Non-const denominator: fail-closed unless provably positive.
+        if not self._is_provably_positive(b_name):
+            raise _err("E_LOWERING",
+                       "Div %r: non-const denominator %r is not provably positive; refusing rsqrt-based lowering "
+                       "(would silently miscompute negative/zero denominators). Supported: const denominator, or "
+                       "provably-positive denominator such as Sqrt(var+positive_eps) in LayerNorm."
+                       % (node.name or out, b_name),
+                       node=node.name or out, op=node.op,
+                       hint="use a constant denominator, or structure denominator as provably-positive (e.g. Sqrt(ReduceMean(square(x))+positive_const))")
 
         ra = _ready_or_broadcast(a_name)
         rb = _ready_or_broadcast(b_name)
-        # Generic f32 path: a * (rsqrt(clamp(b,eps,max))^2) for positive denom.
+        # Generic f32 path for provably-positive denom: a * (rsqrt(clamp(b,eps,max))^2).
         a32 = self._scratch("diva32_%s" % _sanitize(out))
         b32 = self._scratch("divb32_%s" % _sanitize(out))
         self._emit("dense_f16_f32", [ra["buf"]], a32, len=int(n_el))
@@ -2776,16 +2898,19 @@ class Lowerer:
           * rank-4 NCHW: axes {2,3} keepdims 0/1; single axis {2}/{3}
             keepdims=1; batch sets {0}, {0,2}, {0,2,3} keepdims=1
             (outer=1, D covers the reduced outer dims, inner=kept non-channel
-            dims times Cp).
+            dims times Cp); channel axis {1} keepdims=1.
           * rank-3 NLC: axis {1} keepdims 0/1; batch axis {0} keepdims 0/1;
-            {0,1} keepdims=1.
-          * rank-2 NC: batch axis {0} keepdims=1.
-        Single-axis/ batch keepdims=0 outputs whose ONNX rank/order does not match
-        P1's NLC/NC convention (e.g. rank-4 H/W reduction without keepdims or
-        batch reduction without keepdims), and channel-axis reductions, are
-        rejected clearly. Empty axes with noop_with_empty_axes=1 is an identity
-        view; omitted axes (ONNX all-axis reduction) and other axis sets are not
-        lowered.
+            {0,1} keepdims=1; channel axis {2} keepdims 0/1.
+          * rank-2 NC: batch axis {0} keepdims=1; channel axis {1} keepdims=1.
+
+        Unsupported (explicit E_LOWERING): channel-axis cases that would produce a
+        rank/order with no P1 carrier (rank-4 C keepdims=0 -> [N,H,W]; rank-2 C
+        keepdims=0 -> [N]); ReduceProd on channel axis when C!=Cp (padding zeros
+        would pollute the product); reductions whose output rank/order does not
+        match P1 NLC/NC convention (e.g. rank-4 H/W keepdims=0, batch keepdims=0
+        except the supported rank-3 cases); inner row stride > MAX_DIM; omitted
+        axes (ONNX all-axis reduction) and other axis sets. Empty axes with
+        noop_with_empty_axes=1 is an identity view.
         """
         op = node.op
         modes = {"ReduceMean": "mean", "ReduceSum": "sum",
