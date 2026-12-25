@@ -4372,21 +4372,20 @@ class Lowerer:
     def _pool_common_1d(self, idx: int, node: Node, out: str, out_shape):
         """rank-3 NCL [N,C,L] MaxPool/AveragePool -> lifted 2-D pool geometry.
 
-        Stage A scope: N=1, static shapes, f16/f32 inputs (compute f16).
-        The 1-D geometry is lifted to the equivalent 2-D pool on [N,C,1,L]:
-        KH=1, KW=K, strides [1,S], pads [0,p_begin,0,p_end] — the same
-        registration/lowering contract Conv1d Stage A uses for rank-3 NCL
-        graph inputs and outputs (physical NHWC [N,1,L,Cp]).  Everything else
-        (N>1, rank-5, dilation>1, ceil_mode=1, non-float dtype, non-lifted
-        NLC buffers) fails closed with E_LOWERING/E_SHAPE_INFER.
+        Stage B scope: N>=1 (batch), static shapes, f16/f32 inputs (compute
+        f16).  The 1-D geometry is lifted to the equivalent 2-D pool on
+        [N,C,1,L]: KH=1, KW=K, strides [1,S], pads [0,p_begin,0,p_end] — the
+        same registration/lowering contract Conv1d uses for rank-3 NCL graph
+        inputs and outputs (physical NHWC [N,1,L,Cp]).  N>1 needs no extra
+        decomposition here: both emission paths are already batch-aware
+        (xmnpu_kernels_pool expansion loops per batch with src_off/dst_off;
+        the gather+tile fallback carries dims=[N,H*W,Cp] and per-batch
+        copy2d), proven by the rank-4 N=2 pool cases.  Everything else
+        (rank-5, dilation>1, ceil_mode=1, non-float dtype, non-lifted NLC
+        buffers) fails closed with E_LOWERING/E_SHAPE_INFER.
         """
         N, C, OL = out_shape
         label = node.name or out
-        if N != 1:
-            raise _err("E_LOWERING",
-                       "%s %r: batch N=%d not supported by rank-3 NCL pool lowering "
-                       "(Stage A supports N=1 only)" % (node.op, label, N),
-                       node=label, op=node.op)
         Cp = _align(C)
         x_val = self._resolve(node.inputs[0])
         v = self.graph.values.get(x_val)
@@ -6341,7 +6340,7 @@ class Lowerer:
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
-                           hint="P1 lowering covers Conv/ConvTranspose(stride>=1,dilation>=1,output_padding,auto_pad=NOTSET; rank-4 NCHW N>=1, rank-3 NCL N=1), "
+                           hint="P1 lowering covers Conv/ConvTranspose(stride>=1,dilation>=1,output_padding,auto_pad=NOTSET; rank-4 NCHW N>=1, rank-3 NCL N>=1), "
                                  "BatchNormalization(fused), Relu/Clip/LeakyRelu/HardSigmoid/HardSwish, "
                                  "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "

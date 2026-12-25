@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""P1 Stage A: ONNX rank-3 NCL (1D) MaxPool/AveragePool f16 N=1 host-lowering regression.
+"""P1 Stage B: ONNX rank-3 NCL (1D) MaxPool/AveragePool f16 N>=1 host-lowering regression.
 
-Scope: rank-3 NCL [N,C,L] MaxPool/AveragePool, f16 compute, N=1, static shape,
-auto_pad normalized to pads by the importer.  The lowering lifts the 1-D
-geometry to the equivalent 2-D pool on [N,C,1,L] (KH=1, KW=K; strides [1,S];
-pads [0,p_begin,0,p_end]) and reuses the existing 2-D pool path / kernel
-selection — the same registration/lowering contract Conv1d Stage A uses for
-rank-3 NCL graph inputs and outputs (physical NHWC [N,1,L,Cp]).
+Scope: rank-3 NCL [N,C,L] MaxPool/AveragePool, f16 compute, N>=1 (batch),
+static shape, auto_pad normalized to pads by the importer.  The lowering lifts
+the 1-D geometry to the equivalent 2-D pool on [N,C,1,L] (KH=1, KW=K; strides
+[1,S]; pads [0,p_begin,0,p_end]) and reuses the existing 2-D pool path / kernel
+selection — the same registration/lowering contract Conv1d uses for rank-3 NCL
+graph inputs and outputs (physical NHWC [N,1,L,Cp]).  Stage B removes the
+Stage A N==1 gate: both emission paths are already batch-aware (xmnpu_kernels_pool
+expansion loops per batch with src_off/dst_off; the gather+tile fallback carries
+dims=[N,H*W,Cp] and per-batch copy2d), proven by the rank-4 N=2 pool cases.
+N=1 behavior is unchanged (regression cases kept below).
 
 Each positive case builds a tiny ONNX graph, imports it
 (`xmnpu_onnx_importer.import_onnx`), lowers it (`xmnpu_lowering.lower_graph`,
@@ -17,12 +21,16 @@ numpy fp32 reference (no numpy pooling shortcuts).  Negative cases assert a
 structured `XmnpuError` code (fail-closed: no crash, no silent truncation, no
 silent miscompute).
 
-Covered: MaxPool/AveragePool x kernel {2,3} x stride {1,2} x pads {0, asymmetric},
-kernel 1 identity, count_include_pad {0,1} with pads, auto_pad SAME_UPPER /
-SAME_LOWER / VALID via the importer, f16 graph-input dtype, channel padding
-(Cp>C and Cp==C), multi-band output, chained Conv1d->MaxPool and MaxPool->MaxPool
-(ncl1d intermediates).  Negatives: N=2, rank-5, dilation=2, ceil_mode=1, f64 /
-i8 dtype, wrong declared output shape, empty window, AveragePool zero-valid window.
+Covered (N=1 Stage A matrix, kept): MaxPool/AveragePool x kernel {2,3} x stride
+{1,2} x pads {0, asymmetric}, kernel 1 identity, count_include_pad {0,1} with
+pads, auto_pad SAME_UPPER / SAME_LOWER / VALID via the importer, f16
+graph-input dtype, channel padding (Cp>C and Cp==C), multi-band output, chained
+Conv1d->MaxPool and MaxPool->MaxPool (ncl1d intermediates).
+Covered (Stage B batch): N=2/3/4 MaxPool/AveragePool, asymmetric pads,
+count_include_pad, auto_pad, f16 input dtype, Cp>C, multi-band (banded
+fallback), chained Conv1d->MaxPool N=2/3 and MaxPool->MaxPool N=2.
+Negatives (fail-closed): rank-5, dilation=2, ceil_mode=1, f64 / i8 dtype,
+wrong declared output shape, empty window, AveragePool zero-valid window.
 
 Run:  tools/mlvenv/bin/python tools/test_xmnpu_onnx_pool1d.py
 No device, no NPU, no adb/su.  Host-only.
@@ -422,11 +430,125 @@ def main():
         check("chain_pool_pool numeric", e <= ATOL + RTOL * float(np.max(np.abs(ref))),
               "max_abs_err=%.6f" % e)
 
+        # ==================================================================
+        # Stage B: batch N>=1 (the Stage A N==1 gate is removed; every batch
+        # must land in its own physical NHWC slice [n,1,L,Cp] — per-batch
+        # random data below makes any batch mixing/misalignment fail loudly).
+        # ==================================================================
+
+        # ---- batch MaxPool: N x kernel x stride x pads ---------------------
+        for (N, K, S, pads, C, tagname) in [
+            (2, 2, 1, (0, 0), 2, "max_n2_k2_s1_p0"),
+            (2, 2, 2, (0, 0), 2, "max_n2_k2_s2_p0"),
+            (3, 3, 2, (0, 0), 5, "max_n3_k3_s2_p0"),   # C=5 -> Cp=16 padding
+            (4, 2, 1, (0, 2), 2, "max_n4_k2_s1_p02"),  # asymmetric right pad
+            (2, 2, 2, (1, 2), 2, "max_n2_k2_s2_p12"),  # edge-clamped windows
+        ]:
+            Lin = 8 + pads[0] + pads[1]
+            x = rng.standard_normal((N, C, Lin)).astype(np.float32)
+            p, OL = _make_pool1d_model(tmp, "MaxPool", (N, C, Lin), K, S, pads=pads,
+                                       tag=tagname)
+            out = _run_pool1d(p, x)
+            ref = _ref_maxpool1d(x, K, S, pads[0], pads[1])
+            e = _max_err(out, ref)
+            check(tagname + " shape", out.shape == ref.shape, "%r vs %r" % (out.shape, ref.shape))
+            check(tagname + " numeric", e <= ATOL + RTOL * float(np.max(np.abs(ref))),
+                  "max_abs_err=%.6f" % e)
+
+        # ---- batch AveragePool: pads x count_include_pad -------------------
+        for (N, K, S, pads, cip, tagname) in [
+            (2, 2, 2, (1, 0), 0, "avg_n2_k2_s2_p10_cip0"),  # fallback (pads)
+            (3, 3, 1, (0, 0), 1, "avg_n3_k3_s1_p0_cip1"),   # kc-asm full window
+            (2, 2, 2, (1, 1), 1, "avg_n2_k2_s2_p11_cip1"),  # fallback (pads)
+        ]:
+            Lin = 6
+            x = rng.standard_normal((N, 2, Lin)).astype(np.float32)
+            p, OL = _make_pool1d_model(tmp, "AveragePool", (N, 2, Lin), K, S,
+                                       pads=pads, cip=cip, tag=tagname)
+            out = _run_pool1d(p, x)
+            ref = _ref_avgpool1d(x, K, S, pads[0], pads[1], cip)
+            e = _max_err(out, ref)
+            check(tagname + " shape", out.shape == ref.shape, "%r vs %r" % (out.shape, ref.shape))
+            check(tagname + " numeric", e <= ATOL + RTOL * float(np.max(np.abs(ref))),
+                  "max_abs_err=%.6f" % e)
+
+        # ---- batch auto_pad (importer-normalized) --------------------------
+        Lin = 7
+        x = rng.standard_normal((2, 2, Lin)).astype(np.float32)
+        p, OL = _make_pool1d_model(tmp, "MaxPool", (2, 2, Lin), 3, 2,
+                                   auto_pad="SAME_UPPER", tag="max_n2_same_upper")
+        out = _run_pool1d(p, x)
+        pl, pr = _auto_pad_pads(Lin, 3, 2, "SAME_UPPER")
+        ref = _ref_maxpool1d(x, 3, 2, pl, pr)
+        e = _max_err(out, ref)
+        check("max_n2_same_upper numeric", e <= ATOL + RTOL * float(np.max(np.abs(ref))),
+              "max_abs_err=%.6f OL=%d" % (e, OL))
+
+        # ---- batch f16 graph-input dtype -----------------------------------
+        x = rng.standard_normal((2, 2, 8)).astype(np.float32)
+        p, OL = _make_pool1d_model(tmp, "MaxPool", (2, 2, 8), 2, 2,
+                                   in_dtype=TensorProto.FLOAT16, tag="max_n2_f16_in")
+        out = _run_pool1d(p, x)
+        ref = _ref_maxpool1d(x, 2, 2)
+        e = _max_err(out, ref)
+        check("max_n2_f16_in numeric", e <= ATOL + RTOL * float(np.max(np.abs(ref))),
+              "max_abs_err=%.6f" % e)
+
+        # ---- batch multi-band (OL=260 > gather band -> banded fallback) ----
+        Lin = 520
+        x = rng.standard_normal((2, 2, Lin)).astype(np.float32)
+        p, OL = _make_pool1d_model(tmp, "MaxPool", (2, 2, Lin), 2, 2, tag="max_n2_multiband")
+        out = _run_pool1d(p, x)
+        ref = _ref_maxpool1d(x, 2, 2)
+        e = _max_err(out, ref)
+        check("max_n2_multiband shape", out.shape == ref.shape and OL == 260,
+              "%r OL=%d" % (out.shape, OL))
+        check("max_n2_multiband numeric", e <= ATOL + RTOL * float(np.max(np.abs(ref))),
+              "max_abs_err=%.6f" % e)
+
+        # ---- chained Conv1d -> MaxPool, N=2 / N=3 (ncl1d intermediates) ----
+        C, OC, Lx, Kc, Kp, Sp = 4, 4, 12, 3, 2, 2
+        for N in (2, 3):
+            x = rng.standard_normal((N, C, Lx)).astype(np.float32)
+            w = rng.standard_normal((OC, C, Kc)).astype(np.float32) * 0.5
+            OLc = _pool_ol(Lx, Kc, 1, 1, 1)  # conv pad=1 -> same length
+            OLp = _pool_ol(OLc, Kp, Sp)
+            node_conv = helper.make_node("Conv", ["x", "w"], ["y1"],
+                                         kernel_shape=[Kc], strides=[1], pads=[1, 1])
+            node_pool = helper.make_node("MaxPool", ["y1"], ["y2"],
+                                         kernel_shape=[Kp], strides=[Sp])
+            p = _save_model(os.path.join(tmp, "chain_conv_pool_n%d.onnx" % N),
+                            [node_conv, node_pool],
+                            [("x", TensorProto.FLOAT, [N, C, Lx])],
+                            [("y2", TensorProto.FLOAT, [N, OC, OLp])],
+                            {"w": w})
+            out = _run_pool1d(p, x, out_name="y2")
+            ref = _ref_maxpool1d(_ref_conv1d(x, w, None, pads=(1, 1)), Kp, Sp)
+            e = _max_err(out, ref)
+            check("chain_conv_pool_n%d shape" % N, out.shape == ref.shape,
+                  "%r vs %r" % (out.shape, ref.shape))
+            check("chain_conv_pool_n%d numeric" % N,
+                  e <= 3e-2 + RTOL * float(np.max(np.abs(ref))),
+                  "max_abs_err=%.6f" % e)
+
+        # ---- chained MaxPool -> MaxPool, N=2 (ncl1d intermediate) ----------
+        x = rng.standard_normal((2, 2, 16)).astype(np.float32)
+        node1 = helper.make_node("MaxPool", ["x"], ["y1"], kernel_shape=[2], strides=[2])
+        node2 = helper.make_node("MaxPool", ["y1"], ["y2"], kernel_shape=[3], strides=[1])
+        OL1 = _pool_ol(16, 2, 2)
+        OL2 = _pool_ol(OL1, 3, 1)
+        p = _save_model(os.path.join(tmp, "chain_pool_pool_n2.onnx"),
+                        [node1, node2],
+                        [("x", TensorProto.FLOAT, [2, 2, 16])],
+                        [("y2", TensorProto.FLOAT, [2, 2, OL2])],
+                        {})
+        out = _run_pool1d(p, x, out_name="y2")
+        ref = _ref_maxpool1d(_ref_maxpool1d(x, 2, 2), 3, 1)
+        e = _max_err(out, ref)
+        check("chain_pool_pool_n2 numeric", e <= ATOL + RTOL * float(np.max(np.abs(ref))),
+              "max_abs_err=%.6f" % e)
+
         # ---- negatives: fail-closed structured errors ----------------------
-        # N=2 batch
-        x2 = rng.standard_normal((2, 2, 6)).astype(np.float32)
-        p, OL = _make_pool1d_model(tmp, "MaxPool", (2, 2, 6), 2, 2, tag="neg_n2")
-        expect_err("neg N=2 batch", lambda: _run_pool1d(p, x2), ("E_LOWERING",))
 
         # rank-5 3D pool (graph input rank gate)
         def _rank5():
