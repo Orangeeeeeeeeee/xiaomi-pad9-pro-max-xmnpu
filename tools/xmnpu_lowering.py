@@ -4854,14 +4854,18 @@ class Lowerer:
             if is_ct:
                 raise _err("E_LOWERING", "ConvTranspose %r: batch N=%d unsupported (requires N=1)"
                            % (label, N), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
-            raise _err("E_LOWERING",
-                       "Conv %r: batch N=%d not supported by single-image conv lowering (P1 models use N=1)"
-                       % (node.name or out, N), node=node.name or out, op=node.op)
+            if rank1d:
+                # Stage B lands rank-4 Conv2D N>1 (per-batch decomposition below);
+                # rank-3 Conv1d N>1 stays fail-closed with a clear diagnostic.
+                raise _err("E_LOWERING",
+                           "Conv %r: batch N=%d not supported for rank-3 Conv1d (Stage B lands rank-4 Conv2D N>1; Conv1d requires N=1)"
+                           % (node.name or out, N), node=node.name or out, op=node.op)
+            # rank-4 Conv2D N>1 falls through to the per-batch decomposition below.
         pre = self.conv_pre_bn.get(idx)
         x_val = pre["input"] if pre is not None else node.inputs[0]
         xr = self._ensure_ready(x_val)
         xin = self._shape_of(self._resolve(x_val))
-        if xr["rank"] != 4 or xr["N"] != 1:
+        if xr["rank"] != 4 or (xr["N"] != 1 and (is_ct or rank1d)):
             if is_ct:
                 raise _err("E_LOWERING", "ConvTranspose %r: input %r must be rank-%d %s with N=1"
                            % (label, x_val, 3 if rank1d else 4, "NCL" if rank1d else "NCHW"),
@@ -4980,6 +4984,60 @@ class Lowerer:
         if bias_any:
             conv_out = self._scratch("conv_%s" % _sanitize(out))
         w16 = Wd.astype(F16)
+        name = node.name or out
+        if N == 1:
+            self._emit_conv_image(xr["buf"], conv_out, H, W, Cp, OCp, KH, KW, pad,
+                                  SH, SW, DH, DW, pt, pl, pb, pr, G, w16, w, Cin, OC,
+                                  OH, OW, sym_pad, _sanitize(out), name, node.op, N)
+            if bias_any:
+                self._bias_broadcast(conv_out, bp, OH * OW, OCp, out_buf, _sanitize(out))
+        else:
+            # N>1: per-batch decomposition (Conv only; ConvTranspose N>1 fail-closed above).
+            # Each batch is a standard single-image conv plan op; batch slices are
+            # extracted/assembled with offset copy2d — no ABI/runner/kernel change.
+            conv_all = out_buf
+            if bias_any:
+                conv_all = self._scratch("convall_%s" % _sanitize(out))
+            for n in range(N):
+                btag = "%s_%d" % (_sanitize(out), n)
+                xin_buf = self._scratch("xinb_%s" % btag)
+                self._copy2d(xr["buf"], xin_buf, rows=H, copy=W * Cp,
+                             src_row=W * Cp, dst_row=W * Cp,
+                             src_off=n * H * W * Cp, dst_off=0)
+                bout_buf = self._scratch("bout_%s" % btag)
+                self._emit_conv_image(xin_buf, bout_buf, H, W, Cp, OCp, KH, KW, pad,
+                                      SH, SW, DH, DW, pt, pl, pb, pr, G, w16, w, Cin, OC,
+                                      OH, OW, sym_pad, btag, "%s[%d]" % (name, n), node.op, N)
+                self._copy2d(bout_buf, conv_all, rows=OH, copy=OW * OCp,
+                             src_row=OW * OCp, dst_row=OW * OCp,
+                             src_off=0, dst_off=n * OH * OW * OCp)
+            if bias_any:
+                self._bias_broadcast(conv_all, bp, N * OH * OW, OCp, out_buf, _sanitize(out))
+        if rank1d:
+            # Conv1d NCL [N,OC,L] stored as lifted NHWC physical [N,1,L,OCp].
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": OW,
+                               "C": OC, "Cp": OCp,
+                               "logical_shape": (N, OC, 1, OW),
+                               "ncl1d": True, "ncl_logical_shape": (N, OC, OW)}
+        else:
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": OH, "W": OW,
+                               "C": OC, "Cp": OCp, "logical_shape": out_shape}
+
+    def _emit_conv_image(self, x_buf: str, conv_out: str, H: int, W: int, Cp: int,
+                         OCp: int, KH: int, KW: int, pad: int,
+                         SH: int, SW: int, DH: int, DW: int,
+                         pt: int, pl: int, pb: int, pr: int, G: int,
+                         w16, w: np.ndarray, Cin: int, OC: int,
+                         OH: int, OW: int, sym_pad: bool, tag: str, name: str,
+                         op: str, N: int) -> None:
+        """Emit a single-image conv into conv_out ([OH,OW,OCp] physical NHWC).
+
+        Extracted verbatim from _lower_conv so N>1 (Stage B) can reuse it per
+        batch.  x_buf is the single-image input [H,W,Cp]; conv_out receives the
+        conv result (bias added separately by the caller).  tag is the scratch
+        name base, name/op are diagnostic labels, N is the batch count (only in
+        the no-convgen diagnostic).
+        """
         mode = None
         if SH == 1 and SW == 1 and DH == 1 and DW == 1 and sym_pad:
             # task-54 workaround: stock convSplitHW miscomputes f16 convs
@@ -5004,11 +5062,11 @@ class Lowerer:
                             can_row = (n_bands * w16.size * 2 * 2 <= 40 * 1024 * 1024)
                             break
                 if can_direct or can_row:
-                    pad_x = self._scratch("cwidth_%s" % _sanitize(out))
+                    pad_x = self._scratch("cwidth_%s" % tag)
                     # right delta*Cp elements per row stay zero (buffer init zero)
-                    self._copy2d(xr["buf"], pad_x, rows=H, copy=W * Cp,
+                    self._copy2d(x_buf, pad_x, rows=H, copy=W * Cp,
                                  src_row=W * Cp, dst_row=W2 * Cp)
-                    phys_out = self._scratch("convphys_%s" % _sanitize(out))
+                    phys_out = self._scratch("convphys_%s" % tag)
                     if can_direct:
                         self._emit_stock_conv(pad_x, w16, H, W2, Cp, OCp, KH, KW, pad, phys_out)
                         mode = "stock"
@@ -5024,17 +5082,17 @@ class Lowerer:
                         self.notes.append(
                             "Conv %r: width-padded W=%d->%d (OW=%d->%d) and sliced to logical OW "
                             "to avoid stock convSplitHW geometry bug" %
-                            (node.name or out, W, W2, OW, OW2))
+                            (name, W, W2, OW, OW2))
                 # if neither padded geometry fits smem, fall through to convgen
                 # (never run stock on the known-unsafe unpadded geometry)
             else:
                 try:
-                    self._emit_stock_conv(xr["buf"], w16, H, W, Cp, OCp, KH, KW, pad, conv_out)
+                    self._emit_stock_conv(x_buf, w16, H, W, Cp, OCp, KH, KW, pad, conv_out)
                     mode = "stock"
                 except _NeedConvGen:
                     mode = None
                 if mode is None and OH > 1:
-                    out_rows = self._row_split_conv(xr, w16, H, W, Cp, OCp, KH, KW, pad, OH, OW, conv_out)
+                    out_rows = self._row_split_conv({"buf": x_buf}, w16, H, W, Cp, OCp, KH, KW, pad, OH, OW, conv_out)
                     if out_rows:
                         mode = "row_split"
         if mode is None:
@@ -5047,7 +5105,7 @@ class Lowerer:
                 # xmnpu_convgen (transparent single call with full OC); bias is
                 # added below via _bias_broadcast (emit_bias=False).
                 try:
-                    cgen(self, out=conv_out, x=xr["buf"], w_np=np.ascontiguousarray(w),
+                    cgen(self, out=conv_out, x=x_buf, w_np=np.ascontiguousarray(w),
                          bias_f16=None, H=H, W=W, C=Cin, OC=OC, KH=KH, KW=KW,
                          strides=(SH, SW), dilations=(DH, DW), pads=(pt, pl, pb, pr),
                          group=G, dtype="f16", C_pad=Cp, OC_pad=OCp, emit_bias=False)
@@ -5063,43 +5121,32 @@ class Lowerer:
                         and isinstance(exc, getattr(CGEN, "ConvGenError", ()))
                     )
                     if not dw_chunk_ok:
-                        raise _err("E_LOWERING", "Conv %r: xmnpu_convgen failed: %s" % (node.name or out, exc),
-                                   node=node.name or out, op=node.op,
+                        raise _err("E_LOWERING", "Conv %r: xmnpu_convgen failed: %s" % (name, exc),
+                                   node=name, op=op,
                                    hint="see tools/xmnpu_convgen.py (geometry/guard limits)")
                     # efficientnet_lite4 A plan: full-C dense block-diagonal
                     # expansion of a large depthwise conv exceeds 0x80000
                     # smem at even the smallest OC chunk (e.g. C=672 K5 ->
                     # p7=22.6MB).  Emit 16-channel diagonal chunks instead.
                     self._depthwise_conv_fallback(
-                        xr["buf"], conv_out, w, H, W, Cin, KH, KW,
+                        x_buf, conv_out, w, H, W, Cin, KH, KW,
                         (SH, SW), (DH, DW), (pt, pl, pb, pr), Cp, OCp,
-                        node.name or out)
+                        name)
                     self.notes.append(
                         "Conv %r: depthwise 16-channel chunk fallback (convgen ConvGenError: %s)"
-                        % (node.name or out, exc))
+                        % (name, exc))
                 mode = "convgen"
                 self.stats["conv_convgen"] += 1
-                self.notes.append("Conv %r lowered via xmnpu_convgen" % (node.name or out))
+                self.notes.append("Conv %r lowered via xmnpu_convgen" % (name))
             else:
                 raise _err("E_LOWERING",
                            "Conv %r [N=%d,C=%d,OC=%d,H=%d,W=%d,KH=%d,KW=%d,stride=(%d,%d),dilation=(%d,%d),"
                            "pads=(%d,%d,%d,%d),group=%d] cannot be lowered with stock conv nodes: "
                            "requires xmnpu_convgen (stride/dilation/group/asymmetric pads/oversized f16 smem)"
-                           % (node.name or out, N, Cin, OC, H, W, KH, KW, SH, SW, DH, DW,
+                           % (name, N, Cin, OC, H, W, KH, KW, SH, SW, DH, DW,
                               pt, pl, pb, pr, G),
-                           node=node.name or out, op=node.op,
+                           node=name, op=op,
                            hint="provide tools/xmnpu_convgen.py lower_conv(ctx, ...) or split the layer")
-        if bias_any:
-            self._bias_broadcast(conv_out, bp, OH * OW, OCp, out_buf, _sanitize(out))
-        if rank1d:
-            # Conv1d NCL [N,OC,L] stored as lifted NHWC physical [N,1,L,OCp].
-            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": OW,
-                               "C": OC, "Cp": OCp,
-                               "logical_shape": (N, OC, 1, OW),
-                               "ncl1d": True, "ncl_logical_shape": (N, OC, OW)}
-        else:
-            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": OH, "W": OW,
-                               "C": OC, "Cp": OCp, "logical_shape": out_shape}
 
     def _depthwise_conv_fallback(self, x_buf: str, out_buf: str, w: np.ndarray,
                                  H: int, W: int, C: int, KH: int, KW: int,

@@ -70,3 +70,56 @@ host `interpret` 顺序执行即可；新增的只有 batch 维的 copy2d 抽取
 `tools/test_xmnpu_onnx_conv_batch.py`：N=2/3 f16 Conv2D（basic stride1/sym pad、stride、dilation、group、
 asym pad），numpy fp32 Conv 参考（逐样本），经 lowered xkg IR `GC.interpret` 对拍，容差 f16（atol/rtol ~2e-2，
 group/depthwise ~3e-2）；负例（ConvTranspose N>1、未支持几何）结构化 `E_LOWERING`；N=1 现有测试不退化；py_compile。
+
+## 实现落地（本提交，2026-12-25）
+
+**改动文件：`tools/xmnpu_lowering.py`（+77/−30）、新增 `tools/test_xmnpu_onnx_conv_batch.py`。**
+
+1. **门禁放行 rank-4 Conv N>1**（rank-3/ConvTranspose 维持 fail-closed）：
+   - `_lower_conv` batch 门禁（原 :4853-4859）：`N!=1` 时 is_ct 仍 raise；**rank1d 改为清晰诊断**
+     `Conv %r: batch N=%d not supported for rank-3 Conv1d (Stage B lands rank-4 Conv2D N>1; Conv1d requires N=1)`
+     （保留 `batch N=%d` 字样，conv1d 测试#7 断言不受影响）；**rank-4 Conv 落入逐 batch 分解**。
+   - 输入 rank/N 门禁（原 :4864）：`xr["rank"] != 4 or (xr["N"] != 1 and (is_ct or rank1d))`——rank-4 Conv N>1 放行，
+     is_ct/rank1d 的 N=1 要求不变（且已被 batch 门禁前置保证）。
+2. **抽取单图像发射为 helper `_emit_conv_image`**：承载原 :4983-5091 的 stock/width-pad/row_split/convgen/
+   depthwise 逻辑（`xr["buf"]`→传入 `x_buf`，scratch tag→传入 `tag`，诊断 `node.name or out`→`name`、`op`→`op`，
+   no-CGEN 诊断保留 `N=%d`）。**N==1 调用 helper 一次，发射逻辑逐字节不变**（回归套件验证）。
+3. **N>1 逐 batch 分解**（仅 Conv）：`conv_all=out_buf`（有 bias 则 scratch）；循环 n：
+   `copy2d` 抽取 `xin_buf`（`src_off=n*H*W*Cp`）→ `_emit_conv_image` 单图像 conv 到 `bout_buf` →
+   `copy2d` 拼装（`dst_off=n*OH*OW*OCp`）；末尾 `_bias_broadcast(conv_all, bp, N*OH*OW, OCp, out_buf)` 一次。
+   每 batch 走与 N=1 完全相同的 conv 路径，新增仅 copy2d 抽取/拼装（精确无损），**不静默丢 batch、缓冲映射正确**。
+
+## 测试证据（主机/离线，2026-12-25，`TMPDIR=.../.tmp_qwen_conv_batch`，`PYTHONPATH=tools`）
+
+```bash
+tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_onnx_conv_batch.py
+PYTHONPATH=tools tools/mlvenv/bin/python tools/test_xmnpu_onnx_conv_batch.py
+PYTHONPATH=tools tools/mlvenv/bin/python tools/test_xmnpu_onnx_conv1d.py
+PYTHONPATH=tools tools/mlvenv/bin/python tools/test_xmnpu_onnx_conv.py --local-only
+PYTHONPATH=tools tools/mlvenv/bin/python tools/test_xmnpu_convgen.py
+PYTHONPATH=tools tools/mlvenv/bin/python tools/test_xmnpu_convgen_phase2_combos.py
+PYTHONPATH=tools tools/mlvenv/bin/python tools/xmnpu_conv_ops.py --check-tpl
+PYTHONPATH=tools tools/mlvenv/bin/python tools/test_xmnpu_ir.py
+# 需 models/golden/mnist.npz（本地只读 symlink 主仓，不提交）
+PYTHONPATH=tools tools/mlvenv/bin/python tools/test_xmnpu_lowering.py
+```
+
+结果：
+- **`test_xmnpu_onnx_conv_batch.py` 15/15 PASS**（新增）：N=2 basic（max_abs=0.0073）、N=3 basic（0.0083）、
+  N=2 stride2（0.0057）、N=2 dilation2（0.0051）、N=2 asym-pad（0.0073）、N=2 depthwise/group（0.0078）、
+  N=1 sanity（0.0058，不退化）；负例 conv1d N>1 / convtranspose N>1 均 `E_LOWERING` fail-closed。
+  全部在 f16 容差内（atol/rtol 2e-2，depthwise 3e-2），实测最大误差 ≤0.0083。
+- **回归不退化**：`test_xmnpu_onnx_conv1d.py` 13/13；`test_xmnpu_onnx_conv.py --local-only` 9/9；
+  `test_xmnpu_convgen.py` 43/43；`test_xmnpu_convgen_phase2_combos.py` 1/1；`xmnpu_conv_ops.py --check-tpl` 17/17；
+  `test_xmnpu_ir.py` 36/36；`test_xmnpu_lowering.py` **311/311**（需 symlink 主仓 `models/golden/mnist.npz`，
+  该 worktree 默认缺此夹具，缺失时崩溃前 85 PASS——属基线夹具问题，非本次改动）。
+- 未触设备/adb/su/NPU；未改 guard/preflight/ELF/内核库；未 push；未做 docs/SDK 同步。
+
+## 支持 / 不支持（明确）
+
+- **支持（本 Stage B）**：Conv rank-4 NCHW `[N,C,H,W]`，**N>1**（实测 N=2/3），f16，静态 shape，常量 weight(+可选 bias)；
+  stride/dilation/pads（含非对称）/group/depthwise/`kernel_shape`；`auto_pad=NOTSET`。输出逻辑 NCHW、物理 NHWC `[N,OH,OW,OCp]`。
+- **不支持（fail-closed，清晰 `E_LOWERING`）**：rank-3 Conv1d N>1（诊断指明 Stage B 仅落地 rank-4）；ConvTranspose N>1；
+  非 NOTSET auto_pad；非常量权重/动态 shape/非 f16（沿现行）。
+- **限制**：N>1 Conv 输出若再喂给其它算子，该算子需 batch-aware lowering——超出本次 standalone 范围（记为限制，
+  下游集成轮处理）。Conv1d N>1 未落地（抽取/拼装按 H=1 同理可行，留作后续）。未声明 device proven；未触设备。
