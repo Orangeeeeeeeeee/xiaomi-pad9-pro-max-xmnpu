@@ -75,6 +75,33 @@
 - 对 15 v1 模型记录 `max_ulp_nonzero` 趋势，不作为 fail。
 - 若路线图必须对 15 模型严格 ≤2 ULP，需先完成 Phase 2 并证明收益。
 
+## 9. Phase 1 主机 fused-bias 语义对比（未改默认路径）
+
+### 9.1 最小方案设计（opt-in，仅主机/仿真）
+
+在真实代码中增加 `fused_bias` 语义选项时，最小改动应为：
+
+1. `_conv_ref(..., fused_bias=False, bias=None)`：
+   - current：`acc f32 -> cast f16 -> add bias(f16)`（现状）。
+   - fused：`acc f32 -> add bias(f32) -> cast f16`。
+2. conv node 可选字段 `fused_bias` 与 `bias`；interpreter 仅在显式开启时走 fused，否则保持 stock/tile_add 路径。
+3. lowering：`_bias_broadcast` 默认不变；仅当节点声明 `fused_bias=True` 时跳过外部 bias add，并把 bias 交给 conv 语义。
+4. 默认 device 路径永远 current，因为 stock `convSplitHW` 无法融合 bias；fused 只对 host 仿真或未来自研 kernel 有意义。
+
+该方案不改变 guard、阈值、默认行为，也不要求 device ELF 变更。
+
+### 9.2 主机对比结果
+
+- 单 conv（4×4, C=OC=8, K=3, 8 seeds）：current max 94 ULP；fused max 1 ULP。
+- 小型 MobileNetV2-like block（8×8, C=8, expansion=2, 3 seeds）：current max 16 ULP；fused max 0 ULP。
+- 结论：bias second rounding 是可量化、可移除的误差源，但仅移除 second rounding 不解决 deep f16 storage 的逐层舍入；mobilenetv2 仍为 14718 max_ulp_nonzero，因此不能仅靠 fused bias 达到 strict ≤2 ULP。
+
+### 9.3 Phase 1 产物
+
+- `tools/xmnpu_ulp_phase1_mobilenet.py`
+- `tools/test_xmnpu_ulp_phase1_mobilenet.py`（PASS）
+- ORT 累加顺序假设：主机参考采用 kh,kw 顺序的 sequential f32 accum；ORT/device 可能不同，单层差异约 1 ULP。
+
 ## 8. 关键文件与产物
 
 - `tools/xmnpu_ulp_accum_sim.py`
