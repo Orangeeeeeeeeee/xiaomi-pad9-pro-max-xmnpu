@@ -6,8 +6,9 @@ output rank-2 [M,N], f16, static shape.  The rank-2 A materializes to physical
 [M, Cp] row-major (ready rank2 N=M, Cp=_align(K)); the existing single-image
 1x1 conv GEMM reads it as [H=M, W=1, C=Cp], so M rows are produced by one conv
 (no new ELF/kernel/runtime, no per-batch copy2d).  M==1 keeps the original
-single-row path byte-identical (conv_H=1).  Gemm rank-2 M>1 stays fail-closed
-(bias/alpha/beta semantics unchanged; batched/rank-2 Gemm M>1 not in scope).
+single-row path byte-identical (conv_H=1).  Gemm rank-2 M>1 is now supported
+(see test_xmnpu_onnx_gemm_rank2_m.py for full alpha/beta/C coverage); this file
+keeps a Gemm M>1 == MatMul equivalence check below.  Batched/rank-3 Gemm unchanged.
 
 Numeric reference is an independent numpy fp64-accumulate MatMul (explicit
 row/col/k loops; does not call numpy.matmul), cross-checked against
@@ -223,17 +224,19 @@ def main():
               e.code == "E_LOWERING",
               "code=%s msg=%s" % (e.code, e))
 
-    # Negative 4: Gemm rank-2 M>1 still fail-closed (behavior unchanged)
-    try:
-        p = _make_matmul2_model(tmp, a_shape=(3, 3), w=rng.standard_normal((3, 4), dtype=np.float32),
-                                name="g3.onnx", op="Gemm")
-        gg = import_onnx(p)
-        L.lower_graph(gg, precision="f16")
-        check("matmul_r2m gemm M>1 rejected", False, "no exception")
-    except XmnpuError as e:
-        check("matmul_r2m gemm M>1 rejected E_LOWERING",
-              e.code == "E_LOWERING" and "M=3 > 1" in str(e),
-              "code=%s msg=%s" % (e.code, e))
+    # Negative 4 (now positive): Gemm rank-2 M>1 is supported.  With alpha=beta=1
+    # and no C, Gemm reduces to MatMul, so this verifies the Gemm M>1 lowering
+    # path produces correct numerics (full alpha/beta/transB/C coverage lives in
+    # test_xmnpu_onnx_gemm_rank2_m.py).
+    a = rng.standard_normal((3, 3), dtype=np.float32)
+    w = rng.standard_normal((3, 4), dtype=np.float32)
+    p = _make_matmul2_model(tmp, a_shape=(3, 3), w=w, name="g3.onnx", op="Gemm")
+    got, res, inp, out_ent = _run_matmul2(p, a, w)
+    ref = _ref_matmul2(a, w)
+    err = float(np.max(np.abs(got - ref)))
+    check("matmul_r2m gemm M>1 supported numeric (max_abs=%.4g)" % err,
+          list(got.shape) == [3, 4] and err <= ATOL,
+          "got=%s max_abs=%g" % (got.shape, err))
 
     # Negative 5: wrong weight shape (K mismatch) fail-closed
     try:
