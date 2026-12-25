@@ -1335,11 +1335,19 @@ class Graph:
                     axis += drank
                 if axis < 0 or axis >= drank:
                     raise XmnpuError("E_ATTR_VALUE", "ScatterElements axis %d out of range for rank %d" % (int((nd.attrs or {}).get("axis", 0)), drank), node=nd.name, op=op)
+                # ONNX ScatterElements: indices.shape[i] <= data.shape[i] for all i != axis.
+                for i in range(drank):
+                    if i == axis:
+                        continue
+                    if int(indices.shape[i]) > int(dshape[i]):
+                        raise XmnpuError("E_SHAPE_INFER",
+                                         "ScatterElements indices shape dim %d (%d) exceeds data shape dim %d (%d) for axis %d (indices %r data %r)" % (
+                                             i, int(indices.shape[i]), i, int(dshape[i]), axis, list(indices.shape), list(dshape)),
+                                         node=nd.name, op=op)
                 dim = int(dshape[axis])
                 # normalize indices and detect duplicates per destination slot (reduction=none)
                 norm = np.array(indices, dtype=np.int64, copy=True)
-                # duplicate detection: for each output slot (all coords except axis fixed), track seen axis indices
-                # but ONNX duplicate is per same output element index tuple; for ScatterElements that means same full index coord.
+                # duplicate detection: per same full output element index tuple (all coords, with axis replaced by normalized index).
                 seen = set()
                 it = np.ndindex(*indices.shape)
                 for coord in it:

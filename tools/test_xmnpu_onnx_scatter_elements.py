@@ -265,6 +265,60 @@ def test_scatterelements_lowering_fail_closed():
 
 
 @case
+def test_non_axis_dim_exceeds_data_rejected():
+    # ONNX: indices.shape[i] <= data.shape[i] for all i != axis.
+    # axis=0 => dim1 is non-axis; indices dim1=4 > data dim1=3 must fail clearly (no native IndexError).
+    data = np.arange(6, dtype=np.float32).reshape(2, 3)
+    indices = np.zeros((2, 4), dtype=np.int64)
+    updates = np.zeros((2, 4), dtype=np.float32)
+    model = mk_model(
+        [helper.make_node("ScatterElements", ["data", "indices", "updates"], ["y"], axis=0)],
+        [vi("data", "f32", data.shape), vi("updates", "f32", updates.shape)],
+        [vi("y", "f32", data.shape)],
+        [init("indices", indices)],
+        opset=13,
+    )
+    onnx.checker.check_model(model)
+    expect_error(lambda: import_model(model), "E_SHAPE_INFER", "indices shape dim 1 (4) exceeds data shape dim 1 (3)")
+
+
+@case
+def test_interpret_non_axis_dim_exceeds_data_fail_closed():
+    # Bypass importer to ensure IR interpret is also fail-closed (structured XmnpuError, not IndexError).
+    data = np.arange(6, dtype=np.float32).reshape(2, 3)
+    indices = np.zeros((2, 4), dtype=np.int64)  # dim1 exceeds data dim1
+    updates = np.zeros((2, 4), dtype=np.float32)
+    g = IR.Graph(name="g")
+    g.add_input("data", "f32", (2, 3))
+    g.add_input("updates", "f32", (2, 4))
+    g.add_const("indices", "i64", (2, 4), indices)
+    g.add_node("ScatterElements", ["data", "indices", "updates"], ["y"], attrs={"axis": 0, "reduction": "none"}, name="se")
+    g.add_value("y", "f32", (2, 3))
+    g.add_output("y")
+    try:
+        g.interpret({"data": data, "updates": updates})
+    except IR.XmnpuError as exc:
+        assert exc.code == "E_SHAPE_INFER", exc
+        msg = exc.format()
+        assert "indices shape dim 1 (4) exceeds data shape dim 1 (3)" in msg, msg
+        return
+    except IndexError as exc:
+        raise AssertionError(f"interpret raised native IndexError instead of XmnpuError: {exc}")
+    raise AssertionError("expected E_SHAPE_INFER")
+
+
+@case
+def test_rank2_axis0_non_axis_dim_smaller_than_data():
+    # indices.shape[1]=3 < data.shape[1]=4 is legal (non-axis dim may be smaller).
+    rng = np.random.default_rng(7)
+    data = rng.standard_normal((3, 4), dtype=np.float32)
+    indices = np.array([[0, 2, 1],
+                        [2, 0, 2]], dtype=np.int64)  # (2,3)
+    updates = rng.standard_normal((2, 3), dtype=np.float32)
+    run_case(data, indices, updates, dtype="f32", axis=0, atol=0, rtol=0)
+
+
+@case
 def test_scatternd_still_supported():
     # Regression: ScatterND MVP must remain supported.
     data = np.arange(6, dtype=np.float32).reshape(2, 3)

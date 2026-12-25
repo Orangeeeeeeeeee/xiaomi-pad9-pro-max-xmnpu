@@ -2000,6 +2000,15 @@ class _HandlersMixin:
         if axis < 0 or axis >= drank:
             ctx.fail("E_ATTR_VALUE",
                      f"ScatterElements axis {axis_raw} is out of range for data rank {drank}")
+        # ONNX ScatterElements: indices.shape[i] <= data.shape[i] for all i != axis.
+        for i in range(drank):
+            if i == axis:
+                continue
+            if int(ishape[i]) > int(dshape[i]):
+                ctx.fail("E_SHAPE_INFER",
+                         f"ScatterElements indices shape dim {i} ({ishape[i]}) exceeds data shape dim {i} ({dshape[i]}) for axis {axis} "
+                         f"(indices {list(ishape)} data {list(dshape)})",
+                         hint="ONNX ScatterElements requires indices.shape[i] <= data.shape[i] for all i != axis")
         # Indices must be constant initializer/folded const (static, auditable).
         if indices not in self.consts:
             kind = "a runtime value" if indices in self.env else "undefined"

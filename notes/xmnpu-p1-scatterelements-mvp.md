@@ -13,6 +13,7 @@
 - `data/indices/updates` 全静态 shape；`indices.shape == updates.shape`；`rank(indices) == rank(updates) == rank(data) >= 1`；输出 shape=`data.shape`。
 - `axis` attr 默认 0，按 rank 归一化（支持负 axis）；axis 越界拒绝 `E_ATTR_VALUE`。
 - dtype：与 ScatterND 一致的 IR/host interpret 数值集合（`f32,f16,i32,i64,i16,i8,u8,u16,u32,u64,bool`）；data/updates dtype 必须一致（不匹配 `E_DTYPE`）。
+- ONNX 约束：除 `axis` 外所有维度 `i` 要求 `indices.shape[i] <= data.shape[i]`（超出报 `E_SHAPE_INFER`，importer 与 IR interpret 均 fail-closed，不抛原生 IndexError）。
 - 负 indices 按对应轴 dim 归一化；归一化后越界拒绝 `E_INDEX_OOB`（含 coord/axis/index/dim）。
 - `reduction=none` 下规范化后的重复目标坐标元组拒绝 `E_SCATTER_DUPLICATE_INDEX`（保守，避免静默非确定性）。
 - 非法 shape/rank/不支持项给出清晰结构化 `XmnpuError`，禁止静默截断/忽略属性。
@@ -26,7 +27,7 @@
 - `tools/xmnpu_onnx_importer.py`：新增 `_op_ScatterElements`（属性/输入/dtype/shape/axis/const-indices/负索引归一化/OOB/重复目标校验；输出 shape=data.shape；attrs 固化 `axis`/`reduction="none"`）；移除 `_UNSUPPORTED_HINTS` 中 ScatterElements 的“未支持”陈旧提示。
 - `tools/xmnpu_ir.py`：`EXTRA_OPS`/`OP_CATEGORY` 注册 `ScatterElements`（index）；`Graph.interpret` 新增 `ScatterElements` host 执行路径（int64/shape/axis/OOB/duplicate 检查 + 写入）。
 - `tools/xmnpu_lowering.py`：`ScatterElements` 显式 fail-closed `E_LOWERING`（说明 host IR/importer MVP 存在但无 device/kernel/runtime scatter ABI）；不崩溃/不静默。
-- `tools/test_xmnpu_onnx_scatter_elements.py`：新增正例（rank2/3、axis 0/1、负 axis、负 indices、f32/f16/i32/u8）与负例（动态 indices、reduction!=none、非 int64 indices、shape/rank 不匹配、axis 非法、OOB、重复目标）及 lowering fail-closed。
+- `tools/test_xmnpu_onnx_scatter_elements.py`：新增正例（rank2/3、axis 0/1、负 axis、负 indices、f32/f16/i32/u8、非轴维小于 data）与负例（动态 indices、reduction!=none、非 int64 indices、shape/rank 不匹配、非轴维超 data、axis 非法、OOB、重复目标）及 lowering fail-closed；含 IR interpret 非轴维超界 fail-closed（非 IndexError）回归。
 - `tools/test_xmnpu_ir.py`：注册表计数更新为 78（含 ScatterElements），断言 ScatterElements 已注册且不可 lowering。
 - `tools/test_xmnpu_onnx_scatter.py`：将旧“ScatterElements 仍 unsupported”用例更新为“ScatterElements const-index MVP 已支持但动态 indices 仍拒绝”，保持 ScatterND 12/12 语义覆盖不退化。
 
@@ -36,7 +37,7 @@
 - `E_DTYPE`：indices 非 int64；data/updates dtype 不匹配；data dtype 不在 MVP 集合。
 - `E_SCATTER_REDUCTION_UNSUPPORTED`：reduction 非 `none`。
 - `E_ATTR_VALUE`：axis 越界（或属性非法）。
-- `E_SHAPE_INFER`：rank/shape 非静态或不满足 `indices.shape == updates.shape == data.rank` 等约束。
+- `E_SHAPE_INFER`：rank/shape 非静态或不满足 `indices.shape == updates.shape`、rank 相等、或 `indices.shape[i] <= data.shape[i] (i!=axis)` 等约束。
 - `E_INDEX_OOB`：负索引归一化后越界（带 coord/axis/index/dim）。
 - `E_SCATTER_DUPLICATE_INDEX`：reduction=none 下重复目标坐标元组。
 - `E_LOWERING`：ScatterElements 到达 plan lowering 时显式 fail-closed（host MVP only，无 device scatter ABI/kernel）。
