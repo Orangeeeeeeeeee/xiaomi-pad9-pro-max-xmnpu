@@ -2354,8 +2354,11 @@ def _pass_qdq_conv(graph: IR.Graph, stats: Dict[str, Any], notes: List[str]) -> 
       QuantizeLinear(x) -> QLinearConv -> DequantizeLinear(y)
 
     The f32 Conv weight is quantized to int8 (per-output-channel symmetric
-    scale).  This is NOT bit-identical to the original float Conv: declared
-    tolerance is at most 1 in the quantized output domain.
+    scale).  This is an approximation, not a bit-identical rewrite.  It is
+    applied only when a conservative worst-case output error bound is at most
+    0.5 in the quantized output unit, which guarantees the resulting
+    quantized output differs by at most 1 from the QDQ + f32 Conv reference.
+    Graphs that do not meet the bound are skipped and counted.
     """
     for k in ("qdq_conv_fused", "qdq_conv_removed_nodes", "qdq_conv_skipped"):
         stats.setdefault(k, 0)
@@ -2386,7 +2389,8 @@ def _pass_qdq_conv(graph: IR.Graph, stats: Dict[str, Any], notes: List[str]) -> 
             bias_name = conv.inputs[2] if len(conv.inputs) > 2 else ""
             xdq_v = graph.values.get(xdq_name)
             if (xdq_v is None or xdq_v.const is not None
-                    or len(xdq_v.shape) != 4):
+                    or len(xdq_v.shape) != 4
+                    or xdq_name in outputs_set or xdq_name in graph.inputs):
                 continue
             x_shape = tuple(int(d) for d in xdq_v.shape)
             if x_shape[0] != 1:
@@ -2456,6 +2460,12 @@ def _pass_qdq_conv(graph: IR.Graph, stats: Dict[str, Any], notes: List[str]) -> 
             if not np.all(np.isfinite(w_arr)):
                 continue
             attrs = conv.attrs or {}
+            auto_pad = attrs.get("auto_pad", "NOTSET")
+            if auto_pad in ("", None):
+                auto_pad = "NOTSET"
+            if auto_pad != "NOTSET":
+                stats["qdq_conv_skipped"] += 1
+                continue
             try:
                 strides = [int(x) for x in attrs.get("strides", [1, 1])]
                 dilations = [int(x) for x in attrs.get("dilations", [1, 1])]
@@ -2479,7 +2489,8 @@ def _pass_qdq_conv(graph: IR.Graph, stats: Dict[str, Any], notes: List[str]) -> 
             bias_arr = None
             if bias_name:
                 bv = graph.values.get(bias_name)
-                if (bv is None or bv.const is None):
+                if (bv is None or bv.const is None
+                        or _canonical_dt(bv.dtype) != "f32"):
                     continue
                 try:
                     bias_arr = np.asarray(_const_array(graph, bias_name),
@@ -2545,6 +2556,17 @@ def _pass_qdq_conv(graph: IR.Graph, stats: Dict[str, Any], notes: List[str]) -> 
                 if wmax[oc] != 0:
                     qw[oc] = np.clip(np.rint(w_arr[oc] / float(w_scale[oc])),
                                       -127, 127).astype(np.int8)
+            # Conservative gate: worst-case output error from weight
+            # quantization plus bias rounding must not exceed 0.5 output unit.
+            weight_err = np.abs(
+                w_arr - qw.astype(np.float32) * w_scale[:, None, None, None])
+            bound_oc = (
+                xs * 127.0 * np.sum(weight_err, axis=(1, 2, 3))
+                + 0.5 * xs * w_scale.astype(np.float64))
+            if float(np.max(bound_oc)) > 0.5 * ys:
+                stats["qdq_conv_skipped"] += 1
+                continue
+
             bias_int = None
             if bias_arr is not None:
                 bint = np.zeros(OC, dtype=np.int64)
@@ -2589,7 +2611,7 @@ def _pass_qdq_conv(graph: IR.Graph, stats: Dict[str, Any], notes: List[str]) -> 
                 op="QLinearConv", domain="ai.onnx", name="qdqconv_" + base,
                 inputs=qconv_inputs, outputs=[qy_new],
                 attrs={
-                    "auto_pad": attrs.get("auto_pad", "NOTSET"),
+                    "auto_pad": "NOTSET",
                     "pads": [int(p) for p in pads],
                     "strides": [1, 1],
                     "dilations": [1, 1],
