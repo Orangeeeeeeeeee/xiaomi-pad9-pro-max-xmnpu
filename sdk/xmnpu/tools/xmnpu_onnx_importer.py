@@ -23,9 +23,10 @@ Design rules
   ``Shape`` / ``ConstantOfShape`` are marked ``fold_always`` so shape
   computations stay constant; their folded outputs are ordinary constants.
 * Multi-output nodes in the supported subset: Split (variadic) and
-  QuantizeLinear/DequantizeLinear are single-output; MaxPool second
-  (Indices) output, BatchNormalization training outputs and all other
-  extra outputs are rejected with ``E_ATTR_VALUE``.
+  QuantizeLinear/DequantizeLinear are single-output; TopK produces two
+  outputs (Values/Indices). MaxPool second (Indices) output,
+  BatchNormalization training outputs and extra outputs on all other ops
+  (except Split/TopK) are rejected with ``E_ATTR_VALUE``.
 
 Public API (for the CLI / graph compiler)
 -----------------------------------------
@@ -4214,8 +4215,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "Scan": "control-flow ops (If/Loop/Scan) are outside v1 scope; unroll the scan at export time",
     "NonMaxSuppression": "NonMaxSuppression is outside v1 scope (no control flow / dynamic output shapes)",
     "Einsum": "Einsum is outside v1 scope; decompose it into MatMul/Transpose/ReduceSum before export",
-    "ScatterND": "ScatterND is outside the current v1 op subset",
-    "QLinearMatMul": "QLinearMatMul is outside the current v1 op subset (IR v2 has MatMul/Gemm/QLinearConv only)",
     "ConvInteger": "ConvInteger is outside the current v1 op subset (use QLinearConv)",
     "MatMulInteger": "MatMulInteger is outside the current v1 op subset",
     "DynamicQuantizeLinear": "DynamicQuantizeLinear produces dynamic scales; quantize statically at export time",
@@ -4230,7 +4229,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "CumSum": "CumSum is outside the current v1 op subset",
     "Gelu": "Gelu (opset 20 com.microsoft) is outside the opset 13-17 subset; decompose into Erf/Tanh-free form or use an approximation supported by the lowering",
     "Swish": "Swish is not a standard ONNX op; use Sigmoid + Mul or HardSwish",
-    "Resize": "Resize is handled, but check opset (axes/antialias attributes require opset 18, which is unsupported)",
 }
 
 

@@ -12,8 +12,8 @@ padded to a multiple of 16 (``Cp = align16(C)``), f16 little-endian bytes.
 This module bridges the two:
 
 * ``lower_graph(graph, precision="f16") -> LoweringResult`` lowers every op of
-  the five P1 models (mnist, super_resolution, mobilenetv2, squeezenet11,
-  resnet18_v2) into a legacy IR dict accepted by
+  the supported P1 generic subset (see ``LOWERING_OPS`` / ``lowering_supported_ops()``)
+  into a legacy IR dict accepted by
   ``xmnpu_graph_compiler.compile_graph`` / ``interpret``.
 * Graph input tensors become physical ``[N,H,W,Cp]`` f16 buffers (declared
   ``init="in"``); the *host* is responsible for the NCHW f32 <-> NHWC f16
@@ -459,13 +459,32 @@ class Lowerer:
                 self.ready[name] = {"buf": buf, "rank": 2, "N": N, "H": 1, "W": 1,
                                     "C": C, "Cp": Cp, "logical_shape": shape}
             elif len(shape) == 3:
-                # rank-3 [N,L,C] NLC linear tensor: physical [N,L,Cp] rows.
-                N, L, C = shape
-                Cp = _align(C)
-                self.ir_inputs.append({"name": buf, "bytes": int(N * L * Cp * 2), "init": "in"})
-                self.ready[name] = {"buf": buf, "rank": 3, "N": N, "L": L,
-                                    "C": C, "Cp": Cp, "logical_shape": shape}
-                self.stats["rank3_inputs"] += 1
+                # rank-3: NLC linear tensor by default ([N,L,C] physical [N,L,Cp]).
+                # Conv1d graph input is NCL [N,C,L] and must be staged as the
+                # physical NHWC buffer of lifted NCHW [N,C,1,L] = [N,1,L,Cp].
+                N, D1, D2 = shape
+                ncl_conv = False
+                for nd in g.nodes:
+                    if nd.op in ("Conv", "ConvTranspose") and nd.inputs and nd.inputs[0] == name:
+                        ncl_conv = True
+                        break
+                if ncl_conv:
+                    # Conv1d NCL [N,C,L] lifted to NCHW [N,C,1,L]; physical NHWC [N,1,L,Cp].
+                    C, L = D1, D2
+                    Cp = _align(C)
+                    self.ir_inputs.append({"name": buf, "bytes": int(N * 1 * L * Cp * 2), "init": "in"})
+                    self.ready[name] = {"buf": buf, "rank": 4, "N": N, "H": 1, "W": L,
+                                        "C": C, "Cp": Cp,
+                                        "logical_shape": (N, C, 1, L),
+                                        "ncl1d": True, "ncl_logical_shape": (N, C, L)}
+                    self.stats["rank3_inputs"] += 1
+                else:
+                    L, C = D1, D2
+                    Cp = _align(C)
+                    self.ir_inputs.append({"name": buf, "bytes": int(N * L * Cp * 2), "init": "in"})
+                    self.ready[name] = {"buf": buf, "rank": 3, "N": N, "L": L,
+                                        "C": C, "Cp": Cp, "logical_shape": shape}
+                    self.stats["rank3_inputs"] += 1
             else:
                 raise _err("E_LOWERING",
                            "graph input %r has unsupported rank %d (%r); P1 lowering handles rank-4 NCHW, "
@@ -4583,6 +4602,9 @@ class Lowerer:
 
     def _emit_stock_conv(self, x_buf: str, w16: np.ndarray, H: int, W: int, Cp: int,
                          OCp: int, KH: int, KW: int, pad: int, out_buf: str) -> None:
+        if KH != KW:
+            # Stock convSplitHW kernel is square-only; 1D/non-square goes through convgen.
+            raise _NeedConvGen()
         if Cp % 16 or OCp % 16:
             raise _NeedConvGen()
         if not self._stock_conv_fits(H, W, Cp, OCp, KH, KW, pad):
@@ -4608,53 +4630,90 @@ class Lowerer:
         OC = int(out_shape[1])
         x_name = nd.inputs[0]
         xs = self._shape_of(x_name)
-        if len(xs) != 4:
-            raise _err("E_LOWERING", "%s %r: input %r is not rank-4 NCHW"
-                       % (opn, label, x_name), node=label, op=nd.op, hint=hint)
+        if len(xs) not in (3, 4):
+            raise _err("E_LOWERING", "%s %r: input %r rank=%d unsupported (requires rank-3 NCL or rank-4 NCHW)"
+                       % (opn, label, x_name, len(xs)), node=label, op=nd.op, hint=hint)
+        rank1d = len(xs) == 3
         Cin = int(xs[1])
         a = nd.attrs
         w_shape = ()
         if is_ct:
             wv = self.graph.values[nd.inputs[1]]
             w_shape = tuple(int(d) for d in wv.shape)
-            if len(w_shape) != 4:
+            if len(w_shape) not in (3, 4):
                 raise _err("E_LOWERING",
-                           "ConvTranspose %r: weight %r rank=%d unsupported (requires rank-4 [Cin, OC/group, KH, KW])"
+                           "ConvTranspose %r: weight %r rank=%d unsupported (requires rank-3 [Cin, OC/group, K] or rank-4 [Cin, OC/group, KH, KW])"
                            % (label, nd.inputs[1], len(w_shape)), node=label, op=nd.op, hint=hint)
+            if rank1d != (len(w_shape) == 3):
+                raise _err("E_SHAPE_INFER",
+                           "ConvTranspose %r: input rank %d does not match weight rank %d"
+                           % (label, len(xs), len(w_shape)), node=label, op=nd.op, hint=hint)
             ap = str(a.get("auto_pad", "NOTSET") or "NOTSET")
             if ap not in ("NOTSET",):
                 raise _err("E_LOWERING", "ConvTranspose %r: auto_pad=%r unsupported (only NOTSET)"
                            % (label, ap), node=label, op=nd.op, hint=hint)
-            st = [int(s) for s in a.get("strides", [1, 1])]
-            if len(st) != 2 or any(s < 1 for s in st):
-                raise _err("E_LOWERING", "ConvTranspose %r: strides=%r unsupported (need two integers >= 1)"
-                           % (label, st), node=label, op=nd.op, hint=hint)
-            dl_ct = [int(d) for d in a.get("dilations", [1, 1])]
-            if len(dl_ct) != 2 or any(d < 1 for d in dl_ct):
-                raise _err("E_LOWERING", "ConvTranspose %r: dilations=%r unsupported (need two integers >= 1)"
-                           % (label, dl_ct), node=label, op=nd.op, hint=hint)
-            opad = [int(p) for p in a.get("output_padding", [0, 0])]
-            if len(opad) != 2 or any(p < 0 for p in opad):
-                raise _err("E_LOWERING", "ConvTranspose %r: output_padding=%r unsupported (need two non-negative integers)"
-                           % (label, opad), node=label, op=nd.op, hint=hint)
-            for i in range(2):
-                lim = max(st[i], dl_ct[i])
-                if opad[i] >= lim:
+            st = [int(s) for s in a.get("strides", [1] * (1 if rank1d else 2))]
+            dl_ct = [int(d) for d in a.get("dilations", [1] * (1 if rank1d else 2))]
+            opad = [int(p) for p in a.get("output_padding", [0] * (1 if rank1d else 2))]
+            pads_ct = [int(p) for p in a.get("pads", [0] * (2 if rank1d else 4))]
+            if rank1d:
+                if len(st) != 1 or any(s < 1 for s in st):
+                    raise _err("E_LOWERING", "ConvTranspose %r: strides=%r unsupported (need one integer >= 1)"
+                               % (label, st), node=label, op=nd.op, hint=hint)
+                if len(dl_ct) != 1 or any(d < 1 for d in dl_ct):
+                    raise _err("E_LOWERING", "ConvTranspose %r: dilations=%r unsupported (need one integer >= 1)"
+                               % (label, dl_ct), node=label, op=nd.op, hint=hint)
+                if len(opad) != 1 or any(p < 0 for p in opad):
+                    raise _err("E_LOWERING", "ConvTranspose %r: output_padding=%r unsupported (need one non-negative integer)"
+                               % (label, opad), node=label, op=nd.op, hint=hint)
+                lim = max(st[0], dl_ct[0])
+                if opad[0] >= lim:
                     raise _err("E_LOWERING",
-                               "ConvTranspose %r: output_padding[%d]=%d must be < max(stride,dilation)=%d"
-                               % (label, i, opad[i], lim), node=label, op=nd.op, hint=hint)
-            pads_ct = [int(p) for p in a.get("pads", [0, 0, 0, 0])]
-            if len(pads_ct) != 4 or any(p < 0 for p in pads_ct):
-                raise _err("E_LOWERING", "ConvTranspose %r: pads=%r unsupported (need four non-negative integers)"
-                           % (label, pads_ct), node=label, op=nd.op, hint=hint)
+                               "ConvTranspose %r: output_padding[0]=%d must be < max(stride,dilation)=%d"
+                               % (label, opad[0], lim), node=label, op=nd.op, hint=hint)
+                if len(pads_ct) != 2 or any(p < 0 for p in pads_ct):
+                    raise _err("E_LOWERING", "ConvTranspose %r: pads=%r unsupported (need two non-negative integers)"
+                               % (label, pads_ct), node=label, op=nd.op, hint=hint)
+            else:
+                if len(st) != 2 or any(s < 1 for s in st):
+                    raise _err("E_LOWERING", "ConvTranspose %r: strides=%r unsupported (need two integers >= 1)"
+                               % (label, st), node=label, op=nd.op, hint=hint)
+                if len(dl_ct) != 2 or any(d < 1 for d in dl_ct):
+                    raise _err("E_LOWERING", "ConvTranspose %r: dilations=%r unsupported (need two integers >= 1)"
+                               % (label, dl_ct), node=label, op=nd.op, hint=hint)
+                if len(opad) != 2 or any(p < 0 for p in opad):
+                    raise _err("E_LOWERING", "ConvTranspose %r: output_padding=%r unsupported (need two non-negative integers)"
+                               % (label, opad), node=label, op=nd.op, hint=hint)
+                for i in range(2):
+                    lim = max(st[i], dl_ct[i])
+                    if opad[i] >= lim:
+                        raise _err("E_LOWERING",
+                                   "ConvTranspose %r: output_padding[%d]=%d must be < max(stride,dilation)=%d"
+                                   % (label, i, opad[i], lim), node=label, op=nd.op, hint=hint)
+                if len(pads_ct) != 4 or any(p < 0 for p in pads_ct):
+                    raise _err("E_LOWERING", "ConvTranspose %r: pads=%r unsupported (need four non-negative integers)"
+                               % (label, pads_ct), node=label, op=nd.op, hint=hint)
         K = list(a.get("kernel_shape", []))
         if not K:
             wv = self.graph.values[nd.inputs[1]]
-            K = [int(wv.shape[2]), int(wv.shape[3])]
-        if is_ct and (len(K) != 2 or (int(K[0]), int(K[1])) != (int(w_shape[2]), int(w_shape[3]))):
-            raise _err("E_SHAPE_INFER", "ConvTranspose %r: kernel_shape=%r != weight spatial dims %r"
-                       % (label, K, list(w_shape[2:])), node=label, op=nd.op, hint=hint)
-        KH, KW = int(K[0]), int(K[1])
+            wsp = tuple(int(d) for d in wv.shape)
+            K = [int(d) for d in wsp[2:]]
+        if rank1d:
+            if len(K) != 1:
+                raise _err("E_SHAPE_INFER", "%s %r: kernel_shape=%r must have 1 spatial dim for rank-3 input"
+                           % (opn, label, K), node=label, op=nd.op, hint=hint)
+            KH, KW = 1, int(K[0])
+        else:
+            if len(K) != 2:
+                raise _err("E_SHAPE_INFER", "%s %r: kernel_shape=%r must have 2 spatial dims for rank-4 input"
+                           % (opn, label, K), node=label, op=nd.op, hint=hint)
+            KH, KW = int(K[0]), int(K[1])
+        if is_ct:
+            want_sp = (int(w_shape[2]),) if rank1d else (int(w_shape[2]), int(w_shape[3]))
+            got_k = (KW,) if rank1d else (KH, KW)
+            if got_k != want_sp:
+                raise _err("E_SHAPE_INFER", "ConvTranspose %r: kernel_shape=%r != weight spatial dims %r"
+                           % (label, K, list(want_sp)), node=label, op=nd.op, hint=hint)
         G = int(a.get("group", 1))
         if G <= 0 or Cin % G or OC % G:
             raise _err("E_SHAPE_INFER", "%s %r: group=%d incompatible with C=%d OC=%d"
@@ -4664,48 +4723,51 @@ class Lowerer:
         if not self._is_const(nd.inputs[1]):
             raise _err("E_LOWERING", "%s %r: weights must be a constant initializer (dynamic weights unsupported)"
                        % (opn, label), node=label, op=nd.op, hint=hint)
-        if is_ct and tuple(int(d) for d in w_shape) != (Cin, OCg, KH, KW):
-            raise _err("E_SHAPE_INFER",
-                       "ConvTranspose %r: weight shape %r != (Cin=%d, OC/group=%d, KH=%d, KW=%d)"
-                       % (label, list(w_shape), Cin, OCg, KH, KW), node=label, op=nd.op, hint=hint)
+        expected_w = (Cin, OCg, KW) if (is_ct and rank1d) else ((Cin, OCg, KH, KW) if is_ct else ((OC, ICg, KW) if rank1d else (OC, ICg, KH, KW)))
         w_raw = self._const_array(nd.inputs[1]).astype(np.float32)
+        if is_ct and tuple(int(d) for d in w_shape) != expected_w:
+            raise _err("E_SHAPE_INFER",
+                       "ConvTranspose %r: weight shape %r != %r"
+                       % (label, list(w_shape), list(expected_w)), node=label, op=nd.op, hint=hint)
         if w_raw.size != OC * ICg * KH * KW:
             raise _err("E_SHAPE_INFER",
                        "%s %r: weight size %d != OC*IC/G*KH*KW=%d (shape %r)"
                        % (opn, label, w_raw.size, OC * ICg * KH * KW, list(w_raw.shape)),
                        node=label, op=nd.op, hint=hint)
         if is_ct:
-            eff_kh = (KH - 1) * int(dl_ct[0]) + 1
-            eff_kw = (KW - 1) * int(dl_ct[1]) + 1
-            # output_padding adds to the trailing (bottom/right) output side, which
-            # is equivalent to extra Conv padding on that side.
-            equiv_pads = [eff_kh - 1 - pads_ct[0],
-                          eff_kw - 1 - pads_ct[1],
-                          eff_kh - 1 - pads_ct[2] + opad[0],
-                          eff_kw - 1 - pads_ct[3] + opad[1]]
+            if rank1d:
+                eff_kw = (KW - 1) * int(dl_ct[0]) + 1
+                equiv_pads = [0, eff_kw - 1 - pads_ct[0], 0, eff_kw - 1 - pads_ct[1] + opad[0]]
+            else:
+                eff_kh = (KH - 1) * int(dl_ct[0]) + 1
+                eff_kw = (KW - 1) * int(dl_ct[1]) + 1
+                equiv_pads = [eff_kh - 1 - pads_ct[0],
+                              eff_kw - 1 - pads_ct[1],
+                              eff_kh - 1 - pads_ct[2] + opad[0],
+                              eff_kw - 1 - pads_ct[3] + opad[1]]
             if any(p < 0 for p in equiv_pads):
                 raise _err("E_LOWERING",
-                           "ConvTranspose %r: pads=%r/output_padding=%r yields negative equivalent Conv pads %r "
-                           "(eff_kernel=(%d,%d), dilations=%r); unsupported"
-                           % (label, pads_ct, opad, equiv_pads, eff_kh, eff_kw, dl_ct),
-                           node=label, op=nd.op, hint=hint)
-            # ONNX ConvTranspose weight is [Cin, OC/G, KH, KW]; Conv weight is
-            # [OC, Cin/G, KH, KW]. Keep group blocks, move OC/G before Cin/G
-            # and spatially flip both kernel axes (equivalent Conv weight).
-            w5 = w_raw.reshape(G, ICg, OCg, KH, KW)
-            w = np.ascontiguousarray(
-                w5.transpose(0, 2, 1, 3, 4)[:, :, :, ::-1, ::-1].reshape(OC, ICg, KH, KW))
+                           "ConvTranspose %r: pads/output_padding yields negative equivalent Conv pads %r (unsupported)"
+                           % (label, equiv_pads), node=label, op=nd.op, hint=hint)
+            # ONNX ConvTranspose weight is [Cin, OC/G, K...] -> Conv [OC, Cin/G, K...], flip spatial axes.
+            if rank1d:
+                w5 = w_raw.reshape(G, ICg, OCg, KW)
+                w = np.ascontiguousarray(w5.transpose(0, 2, 1, 3)[:, :, :, ::-1].reshape(OC, ICg, 1, KW))
+            else:
+                w5 = w_raw.reshape(G, ICg, OCg, KH, KW)
+                w = np.ascontiguousarray(
+                    w5.transpose(0, 2, 1, 3, 4)[:, :, :, ::-1, ::-1].reshape(OC, ICg, KH, KW))
             a = dict(a)
             a["pads"] = equiv_pads
             a["strides"] = [1, 1]
-            a["dilations"] = dl_ct
+            a["dilations"] = ([1, int(dl_ct[0])] if rank1d else [int(dl_ct[0]), int(dl_ct[1])])
             a["output_padding"] = [0, 0]
-            a["_ct_stride"] = [int(st[0]), int(st[1])]
-            a["_ct_output_padding"] = [int(opad[0]), int(opad[1])]
+            a["_ct_stride"] = ([1, int(st[0])] if rank1d else [int(st[0]), int(st[1])])
+            a["_ct_output_padding"] = ([0, int(opad[0])] if rank1d else [int(opad[0]), int(opad[1])])
             a["auto_pad"] = "NOTSET"
         else:
-            # ONNX weight is [OC, IC/G, KH, KW]
-            w = w_raw.reshape(OC, ICg, KH, KW)
+            # ONNX weight is [OC, IC/G, KH, KW] or [OC, IC/G, KW] for Conv1d.
+            w = w_raw.reshape(OC, ICg, KH, KW) if not rank1d else w_raw.reshape(OC, ICg, 1, KW)
         if len(nd.inputs) > 2 and nd.inputs[2]:
             if not self._is_const(nd.inputs[2]):
                 raise _err("E_LOWERING", "%s %r: bias must be constant" % (opn, label),
@@ -4771,13 +4833,23 @@ class Lowerer:
         out_shape = self._shape_of(out)
         is_ct = node.op == "ConvTranspose"
         label = node.name or out
+        rank1d = len(out_shape) == 3
         if is_ct and len(out_shape) != 4:
+            # Stage A supports rank-3 Conv (NCL, 1-D) only; ConvTranspose rank-3 is not lowered.
+            if len(out_shape) == 3:
+                raise _err("E_LOWERING",
+                           "ConvTranspose %r: rank-3 NCL output unsupported by P1 host lowering (Conv1d rank-3 is supported; ConvTranspose1d is not yet)"
+                           % (label,), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
             raise _err("E_LOWERING", "ConvTranspose %r: output rank=%d unsupported (requires rank-4 NCHW)"
                        % (label, len(out_shape)), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
-        if len(out_shape) != 4:
+        if (not is_ct) and len(out_shape) not in (3, 4):
             raise _err("E_LOWERING", "Conv %r: output rank=%d unsupported" % (node.name or out, len(out_shape)),
                        node=node.name or out, op=node.op)
-        N, OC, OH, OW = out_shape
+        if rank1d:
+            N, OC, OL = out_shape
+            OH, OW = 1, int(OL)
+        else:
+            N, OC, OH, OW = out_shape
         if N != 1:
             if is_ct:
                 raise _err("E_LOWERING", "ConvTranspose %r: batch N=%d unsupported (requires N=1)"
@@ -4791,10 +4863,26 @@ class Lowerer:
         xin = self._shape_of(self._resolve(x_val))
         if xr["rank"] != 4 or xr["N"] != 1:
             if is_ct:
-                raise _err("E_LOWERING", "ConvTranspose %r: input %r must be rank-4 NCHW with N=1"
-                           % (label, x_val), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
-            raise _err("E_LOWERING", "Conv %r: input %r must be rank-4 with N=1" % (node.name or out, x_val),
+                raise _err("E_LOWERING", "ConvTranspose %r: input %r must be rank-%d %s with N=1"
+                           % (label, x_val, 3 if rank1d else 4, "NCL" if rank1d else "NCHW"),
+                           node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
+            raise _err("E_LOWERING", "Conv %r: input %r must be rank-%d %s with N=1"
+                       % (node.name or out, x_val, 3 if rank1d else 4, "NCL" if rank1d else "NCHW"),
                        node=node.name or out, op=node.op)
+        if rank1d:
+            # Lift Conv1d NCL [N,C,L] to NCHW [N,C,1,L] physical NHWC [N,1,L,Cp].
+            if len(xin) == 3:
+                if xr.get("ncl1d") and xr["H"] == 1 and xr["W"] == int(xin[2]) and xr["C"] == int(xin[1]):
+                    xin = (int(xin[0]), int(xin[1]), 1, int(xin[2]))
+                else:
+                    raise _err("E_LOWERING",
+                               "Conv %r: rank-3 input %r is not a lifted NCL Conv1d buffer"
+                               % (node.name or out, x_val), node=node.name or out, op=node.op,
+                               hint="Conv1d lowering expects NCL input [N,C,L] lowered to [N,C,1,L] physical buffer")
+            elif len(xin) != 4 or int(xin[2]) != 1:
+                raise _err("E_LOWERING",
+                           "Conv %r: rank-3 Conv1d requires input lifted to [N,C,1,L], got %r"
+                           % (node.name or out, list(xin)), node=node.name or out, op=node.op)
         w, bias, a, Cin2, OC2, KH, KW, G, ICg = self._conv_weights(idx)
         if is_ct:
             ct_stride = a.get("_ct_stride", [1, 1])
@@ -4823,12 +4911,15 @@ class Lowerer:
                 xr = {"buf": up_buf, "rank": 4, "N": N, "H": Hs, "W": Wfinal,
                       "C": int(xin[1]), "Cp": Cp0,
                       "logical_shape": (N, int(xin[1]), Hs, Wfinal)}
+                if rank1d:
+                    xr["ncl1d"] = True
+                    xr["ncl_logical_shape"] = (N, int(xin[1]), Wfinal)
                 xin = (xin[0], xin[1], Hs, Wfinal)
         H, W = int(xin[2]), int(xin[3])
         Cin = int(xin[1])
         if xr["H"] != H or xr["W"] != W or xr["C"] != Cin:
             raise _err("E_SHAPE_INFER", "Conv %r: input buffer phys [%d,%d,%d] != logical [%d,%d,%d]"
-                       % (node.name or out, xr["N"], xr["H"], xr["W"], N, H, W), node=node.name or out, op=node.op)
+                       % (node.name or out, xr["H"], xr["W"], xr["C"], H, W, Cin), node=node.name or out, op=node.op)
         if Cin2 != Cin or OC2 != OC:
             raise _err("E_SHAPE_INFER", "Conv %r: folded dims mismatch" % (node.name or out,),
                        node=node.name or out, op=node.op)
@@ -4837,16 +4928,32 @@ class Lowerer:
             raise _err("E_LOWERING", "Conv %r: auto_pad=%r unsupported" % (node.name or out, ap),
                        node=node.name or out, op=node.op)
         pads = list(a.get("pads", [0, 0, 0, 0]))
-        if len(pads) == 2:
-            pads = [pads[0], pads[1], pads[0], pads[1]]
-        if len(pads) != 4:
-            raise _err("E_LOWERING", "Conv %r: pads=%r must have 4 entries" % (node.name or out, pads),
-                       node=node.name or out, op=node.op)
+        if rank1d:
+            # ONNX Conv1d pads: [begin, end] over L axis -> lifted [pt,pl,pb,pr]=[0,begin,0,end].
+            if len(pads) == 2:
+                pads = [0, int(pads[0]), 0, int(pads[1])]
+            elif len(pads) == 4:
+                pass
+            else:
+                raise _err("E_LOWERING", "Conv %r: 1-D pads=%r must have 2 entries" % (node.name or out, pads),
+                           node=node.name or out, op=node.op)
+        else:
+            if len(pads) == 2:
+                pads = [pads[0], pads[1], pads[0], pads[1]]
+            if len(pads) != 4:
+                raise _err("E_LOWERING", "Conv %r: pads=%r must have 4 entries" % (node.name or out, pads),
+                           node=node.name or out, op=node.op)
         pt, pl, pb, pr = [int(x) for x in pads]
-        S = list(a.get("strides", [1, 1]))
-        SH, SW = (int(S[0]), int(S[1])) if len(S) == 2 else (1, 1)
-        Dl = list(a.get("dilations", [1, 1]))
-        DH, DW = (int(Dl[0]), int(Dl[1])) if len(Dl) == 2 else (1, 1)
+        S = list(a.get("strides", [1] * (1 if rank1d else 2)))
+        if rank1d:
+            SH, SW = (1, int(S[0])) if len(S) == 1 else (1, int(S[-1]))
+        else:
+            SH, SW = (int(S[0]), int(S[1])) if len(S) == 2 else (1, 1)
+        Dl = list(a.get("dilations", [1] * (1 if rank1d else 2)))
+        if rank1d:
+            DH, DW = (1, int(Dl[0])) if len(Dl) == 1 else (1, int(Dl[-1]))
+        else:
+            DH, DW = (int(Dl[0]), int(Dl[1])) if len(Dl) == 2 else (1, 1)
         if pt == pb and pl == pr:
             pad = pt
             sym_pad = True
@@ -4984,8 +5091,15 @@ class Lowerer:
                            hint="provide tools/xmnpu_convgen.py lower_conv(ctx, ...) or split the layer")
         if bias_any:
             self._bias_broadcast(conv_out, bp, OH * OW, OCp, out_buf, _sanitize(out))
-        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": OH, "W": OW,
-                           "C": OC, "Cp": OCp, "logical_shape": out_shape}
+        if rank1d:
+            # Conv1d NCL [N,OC,L] stored as lifted NHWC physical [N,1,L,OCp].
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": OW,
+                               "C": OC, "Cp": OCp,
+                               "logical_shape": (N, OC, 1, OW),
+                               "ncl1d": True, "ncl_logical_shape": (N, OC, OW)}
+        else:
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": OH, "W": OW,
+                               "C": OC, "Cp": OCp, "logical_shape": out_shape}
 
     def _depthwise_conv_fallback(self, x_buf: str, out_buf: str, w: np.ndarray,
                                  H: int, W: int, C: int, KH: int, KW: int,
@@ -5708,7 +5822,7 @@ class Lowerer:
                 raise _err("E_LOWERING",
                            "lowering: op %r is not supported by P1 lowering (node %r)" % (op, label),
                            node=label, op=op,
-                            hint="P1 lowering covers Conv/ConvTranspose(stride=1,output_padding=0), "
+                            hint="P1 lowering covers Conv/ConvTranspose(stride>=1,dilation>=1,output_padding,auto_pad=NOTSET), "
                                  "BatchNormalization(fused), Relu/Clip/LeakyRelu/HardSigmoid/HardSwish, "
                                  "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool, "
@@ -5863,6 +5977,19 @@ class Lowerer:
                 "direction": direction,
             }
         if len(shape) == 3:
+            if r.get("ncl1d"):
+                # Conv1d rank-3 NCL [N,C,L] lifted to rank-4 NHWC physical [N,1,L,Cp].
+                N, C, L = shape
+                Cp = int(r["Cp"])
+                return {
+                    "buffer": buf, "dtype": "f16", "logical_name": name,
+                    "logical_shape": [int(N), int(C), int(L)],
+                    "logical_layout": "NCL",
+                    "physical_shape": [int(N), 1, int(L), Cp],
+                    "physical_layout": "NHWC",
+                    "channel_pad": Cp, "channel_logical": int(C),
+                    "direction": direction,
+                }
             N, L, C = shape
             Cp = int(r["Cp"])
             return {
