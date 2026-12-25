@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 07:34（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 07:58（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§97。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§98。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -42,6 +42,16 @@
 >   lowering 253/253、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、
 >   QA 26/26；**仅主机/离线、未真机、无新 ELF/plan、未触设备/ADB、未改 guard/preflight 规则或
 >   waiver**；见 `notes/xmnpu-p1-act-ext.md`、toolchain §97。
+> - **P1 Pad rank-3 / rank-2（Round 44）**：`tools/xmnpu_lowering.py::_lower_pad` 扩展 rank-3 `[N,L,C]`
+>   （pads 长度 6，N/L/channel）与 rank-2 `[N,C]`（pads 长度 4，N/channel）constant-zero Pad lowering，
+>   rank-4 行为不变；channel pad 用 `Cp_out` 行步长与 `pc0` 偏移，输出 ready/`io_layout.channel_pad`
+>   正确；负 pad/空维/shape 不匹配/reflect/edge/非零 const/不支持布局结构化拒绝；rank-3 channel pad
+>   保留 N≤4096 copy2d 节点上限。由 free-beam 在隔离 worktree 实现（commit `57fd174`），lead 复核
+>   后快进合入；独立只读复核 `beam-pad-review` PASS（官方 267/267，独立探针 39/39；未使用 iceman）；
+>   `tools/test_xmnpu_lowering.py` 253→**267/267**；全量主机回归 IR 35/35、lowering 267/267、
+>   passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；
+>   **仅主机/离线、未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver、未真机**；
+>   见 `notes/xmnpu-p1-pad-rank.md`、toolchain §98。
 > - **R1c**：1080p 62 段需 per-node barrier + cache flush；生产 runner `xmnpu_kgraph_run_r1c_flush`
 >   sha `e3fd69a2…` 于 02:03 单窗 14/14 逐位 PASS；`--reuse-subgraph` 仍 opt-in，默认推荐 R2
 >   `--reuse-stream`；旧二进制勿用于共享 alias 全图。R2/R2M（`--frames 3`）已真机逐位 PASS。

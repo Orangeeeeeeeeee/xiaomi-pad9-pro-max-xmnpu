@@ -1681,6 +1681,109 @@ def main():
     check("pad_zero_batch_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
     check("pad_zero_batch_shape", outs["y"].shape == (4, 3, 2, 2), str(outs["y"].shape))
 
+    # Pad constant zero rank-3 NLC (N and L pads, no channel pad)
+    mp = save_model(tmp, "pad_r3_zero_nl", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [2, 3, 4])], [("y", TensorProto.FLOAT, [4, 7, 4])],
+        {"pads": np.array([1, 2, 0, 1, 2, 0], dtype=np.int64)})
+    x = rng.standard_normal((2, 3, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.pad(x, ((1, 1), (2, 2), (0, 0)), mode="constant")
+    err = maxabs(outs["y"], ref)
+    check("pad_r3_zero_nl_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("pad_r3_zero_nl_shape", outs["y"].shape == (4, 7, 4)
+          and res.stats.get("pad_ops") == 1, str(outs["y"].shape))
+
+    # Pad constant zero rank-3 NLC with channel padding (Cp 4 -> 8)
+    mp = save_model(tmp, "pad_r3_zero_channel", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [2, 3, 4])], [("y", TensorProto.FLOAT, [2, 5, 7])],
+        {"pads": np.array([0, 1, 1, 0, 1, 2], dtype=np.int64)})
+    x = rng.standard_normal((2, 3, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.pad(x, ((0, 0), (1, 1), (1, 2)), mode="constant")
+    err = maxabs(outs["y"], ref)
+    check("pad_r3_zero_channel_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("pad_r3_zero_channel_shape", outs["y"].shape == (2, 5, 7)
+          and res.io_layout["outputs"]["y"]["channel_pad"] == 16
+          and res.stats.get("pad_ops") == 1,
+          f"{outs['y'].shape} {res.io_layout['outputs']['y']}")
+
+    # Pad constant zero rank-2 NC (N and C pads, Cp 4 -> 8)
+    mp = save_model(tmp, "pad_r2_zero_nc", [
+        helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+    ], [("x", TensorProto.FLOAT, [3, 4])], [("y", TensorProto.FLOAT, [5, 7])],
+        {"pads": np.array([1, 1, 1, 2], dtype=np.int64)})
+    x = rng.standard_normal((3, 4)).astype(np.float32)
+    res, _c, outs = run_lowered(mp, {"x": x})
+    ref = np.pad(x, ((1, 1), (1, 2)), mode="constant")
+    err = maxabs(outs["y"], ref)
+    check("pad_r2_zero_nc_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
+    check("pad_r2_zero_nc_shape", outs["y"].shape == (5, 7)
+          and res.io_layout["outputs"]["y"]["channel_pad"] == 16
+          and res.stats.get("pad_ops") == 1,
+          f"{outs['y'].shape} {res.io_layout['outputs']['y']}")
+
+    # Rank-3/rank-2 reflect and invalid Pad diagnostics
+    for nm, shp, oshp, pads in [
+        ("pad_r3_reflect_diag", [2, 3, 4], [2, 5, 4], [0, 1, 0, 0, 1, 0]),
+        ("pad_r2_reflect_diag", [3, 4], [3, 4], [0, 0, 0, 0]),
+    ]:
+        mode = "reflect"
+        mp = save_model(tmp, nm, [
+            helper.make_node("Pad", ["x", "pads"], ["y"], mode=mode),
+        ], [("x", TensorProto.FLOAT, shp)], [("y", TensorProto.FLOAT, oshp)],
+            {"pads": np.array(pads, dtype=np.int64)})
+        pb = L.probe_lowering(import_onnx(mp))
+        check(nm, pb["supported"] is False
+              and pb["unsupported_ops"] == ["Pad"]
+              and pb["error"]["code"] == "E_LOWERING"
+              and "reflect" in pb["error"]["message"],
+              str(pb.get("error")))
+    for nm, shp, oshp, pads in [
+        ("pad_r3_neg_diag", [2, 3, 4], [2, 5, 4], [-1, 1, 0, 0, 1, 0]),
+        ("pad_r2_neg_diag", [3, 4], [4, 4], [-1, 0, 0, 0]),
+    ]:
+        mp = save_model(tmp, nm, [
+            helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+        ], [("x", TensorProto.FLOAT, shp)], [("y", TensorProto.FLOAT, oshp)],
+            {"pads": np.array(pads, dtype=np.int64)})
+        try:
+            g = import_onnx(mp, fold_constants=True)
+            L.lower_graph(g)
+            check(nm, False, "negative pads accepted")
+        except XmnpuError as exc:
+            check(nm, exc.code == "E_ATTR_VALUE" and "negative pads" in str(exc),
+                  str(exc))
+    for nm, shp, oshp, pads in [
+        ("pad_r3_shape_diag", [2, 3, 4], [2, 4, 4], [0, 1, 0, 0, 1, 0]),
+        ("pad_r2_shape_diag", [3, 4], [3, 5], [0, 0, 0, 0]),
+    ]:
+        mp = save_model(tmp, nm, [
+            helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+        ], [("x", TensorProto.FLOAT, shp)], [("y", TensorProto.FLOAT, oshp)],
+            {"pads": np.array(pads, dtype=np.int64)})
+        try:
+            g = import_onnx(mp, fold_constants=True)
+            L.lower_graph(g)
+            check(nm, False, "shape mismatch accepted")
+        except XmnpuError as exc:
+            check(nm, exc.code == "E_SHAPE_INFER", str(exc))
+    for nm, shp, oshp, pads in [
+        ("pad_r3_empty_diag", [2, 0, 4], [2, 2, 4], [0, 1, 0, 0, 1, 0]),
+        ("pad_r2_empty_diag", [0, 4], [2, 4], [1, 0, 1, 0]),
+    ]:
+        mp = save_model(tmp, nm, [
+            helper.make_node("Pad", ["x", "pads"], ["y"], mode="constant"),
+        ], [("x", TensorProto.FLOAT, shp)], [("y", TensorProto.FLOAT, oshp)],
+            {"pads": np.array(pads, dtype=np.int64)})
+        pb = L.probe_lowering(import_onnx(mp))
+        check(nm, pb["supported"] is False
+              and pb["unsupported_ops"] == ["Pad"]
+              and pb["error"]["code"] == "E_LOWERING"
+              and "empty" in pb["error"]["message"],
+              str(pb.get("error")))
+
     # Reflect still rejects batch/channel pads instead of silently copying
     mp = save_model(tmp, "pad_reflect_batch_diag", [
         helper.make_node("Pad", ["x", "pads"], ["y"], mode="reflect"),

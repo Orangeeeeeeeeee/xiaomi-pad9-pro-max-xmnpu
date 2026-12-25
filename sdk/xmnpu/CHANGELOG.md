@@ -7,6 +7,12 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 07:56 Round 44 P1 Pad rank-3/rank-2 零填充 lowering 补同步
+
+- 触发：Round 44（free-beam 在隔离 worktree 实现，提交 `57fd174`；lead 复核后快进合入；独立只读复核 `beam-pad-review` PASS，未使用 iceman）在 `tools/xmnpu_lowering.py::_lower_pad` 新增 rank-3 `[N,L,C]`（pads 长度 6）与 rank-2 `[N,C]`（pads 长度 4）constant-zero lowering，rank-4 行为保留；channel pad 以 `Cp_out` 行步长、`pc0` 偏移写入，输出 ready/`io_layout.channel_pad` 一致；负 pad/空维/形状不匹配/reflect/edge/非零 constant/不支持的 rank/布局结构化拒绝；rank-3 channel pad 保留 N≤4096 copy2d 节点上限。仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver。
+- 验证：`tools/test_xmnpu_lowering.py` 253→**267/267**；独立复核官方 267/267、独立探针 **39/39 PASS**；主机全量回归 IR 35/35、lowering 267/267、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（`/tmp/round44_regress.log` EXIT=0）。
+- 同步：更新 2 工具与 4 篇 notes（新增主笔记 `notes/xmnpu-p1-pad-rank.md` 与同步记录 `notes/xmnpu-p1-sdk-sync-20261225-pad-rank.md`，更新 toolchain §98/acceptance）；终版 **247 tools / 290 notes.md**（notes/ 293 文件）、sdk/xmnpu **1,414 文件 / 296903093 B**。详见 `notes/xmnpu-p1-pad-rank.md`、`notes/xmnpu-p1-sdk-sync-20261225-pad-rank.md`。
+
 ## 2026-12-25 07:34 Round 43 P1 HardSigmoid/HardSwish 主机 lowering 补同步
 
 - 触发：Round 43（lead 实现；free-beam 只读复核 PASS，未使用 iceman）在 `tools/xmnpu_lowering.py` 新增 HardSigmoid/HardSwish 主机 lowering（rank-4 逻辑 NCHW/NHWC、rank-3 NLC、rank-2 NC；f32 计算、单次 f16 输出；HardSigmoid alpha/beta padded channels 掩码 0，HardSwish `x*clip(x/6+0.5,0,1)`；空张量与不支持 rank 结构化 `E_LOWERING`）；`tools/test_xmnpu_lowering.py` 248→**253/253**。仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver。
