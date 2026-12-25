@@ -59,3 +59,11 @@
 ## 6. Phase 2
 
 未做代码改动：当前矩阵中低风险、主机可验证的小增量不明确；避免修改 `_conv_weights`/`_lower_conv` 与 CT 分支冲突。建议下一 increment 为 importer 诊断硬化：对 lowering 不支持的 Conv 几何（rank!=4、N!=1、f32/f64）在导入期或 lowering 期给出稳定 `E_UNSUPPORTED`/`E_LOWERING`，并配单测；或新增 convgen 主机测试覆盖 asym pad + dilation + non-square kernel 组合。
+
+## Phase 2 (2026-12-25)
+
+- 无生产代码改动：未修改 `_conv_weights`/`_lower_conv` 主逻辑；仅新增离线测试与笔记。
+- 新增 `tools/test_xmnpu_p1_conv_diagnostics.py`：6/6 PASS，覆盖 rank3/rank5/N=2 Conv 的 `E_LOWERING` 清晰拒绝，以及 f32/f64 precision 的 `E_DTYPE`/direct lowering 诊断。
+- 新增 `tools/test_xmnpu_convgen_phase2_combos.py`：1/1 PASS，覆盖 group=2 + non-square kernel + asymmetric pads + dilation + stride 的主机 interpreter 验证。
+- 现有测试：`test_xmnpu_convgen.py` 43/43 PASS；`test_xmnpu_p1_lowering_extra.py` 51 passed / 2 failed，失败仅缺 `models/prepared/embedding_lookup.onnx` golden（环境缺失，与本次无关）。
+- 限制：f32/f64 Conv 在导入器仍接受 FLOAT_DTYPES，但 P1 主机 lowering 仅 f16 计算；rank3/5 与 N>1 仍不支持。未生成/验证 device ELF，未改 guard 阈值。
