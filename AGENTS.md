@@ -85,11 +85,10 @@
 - **协作与写范围**：根代理用 Timeline 任务树与 Team 任务板分派；子代理按明确写范围（文件）工作，共享大文件
   （`xmnpu_graph_compiler.py`、`xmnpu_onnx_min.py`、内核库）用最小 hunk 局部修改并先读最新文件，避免整文件覆盖；
   完成后报告修改文件、测试证据、遗留问题。跨代理协调通过 `send_message`，阻塞立即上报。
-- **子代理模型选择（2026-12-24 用户口径，2026-12-25 更新）**：子智能体优先选择免费模型
-  `dsh-opencode-go/beam-contributor`；`dsh-opencode-go/iceman-contributor-free` 不稳定，
-  尽量不使用。持续用客观任务测试模型能力；遇到复杂任务可酌情选择
-  `dsh-opencode-go/deepseek-v4.1-flash`。**并发限制（2026-12-25 用户口径）：最多 6 个子代理
-  同时工作，每个账号最多 3 个。**
+- **子代理模型选择（2026-12-25 用户口径）**：子智能体主用免费模型
+  `dsh-opencode-go/iceman-contributor-free`（1M context）；**停用 `dsh-opencode-go/beam-contributor`**。
+  持续用客观任务测试模型能力；遇到复杂任务可酌情选择 `dsh-opencode-go/deepseek-v4.1-flash`。
+  **并发限制（2026-12-25 用户口径）：最多 6 个子代理同时工作，每个账号最多 3 个。**
 - **提交规范**：本地 `git` 提交中文说明；不提交大二进制/tmp/token/中间数据；保持工作区可复现。
   GitHub 上传需要用户明确授权；OAuth 设备码/token 只在 `/tmp` 且用后清理。
 
