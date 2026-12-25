@@ -1,5 +1,15 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 68：Conv1d Stage A 集成 + 提示/注释/测试卫生清理（host-only）
+
+- 集成 `ice/conv-batch-rank3@efa41d7`：Conv1d rank-3 NCL Stage A host lowering（仅 N=1；N>1 显式 `E_LOWERING` fail-closed；无 Stage B/plan/device/ELF/runtime）。
+- 清理陈旧 `_UNSUPPORTED_HINTS`：移除 `ScatterND`/`QLinearMatMul`/`Resize`（对应 handler 已存在）；不改 handler 行为。
+- Qwen 审计（lead 核验）无行为变更清理：ConvTranspose fallback hint 泛化；lowering 模块 docstring 泛化；importer 多输出 docstring 补 TopK；IR `Graph.interpret` docstring 收窄为实际 dispatch 子集；`qwen/test-hygiene@15c97d9`（scatter/lowering 测试 ImportError 卫生，断言不吞）。
+- `AGENTS.md` 补充本地 Qwen 子代理口径（provider `orange` Qwen4，可与免费模型同时使用；单槽/Qwen4 单并发）。
+- 回归（`.tmp_r68/`，全部 RC=0，fixtures 临时只读 symlink 后删除）：py_compile PASS；conv1d 13/13；conv diag 6/6；convgen 43/43；convgen combo 1/1；onnx_conv --local-only 9/9；erf 12/12；IR 36/36；lowering 311/311；passes 35/35；gather 12/12；scatter 12/12；gather_nd 15/15；gather_elements 15/15；scatter_elements 16/16；argmaxmin 18/18；topk 26/26；runner_preflight 14/14；frame_manifest 13/13；guard 209/209；preflight 65/65；ULP 2 PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；compile 32/32；QA 26/26。
+- 计数校准：Round67 记录 256B find/du 偏差已按 lead 实测校准（3ecef7d：find 1,488/297,799,198 B，du 297,860,646 B）；Round68 最终计数见 `notes/xmnpu-p3-sdk-sync-20261225-r68.md`（ff 后实测校准）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/真机，不得写 device proven。无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver/阈值/默认行为改动；ScatterND lowering 仍暂停。
+
 ## 2026-12-25 Round 67：P1 Erf host MVP 集成 + R66 计数口径更正（host-only）
 
 - 集成 `ice/erf-gelu-mvp@640cf21`（+ 小修 `2fb62da`）：Erf 仅 host importer+IR interpret MVP（ONNX opset 13–17，单输入/无属性/elementwise float f16/f32/f64，静态 shape；float64 `math.erf` 后 cast 回输入 dtype；const fold；NaN/+inf/-inf 语义）；lowering 显式 `E_LOWERING`（host-only）。`Gelu/Swish` 未实现（unsupported hint 保留）。
