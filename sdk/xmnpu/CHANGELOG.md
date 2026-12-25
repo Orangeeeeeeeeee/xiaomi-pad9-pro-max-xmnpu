@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-26 Round 74：Gemm rank-2 M>1 host lowering 集成（host-only）
+
+- 集成 `qwen/gemm-rank2-m@25b4450`（仅该提交）：Gemm rank-2 materialized A `[M,K]`（`M>1`）× const B `[K,N]` → `[M,N]` 主机 lowering（复用单图 1x1 conv GEMM，`conv_H=M`，f16/NLC，per-batch bias）；`M==1` 原路径字节不变。`C` 仅支持标量/`[N]`/`[1,N]` 列广播；`[M,N]`/`[M,1]` 行广播 fail-closed `E_SHAPE_INFER`；`transA=1` fail-closed；convgen rank-2 M>1 未接入（显式 `E_LOWERING`）；batched/rank-3 Gemm importer 拒绝（rank-2 only）；MatMul 不变。仅 host lowering，无新 ELF/plan ABI/guard/preflight/阈值/默认行为。
+- 新增/更新测试：`test_xmnpu_onnx_gemm_rank2_m.py` 30/30；`test_xmnpu_onnx_matmul_rank2_m.py` 24/24。
+- 回归（`.tmp_r74/`，全部 RC=0，fixtures 临时只读 symlink 后删除）：py_compile PASS；gemm_rank2_m 30/30；matmul_rank2_m 24/24；matmul_batch 19/19；ct 33/33；ct_batch 24/24；conv1d 13/13；conv1d_batch 19/19；conv_batch 15/15；conv diag 6/6；convgen 43/43；convgen combo 1/1；IR 36/36；lowering 311/311；model_lib 8/8；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache 17；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；gather_k64 13/13+diag OK；fsr402_scale PASS；QA 26/26（35.3s, FAILS []）。
+- 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r74.md`（R73 基线：tools276/notes350md353files、sdk tracked 772/19,604,189 B、find 1,504/298,017,552 B、du 298,079,984 B）。保持 R72/R73 计数校准与 AGENTS §5 原样。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。**不得写 device proven。**
+
 ## 2026-12-26 Round 73：MatMul rank-2 M>1 host lowering 集成（host-only）
 
 - 集成 `qwen/matmul-rank2-m@c2adf39`（仅该提交）于 Round72 基线（`6adb5a9`）：MatMul rank-2 materialized A `[M,K]`（`M>1`）× const B `[K,N]` → `[M,N]` 主机 lowering（复用单图 1x1 conv GEMM，`conv_H=M`，f16/NLC）；`M==1` 原路径字节不变。新增 `test_xmnpu_onnx_matmul_rank2_m.py` 24 tests；`matmul_batch` 第13项改为正向数值（19/19）。

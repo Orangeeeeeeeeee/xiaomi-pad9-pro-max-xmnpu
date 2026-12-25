@@ -2799,6 +2799,15 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261225-r70.md`。
 - 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。ConvTranspose N>1 仍 fail-closed；ScatterND lowering 仍暂停。**不得写 device proven**。
 
+## §128 Round 74（2026-12-26）：Gemm rank-2 M>1 主机 lowering 集成（仅主机/离线）
+
+- 基线/分支：`bb9106b` / `ice/integrate-r74`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/ice_integration_r74`）。
+- 集成（Qwen 子代理，lead 复核）：`qwen/gemm-rank2-m@25b4450`（仅该提交；不重复已在 main 的 Round72/73 提交）-> Gemm rank-2 materialized A `[M,K]`（`M>1`）× const B `[K,N]` → `[M,N]` 主机 lowering（复用单图 1x1 conv GEMM，`conv_H=M`，f16/NLC，per-batch bias）；`M==1` 原路径字节不变。Gemm C 仅支持标量/`[N]`/`[1,N]` 列广播；完整 `[M,N]` 与 `[M,1]` 行广播 fail-closed `E_SHAPE_INFER`；`transA=1` fail-closed；convgen rank-2 M>1 未接入（显式 `E_LOWERING`）；batched/rank-3 Gemm importer 拒绝（rank-2 only）；MatMul 不变；仅 host lowering，无新 ELF/ABI/runtime/plan。
+- 新增/更新测试：`tools/test_xmnpu_onnx_gemm_rank2_m.py` 30/30；`tools/test_xmnpu_onnx_matmul_rank2_m.py` 24/24。
+- 回归（`.tmp_r74/`，fixtures 仅临时只读 symlink 后删除；全部 RC=0）：py_compile PASS；gemm_rank2_m 30/30；matmul_rank2_m 24/24；matmul_batch 19/19；convtranspose 33/33；convtranspose_batch 24/24；conv1d 13/13；conv1d_batch 19/19；conv_batch 15/15；conv diag 6/6；convgen 43/43；convgen phase2_combos 1/1；IR 36/36；lowering 311/311；model_lib 8/8；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ulp_accum PASS；ulp_mobilenet PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；gather_k64 13/13 + diagnostic OK；fsr402_scale PASS（本地 full-chain）；QA 26/26（35.3s, FAILS []）。
+- 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r74.md`（final main ff 后实测）。保持 R72/R73 计数校准与 AGENTS §5 原样。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。Gemm C `[M,N]`/`[M,1]` 行广播 fail-closed；transA=1 fail-closed；convgen rank-2 M>1 未接入；batched/rank-3 Gemm importer 拒绝；M==1/MatMul 行为不变。**不得写 device proven**。
+
 ## §122 Round 69（2026-12-25）：Stage B Conv batch N>1 主机 lowering + 测试卫生收尾（仅主机/离线）
 
 - 基线/分支：`526bd24` / `ice/integrate-r69`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/ice_integration_r69`）。
