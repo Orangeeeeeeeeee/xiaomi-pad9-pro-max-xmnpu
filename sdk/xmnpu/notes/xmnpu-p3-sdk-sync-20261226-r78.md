@@ -41,7 +41,7 @@
 ## 4. 计数（main ff 后实测）
 
 - root：tools **280 py**（本轮无新增 tools 脚本，仅扩展/修改既有测试）；notes **357 md / 360 files**（+1：本同步记录）。
-- sdk/xmnpu：tools **280 py**；notes **357 md / 360 files**；`git ls-files sdk/xmnpu` **783 files / 19,798,000 B**；`find sdk/xmnpu -type f` **1,515 files / 298,214,000 B**（含未入库 `artifacts` 等）；`du -sb sdk/xmnpu` **298,277,000 B**。
+- sdk/xmnpu：tools **280 py**；notes **357 md / 360 files**；`git ls-files sdk/xmnpu` **783 files / 19,805,972 B**；`find sdk/xmnpu -type f` **1,515 files / 298,219,335 B**（含未入库 `artifacts` 等）；`du -sb sdk/xmnpu` **298,282,447 B**。
 - 基线（main `ec5bc87`，Round77）：tools 280 py；notes 356 md/359 files；sdk tracked 782/19,775,878 B；find 1,514/298,189,241 B；du 298,252,287 B。本轮 SDK 增量：tracked +1 新文件（本同步记录），既有镜像同步 7 个文件（`tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_gemm_rank2_m.py`、`notes/xmnpu-p1-matmul-batch.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、SDK `README.md`、SDK `CHANGELOG.md`）。
 - 同步范围（root 与 `sdk/xmnpu/` 同相对路径）：`tools/{xmnpu_lowering.py,test_xmnpu_onnx_gemm_rank2_m.py}`、`notes/{xmnpu-p1-matmul-batch.md,xmnpu-toolchain-status.md（新增 §132）,xmnpu-v1-acceptance.md（新增 Round78 条目）,xmnpu-p3-sdk-sync-20261226-r78.md}`、SDK `README.md`/`CHANGELOG.md` 新增 Round78 节、root `README.md` 新增 Round78 节。
 - 口径说明：main 的 `find`/`du` 含 `sdk/xmnpu/artifacts` 等未入库/被忽略目录；worktree 无该未入库内容但已链接 `artifacts` 在根（不在 sdk 下）。预存漂移（main `ec5bc87` 已存在、非本轮引入）：`sdk/xmnpu/tools/{test_xmnpu_fsr402_scale.py,test_xmnpu_int8_qadd.py,test_xmnpu_onnx_argmaxmin.py,test_xmnpu_onnx_gather_k64.py}` 与 `sdk/xmnpu/notes/{xmnpu-p1-sdk-sync-20261225-layernorm.md,xmnpu-p1-sdk-sync-20261225-negabs-layouts.md}` 与 root 不一致，本轮未改（保持范围外不动）。
