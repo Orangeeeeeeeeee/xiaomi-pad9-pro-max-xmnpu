@@ -1952,6 +1952,100 @@ class _HandlersMixin:
         }
         return _OpResult([(dt, dshape)], [data, indices, updates], attrs, fold=None)
 
+    def _op_ScatterElements(self, ctx: _Ctx) -> _OpResult:
+        # P1 MVP: constant indices only, reduction=none, static shapes, indices/updates
+        # same shape and same rank as data. Host/IR semantics only (numpy/ONNX reference).
+        ctx.check_attrs(("axis", "reduction"))
+        ctx.check_nouts({1})
+        ctx.check_inputs(3, 3)
+        data = ctx.iname(0, what="data")
+        indices = ctx.iname(1, what="indices")
+        updates = ctx.iname(2, what="updates")
+        dt = ctx.dtype(data)
+        udt = ctx.dtype(updates)
+        idt = ctx.dtype(indices)
+        if dt != udt:
+            ctx.fail("E_DTYPE",
+                     f"ScatterElements updates dtype {udt!r} must match data dtype {dt!r}")
+        if idt != "i64":
+            ctx.fail("E_DTYPE",
+                     f"ScatterElements indices must be int64, got {idt!r} (MVP requires tensor(int64))")
+        _SCATTER_DT = {"f32", "f16", "i32", "i64", "i16", "i8", "u8", "u16", "u32", "u64", "bool"}
+        if dt not in _SCATTER_DT:
+            ctx.fail("E_DTYPE",
+                     f"ScatterElements data dtype {dt!r} is not supported by this MVP")
+        reduction = ctx.str_attr("reduction", "none")
+        if reduction != "none":
+            ctx.fail("E_SCATTER_REDUCTION_UNSUPPORTED",
+                     f"ScatterElements reduction={reduction!r} is not supported (only 'none')")
+        dshape = tuple(int(x) for x in ctx.shape(data))
+        ishape = tuple(int(x) for x in ctx.shape(indices))
+        ushape = tuple(int(x) for x in ctx.shape(updates))
+        drank = len(dshape)
+        if drank < 1:
+            ctx.fail("E_SHAPE_INFER", "ScatterElements data must have rank >= 1")
+        if len(ishape) != drank:
+            ctx.fail("E_SHAPE_INFER",
+                     f"ScatterElements indices rank {len(ishape)} must equal data rank {drank}")
+        if len(ushape) != drank:
+            ctx.fail("E_SHAPE_INFER",
+                     f"ScatterElements updates rank {len(ushape)} must equal data rank {drank}")
+        if ishape != ushape:
+            ctx.fail("E_SHAPE_INFER",
+                     f"ScatterElements indices shape {list(ishape)} must equal updates shape {list(ushape)}")
+        axis_raw = ctx.int_attr("axis", 0)
+        axis = int(axis_raw)
+        if axis < 0:
+            axis += drank
+        if axis < 0 or axis >= drank:
+            ctx.fail("E_ATTR_VALUE",
+                     f"ScatterElements axis {axis_raw} is out of range for data rank {drank}")
+        # ONNX ScatterElements: indices.shape[i] <= data.shape[i] for all i != axis.
+        for i in range(drank):
+            if i == axis:
+                continue
+            if int(ishape[i]) > int(dshape[i]):
+                ctx.fail("E_SHAPE_INFER",
+                         f"ScatterElements indices shape dim {i} ({ishape[i]}) exceeds data shape dim {i} ({dshape[i]}) for axis {axis} "
+                         f"(indices {list(ishape)} data {list(dshape)})",
+                         hint="ONNX ScatterElements requires indices.shape[i] <= data.shape[i] for all i != axis")
+        # Indices must be constant initializer/folded const (static, auditable).
+        if indices not in self.consts:
+            kind = "a runtime value" if indices in self.env else "undefined"
+            ctx.fail("E_SCATTER_DYNAMIC_INDEX",
+                     f"ScatterElements indices {indices!r} must be a compile-time constant initializer, but it is {kind}",
+                     hint="MVP only supports constant indices; dynamic/runtime indices require future runtime kernel work")
+        ind_arr = self._get_const_array(indices).astype(np.int64)
+        if tuple(int(x) for x in ind_arr.shape) != ishape:
+            ctx.fail("E_SHAPE_INFER",
+                     f"ScatterElements indices const shape {list(ind_arr.shape)} disagrees with declared shape {list(ishape)}")
+        dim = int(dshape[axis])
+        # Normalize negative indices and validate bounds; detect duplicate destination tuples.
+        norm = np.array(ind_arr, dtype=np.int64, copy=True)
+        seen = set()
+        for coord in np.ndindex(*ishape):
+            idxv = int(ind_arr[coord])
+            orig = idxv
+            if idxv < 0:
+                idxv += dim
+            if idxv < 0 or idxv >= dim:
+                ctx.fail("E_INDEX_OOB",
+                         f"ScatterElements index out of bounds at coord {list(coord)} axis {axis}: "
+                         f"index {orig} normalized to {idxv} for dim {dim} (data shape {list(dshape)})")
+            full = list(coord)
+            full[axis] = idxv
+            tup = tuple(int(x) for x in full)
+            if tup in seen:
+                ctx.fail("E_SCATTER_DUPLICATE_INDEX",
+                         f"ScatterElements duplicate target index tuple {list(tup)} is not allowed for reduction='none'")
+            seen.add(tup)
+            norm[coord] = idxv
+        attrs = {
+            "axis": int(axis),
+            "reduction": "none",
+        }
+        return _OpResult([(dt, dshape)], [data, indices, updates], attrs, fold=None)
+
     def _op_Pad(self, ctx: _Ctx) -> _OpResult:
         ctx.check_attrs(("mode", "pads", "value"))
         ctx.check_nouts({1})
@@ -3848,7 +3942,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "GatherElements": "GatherElements is outside the current v1 op subset (use Gather with reshaping)",
     "GatherND": "GatherND is outside the current v1 op subset (use Gather with reshaping)",
     "ScatterND": "ScatterND is outside the current v1 op subset",
-    "ScatterElements": "ScatterElements is outside the current v1 op subset",
     "QLinearMatMul": "QLinearMatMul is outside the current v1 op subset (IR v2 has MatMul/Gemm/QLinearConv only)",
     "ConvInteger": "ConvInteger is outside the current v1 op subset (use QLinearConv)",
     "MatMulInteger": "MatMulInteger is outside the current v1 op subset",

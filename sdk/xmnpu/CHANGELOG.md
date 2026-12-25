@@ -1,5 +1,14 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 63：P1 ScatterElements 常量索引 host MVP 集成（仅主机/离线，未触设备）
+
+- 集成：`ice/integrate-r63`（基线 a61a8d0）cherry-pick `ice/scatterelements-mvp@3d8f625`/`5b6a53c` + 测试加固 `1d2fe66`（ReferenceEvaluator 对拍仅捕获 ImportError，断言失败不吞）；无冲突；保留 Round62。
+- ScatterElements MVP（host-only）：`tools/xmnpu_onnx_importer.py` `_op_ScatterElements` + `tools/xmnpu_ir.py` 注册/interpret + `tools/xmnpu_lowering.py` fail-closed `E_LOWERING` + `tools/test_xmnpu_onnx_scatter_elements.py` 16/16 + `notes/xmnpu-p1-scatterelements-mvp.md`。语义：reduction=none/缺省、indices initializer/常量 int64、全静态同 rank、axis 归一化（含负 axis）、负 indices 归一化、OOB `E_INDEX_OOB`、重复目标坐标 `E_SCATTER_DUPLICATE_INDEX`、非轴维 `indices.shape[i]<=data.shape[i]`（importer+interpret fail-closed `E_SHAPE_INFER`）；不支持项清晰诊断。**无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver/阈值/默认行为改动**；ScatterND lowering 仍暂停。
+- 回归（`.tmp_r63/logs/`，全部 RC=0）：py_compile PASS；scatter_elements 16/16；scatter 12/12；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP accum+phase1 PASS；Conv diag 6/6；convgen combo 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26（35.0s）。
+- 计数（实测，worktree）：tools 265 py；notes 330 md/333 files；sdk/xmnpu tools 265 py / notes 330 md/333 files；sdk/xmnpu find 741 files / 19,176,348 B（tracked 740/19,163,149 B；`du -sb` 19,217,932 B）。主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，未合入本轮）find 1,470/297,561,450 B，du-sb 297,611,662 B，tracked 738，untracked 732。
+- Round62 notes 计数更正：实测基线 328 md/331 files（Round62 文档写 327/330，漏计 1）；Round63 为 330/333。
+- 限制：仅主机/离线；未触设备/adb/su/NPU；未真机；不得写 device proven。
+
 ## 2026-12-25 Round 62：ScatterND 常量索引 host MVP + ULP 审计 probe 集成（仅主机/离线，未触设备）
 
 - 集成：`ice/integrate-scatternd-ulp`（基线 06359ba）cherry-pick `26f60cb`（ScatterND host MVP）+ `c0ea128`（ULP audit+probe）；无冲突；保留 Round57–61。

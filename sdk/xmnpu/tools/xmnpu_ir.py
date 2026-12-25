@@ -440,6 +440,7 @@ EXTRA_OPS: Tuple[str, ...] = (
     "Tile",
     "Expand",
     "ScatterND",
+    "ScatterElements",
     "QLinearMatMul",
     "QLinearAdd",
     "QLinearGlobalAveragePool",
@@ -464,6 +465,7 @@ OP_CATEGORY: Dict[str, str] = {
     "QLinearGlobalAveragePool": "quant",
     "FusedPointwise": "elementwise",
     "ScatterND": "index",
+    "ScatterElements": "index",
     "Add": "elementwise",
     "Sub": "elementwise",
     "Mul": "elementwise",
@@ -1237,8 +1239,8 @@ class Graph:
     def interpret(self, feeds: Dict[str, Any]) -> Dict[str, Any]:
         """Minimal host interpreter for IR v2 graphs.
 
-        Currently supports ScatterND (MVP) plus value/const plumbing. This is
-        host-only reference execution (no device/lowering). Unsupported ops
+        Currently supports ScatterND/ScatterElements (MVP) plus value/const plumbing.
+        This is host-only reference execution (no device/lowering). Unsupported ops
         raise E_UNSUPPORTED_OP.
         """
         import numpy as np
@@ -1310,6 +1312,69 @@ class Graph:
                     out[tup] = flat_up[row_i]
                 if len(nd.outputs) != 1:
                     raise XmnpuError("E_GRAPH", "ScatterND expects 1 output", node=nd.name, op=op)
+                env[nd.outputs[0]] = out
+                continue
+            if op == "ScatterElements":
+                if len(ins) != 3:
+                    raise XmnpuError("E_GRAPH", "ScatterElements interpret expects 3 inputs", node=nd.name, op=op)
+                data, indices, updates = ins
+                data = np.array(data, copy=True)
+                indices = np.asarray(indices)
+                if indices.dtype != np.int64:
+                    raise XmnpuError("E_DTYPE", "ScatterElements indices must be int64 at interpret time", node=nd.name, op=op)
+                updates = np.asarray(updates)
+                out = np.array(data, copy=True)
+                dshape = out.shape
+                drank = out.ndim
+                if indices.ndim != drank or updates.ndim != drank:
+                    raise XmnpuError("E_SHAPE_INFER", "ScatterElements indices/updates rank must match data rank at interpret time", node=nd.name, op=op)
+                if tuple(int(x) for x in indices.shape) != tuple(int(x) for x in updates.shape):
+                    raise XmnpuError("E_SHAPE_INFER", "ScatterElements indices/updates shape mismatch at interpret time", node=nd.name, op=op)
+                axis = int((nd.attrs or {}).get("axis", 0))
+                if axis < 0:
+                    axis += drank
+                if axis < 0 or axis >= drank:
+                    raise XmnpuError("E_ATTR_VALUE", "ScatterElements axis %d out of range for rank %d" % (int((nd.attrs or {}).get("axis", 0)), drank), node=nd.name, op=op)
+                # ONNX ScatterElements: indices.shape[i] <= data.shape[i] for all i != axis.
+                for i in range(drank):
+                    if i == axis:
+                        continue
+                    if int(indices.shape[i]) > int(dshape[i]):
+                        raise XmnpuError("E_SHAPE_INFER",
+                                         "ScatterElements indices shape dim %d (%d) exceeds data shape dim %d (%d) for axis %d (indices %r data %r)" % (
+                                             i, int(indices.shape[i]), i, int(dshape[i]), axis, list(indices.shape), list(dshape)),
+                                         node=nd.name, op=op)
+                dim = int(dshape[axis])
+                # normalize indices and detect duplicates per destination slot (reduction=none)
+                norm = np.array(indices, dtype=np.int64, copy=True)
+                # duplicate detection: per same full output element index tuple (all coords, with axis replaced by normalized index).
+                seen = set()
+                it = np.ndindex(*indices.shape)
+                for coord in it:
+                    idxv = int(indices[coord])
+                    orig = idxv
+                    if idxv < 0:
+                        idxv += dim
+                    if idxv < 0 or idxv >= dim:
+                        raise XmnpuError("E_INDEX_OOB",
+                                         "ScatterElements index out of bounds at coord %r axis %d index %d dim %d" % (list(coord), axis, orig, dim),
+                                         node=nd.name, op=op)
+                    full = list(coord)
+                    full[axis] = idxv
+                    tup = tuple(full)
+                    if tup in seen:
+                        raise XmnpuError("E_SCATTER_DUPLICATE_INDEX",
+                                         "ScatterElements duplicate target index tuple %r at interpret time" % (list(tup),),
+                                         node=nd.name, op=op)
+                    seen.add(tup)
+                    norm[coord] = idxv
+                # apply
+                for coord in np.ndindex(*indices.shape):
+                    dst = list(coord)
+                    dst[axis] = int(norm[coord])
+                    out[tuple(dst)] = updates[coord]
+                if len(nd.outputs) != 1:
+                    raise XmnpuError("E_GRAPH", "ScatterElements expects 1 output", node=nd.name, op=op)
                 env[nd.outputs[0]] = out
                 continue
             if op == "Identity":
