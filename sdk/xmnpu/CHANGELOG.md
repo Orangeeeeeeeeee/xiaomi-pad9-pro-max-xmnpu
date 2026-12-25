@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-25 Round 66：P1 TopK host MVP 集成（仅主机/离线，未触设备）
+- 集成 `ice/topk-mvp @ e1bbf6e/05fe7b8`（cherry-pick 到 `ice/integrate-r66`，base `fa04ddd`，按 hunk 解冲突保留 Round64/65 Gather/Scatter/ArgMax/ArgMin + TopK；IR registry 实测 82→83）。
+- IR/Importer/Lowering：TopK host importer+IR interpret MVP（const int64 K shape `[1]`、静态 X rank>=1、`axis`/`largest`/`sorted` ∈ {0,1}、双输出 Values/Indices int64、tie 低索引优先/排序语义按实现与测试）；lowering 显式 `E_LOWERING` fail-closed（host-only）；`tools/xmnpu_passes.py` 未改。
+- 证据（主机，`.tmp_r66/logs/r66_regress.log`，全部 RC=0）：py_compile PASS；topk 26/26；argmaxmin 18/18；gather_elements 15/15；gather_nd 15/15；scatter_elements 16/16；scatter 12/12；gather 12/12；IR 36/36（registry 83）；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP 2 PASS；Conv diag 6/6；convgen combo 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26（fixture 缺口只读 symlink 主仓后复跑通过并移除）。
+- 约束：无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver/阈值/默认行为改动；ScatterND lowering 仍暂停；未触 e35488f；未触设备/adb/su/NPU；未 push；仅主机/离线。
+- 计数实测（worktree，同步+提交后实测，最终提交口径）：root tools 269 py；notes 338 md / 341 files；sdk/xmnpu tools 269 py / notes 338 md / 341 files；sdk/xmnpu find 753/19,358,209 B；tracked `git ls-files sdk/xmnpu` 753/19,358,209 B；`du -sb sdk/xmnpu`=19,394,387 B。主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，本轮未改其 artifacts）：find 1,481/297,706,682 B，`du -sb` 297,767,784 B，tracked 749/19,293,319 B（R65 erratum 后基线；本轮未合入主仓）。
+
 ## 2026-12-25 Round 65：P1 ArgMax/ArgMin 常量/静态输入 host MVP 集成（仅主机/离线，未触设备）
 
 - 集成：`ice/integrate-r65`（基线 33ac644）cherry-pick `ice/argmaxmin-mvp@783beac`（base a61a8d0，单提交）-> `741fa0b`；按 hunk 解冲突保留 Round64 Gather/Scatter 全部 op（ScatterND/ScatterElements/GatherElements/GatherND）+ ArgMax/ArgMin；无强推；未触 e35488f；未恢复 ScatterND lowering。

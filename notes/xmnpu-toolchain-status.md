@@ -2749,6 +2749,20 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 回归（`.tmp_r62/logs/regressions.log`，全部 RC=0）：py_compile PASS；scatter 12/12；IR 36/36；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP accum PASS + ULP phase1 PASS；Conv diag 6/6；convgen combo 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；`xmnpu_conv_ops.py --check-tpl` 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26（34.9s）；spot gather 12/12、slice 8/8。
 - Round61 计数更正（lead 实测）：main `sdk/xmnpu` find-type-f = 1,465 文件 / 297,516,681 B，`du -sb sdk/xmnpu` = 297,576,869 B（find/du 口径；替换 Round61 文档中的“合入后预期 1,465 / 297,516,681 B”）。
 
+## §119 Round 66（2026-12-25）：P1 TopK host MVP 集成（仅主机/离线）
+
+- 分支/基线：`ice/integrate-r66`（base `fa04ddd`，main clean）；cherry-pick `ice/topk-mvp@e1bbf6e`（survey）+ `@05fe7b8`（TopK host MVP，base 85a6222）；按 hunk 解冲突保留 Round64/65 Gather/Scatter/ArgMax/ArgMin 全部 op + TopK；主机/离线，未触设备/adb/su/NPU，未 push。
+- 变更：
+  - `tools/xmnpu_onnx_importer.py`：`_op_TopK`（const int64 `K` shape `[1]`、静态 `X` rank>=1、`axis` 默认 -1 归一化、`largest`/`sorted` ∈ {0,1}；双输出 `Values, Indices`；shape 推导与约束 fail-closed）。
+  - `tools/xmnpu_ir.py`：`TopK` 注册（EXTRA_OPS/OP_CATEGORY=index）+ `Graph.interpret` 最小 host 执行（双输出；主键按 value、tie 按原索引升序；`sorted==0` 保持确定性选择顺序；约束 fail-closed）。
+  - `tools/xmnpu_lowering.py`：TopK 显式 fail-closed `E_LOWERING`（host-only，不路由 device/plan lowering）。
+  - `tools/test_xmnpu_onnx_topk.py`：26/26（覆盖 importer/interpret/shape/attrs/tie/sorted/非法输入等）。
+  - `tools/test_xmnpu_ir.py`：registry 82->83 + TopK host-only MVP 断言。
+  - `notes/xmnpu-p1-topk-mvp.md`、`notes/xmnpu-p1-topk-survey.md`、`notes/xmnpu-p3-sdk-sync-20261225-r66.md`。
+- 语义/限制：TopK 仅 host importer + IR interpret MVP；**无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver/阈值/默认行为改动**；ScatterND lowering 仍暂停；未触 e35488f。
+- 回归（`.tmp_r66/logs/r66_regress.log`，全部 RC=0）：py_compile PASS；topk 26/26；argmaxmin 18/18；gather_elements 15/15；gather_nd 15/15；scatter_elements 16/16；scatter 12/12；gather 12/12；IR 36/36（registry 83）；lowering 311/311；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；convgen 43/43；ULP accum+phase1 PASS；Conv diag 6/6；convgen combo 1/1；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8 graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；QA 26/26（fixture 缺口只读 symlink 主仓后复跑通过并移除）。
+- 计数：计数实测（worktree，同步+提交后实测，最终提交口径）：root tools 269 py；notes 338 md / 341 files；sdk/xmnpu tools 269 py / notes 338 md / 341 files；sdk/xmnpu find 753/19,358,209 B；tracked `git ls-files sdk/xmnpu` 753/19,358,209 B；`du -sb sdk/xmnpu`=19,394,387 B。主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目/sdk/xmnpu`（含未入库 artifacts，本轮未改其 artifacts）：find 1,481/297,706,682 B，`du -sb` 297,767,784 B，tracked 749/19,293,319 B（R65 erratum 后基线；本轮未合入主仓）。
+
 ## §116 Round 63（2026-12-25）：P1 ScatterElements 常量索引 host MVP 集成（仅主机/离线）
 
 - 分支/基线：`ice/integrate-r63`（base `a61a8d0`，main clean）；cherry-pick `ice/scatterelements-mvp@3d8f625`（`443af58`）+ `@5b6a53c`（`ed3656d`）后追加测试加固 `1d2fe66`；主机/离线，未触设备/adb/su/NPU，未 push。
