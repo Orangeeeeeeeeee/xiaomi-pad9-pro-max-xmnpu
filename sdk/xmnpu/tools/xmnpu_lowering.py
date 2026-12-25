@@ -464,15 +464,20 @@ class Lowerer:
                 # rank-3: NLC linear tensor by default ([N,L,C] physical [N,L,Cp]).
                 # Conv1d / 1-D pool graph input is NCL [N,C,L] and must be staged as the
                 # physical NHWC buffer of lifted NCHW [N,C,1,L] = [N,1,L,Cp].
+                # A 1-D GlobalAveragePool graph input is likewise NCL [N,C,L]
+                # (ONNX rank-3 GAP input is always NCL); it lifts to the same
+                # physical NHWC buffer [N,1,L,Cp].
                 N, D1, D2 = shape
                 ncl_lift = False
                 for nd in g.nodes:
-                    if nd.op in ("Conv", "ConvTranspose", "MaxPool", "AveragePool") \
+                    if nd.op in ("Conv", "ConvTranspose", "MaxPool", "AveragePool",
+                                 "GlobalAveragePool") \
                             and nd.inputs and nd.inputs[0] == name:
                         ncl_lift = True
                         break
                 if ncl_lift:
-                    # Conv1d NCL [N,C,L] lifted to NCHW [N,C,1,L]; physical NHWC [N,1,L,Cp].
+                    # Conv1d / 1-D pool / 1-D GAP NCL [N,C,L] lifted to NCHW [N,C,1,L];
+                    # physical NHWC [N,1,L,Cp].
                     C, L = D1, D2
                     Cp = _align(C)
                     self.ir_inputs.append({"name": buf, "bytes": int(N * 1 * L * Cp * 2), "init": "in"})
@@ -1578,6 +1583,12 @@ class Lowerer:
         if len(out_shape) == 2:
             rr = {"buf": out, "rank": 2, "N": N, "H": 1, "W": 1, "C": C, "Cp": Cp,
                   "logical_shape": out_shape}
+        elif len(out_shape) == 3:
+            # rank-3 NCL GAP output [N,C,1]: physical NHWC [N,1,1,Cp]; the ncl1d
+            # marker lets _io_entry / boundary IO emit logical NCL [N,C,1].
+            rr = {"buf": out, "rank": 3, "N": N, "H": 1, "W": 1, "L": 1, "C": C, "Cp": Cp,
+                  "logical_shape": out_shape, "ncl1d": True,
+                  "ncl_logical_shape": out_shape}
         else:
             rr = {"buf": out, "rank": 4, "N": N, "H": 1, "W": 1, "C": C, "Cp": Cp,
                   "logical_shape": out_shape}
@@ -4547,6 +4558,9 @@ class Lowerer:
     def _lower_gap(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
         out_shape = self._shape_of(out)
+        if len(out_shape) == 3:
+            self._lower_gap_rank3(idx, node, out, out_shape)
+            return
         if len(out_shape) != 4 or out_shape[2] != 1 or out_shape[3] != 1:
             raise _err("E_SHAPE_INFER", "GlobalAveragePool %r: output shape %r not [N,C,1,1]"
                        % (node.name or out, list(out_shape)), node=node.name or out, op=node.op)
@@ -4566,6 +4580,56 @@ class Lowerer:
                            "N": N, "H": H, "W": W, "C": C, "Cp": Cp,
                            "logical_shape": tuple(out_shape), "out_rank": 4,
                            "name": node.name or out}
+
+    def _lower_gap_rank3(self, idx: int, node: Node, out: str,
+                         out_shape: Tuple[int, ...]) -> None:
+        """rank-3 NCL 1-D GlobalAveragePool [N,C,L] -> [N,C,1] (Stage A).
+
+        The input must be a lifted NCL buffer (ncl1d marker, physical NHWC
+        [N,1,L,Cp]): either a graph input registered as NCL (Conv1d / 1-D GAP
+        consumers) or a Conv1d chain output.  Reuses the existing GAP
+        kernel/fallback emit path with H=1, W=L; no new ELF/kernel/runtime/plan
+        ABI.  NLC rank-3 inputs, rank mismatches and wrong output shapes fail
+        closed; the rank-4 GAP path is untouched.
+        """
+        label = node.name or out
+        xr = self._ensure_ready(node.inputs[0])
+        xin_shape = self._shape_of(self._resolve(node.inputs[0]))
+        if len(xin_shape) != 3:
+            raise _err("E_SHAPE_INFER",
+                       "GlobalAveragePool %r: rank-3 output %r requires a rank-3 NCL input, got %r"
+                       % (label, list(out_shape), list(xin_shape)),
+                       node=label, op=node.op)
+        if not xr.get("ncl1d"):
+            raise _err("E_LOWERING",
+                       "GlobalAveragePool %r: rank-3 input %r must be an NCL [N,C,L] tensor "
+                       "(lifted NCL buffer, physical NHWC [N,1,L,Cp]); NLC rank-3 input is not supported"
+                       % (label, node.inputs[0]),
+                       node=label, op=node.op,
+                       hint="1-D GlobalAveragePool expects NCL [N,C,L]; NLC [N,L,C] rank-3 tensors "
+                            "have no 1-D GAP lowering (rewrite the graph to NCL)")
+        ncl = xr.get("ncl_logical_shape")
+        if not ncl or tuple(ncl) != tuple(xin_shape):
+            raise _err("E_SHAPE_INFER",
+                       "GlobalAveragePool %r: input %r NCL shape %r != graph shape %r"
+                       % (label, node.inputs[0], list(ncl or ()), list(xin_shape)),
+                       node=label, op=node.op)
+        N, C, L = int(ncl[0]), int(ncl[1]), int(ncl[2])
+        if xr["rank"] != 4 or int(xr["N"]) != N or int(xr["C"]) != C \
+                or int(xr["H"]) != 1 or int(xr["W"]) != L:
+            raise _err("E_LOWERING",
+                       "GlobalAveragePool %r: input %r is not a lifted NCL Conv1d buffer "
+                       "(rank-4 [N,C,1,L], physical NHWC [N,1,L,Cp])" % (label, node.inputs[0]),
+                       node=label, op=node.op)
+        if out_shape[0] != N or out_shape[1] != C or out_shape[2] != 1:
+            raise _err("E_SHAPE_INFER",
+                       "GlobalAveragePool %r: output shape %r != [%d,%d,1]"
+                       % (label, list(out_shape), N, C), node=label, op=node.op)
+        Cp = xr["Cp"]
+        self.views[out] = {"kind": "gap", "src": node.inputs[0], "ready": dict(xr),
+                           "N": N, "H": 1, "W": L, "C": C, "Cp": Cp,
+                           "logical_shape": tuple(out_shape), "out_rank": 3,
+                           "name": label}
 
     def _pool_fallback(self, xr: Dict[str, Any], out_buf: str, N: int, H: int, W: int,
                        Cp: int, OH: int, OW: int, KH: int, KW: int, SH: int, SW: int,
