@@ -32,7 +32,7 @@
 | `sdk/xmnpu/notes/` 中 `.md` 数 | 306 | 308 |
 | `sdk/xmnpu/notes/` 中文件数 | 309 | 311 |
 | `sdk/xmnpu/` 总文件数 | 1433 | **1435** |
-| `sdk/xmnpu/` 总字节（文件大小求和） | 297122994 | 297151211 |
+| `sdk/xmnpu/` 总字节（文件大小求和） | 297122994 | 297151190 |
 
 说明：tools 数不变；notes 新增主笔记与同步记录两篇 .md；默认 memplan 行为不变；
 mnist unproven 20→7、mobilenetv2 144→95，本地 E2E 逐位一致；设备 md5/性能未验证。
