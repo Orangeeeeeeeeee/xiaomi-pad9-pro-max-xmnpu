@@ -36,7 +36,7 @@
 | `sdk/xmnpu/tools/` 中 top-level `.py` 数 | 249 | 256 |
 | `sdk/xmnpu/notes/` 中 `.md` 数 | 310 | 312 |
 | `sdk/xmnpu/notes/` 中文件数 | 313 | 315 |
-| `sdk/xmnpu/` 总文件数 | 1437 | **1445** |
+| `sdk/xmnpu/` 总文件数 | 1437 | **1446** |
 | `sdk/xmnpu/` 总字节（文件大小求和） | 297168685 | 以最终求和为准 |
 
 说明：tools 数 +7（新增 3 个实现 + 4 个测试）；notes 新增调查报告与同步记录两篇 .md；

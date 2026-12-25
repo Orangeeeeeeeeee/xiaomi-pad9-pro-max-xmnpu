@@ -2,7 +2,7 @@
 
 ## 2026-12-25 10:48 Round 52 P2 静态 N 行 TMA 离线生成器集成补同步
 
-> 最新状态：Round 56（lead 集成；free-beam 只读复核 PASS，未使用 iceman）集成 `free-beam/async-survey`（commits `51ebdbd`、`d5ad192`、`c9636a9`、`984d1e5`）到 `free-beam/integrate-async`（基线主仓 HEAD `fba53e2`）；P3 async Phase A.1–A.4 host-only 增量：runner preflight 14 PASS、frame manifest 13 PASS、IO cache plan 17 PASS、runner lifecycle 4/4、kgraph_runner_cli 19/19；全量主机回归 green。**仅主机/离线，未触设备/ADB/NPU、无新 ELF/plan、不得写 device proven；这些仅 host-only 工具/测试增量，不代表已实现常驻 runner/权重常驻/双缓冲/零拷贝或设备性能**。同步 7 工具 + 4 篇 notes；root/SDK 共享文件 SHA-256 一致；终版 **256 tools / 312 notes.md**（notes/ 315 文件）、sdk/xmnpu **1,445 文件**（字节以最终求和为准）。详见 `xmnpu/notes/xmnpu-p3-async-survey.md`、`xmnpu/notes/xmnpu-p3-sdk-sync-20261225-async-survey.md`、`xmnpu/notes/xmnpu-toolchain-status.md` §109。
+> 最新状态：Round 56（lead 集成；free-beam 只读复核 PASS，未使用 iceman）集成 `free-beam/async-survey`（commits `51ebdbd`、`d5ad192`、`c9636a9`、`984d1e5`）到 `free-beam/integrate-async`（基线主仓 HEAD `fba53e2`）；P3 async Phase A.1–A.4 host-only 增量：runner preflight 14 PASS、frame manifest 13 PASS、IO cache plan 17 PASS、runner lifecycle 4/4、kgraph_runner_cli 19/19；全量主机回归 green。**仅主机/离线，未触设备/ADB/NPU、无新 ELF/plan、不得写 device proven；这些仅 host-only 工具/测试增量，不代表已实现常驻 runner/权重常驻/双缓冲/零拷贝或设备性能**。同步 7 工具 + 4 篇 notes；root/SDK 共享文件 SHA-256 一致；终版 **256 tools / 312 notes.md**（notes/ 315 文件）、sdk/xmnpu **1,446 文件**（字节以最终求和为准）。详见 `xmnpu/notes/xmnpu-p3-async-survey.md`、`xmnpu/notes/xmnpu-p3-sdk-sync-20261225-async-survey.md`、`xmnpu/notes/xmnpu-toolchain-status.md` §109。
 
 ## 2026-12-25 10:25 Round 50 P1 Relu/Clip 布局扩展集成补同步
 
