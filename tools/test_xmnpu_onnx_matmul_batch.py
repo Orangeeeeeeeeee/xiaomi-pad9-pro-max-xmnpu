@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """P1: ONNX MatMul batched (rank-3 A) host-lowering regression.
 
-Scope: MatMul A rank-3 [B,M,K] x B const rank-2 [K,N] -> output rank-3
-[B,M,N], f16, static shape.  Lowering decomposes per batch (copy2d extract ->
-single-image 1x1 conv GEMM on the lifted H=M, W=1 geometry -> copy2d assemble)
-on the linear NLC [B,M,Cp] physical layout, so no new ELF/kernel/runtime and no
-rank-2 MatMul/Gemm behavior change.  B must be a constant initializer; B
-rank-3/broadcast, A rank>3, and batched Gemm stay fail-closed with structured
+Scope: MatMul A rank-3 [B,M,K] x B const rank-2 [K,N] (shared weights) or
+rank-3 [B,K,N] (per-batch weights) -> output rank-3 [B,M,N], f16, static shape.
+Lowering decomposes per batch (copy2d extract -> single-image 1x1 conv GEMM on
+the lifted H=M, W=1 geometry -> copy2d assemble) on the linear NLC [B,M,Cp]
+physical layout, so no new ELF/kernel/runtime and no rank-2 MatMul/Gemm behavior
+change.  B must be a constant initializer; B batch mismatch (rank-3 B batch dim
+!= A batch dim), A rank>3, and batched Gemm stay fail-closed with structured
 diagnostics.
 
 Numeric reference is an independent numpy fp64-accumulate MatMul (explicit
@@ -238,20 +239,36 @@ def main():
               e.code == "E_SHAPE_INFER" and "Gemm" in str(e),
               "code=%s msg=%s" % (e.code, e))
 
-    # 10) Negative: B rank-3 broadcast fail-closed
+    # 10) B rank-3 [B,K,N] per-batch weights is now SUPPORTED (previously
+    # fail-closed; the batched path lowers each batch with its own transposed
+    # weight constant buffer).  Verify it lowers and matches the fp64 reference.
     try:
+        a = rng.standard_normal((2, 2, 3), dtype=np.float32)
+        w = rng.standard_normal((2, 3, 4), dtype=np.float32)
         node = helper.make_node("MatMul", ["a", "w"], ["y"])
         p = _save_model(os.path.join(tmp, "brank3.onnx"), [node],
                         [("a", TensorProto.FLOAT, [2, 2, 3])],
                         [("y", TensorProto.FLOAT, [2, 2, 4])],
-                        {"w": rng.standard_normal((2, 3, 4), dtype=np.float32)})
-        gg = import_onnx(p)
-        L.lower_graph(gg, precision="f16")
-        check("matmul_batch B rank-3 rejected", False, "no exception")
+                        {"w": np.asarray(w, np.float32)})
+        got, _, _, _ = _run_matmul(p, a)
+        af = np.asarray(a, dtype=np.float64)
+        wf = np.asarray(w, dtype=np.float64)
+        ref = np.zeros((2, 2, 4), dtype=np.float64)
+        for b in range(2):
+            for m in range(2):
+                for n in range(4):
+                    s = 0.0
+                    for k in range(3):
+                        s += af[b, m, k] * wf[b, k, n]
+                    ref[b, m, n] = s
+        ref = ref.astype(np.float32)
+        err = float(np.max(np.abs(got - ref)))
+        check("matmul_batch B rank-3 supported numeric (max_abs=%.4g)" % err,
+              list(got.shape) == [2, 2, 4] and err <= ATOL,
+              "got=%s max_abs=%g" % (got.shape, err))
     except XmnpuError as e:
-        check("matmul_batch B rank-3 rejected E_SHAPE_INFER",
-              e.code == "E_SHAPE_INFER" and "rank-2 [K,N]" in str(e),
-              "code=%s msg=%s" % (e.code, e))
+        check("matmul_batch B rank-3 supported", False,
+              "unexpected XmnpuError code=%s msg=%s" % (e.code, e))
 
     # 11) Negative: A rank-4 fail-closed (rank>3 unsupported)
     try:
