@@ -40,3 +40,30 @@ P2 (device):
 
 ## 5. 已做/未做
 已做：survey、支持矩阵、设计；未做：新融合实现（避免冲突）；设备验证未触。
+
+## 6. P3 主机融合 P0 安全增量结论（本分支）
+### 6.1 未实现选项 1/2 的原因
+- 选项 1（扩展 FusedPointwise 覆盖）：FUSABLE_OPS 已覆盖所有 lowering 支持的点式 op；剩余 FUSABLE op 多数 lowering 不支持（Sigmoid/Tanh/Sqrt/...），直接扩展会导致 FusedPointwise 无法 lowering。无低风险新增覆盖。
+- 选项 2（Conv→Relu/activation 折叠）：IR Conv 无 activation attr，lowering 不读取；Relu 为非线性，不能折叠进权重；融合需新 IR attr + lowering 支持，超出最小 hunk，且与 active 分支冲突风险高。
+
+### 6.2 QDQ/Conv 融合设计（未实现，设计+测试计划）
+模式：QuantizeLinear(x) -> Conv(f32) -> DequantizeLinear(y)  ⇔  QLinearConv(int8)（在满足约束时）。
+
+前置约束：
+- zero point：优先对称 (x_zp=w_zp=y_zp=0)；非对称需 importer/lowering 支持确认。
+- scale：x_scale、y_scale 标量；w_scale 标量或每输出通道；有限且 >0。
+- 权重：int8，shape [OC,C,KH,KW]；bias int32（可选）。
+- conv 属性：stride/dilation/pad/group 与 QLinearConv lowering 支持一致（当前仅 stride 1、对称 pad 等）。
+
+数值契约：
+- QLinearConv 使用 int32 累加 + scale 舍入，与 f32 Conv+Q/DQ 非逐位；声明 tolerance（输出整数单位 max abs ≤1 或 declared atol），host golden 对照。
+
+测试计划：
+- IR：shape/attr 校验、pass 仅在约束满足时重写、失败诊断。
+- importer：QDQ pattern 识别与 QLinearConv 生成。
+- lowering：interpret vs ORT ReferenceEvaluator QLinearConv，fixed seed，报告 max abs/ulp。
+- 默认保守：opt-in pass，不改变默认门禁；设备 kernel 验证留后续。
+
+### 6.3 风险
+- 共享大文件 xmnpu_passes.py/xmnpu_lowering.py/xmnpu_ir.py；避免大改；本分支仅设计，无代码改动。
+- 未触设备/adb/NPU；未改 guard/阈值。
