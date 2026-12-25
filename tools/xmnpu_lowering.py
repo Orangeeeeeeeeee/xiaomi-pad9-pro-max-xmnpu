@@ -462,15 +462,16 @@ class Lowerer:
                                     "C": C, "Cp": Cp, "logical_shape": shape}
             elif len(shape) == 3:
                 # rank-3: NLC linear tensor by default ([N,L,C] physical [N,L,Cp]).
-                # Conv1d graph input is NCL [N,C,L] and must be staged as the
+                # Conv1d / 1-D pool graph input is NCL [N,C,L] and must be staged as the
                 # physical NHWC buffer of lifted NCHW [N,C,1,L] = [N,1,L,Cp].
                 N, D1, D2 = shape
-                ncl_conv = False
+                ncl_lift = False
                 for nd in g.nodes:
-                    if nd.op in ("Conv", "ConvTranspose") and nd.inputs and nd.inputs[0] == name:
-                        ncl_conv = True
+                    if nd.op in ("Conv", "ConvTranspose", "MaxPool", "AveragePool") \
+                            and nd.inputs and nd.inputs[0] == name:
+                        ncl_lift = True
                         break
-                if ncl_conv:
+                if ncl_lift:
                     # Conv1d NCL [N,C,L] lifted to NCHW [N,C,1,L]; physical NHWC [N,1,L,Cp].
                     C, L = D1, D2
                     Cp = _align(C)
@@ -4305,6 +4306,8 @@ class Lowerer:
     def _pool_common(self, idx: int, node: Node):
         out = node.outputs[0]
         out_shape = self._shape_of(out)
+        if len(out_shape) == 3:
+            return self._pool_common_1d(idx, node, out, out_shape)
         if len(out_shape) != 4:
             raise _err("E_LOWERING", "%s %r: output rank %d unsupported"
                        % (node.op, node.name or out, len(out_shape)), node=node.name or out, op=node.op)
@@ -4353,7 +4356,108 @@ class Lowerer:
                        "%s %r: inferred output spatial (%d,%d) != output shape (%d,%d)"
                        % (node.op, node.name or out, oh, ow, OH, OW),
                        node=node.name or out, op=node.op)
-        return xr, out, out_shape, (N, C, OH, OW, Cp, H, W, KH, KW, SH, SW, pt, pl, pb, pr)
+        return xr, out, out_shape, (N, C, OH, OW, Cp, H, W, KH, KW, SH, SW, pt, pl, pb, pr), 4
+
+    def _pool_common_1d(self, idx: int, node: Node, out: str, out_shape):
+        """rank-3 NCL [N,C,L] MaxPool/AveragePool -> lifted 2-D pool geometry.
+
+        Stage A scope: N=1, static shapes, f16/f32 inputs (compute f16).
+        The 1-D geometry is lifted to the equivalent 2-D pool on [N,C,1,L]:
+        KH=1, KW=K, strides [1,S], pads [0,p_begin,0,p_end] — the same
+        registration/lowering contract Conv1d Stage A uses for rank-3 NCL
+        graph inputs and outputs (physical NHWC [N,1,L,Cp]).  Everything else
+        (N>1, rank-5, dilation>1, ceil_mode=1, non-float dtype, non-lifted
+        NLC buffers) fails closed with E_LOWERING/E_SHAPE_INFER.
+        """
+        N, C, OL = out_shape
+        label = node.name or out
+        if N != 1:
+            raise _err("E_LOWERING",
+                       "%s %r: batch N=%d not supported by rank-3 NCL pool lowering "
+                       "(Stage A supports N=1 only)" % (node.op, label, N),
+                       node=label, op=node.op)
+        Cp = _align(C)
+        x_val = self._resolve(node.inputs[0])
+        v = self.graph.values.get(x_val)
+        dt = str(v.dtype) if v is not None else "<unknown>"
+        if dt not in ("f16", "f32"):
+            raise _err("E_LOWERING",
+                       "%s %r: input %r dtype %r unsupported; rank-3 NCL pool lowering "
+                       "computes f16 (f32 inputs are staged into the f16 physical buffer)"
+                       % (node.op, label, node.inputs[0], dt),
+                       node=label, op=node.op,
+                       hint="export the model with float16/float32 pooling inputs")
+        xr = self._ensure_ready(node.inputs[0])
+        xin_shape = self._shape_of(x_val)
+        if len(xin_shape) != 3:
+            raise _err("E_LOWERING",
+                       "%s %r: rank-3 NCL pool requires rank-3 [N,C,L] input, got %r"
+                       % (node.op, label, list(xin_shape)), node=label, op=node.op)
+        if (xr["rank"] != 4 or not xr.get("ncl1d") or int(xr["H"]) != 1
+                or int(xr["W"]) != int(xin_shape[2]) or int(xr["C"]) != int(xin_shape[1])
+                or int(xr["N"]) != N or int(xr["Cp"]) != Cp):
+            raise _err("E_LOWERING",
+                       "%s %r: input %r must be a lifted NCL pool buffer "
+                       "(rank-4 [N,C,1,L], physical NHWC [N,1,L,Cp]); rank-3 NLC "
+                       "buffers are not pooled as NCL" % (node.op, label, node.inputs[0]),
+                       node=label, op=node.op,
+                       hint="rank-3 NCL pool inputs are registered/lowered like Conv1d "
+                            "NCL [N,C,L] -> lifted [N,C,1,L] physical [N,1,L,Cp]")
+        a = node.attrs
+        K = list(a.get("kernel_shape", []))
+        if len(K) != 1 or int(K[0]) < 1:
+            raise _err("E_LOWERING",
+                       "%s %r: rank-3 NCL pool kernel_shape must be 1-D >= 1, got %r"
+                       % (node.op, label, K), node=label, op=node.op)
+        KW = int(K[0])
+        S = list(a.get("strides", [1]))
+        if len(S) != 1 or int(S[0]) < 1:
+            raise _err("E_LOWERING",
+                       "%s %r: rank-3 NCL pool strides must be 1-D >= 1, got %r"
+                       % (node.op, label, S), node=label, op=node.op)
+        SW = int(S[0])
+        P = list(a.get("pads", [0, 0]))
+        if len(P) == 0:
+            pl, pr = 0, 0
+        elif len(P) == 2:
+            pl, pr = int(P[0]), int(P[1])
+            if pl < 0 or pr < 0:
+                raise _err("E_LOWERING", "%s %r: pads must be non-negative, got %r"
+                           % (node.op, label, P), node=label, op=node.op)
+        else:
+            raise _err("E_LOWERING",
+                       "%s %r: rank-3 NCL pool pads must have 2 entries (1-D), got %r"
+                       % (node.op, label, P), node=label, op=node.op)
+        if node.op == "MaxPool":
+            D = list(a.get("dilations", [1]))
+            if len(D) != 1 or int(D[0]) != 1:
+                raise _err("E_LOWERING",
+                           "%s %r: dilations %r unsupported (rank-3 NCL pool requires dilation=1)"
+                           % (node.op, label, D), node=label, op=node.op)
+        if int(a.get("ceil_mode", 0)) != 0:
+            raise _err("E_LOWERING", "%s %r: ceil_mode=1 unsupported" % (node.op, label),
+                       node=label, op=node.op)
+        ap = str(a.get("auto_pad", "NOTSET"))
+        if ap not in ("NOTSET", ""):
+            raise _err("E_LOWERING",
+                       "%s %r: auto_pad=%r unsupported (importer normalizes auto_pad to pads)"
+                       % (node.op, label, ap), node=label, op=node.op)
+        if int(a.get("storage_order", 0)) != 0:
+            raise _err("E_LOWERING", "%s %r: storage_order unsupported" % (node.op, label),
+                       node=label, op=node.op)
+        L = int(xin_shape[2])
+        if L + pl + pr < KW:
+            raise _err("E_SHAPE_INFER",
+                       "%s %r: input L=%d + pads (%d,%d) < kernel %d (empty window)"
+                       % (node.op, label, L, pl, pr, KW), node=label, op=node.op)
+        OW = (L + pl + pr - KW) // SW + 1
+        if OW != OL:
+            raise _err("E_SHAPE_INFER",
+                       "%s %r: inferred output (%d,) != output shape (%d,)"
+                       % (node.op, label, OW, OL), node=label, op=node.op)
+        # lifted 2-D geometry on [N,C,1,L]: KH=1, KW=K, SH=1, SW=S, pads [0,pl,0,pr]
+        return (xr, out, out_shape,
+                (N, C, 1, OW, Cp, 1, L, 1, KW, 1, SW, 0, pl, 0, pr), 3)
 
     def _try_emit_pool_node(self, op_name: str, x_buf: str, out_buf: str, N: int, H: int,
                             W: int, C: int, Cp: int, KH: int, KW: int, SH: int, SW: int,
@@ -4391,7 +4495,7 @@ class Lowerer:
         return True
 
     def _lower_pool(self, idx: int, node: Node) -> None:
-        xr, out, out_shape, g = self._pool_common(idx, node)
+        xr, out, out_shape, g, out_rank = self._pool_common(idx, node)
         N, C, OH, OW, Cp, H, W, KH, KW, SH, SW, pt, pl, pb, pr = g
         out_buf = self._out_buf(out)
         # optional kc-asm pool node (preferred when available)
@@ -4430,8 +4534,15 @@ class Lowerer:
                                     pt, pl, pb, pr, "avg", avg_scale_pos=avg_scale_pos)
             self.notes.append("%s %r lowered via gather+tile_%s fallback"
                               % (node.op, node.name or out, "max" if node.op == "MaxPool" else "add"))
-        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": OH, "W": OW,
-                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        if out_rank == 3:
+            # rank-3 NCL [N,C,OL]: lifted physical NHWC [N,1,OL,Cp] (Conv1d Stage A contract).
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": OW,
+                               "C": C, "Cp": Cp,
+                               "logical_shape": (N, C, 1, OW),
+                               "ncl1d": True, "ncl_logical_shape": (N, C, OW)}
+        else:
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": OH, "W": OW,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
 
     def _lower_gap(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
