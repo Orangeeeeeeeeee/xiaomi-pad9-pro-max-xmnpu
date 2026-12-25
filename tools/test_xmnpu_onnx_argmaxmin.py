@@ -128,8 +128,10 @@ def run_case(op: str, data, dtype: str, *, axis=None, keepdims=None, select_last
     # output shape is inferred by importer; some onnx checker versions reject None shape.
     try:
         onnx.checker.check_model(model)
-    except Exception:
-        pass
+    except onnx.checker.ValidationError as e:
+        # 仅容忍旧版 checker 对未显式写出输出 shape 的拒绝；真实模型错误必须暴露。
+        if "shape" not in str(e).lower():
+            raise
     g, _, _ = import_model(model, fold_constants=False)
     # inferred output meta
     out = g.values[g.outputs[0]]
@@ -237,8 +239,10 @@ def test_argmax_const_initializer_input():
     # output shape is inferred by importer; some onnx checker versions reject None shape.
     try:
         onnx.checker.check_model(model)
-    except Exception:
-        pass
+    except onnx.checker.ValidationError as e:
+        # 仅容忍旧版 checker 对未显式写出输出 shape 的拒绝；真实模型错误必须暴露。
+        if "shape" not in str(e).lower():
+            raise
     g, _, _ = import_model(model, fold_constants=False)
     got = g.interpret({})["y"]
     ref = ref_arg("ArgMax", data, 1, 1, 0)

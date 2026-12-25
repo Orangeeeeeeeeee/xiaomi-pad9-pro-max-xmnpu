@@ -249,8 +249,13 @@ def test_full_review(shapes=("64x40", "320x240", "480x360"), verbose=True):
                 if skip_hex:
                     errs.append("%s: skip 输入以 hex 静态嵌入而非图边: %r" %
                                 (shape, skip_hex[:6]))
+            except FileNotFoundError as e:
+                # 环境/夹具缺失时保留为显式 skipped，不误判为 IR 结构错误。
+                ent["ir"] = {"skipped": "missing fixture/env: %s" % repr(e)[:160]}
             except Exception as e:  # noqa: BLE001
-                ent["ir"] = {"skipped": repr(e)[:160]}
+                msg = repr(e)[:200]
+                ent["ir"] = {"error": msg}
+                errs.append("%s: IR 审查异常: %s" % (shape, msg))
     if verbose:
         print("[full-review] ok=%s errs=%s" % (not errs, errs[:5]))
         for shape in shapes:
@@ -296,11 +301,15 @@ def perf_report(verbose=True):
     import glob
     files = sorted(glob.glob(os.path.join(RV.RESULT_DIR, "results_*.json")))
     data = {}
+    skipped = []
     for f in files:
         name = os.path.basename(f)[len("results_"):-len(".json")]
         try:
             data[name] = json.load(open(f))
-        except Exception:
+        except Exception as e:
+            msg = "%s: %s" % (os.path.basename(f), repr(e)[:200])
+            skipped.append(msg)
+            print("[perf-report] SKIP unreadable %s" % msg)
             continue
     table = {}
     for shape in ("64x40", "320x240", "480x360"):
@@ -316,6 +325,8 @@ def perf_report(verbose=True):
                         "chunks": pr.get("n_chunks"),
                         "area_mp": w * h / 1e6}
     report = {"device_timings": table}
+    if skipped:
+        report["skipped_files"] = skipped
     # 1080p 外推: 按面积比缩放
     if table:
         for base_shape in ("480x360", "320x240"):

@@ -108,7 +108,7 @@ class QAddPrototypeTest(unittest.TestCase):
         """
         try:
             import onnxruntime  # noqa: F401
-        except Exception:
+        except ImportError:
             self.skipTest("onnxruntime not installed")
         probe = Q.ort_probe(self.irs)
         self.assertIsNotNone(probe)

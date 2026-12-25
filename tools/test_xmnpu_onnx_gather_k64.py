@@ -176,7 +176,7 @@ def main():
         try:
             if run_case(c):
                 ok += 1
-        except BaseException as exc:
+        except Exception as exc:
             print('[%s] FAIL exception %s: %s' % (c['name'], type(exc).__name__, exc))
     diag_ok = run_rank6_error_case()
     print('RESULT %d/%d cases + diagnostic %s' %
