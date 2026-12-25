@@ -1966,13 +1966,28 @@ class Lowerer:
         elif len(in_names) != 2:
             raise _err("E_LOWERING", "elementwise %s requires exactly 2 inputs, got %d"
                        % (node.op, len(in_names)), node=node.name or out, op=node.op)
+        # rank-3 NCL context: an operand ready carrying the ncl1d marker means the
+        # graph value is logical [N,C,L] (physical NHWC [N,1,L,Cp]). Detect it up
+        # front so the shape decomposition and operand handling stay NCL-consistent.
+        ncl1d_ctx = False
+        if len(out_shape) == 3:
+            for operand in in_names:
+                if self._is_const(operand) and self._resolve(operand) not in self.ready \
+                        and self._resolve(operand) not in self.views:
+                    continue
+                if self._ensure_ready(operand).get("ncl1d"):
+                    ncl1d_ctx = True
+                    break
         if len(out_shape) == 4:
             N, C, H, W = out_shape
             L = 1
             Cp = _align(C)
             n_el = N * H * W * Cp
         elif len(out_shape) == 3:
-            N, L, C = out_shape
+            if ncl1d_ctx:
+                N, C, L = out_shape
+            else:
+                N, L, C = out_shape
             H = W = 1
             Cp = _align(C)
             n_el = N * L * Cp
@@ -1989,6 +2004,13 @@ class Lowerer:
         for operand in in_names:
             if self._is_const(operand) and self._resolve(operand) not in self.ready and self._resolve(operand) not in self.views:
                 arr = self._const_array(operand)
+                if ncl1d_ctx and arr.size > 1:
+                    raise _err("E_LOWERING",
+                               "elementwise %s %r: constant operand %r shape %r cannot be broadcast "
+                               "on a rank-3 NCL output (only scalar broadcast is supported; NCL "
+                               "channel/position broadcast is not implemented)"
+                               % (node.op, node.name or out, operand, list(arr.shape)),
+                               node=node.name or out, op=node.op)
                 try:
                     np.broadcast_shapes(tuple(arr.shape), out_shape)
                 except Exception:
@@ -2005,8 +2027,49 @@ class Lowerer:
                     exact = (r.get("rank") == 4 and r["N"] == N and r["H"] == H and r["W"] == W
                              and r["Cp"] == Cp and in_shape == out_shape and not r.get("nhwc"))
                 elif len(out_shape) == 3:
-                    exact = (r.get("rank") == 3 and r["N"] == N and r.get("L") == L
-                             and r["Cp"] == Cp and in_shape == out_shape)
+                    if ncl1d_ctx:
+                        if not r.get("ncl1d"):
+                            raise _err("E_LOWERING",
+                                       "elementwise %s %r: rank-3 NCL output requires an ncl1d "
+                                       "operand, got %r with logical %r (mixed NLC/NCL layout)"
+                                       % (node.op, node.name or out, operand, list(in_shape)),
+                                       node=node.name or out, op=node.op)
+                        ncl_logical = tuple(int(d) for d in r.get("ncl_logical_shape", ()))
+                        if ncl_logical != tuple(out_shape):
+                            raise _err("E_SHAPE_INFER",
+                                       "elementwise %s %r: ncl1d operand %r logical NCL %r does "
+                                       "not match output %r"
+                                       % (node.op, node.name or out, operand, list(ncl_logical),
+                                          list(out_shape)),
+                                       node=node.name or out, op=node.op)
+                        if r["rank"] == 4:
+                            if (int(r["N"]), int(r["H"]), int(r["W"]), int(r["C"]),
+                                int(r["Cp"])) != (N, 1, L, C, Cp):
+                                raise _err("E_LOWERING",
+                                           "elementwise %s %r: ncl1d operand %r phys "
+                                           "[N=%d,H=%d,W=%d,C=%d,Cp=%d] does not match output NCL %r"
+                                           % (node.op, node.name or out, operand, int(r["N"]),
+                                              int(r["H"]), int(r["W"]), int(r["C"]), int(r["Cp"]),
+                                              list(out_shape)),
+                                           node=node.name or out, op=node.op)
+                        elif r["rank"] == 3:
+                            if (int(r["N"]), int(r["H"]), int(r["W"]), int(r["L"]),
+                                int(r["C"]), int(r["Cp"])) != (N, 1, 1, 1, C, Cp):
+                                raise _err("E_LOWERING",
+                                           "elementwise %s %r: ncl1d GAP operand %r phys "
+                                           "[N=%d,C=%d,Cp=%d] does not match output NCL %r"
+                                           % (node.op, node.name or out, operand, int(r["N"]),
+                                              int(r["C"]), int(r["Cp"]), list(out_shape)),
+                                           node=node.name or out, op=node.op)
+                        else:
+                            raise _err("E_LOWERING",
+                                       "elementwise %s %r: ncl1d operand %r has unsupported ready rank %d"
+                                       % (node.op, node.name or out, operand, int(r["rank"])),
+                                       node=node.name or out, op=node.op)
+                        exact = True
+                    else:
+                        exact = (r.get("rank") == 3 and r["N"] == N and r.get("L") == L
+                                 and r["Cp"] == Cp and in_shape == out_shape)
                 else:
                     exact = (r.get("rank") == 2 and r["N"] == N and r["Cp"] == Cp and in_shape == out_shape)
                 if exact:
@@ -2035,15 +2098,20 @@ class Lowerer:
                 self._emit(op, [prev, bufs[bi]], dst, len=int(n_el))
                 self.stats["tile_ops"] += 1
             prev = dst
-        self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
-                           "C": C, "Cp": Cp, "logical_shape": out_shape}
-        if len(out_shape) == 3:
-            self.ready[out]["L"] = L
+        if ncl1d_ctx:
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": L,
+                               "C": C, "Cp": Cp, "logical_shape": (N, C, 1, L),
+                               "ncl1d": True, "ncl_logical_shape": out_shape}
+        else:
+            self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            if len(out_shape) == 3:
+                self.ready[out]["L"] = L
 
     def _lower_neg_abs(self, idx: int, node: Node) -> None:
         """``Neg`` = x * -1; ``Abs`` = max(x, x * -1) + 0 (+0 sign), f16 tile ops."""
         opname = "Neg" if node.op == "Neg" else "Abs"
-        (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc) = \
+        (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc, ncl1d) = \
             self._f32_activation_layout(node, opname)
         out_buf = self._out_buf(out)
         neg = self._materialize_scalar(-1.0, n_el)
@@ -2065,7 +2133,7 @@ class Lowerer:
             _binary("max", r["buf"], tmp, maxed)
             zero = self._materialize_scalar(0.0, n_el)
             _binary("add", maxed, zero, out_buf)
-        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf)
+        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf, ncl1d=ncl1d)
 
     def _operand_ready_same(self, node: Node, operand: str, out_shape: Tuple[int, ...],
                             Cp: int) -> Dict[str, Any]:
@@ -2454,7 +2522,7 @@ class Lowerer:
             self.ready[out]["L"] = L
 
     def _lower_relu(self, idx: int, node: Node) -> None:
-        (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc) = \
+        (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc, ncl1d) = \
             self._f32_activation_layout(node, "Relu")
         out_buf = self._out_buf(out)
         tns = self._tile_nodes("relu", r["buf"], out_buf, int(n_el), "f16")
@@ -2465,7 +2533,7 @@ class Lowerer:
             self._emit("tile_max_f16", [r["buf"], z], out_buf, len=int(n_el))
             self.stats["tile_ops"] += 1
         self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
-                                         rank, L, nhwc, out_buf)
+                                         rank, L, nhwc, out_buf, ncl1d=ncl1d)
 
     def _scalar_attr_or_input(self, node: Node, attr: str, slot: int) -> Optional[float]:
         a = node.attrs or {}
@@ -2506,12 +2574,17 @@ class Lowerer:
         return None
 
     def _lower_clip(self, idx: int, node: Node) -> None:
-        (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc) = \
+        (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc, ncl1d) = \
             self._f32_activation_layout(node, "Clip")
         lo = self._scalar_attr_or_input(node, "min", 1)
         hi = self._scalar_attr_or_input(node, "max", 2)
         if lo is None and hi is None:
-            self.ready[out] = dict(r, logical_shape=out_shape)
+            if ncl1d:
+                self.ready[out] = {"buf": r["buf"], "rank": 4, "N": N, "H": 1, "W": L,
+                                   "C": C, "Cp": Cp, "logical_shape": (N, C, 1, L),
+                                   "ncl1d": True, "ncl_logical_shape": tuple(out_shape)}
+            else:
+                self.ready[out] = dict(r, logical_shape=out_shape)
             return
         cur = r["buf"]
         out_buf = self._out_buf(out)
@@ -2519,7 +2592,7 @@ class Lowerer:
         if tns is not None:
             self._emit_tile_nodes(tns)
             self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
-                                             rank, L, nhwc, out_buf)
+                                             rank, L, nhwc, out_buf, ncl1d=ncl1d)
             return
         if lo is not None and hi is not None and float(np.float16(lo)) >= float(np.float16(hi)):
             # clamp to constant hi (min wins if min > max in ONNX Clip? spec: min(max(x,min),max))
@@ -2537,10 +2610,10 @@ class Lowerer:
             self.stats["tile_ops"] += 1
             cur = out_buf
         self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
-                                         rank, L, nhwc, out_buf)
+                                         rank, L, nhwc, out_buf, ncl1d=ncl1d)
 
     def _lower_leakyrelu(self, idx: int, node: Node) -> None:
-        out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc = \
+        out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc, ncl1d = \
             self._f32_activation_layout(node, "LeakyRelu")
         alpha = float(node.attrs.get("alpha", 0.01))
         out_buf = self._out_buf(out)
@@ -2548,7 +2621,7 @@ class Lowerer:
         if tns is not None:
             self._emit_tile_nodes(tns)
             self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
-                                             rank, L, nhwc, out_buf)
+                                             rank, L, nhwc, out_buf, ncl1d=ncl1d)
             return
         z = self._materialize_scalar(0.0, n_el)
         pos = self._scratch("lrelu_pos_%s" % _sanitize(out))
@@ -2561,7 +2634,7 @@ class Lowerer:
         self._emit("tile_add_f16", [pos, negs], out_buf, len=int(n_el))
         self.stats["tile_ops"] += 4
         self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
-                                         rank, L, nhwc, out_buf)
+                                         rank, L, nhwc, out_buf, ncl1d=ncl1d)
 
     def _f32_activation_layout(self, node: Node, opname: str):
         """Common rank-4/3/2 layout resolution for f32-computed activations.
@@ -2575,6 +2648,7 @@ class Lowerer:
         rank = len(out_shape)
         inp = node.inputs[0]
         nhwc = False
+        ncl1d = False
         L = None
         if rank == 4:
             r0 = self._ensure_ready(inp)
@@ -2601,11 +2675,54 @@ class Lowerer:
                 r = self._operand_ready_same(node, inp, out_shape, Cp)
             rows = N * H * W
         elif rank == 3:
-            N, L, C = out_shape
-            H = W = 1
-            Cp = _align(C)
-            r = self._operand_ready_same(node, inp, out_shape, Cp)
-            rows = N * L
+            r0 = self._ensure_ready(inp)
+            if r0.get("ncl1d"):
+                # rank-3 NCL [N,C,L] with an ncl1d lifted operand (Conv1d/Pool1d/
+                # BN1d/GAP1d output or a lifted graph input): physical NHWC
+                # [N,1,L,Cp], logical NCL. Unary activations run on the linear
+                # buffer (rows = N*L) with the same f16 primitives as NLC.
+                N, C, L = out_shape
+                H = W = 1
+                Cp = _align(C)
+                ncl_logical = tuple(int(d) for d in r0.get("ncl_logical_shape", ()))
+                if ncl_logical != out_shape:
+                    raise _err("E_LOWERING",
+                               "%s %r: ncl1d operand %r logical NCL %r does not match output %r"
+                               % (opname, node.name or out, inp, list(ncl_logical), list(out_shape)),
+                               node=node.name or out, op=node.op)
+                if r0["rank"] == 4:
+                    if (int(r0["N"]), int(r0["H"]), int(r0["W"]), int(r0["C"]),
+                        int(r0["Cp"])) != (N, 1, L, C, Cp):
+                        raise _err("E_LOWERING",
+                                   "%s %r: ncl1d operand %r phys [N=%d,H=%d,W=%d,C=%d,Cp=%d] "
+                                   "does not match output NCL %r"
+                                   % (opname, node.name or out, inp, int(r0["N"]), int(r0["H"]),
+                                      int(r0["W"]), int(r0["C"]), int(r0["Cp"]), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                elif r0["rank"] == 3:
+                    # GAP rank-3 ready [N,C,1]: valid only when L == 1.
+                    if (int(r0["N"]), int(r0["H"]), int(r0["W"]), int(r0["L"]),
+                        int(r0["C"]), int(r0["Cp"])) != (N, 1, 1, 1, C, Cp):
+                        raise _err("E_LOWERING",
+                                   "%s %r: ncl1d GAP operand %r phys [N=%d,C=%d,Cp=%d] "
+                                   "does not match output NCL %r"
+                                   % (opname, node.name or out, inp, int(r0["N"]),
+                                      int(r0["C"]), int(r0["Cp"]), list(out_shape)),
+                                   node=node.name or out, op=node.op)
+                else:
+                    raise _err("E_LOWERING",
+                               "%s %r: ncl1d operand %r has unsupported ready rank %d"
+                               % (opname, node.name or out, inp, int(r0["rank"])),
+                               node=node.name or out, op=node.op)
+                r = r0
+                rows = N * L
+                ncl1d = True
+            else:
+                N, L, C = out_shape
+                H = W = 1
+                Cp = _align(C)
+                r = self._operand_ready_same(node, inp, out_shape, Cp)
+                rows = N * L
         elif rank == 2:
             N, C = out_shape
             H = W = 1
@@ -2624,12 +2741,20 @@ class Lowerer:
                        % (opname, node.name or out, n_el),
                        node=node.name or out, op=node.op)
         return (out, out_shape, r, int(N), int(H), int(W), int(C), int(Cp),
-                int(rows), n_el, rank, L, bool(nhwc))
+                int(rows), n_el, rank, L, bool(nhwc), ncl1d)
 
     def _ready_after_f32_activation(self, out: str, out_shape: Tuple[int, ...],
                                     N: int, H: int, W: int, C: int, Cp: int,
                                     rank: int, L: Optional[int], nhwc: bool,
-                                    buf: str) -> None:
+                                    buf: str, ncl1d: bool = False) -> None:
+        if ncl1d:
+            # rank-3 NCL [N,C,L] output: lifted rank-4 NHWC physical [N,1,L,Cp]
+            # (Conv1d/Pool1d/BN1d Stage A contract) so downstream 1-D ops and
+            # boundary IO see logical NCL.
+            self.ready[out] = {"buf": buf, "rank": 4, "N": N, "H": 1, "W": L,
+                               "C": C, "Cp": Cp, "logical_shape": (N, C, 1, L),
+                               "ncl1d": True, "ncl_logical_shape": tuple(out_shape)}
+            return
         rr: Dict[str, Any] = {"buf": buf, "rank": rank, "N": N, "H": H, "W": W,
                               "C": C, "Cp": Cp, "logical_shape": out_shape}
         if rank == 3:
@@ -2655,7 +2780,7 @@ class Lowerer:
         return self._hex_buf(full.astype("<f4").tobytes(), tag)
 
     def _lower_hardsigmoid(self, idx: int, node: Node) -> None:
-        (out, out_shape, r, N, H, W, C, Cp, rows, n_el, rank, L, nhwc) = \
+        (out, out_shape, r, N, H, W, C, Cp, rows, n_el, rank, L, nhwc, ncl1d) = \
             self._f32_activation_layout(node, "HardSigmoid")
         alpha = np.float32(float(node.attrs.get("alpha", 0.2)))
         beta = np.float32(float(node.attrs.get("beta", 0.5)))
@@ -2672,7 +2797,7 @@ class Lowerer:
             if tns is not None:
                 self._emit_tile_nodes(tns)
                 self._ready_after_f32_activation(
-                    out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf_ir)
+                    out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf_ir, ncl1d=ncl1d)
                 return
         # Mask padded channels: f(0) would otherwise be beta != 0 and break the
         # zero-padding invariant expected by downstream physical-layout ops.
@@ -2702,17 +2827,17 @@ class Lowerer:
         out_buf = self._out_buf(out)
         self._emit("tile_min_f16", [mid, o], out_buf, len=n_el)
         self.stats["tile_ops"] += 1
-        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf)
+        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf, ncl1d=ncl1d)
 
     def _lower_hardswish(self, idx: int, node: Node) -> None:
-        (out, out_shape, r, N, H, W, C, Cp, rows, n_el, rank, L, nhwc) = \
+        (out, out_shape, r, N, H, W, C, Cp, rows, n_el, rank, L, nhwc, ncl1d) = \
             self._f32_activation_layout(node, "HardSwish")
         out_buf = self._out_buf(out)
         tns = self._tile_nodes("hardswish", r["buf"], out_buf, int(n_el), "f16")
         if tns is not None:
             self._emit_tile_nodes(tns)
             self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L,
-                                              nhwc, out_buf)
+                                              nhwc, out_buf, ncl1d=ncl1d)
             return
         inv6 = self._full_f32(np.float32(1.0 / 6.0), n_el, "hsw_i6_%s" % _sanitize(out))
         half = self._full_f32(np.float32(0.5), n_el, "hsw_h_%s" % _sanitize(out))
@@ -2738,7 +2863,7 @@ class Lowerer:
         self.stats["tile_ops"] += 1
         self._emit("dense_f32_f16", [p], out_buf, len=n_el)
         self.stats["dense_cvt"] += 1
-        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf)
+        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf, ncl1d=ncl1d)
 
     def _ncl_operand_ready_for_bn(self, node: Node, operand: str,
                                   N: int, C: int, L: int, Cp: int) -> Dict[str, Any]:

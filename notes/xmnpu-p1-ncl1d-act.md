@@ -2,6 +2,8 @@
 
 > 分支 `qwen/relu-ncl1d`，基线 `1422979`（Qwen BN1d 分支 = R86 基线 + BN1d，不含 R87 GlobalMaxPool1d）。
 > 仅主机/离线，不触设备/adb/su/NPU，不 push。本文记录范围、实现、精度、限制与测试证据。
+>
+> **集成（Round 89）**：仅 cherry-pick `qwen/relu-ncl1d@3a80c6c` 单提交（父 `1422979`；未 pick 已存在于 main `7d8db32` 的 `1422979`）到 main `27dee4b`（Round88，已含 R87 `GlobalMaxPool` 与 R88 `BatchNormalization`）；与 R87/R88 **自动合并无冲突**，提交 `ac2968b`；diff vs `27dee4b` 为 **3 files +630/-31**。集成后 `_init_state` rank-3 `ncl_lift` 消费者保持**七者**（`Conv`/`ConvTranspose`/`MaxPool`/`AveragePool`/`GlobalAveragePool`/`GlobalMaxPool`/`BatchNormalization`），R84–R88 行为保留；本文行号以集成后为准（`_lower_elementwise` :1958、`_lower_neg_abs` :2111、`_lower_relu` :2524、`_lower_clip` :2576、`_lower_leakyrelu` :2615、`_f32_activation_layout` :2639-2744、`_ready_after_f32_activation` :2746-2764、`_lower_hardsigmoid` :2782、`_lower_hardswish` :2832）。下游 §8 原“未来集成”表述保留为分支历史计划。
 
 ## 1. 背景与问题
 
@@ -108,6 +110,10 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_ncl1d_act.py
 
 ## 8. 集成说明
 
-未来集成将 cherry-pick 本分支 `1422979` 之后的增量（R88 先合入 BN1d 到 main，main 同时含 R87/R88）。
-本分支仅提交新改动（`tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_ncl1d_act.py`、本笔记），
-不改 base 之外已有提交或主仓。
+**已完成（Round 89）**：仅 cherry-pick 本分支 `1422979` 之后的增量 **`3a80c6c`**（单提交；父 `1422979`），
+未 pick `1422979`（已在 main 以 `7d8db32` 存在；R88 已合入 BN1d，main 同时含 R87/R88）。本分支仅提交新改动
+（`tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_ncl1d_act.py`、本笔记），不改 base 之外已有提交或主仓。
+集成时与 R87/R88 改动自动合并无冲突；保留 `_init_state` rank-3 `ncl_lift` 七者消费者、R84 GAP1d、
+R85 Pool1d Stage B、R86 GMP rank-4 Stage A、R87 GMP rank-3 Stage B、R88 BN1d Stage A 全部行为；
+`xmnpu_ir.py`/`xmnpu_onnx_importer.py`/registry（87）/`LOWERING_OPS`（49）/guard/preflight/阈值/默认行为/
+ELF/内核库/runtime/plan ABI/QA/waiver 未改。

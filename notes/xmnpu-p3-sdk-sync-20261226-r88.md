@@ -26,7 +26,7 @@
   - f64 / f32 compile（图输入须 f16；`unsupported dtype` 门禁）、动态 shape（`E_DYNAMIC_SHAPE`）；
   - `training_mode=1`（importer `E_ATTR_VALUE`，opset-13 schema 需 `validate=False` 构造才触达）、`spatial != 1`（`E_LOWERING`）、`epsilon < 0`（importer `E_ATTR_VALUE`）、extra outputs（importer/IR 处理，保持原状）；
   - `scale`/`B`/`mean`/`var` 长度 != C（`E_SHAPE_INFER`）、dtype != 输入 dtype（`E_DTYPE`）、非常量操作数（`E_LOWERING`）、声明与推理输出 shape 不符（`E_SHAPE_INFER`）、lifted buffer 几何/Cp 不匹配（`E_SHAPE_INFER`）。
-- **BN→逐点（Relu/Add 等）链在 rank-3 仍不支持**（后续任务）：`_lower_elementwise`/`_f32_activation_layout` 的 exact 匹配要求 rank-3 操作数，不接受 BN 输出的 rank-4 ncl1d lifted buffer（`_broadcast_nonconst` 要求 src/dst rank 相等）；本轮未改融合框架，测试以 `BN -> BN` 链（两 standalone）验证链式幂等。后续如需 BN→逐点，须扩展 elementwise 对 ncl1d rank-4 操作数的接受。
+- **BN→逐点（Relu/Add 等）链在 rank-3 当时不支持**（后续任务；Round 89 已补齐 Relu 与 Add/Sub/Mul 标量/双 ncl1d，其余非标量广播仍不支持）：`_lower_elementwise`/`_f32_activation_layout` 的 exact 匹配要求 rank-3 操作数，不接受 BN 输出的 rank-4 ncl1d lifted buffer（`_broadcast_nonconst` 要求 src/dst rank 相等）；本轮未改融合框架，测试以 `BN -> BN` 链（两 standalone）验证链式幂等。后续如需 BN→逐点，须扩展 elementwise 对 ncl1d rank-4 操作数的接受。
 - 仅主机/离线：**无设备证据**；未触设备/adb/su/NPU；**不得写 device proven**。
 
 ## 3. 主机回归（全部 RC=0，57 条目 + QA 26/26）
@@ -51,7 +51,7 @@
 ## 5. 限制与未做
 
 - 仅主机/离线；未触设备/adb/su/NPU/重启；不 push；**不得写 device proven**。
-- 仅 rank-3 NCL standalone BN f16 host lowering（rank-4 保留）；rank-2/rank-5、NLC rank-3、f64/f32 compile、动态 shape、`training_mode=1`、`spatial != 1`、extra outputs 等 fail-closed；**BN→逐点（Relu/Add 等）链在 rank-3 仍不支持**（后续任务）；BN 折叠仅基线能力（post-conv / BN→Conv1d 验证正常）。
+- 仅 rank-3 NCL standalone BN f16 host lowering（rank-4 保留）；rank-2/rank-5、NLC rank-3、f64/f32 compile、动态 shape、`training_mode=1`、`spatial != 1`、extra outputs 等 fail-closed；**BN→逐点（Relu/Add 等）链在 rank-3 当时不支持**（后续任务；Round 89 已补齐 Relu 与 Add/Sub/Mul 标量/双 ncl1d，其余非标量广播仍不支持）；BN 折叠仅基线能力（post-conv / BN→Conv1d 验证正常）。
 - 无新 ELF/kernel/runtime/plan ABI/guard/preflight/waiver/阈值/默认行为/融合框架/QA 改动；`xmnpu_ir.py`/`xmnpu_onnx_importer.py`/registry 未改（LOWERING_OPS 49、IR registry 87）。
 - 上游 `notes/xmnpu-p1-bn1d.md` 保留 Qwen 分支基线历史表述（worktree `qwen_bn1d`、分支基线 `7bd7670`、`5→6`、分支回归表），并在集成后行号/七者/集成提交处补注；main 集成态见 §1/§2/§3。
 - 未改其他 worktree/分支；未改 R72–R87 计数校准历史与 AGENTS §5；夹具 symlink 已删除；未提交 tmp/symlink/缓存；工作树 clean。
