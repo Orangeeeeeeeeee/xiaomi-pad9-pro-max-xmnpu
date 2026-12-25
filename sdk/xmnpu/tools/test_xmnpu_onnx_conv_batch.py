@@ -14,9 +14,10 @@ path).  Tolerance accounts for f16 rounding (atol 2e-2, rtol 2e-2), matching
 the Stage A Conv1d suite; channel counts are kept modest so f16 accumulation
 error stays well inside that bound (actual max errors are printed).
 
-Negative / unsupported cases must fail closed with a structured E_LOWERING
-(rank-3 Conv1d N>1, ConvTranspose N>1).  N=1 Conv2D is sanity-checked here to
-guard against regression.
+Stage C extends batch support to rank-3 Conv1d N>1 (per-batch decomposition on
+the lifted H=1, W=L geometry); ConvTranspose N>1 remains fail-closed with a
+structured E_LOWERING.  N=1 Conv2D is sanity-checked here to guard against
+regression.
 
 No device, no NPU, no guard/preflight/ELF/kernel-lib changes.
 """
@@ -134,6 +135,59 @@ def _run_conv2d(model_path, x):
     return out_nchw, res, inp, out_ent
 
 
+def _ref_conv1d(x, w, b, *, stride=1, dilation=1, pads=(0, 0), group=1):
+    # x [N,C,L], w [OC,C/G,K], b [OC] or None -> [N,OC,OL] fp32.
+    N, C, Lx = x.shape
+    OC, Cg, K = w.shape
+    pl, pr = [int(p) for p in pads]
+    xpad = np.pad(x.astype(np.float32), ((0, 0), (0, 0), (pl, pr)))
+    OL = (Lx + pl + pr - dilation * (K - 1) - 1) // stride + 1
+    y = np.zeros((N, OC, OL), dtype=np.float32)
+    ocg = OC // group
+    for n in range(N):
+        for g in range(group):
+            for oc in range(g * ocg, (g + 1) * ocg):
+                for ic in range(g * Cg, (g + 1) * Cg):
+                    wc = ic - g * Cg
+                    for k in range(K):
+                        pos = k * dilation
+                        y[n, oc] += xpad[n, ic, pos:pos + OL * stride:stride] * w[oc, wc, k]
+    if b is not None:
+        y += np.asarray(b, dtype=np.float32).reshape(1, -1, 1)
+    return y.astype(np.float32)
+
+
+def _run_conv1d(model_path, x):
+    # Stage C contract: rank-3 NCL logical <-> NHWC [N,1,L,Cp] physical.
+    g = import_onnx(model_path, fold_constants=True, verify=True)
+    res = L.lower_graph(g, precision="f16")
+    inp = res.io_layout["inputs"]["x"]
+    out_ent = list(res.io_layout["outputs"].values())[0]
+    in_buf = inp["buffer"]
+    out_buf = out_ent["buffer"]
+    assert inp["logical_layout"] == "NCL", inp["logical_layout"]
+    assert inp["physical_layout"] == "NHWC", inp["physical_layout"]
+    assert out_ent["logical_layout"] == "NCL", out_ent["logical_layout"]
+    assert out_ent["physical_layout"] == "NHWC", out_ent["physical_layout"]
+    N, C, Lx = [int(d) for d in inp["logical_shape"]]
+    Cp = int(inp["channel_pad"])
+    phys = np.zeros((N, 1, Lx, Cp), dtype=np.float16)
+    phys[:, 0, :, :C] = np.asarray(x, dtype=np.float16).transpose(0, 2, 1)
+    ir = copy.deepcopy(res.legacy_ir)
+    for it in ir["inputs"]:
+        if it["name"] == in_buf:
+            it["init"] = "hex:" + phys.tobytes().hex()
+    comp = GC.compile_graph(ir)
+    env = GC.interpret(ir, comp)
+    ob = env[out_buf]
+    out_arr = np.frombuffer(ob, dtype=np.float16).astype(np.float32)
+    No, Co, Lo = [int(d) for d in out_ent["logical_shape"]]
+    CpO = int(out_ent["channel_pad"])
+    out_phys = out_arr[:No * 1 * Lo * CpO].reshape(No, 1, Lo, CpO)
+    out_ncl = out_phys[:, 0, :, :Co].transpose(0, 2, 1).reshape(No, Co, Lo)
+    return out_ncl, res, inp, out_ent
+
+
 def _make_conv2d_model(tmp, *, x_shape, w, b=None, strides=(1, 1), dilations=(1, 1),
                        pads=(0, 0, 0, 0), group=1, kernel_shape=None, auto_pad="NOTSET"):
     N, C, H, W = x_shape
@@ -245,25 +299,26 @@ def main():
     err = float(np.max(np.abs(got - ref)))
     check("conv2d N=1 sanity numeric (max_abs=%.4g)" % err, err <= ATOL, "max_abs=%g" % err)
 
-    # 8) Negative: rank-3 Conv1d N>1 still fail-closed (Stage B lands rank-4 only)
-    try:
-        x3 = rng.standard_normal((2, 2, 5), dtype=np.float32)
-        w3 = rng.standard_normal((3, 2, 3), dtype=np.float32)
-        node = helper.make_node("Conv", ["x", "w"], ["y"], strides=[1], dilations=[1],
-                                pads=[1, 1], group=1, kernel_shape=[3])
-        graph = helper.make_graph([node], "g",
-                                  [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 2, 5])],
-                                  [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 3, 5])],
-                                  [numpy_helper.from_array(w3, "w")])
-        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]); m.ir_version = 8
-        onnx.checker.check_model(m)
-        p3 = os.path.join(tmp, "ct1d.onnx"); onnx.save(m, p3)
-        _run_conv2d(p3, x3)
-        check("conv1d N>1 rejected", False, "no exception")
-    except XmnpuError as e:
-        check("conv1d N>1 rejected E_LOWERING",
-              e.code == "E_LOWERING" and "batch N=2" in str(e),
-              "code=%s msg=%s" % (e.code, e))
+    # 8) rank-3 Conv1d N>1 (Stage C): per-batch decomposition, NCL layout preserved
+    x3 = rng.standard_normal((2, 2, 5), dtype=np.float32)
+    w3 = rng.standard_normal((3, 2, 3), dtype=np.float32)
+    b3 = rng.standard_normal((3,), dtype=np.float32)
+    node = helper.make_node("Conv", ["x", "w", "b"], ["y"], strides=[1], dilations=[1],
+                            pads=[1, 1], group=1, kernel_shape=[3])
+    graph = helper.make_graph([node], "g",
+                              [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 2, 5])],
+                              [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 3, 5])],
+                              [numpy_helper.from_array(w3, "w"), numpy_helper.from_array(b3, "b")])
+    m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]); m.ir_version = 8
+    onnx.checker.check_model(m)
+    p3 = os.path.join(tmp, "c1d.onnx"); onnx.save(m, p3)
+    got3, _, inp3, out3 = _run_conv1d(p3, x3)
+    ref3 = _ref_conv1d(x3, w3, b3, pads=(1, 1))
+    err3 = float(np.max(np.abs(got3 - ref3)))
+    check("conv1d N=2 shape/layout+numeric (max_abs=%.4g)" % err3,
+          list(got3.shape) == [2, 3, 5] and inp3["logical_layout"] == "NCL"
+          and out3["physical_layout"] == "NHWC" and err3 <= ATOL,
+          "got=%s max_abs=%g" % (got3.shape, err3))
 
     # 9) Negative: ConvTranspose rank-4 N>1 fail-closed
     try:
