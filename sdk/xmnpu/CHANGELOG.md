@@ -13,7 +13,7 @@
 - 实现：新增 `tools/xmnpu_p2_staticn_variants.py`、`tools/test_xmnpu_p2_staticn_variants.py`、`notes/xmnpu-p2-staticn-variants.md`；N=1..8 静态 N 行 TMA 生成器；N=8 与 static8 字节一致；N<8 仅离线、不注册 guard、不上机；f00/f10 语义未证。
 - 测试：staticn **105/0**；py_compile 通过；全量主机回归 OVERALL_RC=0：IR 35/35、lowering 291/291、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、convtranspose 22/0、tilegen 190/0、QA 26/26（exit 0）。
 - 复核：free-beam 只读 PASS（未使用 iceman）；未修改仓库、未触设备/ADB/NPU。
-- 文档：更新主笔记、新增同步记录、更新 toolchain §105、acceptance；同步受影响文件；终版 **249 tools / 303 notes.md**（notes/ 306 文件）、sdk/xmnpu **1,429 文件**。workflow/README 不进 SDK；仅主机/离线、未触设备/未真机、无新 ELF/plan、未改 guard/生产内核。
+- 文档：更新主笔记、新增同步记录、更新 toolchain §105、acceptance；同步受影响文件；终版 **249 tools / 304 notes.md**（notes/ 307 文件）、sdk/xmnpu **1,431 文件**。workflow/README 不进 SDK；仅主机/离线、未触设备/未真机、无新 ELF/plan、未改 guard/生产内核。
 
 
 ## 2026-12-25 10:25 Round 50 P1 Relu/Clip 布局扩展集成补同步
