@@ -54,15 +54,23 @@ def _model_conv(rank, N, d, w_shape, pads):
 
 def main():
     d = tempfile.mkdtemp()
-    # rank3
-    m = _model_conv(3, 1, d, (2, 2, 3), [1, 1])
-    p = _save(m, d, "rank3")
+    # rank3 ConvTranspose (Conv1d rank-3 NCL Conv is supported since Round67 Stage A; ConvTranspose1d is not)
+    m = helper.make_model(helper.make_graph(
+        [helper.make_node("ConvTranspose", ["x", "w"], ["y"], kernel_shape=[3], pads=[1,1])],
+        "g",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1,2,4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1,2,4])],
+        initializer=[helper.make_tensor("w", TensorProto.FLOAT, [2,2,3],
+                                         (np.ones((2,2,3), dtype=np.float32) * 0.1).flatten().tolist())],
+    ), opset_imports=[helper.make_opsetid("", 13)])
+    m.ir_version = 8
+    p = _save(m, d, "rank3_ct")
     res = XC.compile_model(p, out_dir=os.path.join(d, "o1"), precision="f16", lowering="p1")
     lo = res.report.get("lowering") or {}
     err = lo.get("error") or {}
-    check("rank3 Conv -> lowering_unsupported E_LOWERING",
+    check("rank3 ConvTranspose -> lowering_unsupported E_LOWERING",
           res.status == "lowering_unsupported" and err.get("code") == "E_LOWERING"
-          and "output rank=3 unsupported" in str(err.get("message")),
+          and "rank-3 NCL output unsupported" in str(err.get("message")),
           "status=%s err=%s" % (res.status, err))
     # rank5
     m = _model_conv(5, 1, d, (2, 2, 2, 2, 2), [])
