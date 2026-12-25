@@ -82,16 +82,17 @@ def main():
           res.status == "lowering_unsupported" and err.get("code") == "E_LOWERING"
           and "unsupported rank 5" in str(err.get("message")),
           "status=%s err=%s" % (res.status, err))
-    # N>1
+    # N>1 rank-4 Conv2D: Stage B now supported by host per-batch lowering.
     m = _model_conv(4, 2, d, (2, 2, 3, 3), [1, 1, 1, 1])
     p = _save(m, d, "n2")
-    res = XC.compile_model(p, out_dir=os.path.join(d, "o3"), precision="f16", lowering="p1")
-    lo = res.report.get("lowering") or {}
-    err = lo.get("error") or {}
-    check("N=2 Conv -> lowering_unsupported E_LOWERING",
-          res.status == "lowering_unsupported" and err.get("code") == "E_LOWERING"
-          and "batch N=2" in str(err.get("message")),
-          "status=%s err=%s" % (res.status, err))
+    graph = IMP.import_onnx(p)
+    lr = L.lower_graph(graph, precision="f16")
+    ir = (lr.legacy_ir if hasattr(lr, "legacy_ir") else lr) or {}
+    check("N=2 Conv rank-4 lowers (Stage B host batch split)",
+          isinstance(ir, dict) and len(ir.get("nodes", [])) > 0
+          and not (ir.get("error") or {}).get("code"),
+          "nodes=%s err=%s" % (len(ir.get("nodes", [])) if isinstance(ir, dict) else None,
+                               (ir.get("error") if isinstance(ir, dict) else ir)))
     # f32 precision via compile_model
     m = _model_conv(4, 1, d, (2, 2, 3, 3), [1, 1, 1, 1])
     p = _save(m, d, "f32conv")
