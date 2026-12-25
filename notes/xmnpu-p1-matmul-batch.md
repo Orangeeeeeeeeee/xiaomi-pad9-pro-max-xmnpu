@@ -4,6 +4,8 @@
 分支 `qwen/matmul-rank2-m`（基线 `645e458`）扩展 rank-2 materialized A（M>1），见文末「扩展」节；
 分支 `qwen/gemm-rank2-m`（基线 `c2adf39`，已含 matmul-rank2-m）扩展 **Gemm rank-2 materialized A（M>1）**，
 见文末「扩展：Gemm rank-2」节。
+分支 `qwen/gemm-full-c`（基线 `ea2496e`，已含 gemm-rank2-m）扩展 **Gemm rank-2 M>1 完整
+[M,N] 矩阵 C 与 [M,1] 行广播 C**，见文末「扩展：Gemm 完整 C / 行广播 C」节。
 **仅主机/离线**：不触设备/adb/su/NPU；不改 guard/preflight/ELF/内核库/plan ABI；不 push；
 不改变 rank-2 MatMul `M==1`/Gemm `M==1` 现有行为；不引入新默认行为/阈值。
 
@@ -308,6 +310,119 @@ tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_o
 - `notes/xmnpu-p1-matmul-batch.md`：本节 + 头部分支列表。
 
 ### host-only / 无设备（Gemm 扩展部分）
+
+仅主机/离线：全部验证经 GC `interpret` 对拍独立 numpy fp64 参考完成；未触设备/adb/su/NPU；
+不改 guard/preflight/ELF/内核库/plan ABI；无新默认行为/阈值；真机验证待后续（仅本地通过）。## 扩展：Gemm rank-2 M>1 完整 [M,N] 矩阵 C 与 [M,1] 行广播 C — 分支 `qwen/gemm-full-c`（基线 `ea2496e`）
+
+> 本节是 `qwen/gemm-full-c` 分支对 **Gemm rank-2 M>1 完整 C 支持**的扩展，构建于
+> `qwen/gemm-rank2-m`（Gemm rank-2 M>1 列广播 C）之上。前文「扩展：Gemm rank-2」节的
+> 「C 支持范围（保守，仅列广播）」表描述的是当时行为；本分支把 **完整 [M,N] 矩阵 C 与
+> [M,1] 行广播 C 纳入支持**（列广播 C / M==1 / MatMul 行为逐字节不变）。
+
+### 范围
+
+- ONNX `Gemm`，A rank-2 `[M,K]`（materialized，**M>1**）× B 常量 rank-2，`transA` 仅 0，
+  `transB=0/1`；C 为常量 initializer，形状 `[M,N]`（完整矩阵）或 `[M,1]`（每行标量行广播）。
+- 语义严格按 ONNX Gemm：`Y = alpha * A' @ B' + beta * C`；实测 alpha/beta 组合 1/1、0.5/2、2/1。
+- 复用 rank-2 MatMul/Gemm 的 1x1 conv GEMM 路径（`conv_H=M`，一次 conv 产出 M 行）；唯一新增是
+  逐行 bias 矩阵常量缓冲 `[M,OCp]` f16 + `tile_add_f16`（既有 tile op，**无新 ELF/kernel/runtime/plan ABI**）。
+
+### 实现（`tools/xmnpu_lowering.py` rank-2 分支 3 处 hunk）
+
+- **C 分流（M>1）**（:5323-5377）：`OCp = _align(N)` 前移至 bias 块之前（:5323）；新增
+  `elif csh == (M, N) or csh == (M, 1)` 分支：`row_bias = np.zeros((M, OCp), dtype=np.float32)`，
+  `row_bias[:, :N] = beta * carr.reshape(M, -1)`（`[M,1]` 经 numpy 赋值广播到 N 列）。
+  其余形状仍结构化 fail-closed（消息更新为 "supported: omitted, scalar, [N], [1,N] column
+  broadcast, full [M,N] matrix, [M,1] row broadcast"）。
+- **scratch 判定**（:5370）：`elif row_bias is not None and np.any(row_bias.astype(F16))` →
+  conv 写 scratch（与列广播 bias 判定一致；全零 bias 仍直写 out_buf）。
+- **逐行 bias 相加**（:5493-5500）：`elif row_bias is not None and np.any(row_bias.astype(F16))`：
+  `bfull = self._const_f16_buf(row_bias.astype(F16))` 物化 `[M,OCp]` f16 常量缓冲（按 hex 缓存），
+  `self._emit("tile_add_f16", [conv_out, bfull], out_buf, len=M * OCp)` 逐元素相加
+  （f16 加法，与 `_bias_broadcast` 列广播相同的第二次舍入语义）；`stats["gemm_row_bias"]` 计数。
+- **M==1** C 处理、MatMul（无 C）、flatten 全窗口融合路径、transA=1 / B 非常量 / B rank-3 /
+  A rank>3 / batched Gemm fail-closed 全部不变。
+
+### C 支持范围（M>1，更新后）
+
+| C shape | 处理 |
+|---|---|
+| 省略 | bias=None（仅 `alpha*A@B`） |
+| 标量（size 1 / 0-d） | 列 bias `full(N, beta*scalar)`（不变） |
+| `[N]` / `[1,N]` | 列 bias `_bias_broadcast(rows=M)`（不变） |
+| 完整 `[M,N]` 矩阵 | **逐行 bias 矩阵 `[M,OCp]` + `tile_add_f16`（新增）** |
+| `[M,1]` 行广播 | **逐行 bias 矩阵（广播到 N 列）+ `tile_add_f16`（新增）** |
+| 其他（不可广播） | importer `E_SHAPE_INFER` "not broadcastable"（不变） |
+
+### 测试
+
+`tools/test_xmnpu_onnx_gemm_rank2_m.py` 扩展至 **46 项**（原 30）：
+
+- 参考自检 1 项：新增完整 `[M,N]` 与 `[M,1]` C 组合（显式循环 fp64 == numpy-matmul Gemm）。
+- 正例 18 组（原 10 + 新 8）：新增 8 组覆盖完整 C（M=2/3/4/5，K=3/4/7，N=3/4/5，transB=0/1，
+  alpha/beta 1/1、0.5/2、2/1）与 `[M,1]` 行广播（M=2/3/5，K=5/16，N=4/6/8，transB=0/1）。
+- 负例 7 项：原「C 完整 [M,N] 被拒」负例改为 **importer 不可广播 C 负例**（`[2,4]` vs 输出
+  `[3,5]` → `E_SHAPE_INFER` "not broadcastable"）——行为变更：完整 C 现已支持，不可广播 C 仍拒绝；
+  其余 6 项负例（transA=1、B 非常量、B rank-3、A rank-3/4、K 不匹配）不变。
+- 回归 2 项：Gemm rank-2 `M==1`（带 C，alpha=0.5/beta=2）与无 C 数值通过。
+- **结果：46 passed, 0 failed。**
+
+### 数值与误差
+
+- 参考：独立 numpy fp64 累加、显式行/列/k 循环 Gemm（**不调用 `numpy.matmul`**），
+  C 经 `np.broadcast_to(cf,(M,N))` + beta；另与 numpy-matmul Gemm 交叉验证参考自检。
+- 对比路径：`import_onnx → L.lower_graph(f16) → pack 物理 [M,Cp] → GC.compile_graph/interpret
+  → unpack [:,:N]`。
+- 容差：atol=rtol=2e-2。**实测最大误差 0.007977**（18 组正例全集），新增 full/rowm 组最大
+  0.005055（M=5,K=4,N=3,完整 C,alpha=2），全部 << 2e-2；M==1 回归 ≤0.00041。
+
+### 限制 / fail-closed（全部结构化诊断，无静默降级）
+
+- **不可广播 C**（如 `[2,4]` vs `[3,5]`）→ importer `E_SHAPE_INFER` "not broadcastable"。
+- **transA=1** → `E_LOWERING` "transA=1 unsupported"（不变）。
+- **B 非常量 / B rank-3 / A rank>2（非 flatten）/ batched Gemm（rank-3 输出）** → importer 或
+  lowering 结构化拒绝（不变）。
+- **stock conv smem 不足且 M>1** → `E_LOWERING` "convgen rank-2 M>1 lowering is not wired"（不变）；
+  大 M/K/N 完整 C 仍受此限制（逐行 bias 本身不增加 smem 负担，仅 `M*OCp*2` 字节常量缓冲）。
+- **C 非常量** → `E_LOWERING` "C operand must be constant or omitted"（不变）。
+
+### 回归（主机）
+
+- `tools/test_xmnpu_onnx_gemm_rank2_m.py`：**46/46**（扩展）。
+- `tools/test_xmnpu_onnx_matmul_rank2_m.py`：**24/24**（不变）。
+- `tools/test_xmnpu_onnx_matmul_batch.py`：**19/19**（不变）。
+- `tools/test_xmnpu_lowering.py`：**311/311**（需临时只读链接 `models/prepared/mnist.onnx` +
+  `models/golden/mnist.npz` 夹具，跑后删除）。
+- `tools/test_xmnpu_ir.py`：**36/36**。
+- `py_compile`：`xmnpu_lowering.py`、`test_xmnpu_onnx_gemm_rank2_m.py` 均通过。
+
+### 复现命令
+
+```bash
+cd "/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/qwen_gemm_full_c"
+export TMPDIR="/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_qwen_gemm_c"
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_gemm_rank2_m.py        # 46/46
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_matmul_rank2_m.py      # 24/24
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_matmul_batch.py        # 19/19
+tools/mlvenv/bin/python tools/test_xmnpu_ir.py                       # 36/36
+# lowering 311/311 需夹具（跑后删除）：
+MAIN="/vol1/1000/DeepSeek 工作区/小米Pad项目"
+mkdir -p models/prepared models/golden
+ln -sf "$MAIN/models/prepared/mnist.onnx" models/prepared/mnist.onnx
+ln -sf "$MAIN/models/golden/mnist.npz"    models/golden/mnist.npz
+tools/mlvenv/bin/python tools/test_xmnpu_lowering.py                 # 311/311
+rm -f models/prepared/mnist.onnx models/golden/mnist.npz; rmdir models/prepared models/golden
+tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_onnx_gemm_rank2_m.py
+```
+
+### 改动文件
+
+- `tools/xmnpu_lowering.py`：rank-2 分支 3 处（C 分流 +row_bias :5323-5377、scratch 判定 :5370、
+  逐行 bias 相加 :5493-5500；commit `10fe6d3`）。
+- `tools/test_xmnpu_onnx_gemm_rank2_m.py`：扩展（30 → 46 项；commit `10fe6d3`）。
+- `notes/xmnpu-p1-matmul-batch.md`：本节 + 头部分支列表。
+
+### host-only / 无设备（完整 C 扩展部分）
 
 仅主机/离线：全部验证经 GC `interpret` 对拍独立 numpy fp64 参考完成；未触设备/adb/su/NPU；
 不改 guard/preflight/ELF/内核库/plan ABI；无新默认行为/阈值；真机验证待后续（仅本地通过）。
