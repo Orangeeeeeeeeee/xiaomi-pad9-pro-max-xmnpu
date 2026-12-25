@@ -1,8 +1,8 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 08:55（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
+> 更新时间：2026-12-25 09:10（Asia/Shanghai）· 原稿：kc-ir（task-99）· 本轮校准：lead
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§100。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§101。
 > 性质：交付支撑件／验收盘点。**§0 为 2026-12-24 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
@@ -75,6 +75,17 @@
 >   未真机、无新 ELF/plan、未触设备/ADB**；同步 3 工具与 4 篇 notes；终版 247 tools / 294 notes.md、
 >   notes/ 297 文件、sdk/xmnpu 1,418 文件 / 296961864 B；见 `notes/xmnpu-p2-hardsigmoid-tileir.md`、
 >   toolchain §100。
+> - **P2 LeakyRelu 布局通用化（Round 47，仅主机/离线）**：`tools/xmnpu_lowering.py::_lower_leakyrelu`
+>   改用 `_f32_activation_layout` + `_ready_after_f32_activation`，支持 rank-4 NCHW/NHWC、rank-3 NLC、
+>   rank-2 NC（legacy 四算子与 TileBackend hook 两条路径）；默认 `tile_backend=None` 行为不变。
+>   f16 数值语义与 legacy 一致，唯一允许差异为输入 `+0.0` 时的 ±0 符号；alpha 按 f16 舍入，NaN/±Inf
+>   传播一致；空张量结构化 `E_LOWERING`，f32 输出未接入。`tools/test_xmnpu_lowering.py` 273→**275/275**
+>   （+2 checks），`tools/test_xmnpu_tilegen.py` 190/190；全量主机回归 IR 35/35、lowering 275/275、
+>   passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；
+>   free-beam 只读复核 **PASS（无阻断 bug）**（全 65536 f16 位型 direct generated bitwise、fallback 完整
+>   legacy、6 种空 shape 结构化拒绝）；**仅主机/离线、未真机、无新 ELF/plan、未触设备/ADB**；同步
+>   2 个工具与 4 篇 notes；终版 247 tools / 296 notes.md、notes/ 299 文件、sdk/xmnpu 1,420 文件 /
+>   296985710 B；见 `notes/xmnpu-p2-leakyrelu-layouts.md`、toolchain §101。
 > - **R1c**：1080p 62 段需 per-node barrier + cache flush；生产 runner `xmnpu_kgraph_run_r1c_flush`
 >   sha `e3fd69a2…` 于 02:03 单窗 14/14 逐位 PASS；`--reuse-subgraph` 仍 opt-in，默认推荐 R2
 >   `--reuse-stream`；旧二进制勿用于共享 alias 全图。R2/R2M（`--frames 3`）已真机逐位 PASS。

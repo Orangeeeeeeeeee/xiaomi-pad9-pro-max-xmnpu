@@ -7,6 +7,14 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 09:10 Round 47 P2 LeakyRelu 布局通用化补同步
+
+- 触发：Round 47（lead 实现；free-beam 只读复核 PASS，未使用 iceman）在 `tools/xmnpu_lowering.py::_lower_leakyrelu` 改用 `_f32_activation_layout` / `_ready_after_f32_activation`，使 legacy 四算子与 TileBackend hook 都支持 rank-4 NCHW/NHWC、rank-3 NLC、rank-2 NC；默认 `tile_backend=None` 不变，未改 `tools/xmnpu_tilegen.py`。
+- 语义：f16 数值与 legacy 一致，唯一允许差异为输入 `+0.0` 时的 ±0 符号；alpha 按 f16 舍入；NaN/±Inf 传播一致；空张量结构化 `E_LOWERING`；f32 输出未接入。
+- 测试：`tools/test_xmnpu_lowering.py` 273→**275/275**（NHWC 链/rank-3/rank-2 parity 与 NumPy accuracy），`tools/test_xmnpu_tilegen.py` 190/190；主机全量回归 IR 35/35、lowering 275/275、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26；**仅主机/离线，未触设备/ADB、无新 ELF/plan、未改 guard/preflight 规则或 waiver、未真机**。
+- 复核：free-beam 只读 PASS（`/tmp/free_eval/beam_r47/review.md`）：全 65536 f16 位型 direct generated bitwise equal（alpha 0.2/0.0/-0.3/1000.0）、NCHW/NHWC/rank3/rank2 parity 通过、fallback 探针完整 legacy、6 种空 shape 结构化拒绝；非阻断项（±0 符号差异、alpha f16 舍入、f32 输出未接入、stats 按 backend 调用计数）入主笔记。
+- 文档：新增主笔记与同步记录 `notes/xmnpu-p2-leakyrelu-layouts.md`、`notes/xmnpu-p2-sdk-sync-20261225-leakyrelu-layouts.md`；更新 toolchain §101、acceptance、README；终版 **247 tools / 296 notes.md**（notes/ 299 文件）、sdk/xmnpu **1,420 文件 / 296985710 B**。
+
 ## 2026-12-25 08:55 Round 46 P2 TileBackend HardSigmoid 生成 hook 补同步
 
 - 触发：Round 46（lead 实现；free-beam 只读复核 PASS，未使用 iceman）在 `tools/xmnpu_tilegen.py` 新增 `TileBackend.lower_hardsigmoid`：f32 affine→clamp 的单 `tile_pointwise` 节点，C<Cp 用 f16 0/1 mask、C==Cp 单输入；`tools/xmnpu_lowering.py::_lower_hardsigmoid` 在 `tile_backend` 启用时优先走生成节点，否则完整回退 legacy；默认 `tile_backend=None` 时 `tileir_ops=0`、行为与 Round 43 一致。

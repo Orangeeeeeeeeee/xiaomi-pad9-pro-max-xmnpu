@@ -179,7 +179,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Abs": {"category": "elementwise", "strategy": "tile_max_f16(x, tile_mul_f16(x, -1)) + tile_add_f16(0) (f16, canonical +0)"},
     "Div": {"category": "elementwise", "strategy": "constant denominator only: dense_f16_f32 + tile_mul_f32(1/c broadcast) + dense_f32_f16"},
     "Relu": {"category": "elementwise", "strategy": "tile_max_f16(a, 0)"},
-    "LeakyRelu": {"category": "elementwise", "strategy": "tile_max_f16 + tile_mul/tile_add (alpha)"},
+    "LeakyRelu": {"category": "elementwise", "strategy": "tile_max_f16 + tile_mul/tile_add (alpha); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; optional TileIR hook"},
     "HardSigmoid": {"category": "elementwise", "strategy": "f32 affine (masked per-channel alpha/beta on channel pads) + f16 clamp [0,1]; rank4 NCHW/NHWC, rank3 NLC, rank2 NC"},
     "HardSwish": {"category": "elementwise", "strategy": "f32 x*clip(x/6+0.5,0,1) via dense/tile f32; rank4 NCHW/NHWC, rank3 NLC, rank2 NC"},
     "Clip": {"category": "elementwise", "strategy": "tile_max/tile_min_f16 with min/max bounds"},
@@ -1828,22 +1828,15 @@ class Lowerer:
                            "C": C, "Cp": Cp, "logical_shape": out_shape}
 
     def _lower_leakyrelu(self, idx: int, node: Node) -> None:
-        out = node.outputs[0]
-        out_shape = self._shape_of(out)
-        if len(out_shape) != 4:
-            raise _err("E_LOWERING", "LeakyRelu output %r rank=%d unsupported" % (out, len(out_shape)),
-                       node=node.name or out, op=node.op)
-        N, C, H, W = out_shape
-        Cp = _align(C)
-        n_el = N * H * W * Cp
-        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc = \
+            self._f32_activation_layout(node, "LeakyRelu")
         alpha = float(node.attrs.get("alpha", 0.01))
         out_buf = self._out_buf(out)
         tns = self._tile_nodes("leakyrelu", r["buf"], out_buf, int(n_el), alpha, "f16")
         if tns is not None:
             self._emit_tile_nodes(tns)
-            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
-                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
+                                             rank, L, nhwc, out_buf)
             return
         z = self._materialize_scalar(0.0, n_el)
         pos = self._scratch("lrelu_pos_%s" % _sanitize(out))
@@ -1855,8 +1848,8 @@ class Lowerer:
         self._emit("tile_mul_f16", [neg, a], negs, len=int(n_el))
         self._emit("tile_add_f16", [pos, negs], out_buf, len=int(n_el))
         self.stats["tile_ops"] += 4
-        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": H, "W": W,
-                           "C": C, "Cp": Cp, "logical_shape": out_shape}
+        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp,
+                                         rank, L, nhwc, out_buf)
 
     def _f32_activation_layout(self, node: Node, opname: str):
         """Common rank-4/3/2 layout resolution for f32-computed activations.

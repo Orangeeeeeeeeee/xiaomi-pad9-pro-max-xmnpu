@@ -2339,3 +2339,37 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **复核**：free-beam 只读复核 **PASS（无阻断 bug）**，报告 `/tmp/free_eval/beam_r46/review.md`（未修改仓库、未触设备/ADB/NPU、未使用 iceman）：lowering 273/273、tilegen 190/190；direct generated 4/4 全 65536 f16 位型 bitwise equal；alpha/beta 非默认与 `mask=None` bitwise equal；lowering parity C=5/C=16/NHWC/rank-3/rank-2 mismatch=0；padded channel（含 NaN，`equal_nan=True`）数值一致；回退探针 backend 缺失/返回 None/抛异常时 `tileir_fallback=1`、legacy `tile_ops=4`；复核确认 mask 位置、padded 零不变量与 ready 元数据。非阻断项：stats 按 backend 调用次数计数（未来多节点需重定义）、非有限 alpha/beta 回退 legacy、mask 为 f16 0/1、空张量在布局校验处 E_LOWERING；均入主笔记。
 - **限制**：仅主机/离线、未触设备/ADB、无新 ELF/plan、未真机；仅 P1 lowering f16 逻辑路径；NaN payload 位型不保证；`_materialize_vector_repeat` 预建 mask 在意外回退时会成为未用常量；未改 guard/preflight/waiver/内核字典。
 - **文档与 SDK**：主笔记 `notes/xmnpu-p2-hardsigmoid-tileir.md`；同步记录 `notes/xmnpu-p2-sdk-sync-20261225-hardsigmoid.md`；更新本文件、acceptance、README；同步 3 个工具与 4 篇 notes；终版 **247 tools / 294 notes.md**（notes/ 297 文件）、sdk/xmnpu **1,418 文件 / 296961864 B**。
+
+## §101 Round 47（P2 LeakyRelu 布局通用化，仅主机）
+
+- **目标**：把 LeakyRelu 的布局解析从仅 rank-4 NCHW 扩到 rank-4 NHWC / rank-3 NLC / rank-2 NC，复用
+  Round 45/46 已建立的 `_f32_activation_layout` 与 `_ready_after_f32_activation`；TileBackend
+  `lower_leakyrelu` hook（Round 45）与 legacy 四算子路径均支持；默认 `tile_backend=None` 行为不变。
+- **实现**：`tools/xmnpu_lowering.py::_lower_leakyrelu` 改用
+  `_f32_activation_layout(node, "LeakyRelu")`，成功分支统一调用
+  `_ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf)`；TileBackend
+  调用与 legacy 四算子（`tile_max/min/mul/add_f16`）逻辑不变；`LOWERING_OPS["LeakyRelu"]` strategy
+  文案更新。未改 `tools/xmnpu_tilegen.py`、importer、guard/preflight/内核表。
+- **语义边界**：alpha 按 f16 舍入；legacy 与 TileIR 数值一致，唯一允许差异为输入 `+0.0` 时
+  legacy `-0.0` 与 TileIR `+0.0` 的零符号（min/max 对零的符号语义）；NaN/±Inf 传播一致；alpha 非有限
+  在 importer 阶段 `E_ATTR_VALUE` 拒绝；空张量由布局 helper 结构化拒绝（`E_LOWERING`）；f32 输出未接入。
+- **测试**：`tools/test_xmnpu_lowering.py` 273→**275/275 PASS**（+2 checks：NHWC 链/rank-3/rank-2 的
+  legacy-tileir parity 与 NumPy accuracy；仅允许 ±0 符号差异）；`tools/test_xmnpu_tilegen.py`
+  **190 checks PASS**；`py_compile` 通过。
+- **全量主机回归** `/tmp/round47_regress.log`（job `bash-a2535654898e4e8f`，`OVERALL_RC=0`）：
+  IR 35/35（5.86s）、lowering 275/275（5s）、passes 29/29（24.85s）、compile 32/32（6s）、
+  guard 209/209（7.954s）、preflight 65/65（3.041s）、robustness 40/40（`--no-write`，26s）、
+  QA 26/26（37.8s）。
+- **复核**：free-beam 只读复核 **PASS（无阻断 bug）**，报告 `/tmp/free_eval/beam_r47/review.md`
+  （未改仓库、未触设备/ADB/NPU、未使用 iceman）：lowering 275/275、tilegen 190/190；
+  direct generated 全 65536 f16 位型 bitwise equal（alpha=0.2/0.0/-0.3/1000.0）；NCHW/NHWC/rank3/rank2
+  parity 通过；fallback（None/返回 None/抛异常）legacy 完整且 `legacy_tile_ops=4`；空张量 6 种空 shape
+  均 `E_LOWERING`；alpha=inf 在 importer 阶段 `E_ATTR_VALUE`。非阻断：±0 符号差异、alpha 按 f16 舍入、
+  f32 输出未接入、stats 按 backend 调用计数、仅主机离线。
+- **限制**：仅主机/离线、未触设备/ADB、无新 ELF/plan、未真机；仅 P1 lowering f16 逻辑路径；
+  legacy/TileIR 对 `+0.0` 输入的零符号可能不同，不能声称全位型逐位一致；未做全部 shape/alpha 穷举；
+  未改 guard/preflight/waiver/内核字典。
+- **文档与 SDK**：主笔记 `notes/xmnpu-p2-leakyrelu-layouts.md`；同步记录
+  `notes/xmnpu-p2-sdk-sync-20261225-leakyrelu-layouts.md`；更新本文件、acceptance、README；同步
+  2 个工具与 4 篇 notes；终版 **247 tools / 296 notes.md**（notes/ 299 文件）、sdk/xmnpu
+  **1,420 文件 / 296985710 B**。

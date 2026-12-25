@@ -2333,6 +2333,51 @@ def main():
           and res_tl.stats.get("tileir_fallback") == 0,
           f"stats={res_tl.stats}")
 
+    # LeakyRelu layout generalization: rank-4 NHWC/NCHW, rank-3 NLC and
+    # rank-2 NC all work in legacy and TileIR hook paths. The only permitted
+    # bitwise difference is the sign of zero (TileIR min/max semantics).
+    x4 = (rng.standard_normal((1, 5, 2, 3)) * 2.0).astype(np.float16).astype(np.float32)
+    x3 = (rng.standard_normal((2, 3, 5)) * 2.0).astype(np.float16).astype(np.float32)
+    x2 = (rng.standard_normal((2, 5)) * 2.0).astype(np.float16).astype(np.float32)
+    mp = save_model(tmp, "leakyrelu_tileir_layouts", [
+        helper.make_node("Transpose", ["x4"], ["t"], perm=[0, 2, 3, 1]),
+        helper.make_node("LeakyRelu", ["t"], ["h"], alpha=0.2),
+        helper.make_node("Transpose", ["h"], ["y4"], perm=[0, 3, 1, 2]),
+        helper.make_node("LeakyRelu", ["x3"], ["y3"], alpha=0.2),
+        helper.make_node("LeakyRelu", ["x2"], ["y2"], alpha=0.2),
+    ], [("x4", TensorProto.FLOAT, [1, 5, 2, 3]),
+        ("x3", TensorProto.FLOAT, [2, 3, 5]),
+        ("x2", TensorProto.FLOAT, [2, 5])],
+        [("y4", TensorProto.FLOAT, [1, 5, 2, 3]),
+         ("y3", TensorProto.FLOAT, [2, 3, 5]),
+         ("y2", TensorProto.FLOAT, [2, 5])], {}, opset=14)
+    feeds = {"x4": x4, "x3": x3, "x2": x2}
+    _rl, _cl, out_legacy = run_lowered(mp, feeds)
+    res_tl, _ct, out_tileir = run_lowered(mp, feeds, tile_backend="tileir")
+    lrelu_parity = True
+    lrelu_acc = True
+    for nm, xx in (("y4", x4), ("y3", x3), ("y2", x2)):
+        la = np.asarray(out_legacy[nm], dtype=np.float16)
+        lb = np.asarray(out_tileir[nm], dtype=np.float16)
+        ba = la.view(np.uint16).reshape(-1)
+        bb = lb.view(np.uint16).reshape(-1)
+        only_zero_sign = all(
+            (int(x) | int(y)) == 0x8000
+            for x, y in zip(ba, bb) if x != y
+        )
+        lrelu_parity = lrelu_parity and bool(np.array_equal(la, lb)) and only_zero_sign
+        ref = (np.maximum(xx, np.float32(0.0))
+               + np.minimum(xx, np.float32(0.0)) * np.float32(0.2)).astype(np.float16)
+        lrelu_acc = lrelu_acc and maxabs(la, ref) <= 1e-3 and maxabs(lb, ref) <= 1e-3
+    check("leakyrelu_tileir_layouts_parity",
+          lrelu_parity
+          and res_tl.stats.get("tileir_ops") == 3
+          and res_tl.stats.get("tileir_nodes") == 3
+          and res_tl.stats.get("tileir_fallback") == 0,
+          f"stats={res_tl.stats}")
+    check("leakyrelu_tileir_layouts_accuracy", lrelu_acc,
+          f"stats={res_tl.stats}")
+
     print(f"\nSUMMARY {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 
