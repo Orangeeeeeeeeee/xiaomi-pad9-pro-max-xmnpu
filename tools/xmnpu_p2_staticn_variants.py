@@ -33,8 +33,6 @@ import xmnpu_asm as A
 import xmnpu_elf as E
 import xmnpu_p2_tmaloop_v5 as V5
 
-import numpy as np
-
 
 class StaticNError(ValueError):
     """Fail-closed validation error for a static N-row variant."""
@@ -135,6 +133,22 @@ def check_staticn_words(n: int, words: list[int]) -> list[str]:
     chk(len(a00s) == n, "a00 count %d != N %d" % (len(a00s), n))
     chk(len(a20s) == n, "a20 count %d != N %d" % (len(a20s), n))
     chk(len(words) % 16 == 0, "word count %d not multiple of 16" % len(words))
+    # Retained static8 setup constants (N<8 still carries 8-row f00/f10 values;
+    # geometry is declared by plan/P3, not yet proven to drive TMA access).
+    chk(len(words) > 29 and words[29] == 0xF00000000001700C,
+        "f00 word must remain static8 value 0xf00000000001700c")
+    f10s = [x for x in words if x == 0xF10000000000100C]
+    chk(len(f10s) == 1, "expected exactly one f10 word 0xf10000000000100c, got %d"
+        % len(f10s))
+    # d44 branch count and targets retained from static8.
+    d44s = [x for x in words if ((x >> 52) & 0xFFF) == 0xD44]
+    chk(len(d44s) == 2, "expected 2 d44 words, got %d" % len(d44s))
+    chk(sorted(x & 0xFFFF for x in d44s) == [0x17, 0x18],
+        "d44 branch targets must be 0x17 and 0x18")
+    # sync count scales with N (static8 has 16 for N=8).
+    d60s = [x for x in words if ((x >> 52) & 0xFFF) == 0xD60]
+    chk(len(d60s) == n + 8,
+        "expected %d d60 sync words, got %d" % (n + 8, len(d60s)))
     # N=8 exact static8 checks reuse v5 check.
     if n == MAX_N:
         try:
@@ -238,7 +252,6 @@ def build_staticn_elf(n: int) -> tuple[bytes, dict[str, Any]]:
     sha = _sha256_bytes(elfb)
     elf_name = "probe_%s_%s.elf" % (kernel_name(n), sha[:10])
     plan = gen_plan(n, elf_name)
-    import numpy as np
     x = make_input(n)
     exp = simulate(n, x)
     buf_bytes = n * WIDTH * 4
@@ -360,6 +373,8 @@ def check_staticn_elf(n: int, elfb: bytes,
         a20s = [i for i, x in enumerate(ws) if ((x >> 52) & 0xFFF) == 0xA20]
         chk(len(a00s) == n, "a00 count %d != N %d" % (len(a00s), n))
         chk(len(a20s) == n, "a20 count %d != N %d" % (len(a20s), n))
+        for it in check_staticn_words(n, list(ws)):
+            issues.append("word-check: " + it)
     exp_arg = KERNEL_ARG
     exp_abi = A.make_abi(SREG, VREG, DSTEM_UNITS, control_raw=CONTROL_RAW,
                          mode_raw=MODE_RAW)
@@ -421,7 +436,6 @@ def gen_plan(n: int, elf_name: Optional[str] = None) -> str:
 
 
 def check_plan(n: int, text: str, elf_name: Optional[str] = None) -> list[str]:
-    n = _validate_n(n)
     issues: list[str] = []
 
     def chk(cond: bool, msg: str) -> None:
@@ -538,6 +552,8 @@ def build_artifacts() -> dict[str, Any]:
 
 
 def emit_all(out_dir: Optional[str] = None) -> dict[str, Any]:
+    # Default writes under the repository artifacts/ tree (side effect).
+    # Tests and ad-hoc checks should pass a /tmp directory explicitly.
     out_dir = out_dir or STATICN_DIR
     os.makedirs(out_dir, exist_ok=True)
     built = build_artifacts()

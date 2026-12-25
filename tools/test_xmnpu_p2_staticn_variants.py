@@ -156,21 +156,34 @@ def main() -> int:
           "static8 words rejected for N=4")
 
     # [6] artifacts on disk
-    print("[6] emitted artifacts")
-    if not os.path.isdir(STATICN_DIR):
-        S.emit_all(STATICN_DIR)
-    issues = S.check_artifacts(STATICN_DIR)
+    print("[6] emitted artifacts (temp only)")
+    tmp_art = tempfile.mkdtemp()
+    S.emit_all(tmp_art)
+    issues = S.check_artifacts(tmp_art)
     check(not issues, "check_artifacts clean: %r" % (issues,))
-    idx = json.load(open(os.path.join(STATICN_DIR, "index.json")))
+    idx = json.load(open(os.path.join(tmp_art, "index.json")))
     check(idx["offline_only"] is True and idx["device_allowed"] is False,
           "index offline_only/device_allowed")
     check(len(idx["variants"]) == 8, "index has 8 variants")
-    # N=8 on disk identical to static8
     n8_entry = idx["variants"]["8"]
-    n8_elf_disk = open(os.path.join(STATICN_DIR, n8_entry["elf_name"]), "rb").read()
-    check(n8_elf_disk == static8_elfb, "on-disk N=8 ELF == static8")
+    n8_elf_disk = open(os.path.join(tmp_art, n8_entry["elf_name"]), "rb").read()
+    check(n8_elf_disk == static8_elfb, "emitted N=8 ELF == static8")
     check(n8_entry["elf_sha256"] == "61bfad37a38e5e5a8c14f56db9a8209d43247045590ced9482f29f7fffcf7cde",
-          "on-disk N=8 sha == static8 sha")
+          "emitted N=8 sha == static8 sha")
+    # guard strict rejects N<8
+    n1_elf = os.path.join(tmp_art, idx["variants"]["1"]["elf_name"])
+    proc1 = subprocess.run(
+        [sys.executable, os.path.join(_ROOT, "tools", "xmnpu_guard.py"),
+         "elf", n1_elf],
+        capture_output=True, text=True)
+    check(proc1.returncode != 0,
+          "N=1 ELF guard strict rejects (rc=%d)" % proc1.returncode)
+    # plan/ELF row mismatch rejected
+    n4_plan = S.gen_plan(4, idx["variants"]["4"]["elf_name"])
+    mismatched = n4_plan.replace("512,4,1:512,4,1,1:512,4,1,1",
+                                "512,3,1:512,3,1,1:512,3,1,1")
+    check(S.check_plan(4, mismatched, idx["variants"]["4"]["elf_name"]) != [],
+          "plan/ELF row mismatch rejected")
 
     print("\nRESULT: %d passed, %d failed" % (_passed, _failed))
     return 0 if _failed == 0 else 1

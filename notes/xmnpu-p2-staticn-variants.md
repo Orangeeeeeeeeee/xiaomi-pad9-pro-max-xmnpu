@@ -22,6 +22,8 @@
 
 - `tools/test_xmnpu_p2_staticn_variants.py` 断言 N=8 ELF bytes、plan text、144 words 与 `V5.build_elf("static8")` 完全一致；SHA `61bfad37a38e5e5a8c14f56db9a8209d43247045590ced9482f29f7fffcf7cde`。
 - 生产 guard strict 对 N=8 ELF：PASS (errors=0, warnings=18 waived，与 static8 一致)。
+- N=8 与 static8 的 ELF/plan/144 words 字节一致（SHA `61bfad…`），等同 static8；默认继续使用 static8（N=8）。
+- N<8 保留 static8 的 `f00=0x1700c` / `f10=0x100c`；TMA box 行数与 plan 几何 N 的语义尚未证明，可能仍按 8 行访问。N<8 不得注册/上机。
 
 ## 4. 每 N 的 SHA/词数/缓冲区
 
@@ -53,7 +55,7 @@
 
 ## 7. 限制与未决
 
-- N<8 变体 **未注册** 到生产 guard（新 ELF SHA），生产 guard strict 会对它们报“未登记 SHA”；本包仅做离线结构/词级/负例验证，不修改 `tools/xmnpu_guard.py`。
+- N<8 变体 **实验/离线专用**：`offline_only=true`、`device_allowed=false`、`device_verified=false`；生产 guard strict 对 N=1 实测 **FAIL 11 errors**（2×`ISA_CTRL_UNVERIFIED`：d4c/06 控制形式；9×`ISA_SYNC_UNVERIFIED`：d60 sync 形式），不是单纯的“未登记 SHA”。N=8 与 static8 字节一致，guard strict **PASS** 但依赖 SHA waiver（waived=18；`--no-waiver` 时 FAIL 18）。本包不修改 `tools/xmnpu_guard.py`，不注册 N<8 SHA。
 - 未触设备；不建议运行 N<8 变体，除非 lead 批准单窗并先登记 guard。
 - 本路线是运行时计数循环的临时替代，不解决 E3 的 d44/d4c/d02/d00 语义与 TMA 计数循环；不混同 v5safe chain 语义。
 - 未修改主仓；所有产物在 worktree 分支与 `/tmp/free_eval/beam_loop8_staticn`。
