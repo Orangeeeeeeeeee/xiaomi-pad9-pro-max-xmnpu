@@ -15,9 +15,10 @@ the Stage A Conv1d suite; channel counts are kept modest so f16 accumulation
 error stays well inside that bound (actual max errors are printed).
 
 Stage C extends batch support to rank-3 Conv1d N>1 (per-batch decomposition on
-the lifted H=1, W=L geometry); ConvTranspose N>1 remains fail-closed with a
-structured E_LOWERING.  N=1 Conv2D is sanity-checked here to guard against
-regression.
+the lifted H=1, W=L geometry).  ConvTranspose rank-4 N>1 is now lowered per-batch
+(zero-insertion upsampling and the equivalent Conv both run per batch); rank-3
+ConvTranspose1d remains fail-closed.  N=1 Conv2D is sanity-checked here to guard
+against regression.
 
 No device, no NPU, no guard/preflight/ELF/kernel-lib changes.
 """
@@ -39,7 +40,6 @@ if HERE not in sys.path:
 
 import xmnpu_graph_compiler as GC  # noqa: E402
 import xmnpu_lowering as L  # noqa: E402
-from xmnpu_ir import XmnpuError  # noqa: E402
 from xmnpu_onnx_importer import import_onnx  # noqa: E402
 
 PASS = 0
@@ -101,6 +101,45 @@ def _ref_conv2d(x, w, b, *, strides=(1, 1), dilations=(1, 1), pads=(0, 0, 0, 0),
                 y[n, oc] = acc
     if b is not None:
         y += np.asarray(b, dtype=np.float32).reshape(1, -1, 1, 1)
+    return y.astype(np.float32)
+
+
+def _ref_convtranspose2d(x, w, b, *, strides=(1, 1), dilations=(1, 1), pads=(0, 0, 0, 0),
+                         group=1, output_padding=(0, 0)):
+    # x [N,C,H,W], w [C,OC/G,KH,KW], b [OC] or None -> [N,OC,OH,OW] fp32.
+    # Independent per-sample scatter-add ConvTranspose reference (fp64 accumulate).
+    N, C, H, W = x.shape
+    Cw, OCg, KH, KW = w.shape
+    pt, pl, pb, pr = [int(p) for p in pads]
+    SH, SW = [int(s) for s in strides]
+    DH, DW = [int(d) for d in dilations]
+    oph, opw = [int(o) for o in output_padding]
+    OH = SH * (H - 1) + oph + DH * (KH - 1) + 1 - pt - pb
+    OW = SW * (W - 1) + opw + DW * (KW - 1) + 1 - pl - pr
+    oc = OCg * group
+    icg = C // group
+    xf = x.astype(np.float64)
+    wf = w.astype(np.float64)
+    y = np.zeros((N, oc, OH, OW), dtype=np.float64)
+    for n in range(N):
+        for g in range(group):
+            c0 = g * icg
+            o0 = g * OCg
+            for ic in range(icg):
+                for iy in range(H):
+                    for ix in range(W):
+                        xv = xf[n, c0 + ic, iy, ix]
+                        for ky in range(KH):
+                            oy = iy * SH - pt + ky * DH
+                            if oy < 0 or oy >= OH:
+                                continue
+                            for kx in range(KW):
+                                ox = ix * SW - pl + kx * DW
+                                if ox < 0 or ox >= OW:
+                                    continue
+                                y[n, o0:o0 + OCg, oy, ox] += xv * wf[c0 + ic, :, ky, kx]
+    if b is not None:
+        y += np.asarray(b, dtype=np.float64).reshape(1, oc, 1, 1)
     return y.astype(np.float32)
 
 
@@ -320,25 +359,27 @@ def main():
           and out3["physical_layout"] == "NHWC" and err3 <= ATOL,
           "got=%s max_abs=%g" % (got3.shape, err3))
 
-    # 9) Negative: ConvTranspose rank-4 N>1 fail-closed
-    try:
-        xt = rng.standard_normal((2, 2, 4, 4), dtype=np.float32)
-        wt = rng.standard_normal((2, 2, 3, 3), dtype=np.float32)
-        node = helper.make_node("ConvTranspose", ["x", "w"], ["y"], kernel_shape=[3, 3],
-                                pads=[1, 1, 1, 1], strides=[1, 1])
-        graph = helper.make_graph([node], "g",
-                                  [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 2, 4, 4])],
-                                  [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 2, 4, 4])],
-                                  [numpy_helper.from_array(wt, "w")])
-        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]); m.ir_version = 8
-        onnx.checker.check_model(m)
-        pt = os.path.join(tmp, "ct2d.onnx"); onnx.save(m, pt)
-        L.lower_graph(import_onnx(pt), precision="f16")
-        check("convtranspose N>1 rejected", False, "no exception")
-    except XmnpuError as e:
-        check("convtranspose N>1 rejected E_LOWERING",
-              e.code == "E_LOWERING" and "batch N=2" in str(e),
-              "code=%s msg=%s" % (e.code, e))
+    # 9) ConvTranspose rank-4 N=2 (per-batch decomposition; was fail-closed with
+    #    E_LOWERING "batch N=2" before batch-N ConvTranspose landed).
+    xt = rng.standard_normal((2, 2, 4, 4), dtype=np.float32)
+    wt = rng.standard_normal((2, 2, 3, 3), dtype=np.float32)
+    bt = rng.standard_normal((2,), dtype=np.float32)
+    node = helper.make_node("ConvTranspose", ["x", "w", "b"], ["y"], kernel_shape=[3, 3],
+                            pads=[1, 1, 1, 1], strides=[1, 1])
+    graph = helper.make_graph([node], "g",
+                              [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 2, 4, 4])],
+                              [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 2, 4, 4])],
+                              [numpy_helper.from_array(wt, "w"), numpy_helper.from_array(bt, "b")])
+    m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]); m.ir_version = 8
+    onnx.checker.check_model(m)
+    pt = os.path.join(tmp, "ct2d.onnx"); onnx.save(m, pt)
+    got, _, inp, out_ent = _run_conv2d(pt, xt)
+    ref = _ref_convtranspose2d(xt, wt, bt, pads=(1, 1, 1, 1), strides=(1, 1))
+    err = float(np.max(np.abs(got - ref)))
+    check("convtranspose N=2 shape/layout+numeric (max_abs=%.4g)" % err,
+          list(got.shape) == [2, 2, 4, 4] and inp["logical_layout"] == "NCHW"
+          and out_ent["physical_layout"] == "NHWC" and err <= ATOL,
+          "got=%s max_abs=%g" % (got.shape, err))
 
     print("\nRESULT: %d passed, %d failed" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

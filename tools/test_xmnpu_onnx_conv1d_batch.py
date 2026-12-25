@@ -125,6 +125,75 @@ def _run_conv1d(model_path, x):
     return out_ncl, res, inp, out_ent
 
 
+def _ref_convtranspose2d(x, w, b, *, strides=(1, 1), dilations=(1, 1), pads=(0, 0, 0, 0),
+                         group=1, output_padding=(0, 0)):
+    # x [N,C,H,W], w [C,OC/G,KH,KW], b [OC] or None -> [N,OC,OH,OW] fp32.
+    # Independent per-sample scatter-add ConvTranspose reference (fp64 accumulate).
+    N, C, H, W = x.shape
+    Cw, OCg, KH, KW = w.shape
+    pt, pl, pb, pr = [int(p) for p in pads]
+    SH, SW = [int(s) for s in strides]
+    DH, DW = [int(d) for d in dilations]
+    oph, opw = [int(o) for o in output_padding]
+    OH = SH * (H - 1) + oph + DH * (KH - 1) + 1 - pt - pb
+    OW = SW * (W - 1) + opw + DW * (KW - 1) + 1 - pl - pr
+    oc = OCg * group
+    icg = C // group
+    xf = x.astype(np.float64)
+    wf = w.astype(np.float64)
+    y = np.zeros((N, oc, OH, OW), dtype=np.float64)
+    for n in range(N):
+        for g in range(group):
+            c0 = g * icg
+            o0 = g * OCg
+            for ic in range(icg):
+                for iy in range(H):
+                    for ix in range(W):
+                        xv = xf[n, c0 + ic, iy, ix]
+                        for ky in range(KH):
+                            oy = iy * SH - pt + ky * DH
+                            if oy < 0 or oy >= OH:
+                                continue
+                            for kx in range(KW):
+                                ox = ix * SW - pl + kx * DW
+                                if ox < 0 or ox >= OW:
+                                    continue
+                                y[n, o0:o0 + OCg, oy, ox] += xv * wf[c0 + ic, :, ky, kx]
+    if b is not None:
+        y += np.asarray(b, dtype=np.float64).reshape(1, oc, 1, 1)
+    return y.astype(np.float32)
+
+
+def _run_conv2d(model_path, x):
+    # Generic rank-4 NCHW runner (logical NCHW <-> physical NHWC [N,H,W,Cp]);
+    # op-agnostic (used for the ConvTranspose rank-4 batch guard below).
+    g = import_onnx(model_path, fold_constants=True, verify=True)
+    res = L.lower_graph(g, precision="f16")
+    inp = res.io_layout["inputs"]["x"]
+    out_ent = list(res.io_layout["outputs"].values())[0]
+    in_buf = inp["buffer"]
+    out_buf = out_ent["buffer"]
+    assert inp["logical_layout"] == "NCHW", inp["logical_layout"]
+    assert inp["physical_layout"] == "NHWC", inp["physical_layout"]
+    N, C, H, W = [int(d) for d in inp["logical_shape"]]
+    Cp = int(inp["channel_pad"])
+    phys = np.zeros((N, H, W, Cp), dtype=np.float16)
+    phys[:, :, :, :C] = np.asarray(x, dtype=np.float16).transpose(0, 2, 3, 1)
+    ir = copy.deepcopy(res.legacy_ir)
+    for it in ir["inputs"]:
+        if it["name"] == in_buf:
+            it["init"] = "hex:" + phys.tobytes().hex()
+    comp = GC.compile_graph(ir)
+    env = GC.interpret(ir, comp)
+    ob = env[out_buf]
+    out_arr = np.frombuffer(ob, dtype=np.float16).astype(np.float32)
+    No, Co, OH, OW = [int(d) for d in out_ent["logical_shape"]]
+    CpO = int(out_ent["channel_pad"])
+    out_phys = out_arr[:No * OH * OW * CpO].reshape(No, OH, OW, CpO)
+    out_nchw = out_phys[:, :, :, :Co].transpose(0, 3, 1, 2)
+    return out_nchw, res, inp, out_ent
+
+
 def _make_conv1d_model(tmp, *, x_shape, w, b=None, stride=1, dilation=1, pads=(0, 0), group=1,
                        kernel_shape=None, auto_pad="NOTSET", name="m.onnx"):
     N, C, Lx = x_shape
@@ -269,25 +338,27 @@ def main():
               e.code == "E_LOWERING" and "rank-3 NCL output unsupported" in str(e),
               "code=%s msg=%s" % (e.code, e))
 
-    # 11) Negative: ConvTranspose rank-4 N>1 fail-closed
-    try:
-        xt = rng.standard_normal((2, 2, 4, 4), dtype=np.float32)
-        wt = rng.standard_normal((2, 2, 3, 3), dtype=np.float32)
-        node = helper.make_node("ConvTranspose", ["x", "w"], ["y"], kernel_shape=[3, 3],
-                                pads=[1, 1, 1, 1], strides=[1, 1])
-        graph = helper.make_graph([node], "g",
-                                  [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 2, 4, 4])],
-                                  [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 2, 4, 4])],
-                                  [numpy_helper.from_array(wt, "w")])
-        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]); m.ir_version = 8
-        onnx.checker.check_model(m)
-        pt = os.path.join(tmp, "ct2d.onnx"); onnx.save(m, pt)
-        L.lower_graph(import_onnx(pt), precision="f16")
-        check("convtranspose N>1 rejected", False, "no exception")
-    except XmnpuError as e:
-        check("convtranspose N>1 rejected E_LOWERING",
-              e.code == "E_LOWERING" and "batch N=2" in str(e),
-              "code=%s msg=%s" % (e.code, e))
+    # 11) ConvTranspose rank-4 N=2 now lowers per-batch (was fail-closed with
+    #     E_LOWERING "batch N=2" before batch-N ConvTranspose landed).
+    xt = rng.standard_normal((2, 2, 4, 4), dtype=np.float32)
+    wt = rng.standard_normal((2, 2, 3, 3), dtype=np.float32)
+    bt = rng.standard_normal((2,), dtype=np.float32)
+    node = helper.make_node("ConvTranspose", ["x", "w", "b"], ["y"], kernel_shape=[3, 3],
+                            pads=[1, 1, 1, 1], strides=[1, 1])
+    graph = helper.make_graph([node], "g",
+                              [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 2, 4, 4])],
+                              [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 2, 4, 4])],
+                              [numpy_helper.from_array(wt, "w"), numpy_helper.from_array(bt, "b")])
+    m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)]); m.ir_version = 8
+    onnx.checker.check_model(m)
+    pt = os.path.join(tmp, "ct2d.onnx"); onnx.save(m, pt)
+    got, _, inp, out_ent = _run_conv2d(pt, xt)
+    ref = _ref_convtranspose2d(xt, wt, bt, pads=(1, 1, 1, 1), strides=(1, 1))
+    err = float(np.max(np.abs(got - ref)))
+    check("convtranspose rank4 N=2 shape/layout+numeric (max_abs=%.4g)" % err,
+          list(got.shape) == [2, 2, 4, 4] and inp["logical_layout"] == "NCHW"
+          and out_ent["physical_layout"] == "NHWC" and err <= ATOL,
+          "got=%s max_abs=%g" % (got.shape, err))
 
     # 12) auto_pad=SAME_UPPER with N>1: importer normalizes to equivalent pads
     #     (SAME_UPPER, L=5, k=3, stride=1 -> pads [1,1]); lowering runs per-batch.

@@ -130,7 +130,8 @@ F16 = np.float16
 _CONVTRANSPOSE_HINT = (
     "P1 ConvTranspose supports general stride>=1 and output_padding (0 <= op < max(stride,dilation)), "
     "ONNX auto_pad SAME_* (resolved by the importer to pads; direct IR requires NOTSET), "
-    "rank-4 NCHW N=1 f16 compute with constant weights/bias; equivalent Conv pads must be >= 0. "
+    "rank-4 NCHW N>=1 f16 compute (N>1 via per-batch decomposition) with constant weights/bias; "
+    "equivalent Conv pads must be >= 0. "
     "Strided transpose is lowered by exact zero-insertion upsampling plus equivalent Conv."
 )
 STRUCTURAL = {
@@ -190,7 +191,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "AveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool avg kernels (count_include_pad=0)"},
     "GlobalAveragePool": {"category": "pool", "strategy": "xmnpu_asm_pool global avg kernel"},
     "Conv": {"category": "conv", "strategy": "stock conv (p5+p6+p7<0x80000) -> row-band split copy2d+conv -> xmnpu_convgen.lower_conv (stride/dilation/group/OC chunks transparent)"},
-    "ConvTranspose": {"category": "conv", "strategy": "ONNX ConvTranspose stride>=1/output_padding supported via zero-insertion upsampling + spatially flipped dense Conv weights per group [OC,Cin/G,KH,KW] + equivalent pads effK-1-pad_ct (+output_padding) -> existing Conv path (stock/row_split/convgen)"},
+    "ConvTranspose": {"category": "conv", "strategy": "ONNX ConvTranspose stride>=1/output_padding supported via zero-insertion upsampling + spatially flipped dense Conv weights per group [OC,Cin/G,KH,KW] + equivalent pads effK-1-pad_ct (+output_padding) -> existing Conv path (stock/row_split/convgen); N>1 per-batch (zero-insertion and conv both per batch)"},
     "MatMul": {"category": "gemm", "strategy": "xmnpu_convgen.lower_gemm or fused flatten full-window conv / GAP+1x1 conv; 2-D only"},
     "Gemm": {"category": "gemm", "strategy": "same as MatMul (alpha/beta/bias/transB supported; flatten view fusion)"},
 }
@@ -4850,27 +4851,25 @@ class Lowerer:
             OH, OW = 1, int(OL)
         else:
             N, OC, OH, OW = out_shape
-        if N != 1:
-            if is_ct:
-                raise _err("E_LOWERING", "ConvTranspose %r: batch N=%d unsupported (requires N=1)"
-                           % (label, N), node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
-            # rank-3 Conv1d (lifted H=1, W=L geometry) and rank-4 Conv2D N>1 both
-            # fall through to the per-batch decomposition below.
+        # N>1: rank-3 Conv1d (lifted H=1, W=L geometry), rank-4 Conv2D and
+        # rank-4 ConvTranspose all fall through to the per-batch decomposition
+        # below (the ConvTranspose stride zero-insertion is per-batch as well,
+        # so each sample is upsampled independently).
         pre = self.conv_pre_bn.get(idx)
         x_val = pre["input"] if pre is not None else node.inputs[0]
         xr = self._ensure_ready(x_val)
         xin = self._shape_of(self._resolve(x_val))
-        if xr["rank"] != 4 or (xr["N"] != 1 and is_ct):
+        if xr["rank"] != 4:
             if is_ct:
-                raise _err("E_LOWERING", "ConvTranspose %r: input %r must be rank-%d %s with N=1"
-                           % (label, x_val, 3 if rank1d else 4, "NCL" if rank1d else "NCHW"),
+                raise _err("E_LOWERING", "ConvTranspose %r: input %r must be rank-4 NCHW"
+                           % (label, x_val),
                            node=label, op=node.op, hint=_CONVTRANSPOSE_HINT)
             if rank1d:
                 raise _err("E_LOWERING",
                            "Conv %r: input %r must be a lifted NCL Conv1d buffer (rank-4 [N,C,1,L], physical NHWC [N,1,L,Cp])"
                            % (node.name or out, x_val), node=node.name or out, op=node.op)
-            raise _err("E_LOWERING", "Conv %r: input %r must be rank-%d %s with N=1"
-                       % (node.name or out, x_val, 3 if rank1d else 4, "NCL" if rank1d else "NCHW"),
+            raise _err("E_LOWERING", "Conv %r: input %r must be rank-4 NCHW"
+                       % (node.name or out, x_val),
                        node=node.name or out, op=node.op)
         if rank1d:
             # Lift Conv1d NCL [N,C,L] to NCHW [N,C,1,L] physical NHWC [N,1,L,Cp].
@@ -4893,23 +4892,30 @@ class Lowerer:
             if sh0 != 1 or sw0 != 1:
                 # Materialise the ConvTranspose stride by inserting (stride-1) zeros
                 # between input rows/columns, then run the equivalent Conv with
-                # stride=1.  This is exact for integer strides >= 1.
+                # stride=1.  This is exact for integer strides >= 1.  Per batch:
+                # each sample is upsampled independently into its own slice of the
+                # [N,Hs,Ws,Cp] buffer (for N=1 the offsets are 0, so this is
+                # byte-identical to the single-image path).
                 H0 = int(xin[2]); W0 = int(xin[3])
                 Cp0 = int(xr["Cp"])
                 Hs = (H0 - 1) * sh0 + 1
                 Ws = (W0 - 1) * sw0 + 1
                 vbuf = self._zero_buf(2 * N * Hs * W0 * Cp0)
-                self._copy2d(xr["buf"], vbuf, rows=H0, copy=W0 * Cp0,
-                             src_row=W0 * Cp0, dst_row=sh0 * W0 * Cp0)
+                for n in range(N):
+                    self._copy2d(xr["buf"], vbuf, rows=H0, copy=W0 * Cp0,
+                                 src_row=W0 * Cp0, dst_row=sh0 * W0 * Cp0,
+                                 src_off=n * H0 * W0 * Cp0, dst_off=n * Hs * W0 * Cp0)
                 if sw0 == 1:
                     up_buf = vbuf
                     Wfinal = W0
                 else:
                     up_buf = self._zero_buf(2 * N * Hs * Ws * Cp0)
-                    for c in range(W0):
-                        self._copy2d(vbuf, up_buf, rows=Hs, copy=Cp0,
-                                     src_row=W0 * Cp0, dst_row=Ws * Cp0,
-                                     src_off=c * Cp0, dst_off=c * sw0 * Cp0)
+                    for n in range(N):
+                        for c in range(W0):
+                            self._copy2d(vbuf, up_buf, rows=Hs, copy=Cp0,
+                                         src_row=W0 * Cp0, dst_row=Ws * Cp0,
+                                         src_off=n * Hs * W0 * Cp0 + c * Cp0,
+                                         dst_off=n * Hs * Ws * Cp0 + c * sw0 * Cp0)
                     Wfinal = Ws
                 xr = {"buf": up_buf, "rank": 4, "N": N, "H": Hs, "W": Wfinal,
                       "C": int(xin[1]), "Cp": Cp0,
@@ -4991,9 +4997,10 @@ class Lowerer:
             if bias_any:
                 self._bias_broadcast(conv_out, bp, OH * OW, OCp, out_buf, _sanitize(out))
         else:
-            # N>1: per-batch decomposition (Conv only; ConvTranspose N>1 fail-closed above).
-            # Each batch is a standard single-image conv plan op; batch slices are
-            # extracted/assembled with offset copy2d — no ABI/runner/kernel change.
+            # N>1: per-batch decomposition (Conv and ConvTranspose; the CT stride
+            # zero-insertion above is per-batch too).  Each batch is a standard
+            # single-image conv plan op; batch slices are extracted/assembled with
+            # offset copy2d — no ABI/runner/kernel change.
             conv_all = out_buf
             if bias_any:
                 conv_all = self._scratch("convall_%s" % _sanitize(out))
