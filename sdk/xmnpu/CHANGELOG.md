@@ -1127,3 +1127,18 @@ runner（2 个目标文件）：
   未新增 ELF/plan，未改 guard/preflight 规则或 waiver。
 - 同步：2 工具 + 4 篇 notes；新增 `notes/xmnpu-p1-convtranspose-stride.md`、
   `notes/xmnpu-p1-sdk-sync-20261225-convtranspose-stride.md`；终版计数以合并后最终求和为准。
+
+## 2026-12-25 Round 56：P3 async Phase A.1–A.4 host-only 增量同步
+
+- 集成 `free-beam/async-survey`（`51ebdbd`、`d5ad192`、`c9636a9`、`984d1e5`）：
+  Phase A.1 runner preflight（14 PASS）、Phase A.2 帧 manifest（13 PASS）、
+  Phase A.3 IO cache plan（17 PASS）、Phase A.4 runner 生命周期 host mock（4/4）；
+  kgraph_runner_cli 19/19。
+- 全量主机回归 green：IR 35/35、lowering 291/291、passes 29/29、compile 32/32、
+  guard 209/209、preflight 65/65、robustness 40/40、memplan 40/40、int8 三项、QA 26/26。
+- 限制：仅主机/离线；未触设备/ADB/NPU；不得写 device proven。
+  这些仅 host-only 工具/测试增量，不代表已实现常驻 runner、权重常驻、双缓冲或零拷贝，
+  也不代表设备性能。未新增 ELF/plan；未改 guard/preflight 规则或 waiver；
+  未改默认 memplan/runner 行为。
+- 同步：7 工具 + 4 篇 notes；新增 `notes/xmnpu-p3-async-survey.md`、
+  `notes/xmnpu-p3-sdk-sync-20261225-async-survey.md`；终版计数以合并后最终求和为准。

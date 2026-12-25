@@ -2578,3 +2578,27 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档与 SDK**：更新主笔记 `notes/xmnpu-p1-convtranspose-stride.md`（计数/限制校准）；
   新增同步记录 `notes/xmnpu-p1-sdk-sync-20261225-convtranspose-stride.md`；更新本文件 §108、acceptance、README；
   同步 3 个文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版计数见同步记录。
+
+## §109 Round 56（P3 async Phase A.1–A.4 host-only 增量，主机/离线/文档/SDK）
+
+- **范围**：集成 `free-beam/async-survey`（commits `51ebdbd`、`d5ad192`、`c9636a9`、`984d1e5`）到
+  `free-beam/integrate-async`（基线主仓 HEAD `fba53e2`）；按序 cherry-pick 四提交，保留 Round 53–55
+  改动；无 merge 分叉。新增 8 个文件：`tools/xmnpu_runner_preflight.py`、`tools/test_xmnpu_runner_preflight.py`、
+  `tools/xmnpu_frame_manifest.py`、`tools/test_xmnpu_frame_manifest.py`、`tools/xmnpu_io_cache_plan.py`、
+  `tools/test_xmnpu_io_cache_plan.py`、`tools/test_xmnpu_kgraph_runner_lifecycle.py`、
+  `notes/xmnpu-p3-async-survey.md`。不修改 runner guard/默认行为/设备路径/ELF/plan。
+- **内容**：Phase A.1 runner preflight（host-only，预算/句柄/复用模式检查）；
+  Phase A.2 帧 manifest + seeded 输入校验；Phase A.3 IO cache plan + 安全 tar 提取；
+  Phase A.4 runner 生命周期 host mock 测试（4 项）。这些是主机侧工具/测试增量，
+  **不代表已实现常驻 runner、权重常驻、双缓冲或零拷贝，也不代表设备性能**。
+- **测试**：runner_preflight 14 PASS、frame_manifest 13 PASS、io_cache_plan 17 PASS、
+  kgraph_runner_lifecycle 4/4、kgraph_runner_cli 19/19；
+  IR 35/35、lowering 291/291、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、
+  robustness 40/40、memplan 40/40、int8_quant_dd PASS、int8_qdq 6/6、int8_graph_compile 14/14、
+  tilegen 190/0、QA 26/26。
+- **lead 核对**：free-beam 只读复核待/已按 Round 56 任务执行；未使用 iceman；未触设备/ADB/NPU。
+- **限制**：仅主机/离线；未触设备/ADB/NPU；不得写 device proven。未实现常驻 runner/权重常驻/双缓冲/零拷贝；
+  未新增 ELF/plan；未改 guard/preflight 规则或 waiver；未改默认 memplan/runner 行为。
+- **文档与 SDK**：更新主笔记 `notes/xmnpu-p3-async-survey.md`；新增同步记录
+  `notes/xmnpu-p3-sdk-sync-20261225-async-survey.md`；更新本文件 §109、acceptance、README；
+  同步 8 个文件到 `sdk/xmnpu`；root/SDK 共享文件 SHA-256 一致；终版计数见同步记录。

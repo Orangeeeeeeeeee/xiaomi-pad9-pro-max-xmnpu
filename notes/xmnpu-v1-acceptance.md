@@ -1056,3 +1056,16 @@ int8_qadd/int8_survey 与 mnist 编译示例；robustness 及其余本地测试�
 - 限制：仅主机/离线，未真机；仍仅 rank-4 NCHW、N=1、常量权重/偏置；rank-3/5、N>1、动态权重拒绝；
   strided transpose 物化上采样激活，当前无内存上限；ONNX auto_pad 仍由 importer 解析；
   等效 Conv pads 任一侧 <0 仍拒绝；主机 f16 容差 2e-2。不得声称 device proven。未新增 ELF/plan。
+
+## Round 56（2026-12-25）：P3 async Phase A.1–A.4 host-only 增量（主机/离线）
+
+- 集成 `free-beam/async-survey`（`51ebdbd`、`d5ad192`、`c9636a9`、`984d1e5`）到
+  `free-beam/integrate-async`（基线主仓 HEAD `fba53e2`）。
+- 新增 4 个 Phase A 增量：runner preflight（14 PASS）、帧 manifest（13 PASS）、IO cache plan（17 PASS）、
+  runner 生命周期 host mock（4/4）；kgraph_runner_cli 19/19。
+- 全量主机回归：IR 35/35、lowering 291/291、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、
+  robustness 40/40、memplan 40/40、int8_quant_dd PASS、int8_qdq 6/6、int8_graph_compile 14/14、
+  tilegen 190/0、QA 26/26。
+- 限制：这些仅是 host-only 工具/测试增量，不代表已实现常驻 runner、权重常驻、双缓冲或零拷贝；
+  未触设备/ADB/NPU；不得写 device proven。未新增 ELF/plan；未改 guard/preflight 规则或 waiver；
+  未改默认 memplan/runner 行为。
