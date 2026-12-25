@@ -17,9 +17,12 @@ legacy xkg IR interpreted by xmnpu_graph_compiler (f16 path).  Tolerance is
 atol/rtol 2e-2 (f16 operand + result rounding); actual max errors are printed.
 
 Negative coverage (fail-closed, structured diagnostics, no silent degradation):
-B non-const, B batch mismatch, B rank>3 / rank<2, A rank>3, batched Gemm,
-convgen smem overflow.  Regression: shared-weight rank-2 B, rank-2 MatMul, and
-Gemm rank-2 M==1 behavior unchanged.
+B non-const, B batch mismatch (both batch dims >1 and unequal), B rank>3 /
+rank<2, A rank>3, batched Gemm, convgen smem overflow.  Regression:
+shared-weight rank-2 B, rank-2 MatMul, and Gemm rank-2 M==1 behavior unchanged.
+Note: B_b=1 vs A batch>1 (B-weight batch broadcast) is now a POSITIVE case --
+it was a negative ("B batch dim 1 != A batch dim 2") before batch=1 broadcast
+support; see test_xmnpu_onnx_matmul_bcast.py.
 
 No device, no NPU, no guard/preflight/ELF/kernel-lib changes.  Host-only.
 """
@@ -374,20 +377,34 @@ def main():
               e.code == "E_LOWERING" and "constant initializer" in str(e),
               "code=%s msg=%s" % (e.code, e))
 
-    # 14) B batch mismatch B_b=1 vs A batch=2 (importer broadcasts, lowering rejects)
+    # 14) B batch broadcast B_b=1 vs A batch=2 -> [2,2,4].  CHANGED from a negative
+    # (was "B batch dim 1 != A batch dim 2" rejected) to a POSITIVE numeric case:
+    # batch=1 B-weight broadcast is now supported (see test_xmnpu_onnx_matmul_bcast.py).
+    a = rng.standard_normal((2, 2, 3), dtype=np.float32)
+    b = rng.standard_normal((1, 3, 4), dtype=np.float32)
     node = helper.make_node("MatMul", ["a", "w"], ["y"])
     p = _save_model(os.path.join(tmp, "n14.onnx"), [node],
                     [("a", TensorProto.FLOAT, [2, 2, 3])],
                     [("y", TensorProto.FLOAT, [2, 2, 4])],
-                    {"w": rng.standard_normal((1, 3, 4), dtype=np.float32)})
+                    {"w": np.asarray(b, np.float32)})
     try:
-        g = import_onnx(p, fold_constants=True, verify=True)
-        L.lower_graph(g, precision="f16")
-        check("B batch mismatch (B_b=1) rejected", False, "no exception")
-    except XmnpuError as e:
-        check("B batch mismatch (B_b=1) rejected E_SHAPE_INFER",
-              e.code == "E_SHAPE_INFER" and "B batch dim 1 != A batch dim 2" in str(e),
-              "code=%s msg=%s" % (e.code, e))
+        got, _, _, _ = _run_matmul(p, a)
+        ref = np.zeros((2, 2, 4), dtype=np.float64)
+        af = np.asarray(a, np.float64); bf = np.asarray(b, np.float64)
+        for bb in range(2):
+            for m in range(2):
+                for n in range(4):
+                    s = 0.0
+                    for k in range(3):
+                        s += af[bb, m, k] * bf[0, k, n]
+                    ref[bb, m, n] = s
+        ref = ref.astype(np.float32)
+        e = float(np.max(np.abs(got - ref)))
+        check("B batch broadcast B_b=1 numeric (max_abs=%.4g)" % e,
+              list(got.shape) == [2, 2, 4] and e <= ATOL,
+              "got=%s max_abs=%g" % (got.shape, e))
+    except XmnpuError as ex:
+        check("B batch broadcast B_b=1", False, "err=%s" % ex)
 
     # 15) B batch mismatch B_b=3 vs A batch=2 (importer rejects broadcast)
     node = helper.make_node("MatMul", ["a", "w"], ["y"])

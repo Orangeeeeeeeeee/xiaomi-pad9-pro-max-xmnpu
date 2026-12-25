@@ -5510,24 +5510,35 @@ class Lowerer:
         """Batched MatMul host lowering: A rank-3 [B,M,K] (or rank-2 [M,K] broadcast)
         x B-const rank-3 [B,K,N] (per-batch weights) or rank-2 [K,N] (shared) -> [B,M,N].
 
+        Batch-dim broadcast (ONNX MatMul semantics; batch=1 dims broadcast):
+        A [1,M,K] x B [B,K,N] -> [B,M,N] (A's single [M,Cp] slice feeds every
+        batch directly, no extract copy2d); A [B,M,K] x B [1,K,N] -> [B,M,N]
+        (per-batch A slices, but the single weight buffer built from B[0] is
+        reused for every batch -- no duplicated weight constants).  Both batch
+        dims 1 -> output batch 1.  Non-1 batch dims must still match the output
+        batch dim.
+
         Per-batch decomposition (no new plan ABI/ELF/kernel): for each batch b,
-        slice A[b] ([M,Cp] NLC row-major slice) into a scratch via copy2d (rank-2
-        A is broadcast: the same [M,Cp] buffer feeds every batch directly), run the
+        slice A[b] ([M,Cp] NLC row-major slice) into a scratch via copy2d (broadcast
+        A -- rank-2 [M,K] or rank-3 [1,M,K] -- feeds every batch directly), run the
         stock 1x1 conv GEMM (H=M, W=1, C=Cp, OC=OCp, KH=KW=1, pad=0) into a
         per-batch output scratch, then copy2d the [M,OCp] result into the rank-3
         output buffer at element offset b*M*OCp.  The 1x1 conv computes
         out[b,h,oc] = sum_{k<K} A[b,h,k]*W_b[k,oc]; kernel zeros for c>=K / oc>=N
         absorb the channel padding, matching the f16 NLC layout convention.  With
-        rank-3 B each batch gets its own transposed weight constant buffer
-        (Wconv_b[oc,0,0,c] = B[b][c,oc]); with rank-2 B the single shared weight
-        buffer is reused (byte-identical to the previous behavior).
+        per-batch rank-3 B each batch gets its own transposed weight constant
+        buffer (Wconv_b[oc,0,0,c] = B[b][c,oc]); with rank-2 B or broadcast
+        rank-3 B [1,K,N] the single shared weight buffer is reused (byte-identical
+        to the previous behavior for the shared-weight cases).
 
         Fail-closed: B must be a constant initializer of rank 2 [K,N] or rank 3
-        [B,K,N] (B batch dim must match A's batch dim for rank-3 A, and be >= 1);
-        Gemm (rank-3 output), rank>3 A/B, B batch mismatch, and non-NLC/materialized
-        A are rejected with clear E_LOWERING / E_SHAPE_INFER.  The rank-2 MatMul/Gemm
-        path above is untouched.  Host-only: verified via GC interpret against an
-        independent numpy fp64 reference; no device/kernel change.
+        [B_b,K,N] with B_b in {1, B} (1 broadcasts, otherwise it must match the
+        output batch dim); A rank-3 batch dim must be 1 (broadcast) or B; Gemm
+        (rank-3 output), rank>3 A/B, non-1 mismatched batch dims, and
+        non-NLC/materialized A are rejected with clear E_LOWERING / E_SHAPE_INFER.
+        The rank-2 MatMul/Gemm path above is untouched.  Host-only: verified via
+        GC interpret against an independent numpy fp64 reference; no device/kernel
+        change.
         """
         label = node.name or out
         B, M, N = int(out_shape[0]), int(out_shape[1]), int(out_shape[2])
@@ -5555,13 +5566,16 @@ class Lowerer:
                        % (node.op, label, a_name, len(a_shape)), node=label, op=node.op)
         if len(a_shape) == 3:
             K = int(a_shape[2])
-            if int(a_shape[0]) != B or int(a_shape[1]) != M:
-                raise _err("E_SHAPE_INFER", "%s %r: A shape %r incompatible with batched output %r"
-                           % (node.op, label, list(a_shape), list(out_shape)), node=label, op=node.op)
-            # A must be a materialized rank-3 NLC buffer [B, M, Cp]; flatten views and
+            Ab = int(a_shape[0])
+            if int(a_shape[1]) != M or (Ab != 1 and Ab != B):
+                raise _err("E_SHAPE_INFER",
+                           "%s %r: A shape %r incompatible with batched output %r "
+                           "(A batch dim must be 1 (broadcast) or %d)"
+                           % (node.op, label, list(a_shape), list(out_shape), B), node=label, op=node.op)
+            # A must be a materialized rank-3 NLC buffer [Ab, M, Cp]; flatten views and
             # rank-4 operands are not batched matmul operands.
             ar = self._ensure_ready(a_name)
-            if ar["rank"] != 3 or ar["N"] != B or ar["L"] != M or ar["C"] != K:
+            if ar["rank"] != 3 or ar["L"] != M or ar["C"] != K:
                 raise _err("E_LOWERING",
                            "%s %r: A operand %r (%r, phys rank %d N=%d L=%s C=%s Cp=%s) is not a supported "
                            "batched matmul operand (need rank-3 [B=%d,M=%d,K=%d] NLC)"
@@ -5571,8 +5585,23 @@ class Lowerer:
             if ar["Cp"] != _align(ar["C"]):
                 raise _err("E_LOWERING", "%s %r: A buffer Cp mismatch" % (node.op, label), node=label, op=node.op)
             Cp = ar["Cp"]
-            a_shared = False       # per-batch A slice: A[b] at element offset b*M*Cp
-            a_off = M * Cp
+            if Ab == 1:
+                # A batch=1 broadcast: the physical [1,M,Cp] buffer holds a single
+                # [M,Cp] slice at offset 0; feed it to every batch directly (no
+                # extract copy2d), same as the rank-2 A broadcast path.
+                if ar["N"] != 1:
+                    raise _err("E_LOWERING",
+                               "%s %r: A operand %r physical batch dim %d != 1 for batch=1 broadcast"
+                               % (node.op, label, a_name, ar["N"]), node=label, op=node.op)
+                a_shared = True
+                a_off = 0
+            else:
+                if ar["N"] != B:
+                    raise _err("E_LOWERING",
+                               "%s %r: A operand %r physical batch dim %d != output batch %d"
+                               % (node.op, label, a_name, ar["N"], B), node=label, op=node.op)
+                a_shared = False   # per-batch A slice: A[b] at element offset b*M*Cp
+                a_off = M * Cp
         else:
             # A rank-2 [M,K]: a rank-3 output with rank-2 A implies rank-3 B
             # (broadcast A across the B batch dim).  A materializes to physical
@@ -5606,37 +5635,43 @@ class Lowerer:
             if B_b <= 0:
                 raise _err("E_SHAPE_INFER", "%s %r: batched MatMul B batch dim %d must be >= 1"
                            % (node.op, label, B_b), node=label, op=node.op)
-            if not a_shared and B_b != B:
+            if B_b != 1 and B_b != B:
                 raise _err("E_SHAPE_INFER",
-                           "%s %r: B batch dim %d != A batch dim %d (rank-3 B per-batch weights "
-                           "require matching batch dims)" % (node.op, label, B_b, B), node=label, op=node.op)
+                           "%s %r: B batch dim %d incompatible with output batch %d (rank-3 B needs "
+                           "batch dim 1 for broadcast or %d to match)" % (node.op, label, B_b, B, B),
+                           node=label, op=node.op)
             if K_b != K or N_b != N:
                 raise _err("E_SHAPE_INFER", "%s %r: B shape %r incompatible with A K=%d / output N=%d"
                            % (node.op, label, list(b_shape), K, N), node=label, op=node.op)
             B_raw = self._const_array(b_name).astype(np.float32)  # [B_b,K,N]
+            b_shared_w = (B_b == 1)  # B batch=1 broadcast: one weight buffer for all batches
         else:
             K_b, N_b = int(b_shape[0]), int(b_shape[1])
             if K_b != K or N_b != N:
                 raise _err("E_SHAPE_INFER", "%s %r: B shape %r incompatible with A K=%d / output N=%d"
                            % (node.op, label, list(b_shape), K, N), node=label, op=node.op)
             W_mat = self._const_array(b_name).astype(np.float32).reshape(K, N)  # [K,N]
+            b_shared_w = False  # rank-2 B: single shared weight buffer (unchanged)
         OCp = _align(N)
         out_buf = self._out_buf(out)
         # 1x1 conv weight: Wconv[oc,0,0,c] = W[c,oc] for c<K, oc<N (zeros elsewhere).
-        if b_rank3:
+        if b_rank3 and not b_shared_w:
             # per-batch weight constant buffers: Wconv_b[oc,0,0,k] = B[b][k,oc]
             def _wconv_b(b: int) -> np.ndarray:
                 w = np.zeros((OCp, 1, 1, Cp), dtype=np.float32)
                 w[:N, 0, 0, :K] = B_raw[b].T  # [K,N] -> w[oc,0,0,k] = W_b[k,oc]
                 return w.astype(F16)
         else:
+            # rank-2 B shared weights, or broadcast rank-3 B [1,K,N] (B_raw[0]
+            # reused for every batch -- one weight constant buffer, no duplication)
+            src = B_raw[0] if b_rank3 else W_mat  # [K,N]
             Wconv = np.zeros((OCp, 1, 1, Cp), dtype=np.float32)
-            Wconv[:N, 0, 0, :K] = W_mat.T  # [N,K] -> Wconv[oc,0,0,k] = W[k,oc]
+            Wconv[:N, 0, 0, :K] = src.T  # [N,K] -> Wconv[oc,0,0,k] = W[k,oc]
             w16_shared = Wconv.astype(F16)
         tag = _sanitize(out)
         for b in range(B):
             btag = "%s_b%d" % (tag, b)
-            w16 = _wconv_b(b) if b_rank3 else w16_shared
+            w16 = _wconv_b(b) if (b_rank3 and not b_shared_w) else w16_shared
             if a_shared:
                 xin_buf = ar["buf"]  # broadcast A [M,Cp] feeds every batch directly
             else:
@@ -5655,16 +5690,21 @@ class Lowerer:
             self._copy2d(bout_buf, out_buf, rows=M, copy=OCp,
                          src_row=OCp, dst_row=OCp, src_off=0, dst_off=b * M * OCp)
         self.stats["matmul_batch_nodes"] = self.stats.get("matmul_batch_nodes", 0) + 1
-        if b_rank3:
+        if b_rank3 and not b_shared_w:
             self.notes.append("%s %r lowered as per-batch 1x1 conv GEMM with per-batch rank-3 B weights "
                               "(B=%d, M=%d, K=%d, N=%d, Cp=%d, OCp=%d)"
                               % (node.op, label, B, M, K, N, Cp, OCp))
+        elif b_rank3:
+            self.notes.append("%s %r lowered as per-batch 1x1 conv GEMM with broadcast rank-3 B [1,K,N] "
+                              "shared weights (B=%d, M=%d, K=%d, N=%d, Cp=%d, OCp=%d)"
+                              % (node.op, label, B, M, K, N, Cp, OCp))
         elif a_shared:
-            self.notes.append("%s %r lowered as per-batch 1x1 conv GEMM with broadcast rank-2 A "
-                              "(B=%d, M=%d, K=%d, N=%d, Cp=%d, OCp=%d)"
+            self.notes.append("%s %r lowered as per-batch 1x1 conv GEMM with broadcast A (rank-2 [M,K] or "
+                              "rank-3 [1,M,K]) and shared rank-2 B weights (B=%d, M=%d, K=%d, N=%d, Cp=%d, OCp=%d)"
                               % (node.op, label, B, M, K, N, Cp, OCp))
         else:
-            self.notes.append("%s %r lowered as per-batch 1x1 conv GEMM (B=%d, M=%d, K=%d, N=%d, Cp=%d, OCp=%d)"
+            self.notes.append("%s %r lowered as per-batch 1x1 conv GEMM with shared rank-2 B weights "
+                              "(B=%d, M=%d, K=%d, N=%d, Cp=%d, OCp=%d)"
                               % (node.op, label, B, M, K, N, Cp, OCp))
         self.ready[out] = {"buf": out_buf, "rank": 3, "N": B, "L": M, "C": N, "Cp": OCp,
                            "logical_shape": out_shape}

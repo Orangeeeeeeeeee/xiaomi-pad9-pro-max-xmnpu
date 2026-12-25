@@ -668,3 +668,21 @@ tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_o
 
 仅主机/离线：全部验证经 GC `interpret` 对拍独立 numpy fp64 参考完成；未触设备/adb/su/NPU；
 不改 guard/preflight/ELF/内核库/plan ABI；无新默认行为/阈值；真机验证待后续（仅本地通过）。
+
+---
+
+### Round80 集成记录
+
+- Round80 集成分支 `flash/integrate-r80` 以 main `b5fc081`（Round79：含常量 rank-3 B 与 A rank-2 广播）为基线
+  cherry-pick `qwen/matmul-b-broadcast` 三提交 `9d2f868` + `0f6a21a` + `c6a0874`（base `a0f0c8e`；4 files **+890/-40**）。
+  `tools/xmnpu_lowering.py` 自动合并无冲突；Round79 的 rank-2 B 共享权重（`w16_shared`）、逐 batch rank-3 B、
+  rank-2 MatMul/Gemm 路径完整保留。`notes/xmnpu-p1-matmul-batch.md` 尾部（EOF）冲突按保留 Round79 全部内容 +
+  追加本「扩展：batch 维广播（batch=1）」节解决。
+- 行号校准（集成后 main）：`_lower_matmul_batch` **:5509-5710**；A rank-3 分流（`Ab==1` 广播）:5588-5604；
+  B rank-3 校验 :5632-5648；共享/逐 batch 权重构建 :5652-5672；逐 batch 循环 :5674-5693；
+  notes 四分支 :5695-5708；输出 ready :5709-5710。上文「实现」节行号以 Qwen 分支为基准，仅供参考。
+- 测试：新增 `tools/test_xmnpu_onnx_matmul_bcast.py` **37/37**（实测 max_abs **0.00553**）；
+  `tools/test_xmnpu_onnx_matmul_b3.py` 第 14 项负例→正例（行为变更），仍 **30/30**；
+  `gemm_rank2_m` 46/46、`matmul_rank2_m` 24/24、`matmul_batch` 19/19。全量主机回归见
+  `notes/xmnpu-p3-sdk-sync-20261226-r80.md`。
+- 未触设备/adb/su/NPU；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库/QA/waiver。
