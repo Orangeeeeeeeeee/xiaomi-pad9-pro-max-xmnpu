@@ -2937,41 +2937,86 @@ class _HandlersMixin:
                      "only the Y output is supported in v1 (Mean/InvStdDev outputs are not)",
                      hint="export LayerNormalization with a single output")
             raise XmnpuError("E_ATTR_VALUE", "too many outputs")
-        ctx.check_inputs(1, 3)
+        ctx.check_inputs(2, 3)
         x = ctx.iname(0, what="X")
+        scale = ctx.iname(1, what="Scale")
+        bias = ctx.iname(2, required=False, what="B")
         dx = ctx.dtype(x)
         self._require_dtype(ctx, dx, FLOAT_DTYPES, f"LayerNormalization input {x!r}")
+        if ctx.dtype(scale) != dx:
+            ctx.fail("E_DTYPE",
+                     f"LayerNormalization Scale {scale!r} dtype {ctx.dtype(scale)!r} must match input dtype {dx!r}")
+            raise XmnpuError("E_DTYPE", "dtype mismatch")
         shape = ctx.shape(x)
         rank = len(shape)
         axis = _norm_axis(ctx.int_attr("axis", -1), rank, "axis")
-        eps = float(ctx.float_attr("epsilon", 1e-5))
-        stash = int(ctx.int_attr("stash_type", 0))
-        if stash not in (0,):
+        stash = int(ctx.int_attr("stash_type", 1))
+        if stash != 1:
             ctx.fail("E_ATTR_VALUE",
-                     f"LayerNormalization stash_type={stash} is not supported in v1 (only 0)",
-                     hint="use stash_type=0 (compute in input precision's accumulator)")
+                     f"LayerNormalization stash_type={stash} is not supported in v1 (only 1)",
+                     hint="use stash_type=1 (stage 1 computed in float32, then cast back to X dtype)")
             raise XmnpuError("E_ATTR_VALUE", "unsupported stash_type")
+        eps = float(ctx.float_attr("epsilon", 1e-5))
         if not (eps > 0 and math.isfinite(eps)):
             ctx.fail("E_ATTR_VALUE", f"LayerNormalization epsilon must be finite and >0, got {eps}")
             raise XmnpuError("E_ATTR_VALUE", "invalid epsilon")
-        scale_name = ctx.iname(1, required=False, what="scale")
-        bias_name = ctx.iname(2, required=False, what="bias")
-        if scale_name is not None:
-            s_sh = ctx.shape(scale_name)
-            try:
-                _broadcast_shapes(s_sh, shape)
-            except ValueError as exc:
-                ctx.fail("E_SHAPE_INFER",
-                         f"LayerNormalization scale shape {list(s_sh)} is not broadcastable to input shape {list(shape)}: {exc}")
-                raise
-        if bias_name is not None:
-            b_sh = ctx.shape(bias_name)
+        s_sh = ctx.shape(scale)
+        try:
+            _broadcast_shapes(s_sh, shape)
+        except ValueError as exc:
+            ctx.fail("E_SHAPE_INFER",
+                     f"LayerNormalization Scale shape {list(s_sh)} is not broadcastable to input shape {list(shape)}: {exc}")
+            raise
+        if bias is not None:
+            if ctx.dtype(bias) != dx:
+                ctx.fail("E_DTYPE",
+                         f"LayerNormalization B {bias!r} dtype {ctx.dtype(bias)!r} must match input dtype {dx!r}")
+                raise XmnpuError("E_DTYPE", "dtype mismatch")
+            b_sh = ctx.shape(bias)
             try:
                 _broadcast_shapes(b_sh, shape)
             except ValueError as exc:
                 ctx.fail("E_SHAPE_INFER",
-                         f"LayerNormalization bias shape {list(b_sh)} is not broadcastable to input shape {list(shape)}: {exc}")
+                         f"LayerNormalization B shape {list(b_sh)} is not broadcastable to input shape {list(shape)}: {exc}")
                 raise
+
+        input_names = [x, scale] + ([bias] if bias is not None else [])
+        if all(nm in self.consts for nm in input_names) and self.fold_constants:
+            ax = axis if axis >= 0 else axis + rank
+
+            def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+                xa = get(x)
+                xf = xa.astype(np.float32)
+                X_shape = xf.shape
+                X_rank = len(X_shape)
+                a = ax
+                if a < 0:
+                    a = a + X_rank
+                row_number = 1
+                col_number = 1
+                for i in range(X_rank):
+                    if i < a:
+                        row_number *= X_shape[i]
+                    else:
+                        col_number *= X_shape[i]
+                x_mat = np.reshape(xf, (row_number, col_number)).astype(np.float32)
+                x_mean = (np.sum(x_mat, axis=1, keepdims=True).astype(np.float32) /
+                          np.float32(col_number))
+                x_diff = x_mat - x_mean
+                x_squared_diff = x_diff * x_diff
+                variance = (np.sum(x_squared_diff, axis=1, keepdims=True).astype(np.float32) /
+                            np.float32(col_number))
+                variance_eps = variance + np.float32(eps)
+                std_dev = np.sqrt(variance_eps)
+                inv_std_dev = np.reciprocal(std_dev)
+                y_mat = x_diff * inv_std_dev
+                Y = np.reshape(y_mat, X_shape).astype(xa.dtype)
+                Y = Y * get(scale)
+                if bias is not None:
+                    Y = Y + get(bias)
+                return [np.asarray(Y).astype(xa.dtype)]
+
+            return _OpResult([(dx, shape)], input_names, {}, op="Identity", fold=fold)
 
         def uniq(base: str) -> str:
             nm = base
@@ -2981,107 +3026,149 @@ class _HandlersMixin:
                 nm = "%s_%d" % (base, k)
             return nm
 
+        # Stage 1 constants are always float32 (stash_type == 1).
         eps_name = uniq("%s_ln_eps" % ctx.name)
-        eps_raw = _array_to_raw(np.asarray(eps, dtype=np.float32 if dx == "f32" else np.float16), dx)
-        self._add_const_value(eps_name, dx, (), eps_raw, source="LayerNormalization eps")
+        eps_raw = _array_to_raw(np.asarray(eps, dtype=np.float32), "f32")
+        self._add_const_value(eps_name, "f32", (), eps_raw, source="LayerNormalization eps (f32)")
 
         one_name = uniq("%s_ln_one" % ctx.name)
-        one_raw = _array_to_raw(np.asarray(1.0, dtype=np.float32 if dx == "f32" else np.float16), dx)
-        self._add_const_value(one_name, dx, (), one_raw, source="LayerNormalization one")
+        one_raw = _array_to_raw(np.asarray(1.0, dtype=np.float32), "f32")
+        self._add_const_value(one_name, "f32", (), one_raw, source="LayerNormalization one (f32)")
 
         mean_shape = tuple(1 if i == axis else shape[i] for i in range(rank))
+
+        # Cast X to float32 for stage 1 when needed.
+        if dx == "f32":
+            x32 = x
+        else:
+            x32 = uniq("%s_ln_x32" % ctx.name)
+            self.graph.add_value(x32, "f32", shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+            self.env[x32] = ("f32", shape)
+            self.origin[x32] = "LayerNormalization X cast to f32"
+            self.graph.add_node("Cast", [x], [x32], attrs={"to": "f32"}, name=x32, domain="ai.onnx")
+            self._bump("nodes")
+
         mean_name = uniq("%s_ln_mean" % ctx.name)
-        self.graph.add_value(mean_name, dx, mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
-        self.env[mean_name] = (dx, mean_shape)
+        self.graph.add_value(mean_name, "f32", mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+        self.env[mean_name] = ("f32", mean_shape)
         self.origin[mean_name] = "LayerNormalization mean"
-        self.graph.add_node("ReduceMean", [x], [mean_name],
+        self.graph.add_node("ReduceMean", [x32], [mean_name],
                             attrs={"axes": [int(axis)], "keepdims": 1}, name=mean_name, domain="ai.onnx")
         self._bump("nodes")
 
         diff_name = uniq("%s_ln_diff" % ctx.name)
-        self.graph.add_value(diff_name, dx, shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
-        self.env[diff_name] = (dx, shape)
+        self.graph.add_value(diff_name, "f32", shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+        self.env[diff_name] = ("f32", shape)
         self.origin[diff_name] = "LayerNormalization diff"
-        self.graph.add_node("Sub", [x, mean_name], [diff_name], attrs={}, name=diff_name, domain="ai.onnx")
+        self.graph.add_node("Sub", [x32, mean_name], [diff_name], attrs={}, name=diff_name, domain="ai.onnx")
         self._bump("nodes")
 
         sq_name = uniq("%s_ln_sq" % ctx.name)
-        self.graph.add_value(sq_name, dx, shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
-        self.env[sq_name] = (dx, shape)
+        self.graph.add_value(sq_name, "f32", shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+        self.env[sq_name] = ("f32", shape)
         self.origin[sq_name] = "LayerNormalization sq"
         self.graph.add_node("Mul", [diff_name, diff_name], [sq_name], attrs={}, name=sq_name, domain="ai.onnx")
         self._bump("nodes")
 
         var_name = uniq("%s_ln_var" % ctx.name)
-        self.graph.add_value(var_name, dx, mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
-        self.env[var_name] = (dx, mean_shape)
+        self.graph.add_value(var_name, "f32", mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+        self.env[var_name] = ("f32", mean_shape)
         self.origin[var_name] = "LayerNormalization var"
         self.graph.add_node("ReduceMean", [sq_name], [var_name],
                             attrs={"axes": [int(axis)], "keepdims": 1}, name=var_name, domain="ai.onnx")
         self._bump("nodes")
 
         var_eps_name = uniq("%s_ln_vareps" % ctx.name)
-        self.graph.add_value(var_eps_name, dx, mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
-        self.env[var_eps_name] = (dx, mean_shape)
+        self.graph.add_value(var_eps_name, "f32", mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+        self.env[var_eps_name] = ("f32", mean_shape)
         self.origin[var_eps_name] = "LayerNormalization var_eps"
         self.graph.add_node("Add", [var_name, eps_name], [var_eps_name], attrs={}, name=var_eps_name, domain="ai.onnx")
         self._bump("nodes")
 
         std_name = uniq("%s_ln_std" % ctx.name)
-        self.graph.add_value(std_name, dx, mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
-        self.env[std_name] = (dx, mean_shape)
+        self.graph.add_value(std_name, "f32", mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+        self.env[std_name] = ("f32", mean_shape)
         self.origin[std_name] = "LayerNormalization std"
         self.graph.add_node("Sqrt", [var_eps_name], [std_name], attrs={}, name=std_name, domain="ai.onnx")
         self._bump("nodes")
 
         inv_std_name = uniq("%s_ln_invstd" % ctx.name)
-        self.graph.add_value(inv_std_name, dx, mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
-        self.env[inv_std_name] = (dx, mean_shape)
+        self.graph.add_value(inv_std_name, "f32", mean_shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+        self.env[inv_std_name] = ("f32", mean_shape)
         self.origin[inv_std_name] = "LayerNormalization inv_std"
         self.graph.add_node("Div", [one_name, std_name], [inv_std_name], attrs={}, name=inv_std_name, domain="ai.onnx")
         self._bump("nodes")
 
-        norm_name = uniq("%s_ln_norm" % ctx.name)
-        self.graph.add_value(norm_name, dx, shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
-        self.env[norm_name] = (dx, shape)
-        self.origin[norm_name] = "LayerNormalization norm"
-        self.graph.add_node("Mul", [diff_name, inv_std_name], [norm_name], attrs={}, name=norm_name, domain="ai.onnx")
+        norm32_name = uniq("%s_ln_norm32" % ctx.name)
+        self.graph.add_value(norm32_name, "f32", shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+        self.env[norm32_name] = ("f32", shape)
+        self.origin[norm32_name] = "LayerNormalization norm (f32)"
+        self.graph.add_node("Mul", [diff_name, inv_std_name], [norm32_name], attrs={}, name=norm32_name, domain="ai.onnx")
         self._bump("nodes")
 
-        cur = norm_name
-        if scale_name is not None:
-            scaled_name = uniq("%s_ln_scaled" % ctx.name)
-            self.graph.add_value(scaled_name, dx, shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
-            self.env[scaled_name] = (dx, shape)
-            self.origin[scaled_name] = "LayerNormalization scaled"
-            self.graph.add_node("Mul", [cur, scale_name], [scaled_name], attrs={}, name=scaled_name, domain="ai.onnx")
+        # Cast normalized result back to X dtype before affine transform.
+        if dx == "f32":
+            norm_name = norm32_name
+        else:
+            norm_name = uniq("%s_ln_norm" % ctx.name)
+            self.graph.add_value(norm_name, dx, shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+            self.env[norm_name] = (dx, shape)
+            self.origin[norm_name] = "LayerNormalization norm cast to X dtype"
+            self.graph.add_node("Cast", [norm32_name], [norm_name], attrs={"to": dx}, name=norm_name, domain="ai.onnx")
             self._bump("nodes")
-            cur = scaled_name
-        if bias_name is not None:
+
+        cur = norm_name
+        scaled_name = uniq("%s_ln_scaled" % ctx.name)
+        self.graph.add_value(scaled_name, dx, shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
+        self.env[scaled_name] = (dx, shape)
+        self.origin[scaled_name] = "LayerNormalization scaled"
+        self.graph.add_node("Mul", [cur, scale], [scaled_name], attrs={}, name=scaled_name, domain="ai.onnx")
+        self._bump("nodes")
+        cur = scaled_name
+        if bias is not None:
             biased_name = uniq("%s_ln_biased" % ctx.name)
             self.graph.add_value(biased_name, dx, shape, meta={"onnx_op": "LayerNormalization", "onnx_node": ctx.name})
             self.env[biased_name] = (dx, shape)
             self.origin[biased_name] = "LayerNormalization biased"
-            self.graph.add_node("Add", [cur, bias_name], [biased_name], attrs={}, name=biased_name, domain="ai.onnx")
+            self.graph.add_node("Add", [cur, bias], [biased_name], attrs={}, name=biased_name, domain="ai.onnx")
             self._bump("nodes")
             cur = biased_name
 
+        ax = int(axis) if axis >= 0 else int(axis) + rank
+
         def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
             xa = get(x)
-            calc = np.float64 if xa.dtype == np.float64 else np.float32
-            xf = xa.astype(calc)
-            ax = int(axis)
-            with np.errstate(all="ignore"):
-                mu = xf.mean(axis=ax, keepdims=True)
-                var = ((xf - mu) ** 2).mean(axis=ax, keepdims=True)
-                y = (xf - mu) / np.sqrt(var + calc(eps))
-            if scale_name is not None:
-                y = y * get(scale_name).astype(calc)
-            if bias_name is not None:
-                y = y + get(bias_name).astype(calc)
-            return [y.astype(xa.dtype)]
+            xf = xa.astype(np.float32)
+            X_shape = xf.shape
+            X_rank = len(X_shape)
+            a = ax
+            if a < 0:
+                a = a + X_rank
+            row_number = 1
+            col_number = 1
+            for i in range(X_rank):
+                if i < a:
+                    row_number *= X_shape[i]
+                else:
+                    col_number *= X_shape[i]
+            x_mat = np.reshape(xf, (row_number, col_number)).astype(np.float32)
+            x_mean = (np.sum(x_mat, axis=1, keepdims=True).astype(np.float32) /
+                      np.float32(col_number))
+            x_diff = x_mat - x_mean
+            x_squared_diff = x_diff * x_diff
+            variance = (np.sum(x_squared_diff, axis=1, keepdims=True).astype(np.float32) /
+                        np.float32(col_number))
+            variance_eps = variance + np.float32(eps)
+            std_dev = np.sqrt(variance_eps)
+            inv_std_dev = np.reciprocal(std_dev)
+            y_mat = x_diff * inv_std_dev
+            Y = np.reshape(y_mat, X_shape).astype(xa.dtype)
+            Y = Y * get(scale)
+            if bias is not None:
+                Y = Y + get(bias)
+            return [np.asarray(Y).astype(xa.dtype)]
 
-        return _OpResult([(dx, shape)], [cur], {}, op="Identity", fold=fold)
+        return _OpResult([(dx, shape)], [cur], {}, op="Identity")
 
     def _op_Softmax(self, ctx: _Ctx) -> _OpResult:
         ctx.check_attrs(("axis",))
