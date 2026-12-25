@@ -43,9 +43,9 @@
 ## 4. 计数（main ff 后实测）
 
 - root：tools **290** py（+1：`test_xmnpu_onnx_bn1d.py`）；notes **373** md / **376** files（+2 md：`xmnpu-p1-bn1d.md`、本同步记录）。
-- sdk：tools 290 py；notes 373 md / 376 files；`git ls-files sdk/xmnpu` **809 files / 20,390,000 B**；`find sdk/xmnpu -type f` **1,541 files / 299,010,000 B**；`du -sb sdk/xmnpu` **299,074,384 B**（= find + 64,384）。
+- sdk：tools 290 py；notes 373 md / 376 files；`git ls-files sdk/xmnpu` **809 files / 20,423,710 B**；`find sdk/xmnpu -type f` **1,541 files / 298,837,073 B**；`du -sb sdk/xmnpu` **298,901,601 B**（= find + 64,528）。
 - 基线（main `d18f9fe`，Round87）：root tools 289 py；notes 371 md/374 files；sdk tracked 806 files/20,344,790 B；find 1,538 files/298,758,153 B；du 298,822,537 B。
-- SDK 增量：tracked +3 新文件（`tools/test_xmnpu_onnx_bn1d.py`、`notes/xmnpu-p1-bn1d.md`、`notes/xmnpu-p3-sdk-sync-20261226-r88.md`）；既有镜像同步 5 个文件（`tools/xmnpu_lowering.py`、`notes/xmnpu-p1-bn1d.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-p3-sdk-sync-20261226-r88.md`）；SDK `README.md`/`CHANGELOG.md`、root `README.md` 新增 Round88 节。
+- SDK 增量：tracked +3 新文件（`tools/test_xmnpu_onnx_bn1d.py`、`notes/xmnpu-p1-bn1d.md`、`notes/xmnpu-p3-sdk-sync-20261226-r88.md`）；镜像更新 3 个文件（`tools/xmnpu_lowering.py`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`）；镜像新增3 个 + 更新 3 共 6 个文件；SDK `README.md`/`CHANGELOG.md`、root `README.md` 新增 Round88 节；root/sdk 数字均已实测。
 - 同步范围：root `README.md`、`notes/xmnpu-toolchain-status.md` §142、`notes/xmnpu-v1-acceptance.md` Round88 条目、`notes/xmnpu-p1-bn1d.md`（集成后行号/七者更新）、本记录；SDK `README.md`/`CHANGELOG.md`；镜像 `sdk/xmnpu/tools/xmnpu_lowering.py`、`sdk/xmnpu/tools/test_xmnpu_onnx_bn1d.py`、`sdk/xmnpu/notes/xmnpu-p1-bn1d.md`、`sdk/xmnpu/notes/xmnpu-toolchain-status.md`、`sdk/xmnpu/notes/xmnpu-v1-acceptance.md`、`sdk/xmnpu/notes/xmnpu-p3-sdk-sync-20261226-r88.md`。
 
 ## 5. 限制与未做
