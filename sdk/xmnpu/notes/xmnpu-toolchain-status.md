@@ -2799,6 +2799,17 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261225-r70.md`。
 - 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。ConvTranspose N>1 仍 fail-closed；ScatterND lowering 仍暂停。**不得写 device proven**。
 
+## §131 Round 77（2026-12-26）：P1 CumSum 常量轴主机 MVP 集成（仅主机/离线）
+
+- 基线/分支：`4b0553e` / `flash/integrate-r77`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r77`）。
+- 集成：cherry-pick `qwen/cumsum-mvp@0c98c67`（base `ea2496e`，单提交 6 files +608/-4，无冲突；保留 Round74–R76 全部内容；`xmnpu_lowering.py` 自动合并）-> ONNX CumSum 常量轴主机 MVP（importer + IR/interpret）；IR registry **84→85**。
+- 语义：`CumSum` 常量标量 int32/int64 axis（负轴归一化）、`rank>=1`、`exclusive`/`reverse` 仅 0/1；严格镜像 `onnx.reference.ops.op_cum_sum`（reverse 先翻转、exclusive 零首元素、dtype=x.dtype 累加、dtype 集合 f32/f16/f64/i32/i64/u32/u64；bfloat16 拒绝 `E_DTYPE`）；静态 shape；常量输入折叠；非法 shape/axis/dtype/属性/输入数结构化诊断。**lowering 显式 fail-closed `E_LOWERING`**（无设备/kernel/runtime/plan CumSum ABI）。
+- 测试：新增 `tools/test_xmnpu_onnx_cumsum.py` 24/24；更新 `tools/test_xmnpu_ir.py` registry 84→85 与 CumSum 断言。
+- 回归（`.tmp_flash_r77/`，fixtures 仅临时只读 symlink 后删除；全部 RC=0）：py_compile PASS；cumsum 24/24；IR 36/36（registry 85）；erf 12/12；topk 26/26；argmaxmin 18/18；gather 12/12；scatter 12/12；gather_nd 15/15；gather_elements 15/15；scatter_elements 16/16；lowering 311/311；passes 35/35；model_lib 8/8；convtranspose1d_batch 35/35；convtranspose1d 30/30；convtranspose 33/33；convtranspose_batch 24/24；conv1d 13/13；conv1d_batch 19/19；conv_batch 15/15；conv diag 6/6；convgen 43/43；convgen phase2_combos 1/1；matmul_batch 19/19；matmul_rank2_m 24/24；gemm_rank2_m 30/30；guard 209/209；conv_guard 11/11；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；ULP 2 PASS；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；onnx_conv --local-only 9/9；gather_k64 13/13 + diagnostic OK；fsr402_scale PASS（本地 full-chain，errs=0）；QA 26/26（35.5s, FAILS []）。注：`matmul_b3`/`matmul_bcast` 不在 main 4b0553e（未集成 qwen 分支），未运行。
+- 文档/口径：当前 v1 op 子集已包含 CumSum 主机 MVP（importer + IR interpret）；R76 记录中“CumSum 不在 v1 op 子集内/outside”的说明已过时，并在 `notes/xmnpu-p3-sdk-sync-20261226-r76.md` 加注更正。
+- 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261226-r77.md`（main ff 后实测）。保持 R72–R76 计数校准与 AGENTS §5 原样。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库/QA/waiver。CumSum 仅 importer+IR interpret 主机 MVP；动态/运行时 axis、非标量 axis、rank0、bfloat16 等 fail-closed；无 plan lowering/设备/新 ELF/ABI/runtime/kernel。**不得写 device proven**。
+
 ## §130 Round 76（2026-12-26）：ConvTranspose1d rank-3 N>1 主机 lowering 集成（仅主机/离线）
 
 - 基线/分支：`a43744e` / `flash/integrate-r76`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r76`）。

@@ -380,11 +380,11 @@ def test_ir_topo_sort_deterministic() -> None:
 
 @case
 def test_op_registry_and_coverage() -> None:
-    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 84
+    assert isinstance(IR.IR_OPS, dict) and len(IR.IR_OPS) == 85
     assert set(IR.REQUIRED_OPS) <= set(IR.IR_OPS)
     assert set(IR.REQUIRED_OPS) <= set(IM.IMPLEMENTED_OPS)
     assert set(IM.IMPLEMENTED_OPS) == set(IR.IR_OPS)
-    assert len(IM.IMPLEMENTED_OPS) == 84
+    assert len(IM.IMPLEMENTED_OPS) == 85
     assert sorted(IM.IMPLEMENTED_OPS) == IM.implemented_ops()
     for op in IR.P0_LOWERABLE_OPS:
         assert IR.op_is_lowerable(op) is True and IR.IR_OPS[op]["lowerable"] is True
@@ -402,6 +402,9 @@ def test_op_registry_and_coverage() -> None:
     # Erf host-side MVP (elementwise, no lowering ABI).
     assert "Erf" in IR.IR_OPS and IR.op_is_lowerable("Erf") is False
     assert "Erf" in IM.IMPLEMENTED_OPS
+    # CumSum host-side MVP (const scalar axis, no lowering ABI).
+    assert "CumSum" in IR.IR_OPS and IR.op_is_lowerable("CumSum") is False
+    assert "CumSum" in IM.IMPLEMENTED_OPS
     # ScatterND/ScatterElements/GatherElements/GatherND MVP is host-side (importer + IR interpret) only: no lowering.
     assert "ScatterND" in IR.IR_OPS and IR.op_is_lowerable("ScatterND") is False
     assert "ScatterND" in IM.IMPLEMENTED_OPS

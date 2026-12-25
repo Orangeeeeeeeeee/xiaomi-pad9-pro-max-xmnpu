@@ -60,6 +60,7 @@ from xmnpu_ir import (
     ARITH_DTYPES,
     COM_MICROSOFT_DOMAIN,
     COM_MICROSOFT_OPS,
+    CUMSUM_DTYPES,
     DIAGNOSTIC_CODES,
     DTYPE_TO_ONNX_ELEM,
     DTYPES,
@@ -80,6 +81,7 @@ from xmnpu_ir import (
     XmnpuError,
     bytes_to_array,
     canonical_dtype,
+    cumsum_host,
     dtype_info,
     nbytes_of,
     numel_of,
@@ -1845,6 +1847,57 @@ class _HandlersMixin:
             return [values, indices]
 
         return _OpResult([(dt, out_shape), ("i64", out_shape)], [x, k_name], attrs, fold)
+
+    def _op_CumSum(self, ctx: _Ctx) -> _OpResult:
+        # P1 MVP (host-only): constant scalar axis (int32/int64), static X
+        # shape rank>=1, attrs exclusive/reverse in {0,1}. No device/kernel/
+        # runtime/plan lowering.
+        ctx.check_attrs(("exclusive", "reverse"))
+        ctx.check_nouts({1})
+        ctx.check_inputs(2, 2)
+        x = ctx.iname(0, what="X")
+        axis_name = ctx.iname(1, what="axis")
+        dt = ctx.dtype(x)
+        self._require_dtype(ctx, dt, CUMSUM_DTYPES, f"CumSum input X {x!r}")
+        xshape = tuple(int(v) for v in ctx.shape(x))
+        rank = len(xshape)
+        if rank < 1:
+            ctx.fail("E_SHAPE_INFER", "CumSum requires input X rank >= 1 (got scalar)")
+        adt = ctx.dtype(axis_name)
+        if adt not in ("i32", "i64"):
+            ctx.fail("E_DTYPE",
+                     f"CumSum axis {axis_name!r} must be int32/int64, got {adt!r} (ONNX CumSum-11 T2 constraint)")
+        ashape = tuple(int(v) for v in ctx.shape(axis_name))
+        if ashape != ():
+            ctx.fail("E_SHAPE_INFER",
+                     f"CumSum axis {axis_name!r} must be a scalar (rank-0) tensor, got shape {list(ashape)}",
+                     hint="MVP requires a constant scalar (rank-0) axis; non-scalar axis is not supported")
+        if axis_name not in self.consts:
+            kind = "a runtime value" if axis_name in self.env else "undefined"
+            ctx.fail("E_DYNAMIC_SHAPE",
+                     f"CumSum axis {axis_name!r} must be a compile-time constant initializer, but it is {kind}",
+                     hint="MVP only supports a constant axis; dynamic/runtime axis is not supported")
+        axis_raw = int(self._get_const_array(axis_name).reshape(-1)[0])
+        axis = axis_raw + rank if axis_raw < 0 else axis_raw
+        if axis < 0 or axis >= rank:
+            ctx.fail("E_ATTR_VALUE",
+                     f"CumSum axis {axis_raw} is out of range for input rank {rank}")
+        exclusive = ctx.int_attr("exclusive", 0)
+        reverse = ctx.int_attr("reverse", 0)
+        if exclusive not in (0, 1):
+            ctx.fail("E_ATTR_VALUE", f"CumSum exclusive must be 0 or 1, got {exclusive!r}")
+        if reverse not in (0, 1):
+            ctx.fail("E_ATTR_VALUE", f"CumSum reverse must be 0 or 1, got {reverse!r}")
+        attrs = {"exclusive": int(exclusive), "reverse": int(reverse)}
+
+        def fold(get: Callable[[str], np.ndarray]) -> List[Any]:
+            xarr = np.asarray(get(x))
+            ax_arr = np.asarray(get(axis_name))
+            ax = int(ax_arr.reshape(-1)[0])
+            ax = ax + xarr.ndim if ax < 0 else ax
+            return [cumsum_host(xarr, ax, exclusive, reverse)]
+
+        return _OpResult([(dt, xshape)], [x, axis_name], attrs, fold)
 
     def _op_Slice(self, ctx: _Ctx) -> _OpResult:
         ctx.check_attrs(("starts", "ends", "axes", "steps"))
@@ -4226,7 +4279,6 @@ _UNSUPPORTED_HINTS: Dict[str, str] = {
     "NonZero": "NonZero produces dynamic output shapes and is outside v1 scope",
     "Range": "Range produces dynamic-length outputs and is outside v1 scope",
     "Compress": "Compress produces dynamic output shapes and is outside v1 scope",
-    "CumSum": "CumSum is outside the current v1 op subset",
     "Gelu": "Gelu (opset 20 com.microsoft) is outside the opset 13-17 subset; decompose into Erf/Tanh-free form or use an approximation supported by the lowering",
     "Swish": "Swish is not a standard ONNX op; use Sigmoid + Mul or HardSwish",
 }

@@ -23,6 +23,7 @@
 - 内存/Tile/量化/编译：ULP 2（ulp_accum PASS、ulp_mobilenet PASS）；io_cache_plan 17 PASS；memplan 40/40；tilegen 190/190；conv_ops --check-tpl 17/17；onnx_int8 3/3；int8_graph_compile 16/16；int8_quant_dd PASS；int8_qdq 6/6；int8_qadd 6/6；compile 32/32；fsr402_scale PASS（`--selftest --selftest-large`，本地 full-chain，errs=0）。
 - QA：`artifacts/xmnpu/qa/run_local_tests.py` **26/26 PASS**（FAILS []，43.5s）。
 - 说明：CumSum 不在 v1 op 子集内（importer 明确 `CumSum is outside the current v1 op subset` 拒绝），仓库无独立 CumSum 测试；`cumsum` 仅出现在 importer/passes/lowering 实现与测试参考辅助中，由 lowering 311/311、IR 36/36 与 QA 26/26 覆盖。
+  - **Round77 更正（2026-12-26，已过时）**：上述 CumSum 说明已过时。Round77 cherry-pick `qwen/cumsum-mvp@0c98c67` 后，current v1 op 子集**已包含 CumSum 主机 MVP**（importer + IR interpret，registry 84→85），新增独立 `tools/test_xmnpu_onnx_cumsum.py` 24/24；lowering 仍显式 fail-closed `E_LOWERING`（无设备执行）。详见 `notes/xmnpu-p3-sdk-sync-20261226-r77.md`。
 
 ## 3. 计数（main ff 后实测）
 
