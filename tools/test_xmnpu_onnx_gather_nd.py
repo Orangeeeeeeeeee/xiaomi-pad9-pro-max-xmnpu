@@ -128,10 +128,11 @@ def run_gnd_case(data, indices, dtype="f32", rtol=0, atol=0):
     assert got.dtype == data.dtype
     try:
         from onnx.reference import ReferenceEvaluator
+    except ImportError:
+        ReferenceEvaluator = None
+    if ReferenceEvaluator is not None:
         ref2 = ReferenceEvaluator(model).run(None, {"data": data})[0]
         np.testing.assert_allclose(got, ref2, rtol=rtol, atol=atol)
-    except Exception:
-        pass
     return got
 
 
