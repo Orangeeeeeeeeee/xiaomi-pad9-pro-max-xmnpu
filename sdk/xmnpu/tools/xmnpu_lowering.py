@@ -175,8 +175,8 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Mul": {"category": "elementwise", "strategy": "tile_mul_f16"},
     "Max": {"category": "elementwise", "strategy": "tile_max_f16 (n>=2 inputs, left-folded; broadcast via hex/copy2d materialization)"},
     "Min": {"category": "elementwise", "strategy": "tile_min_f16 (n>=2 inputs, left-folded; broadcast via hex/copy2d materialization)"},
-    "Neg": {"category": "elementwise", "strategy": "tile_mul_f16(x, -1) (f16)"},
-    "Abs": {"category": "elementwise", "strategy": "tile_max_f16(x, tile_mul_f16(x, -1)) + tile_add_f16(0) (f16, canonical +0)"},
+    "Neg": {"category": "elementwise", "strategy": "tile_mul_f16(x, -1) (f16); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; binary TileBackend hook + legacy fallback"},
+    "Abs": {"category": "elementwise", "strategy": "tile_max_f16(x, tile_mul_f16(x, -1)) + tile_add_f16(0) (f16, canonical +0); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; binary TileBackend hook + legacy fallback"},
     "Div": {"category": "elementwise", "strategy": "constant denominator only: dense_f16_f32 + tile_mul_f32(1/c broadcast) + dense_f32_f16"},
     "Relu": {"category": "elementwise", "strategy": "tile_max_f16(a, 0)"},
     "LeakyRelu": {"category": "elementwise", "strategy": "tile_max_f16 + tile_mul/tile_add (alpha); rank4 NCHW/NHWC, rank3 NLC, rank2 NC; optional TileIR hook"},
@@ -1604,29 +1604,9 @@ class Lowerer:
 
     def _lower_neg_abs(self, idx: int, node: Node) -> None:
         """``Neg`` = x * -1; ``Abs`` = max(x, x * -1) + 0 (+0 sign), f16 tile ops."""
-        out = node.outputs[0]
-        out_shape = self._shape_of(out)
-        if len(out_shape) == 4:
-            N, C, H, W = out_shape
-            L = 1
-            Cp = _align(C)
-            n_el = N * H * W * Cp
-        elif len(out_shape) == 3:
-            N, L, C = out_shape
-            H = W = 1
-            Cp = _align(C)
-            n_el = N * L * Cp
-        elif len(out_shape) == 2:
-            N, C = out_shape
-            L = 1
-            H = W = 1
-            Cp = _align(C)
-            n_el = N * Cp
-        else:
-            raise _err("E_LOWERING", "%s %r output rank=%d unsupported"
-                       % (node.op, out, len(out_shape)),
-                       node=node.name or out, op=node.op)
-        r = self._operand_ready_same(node, node.inputs[0], out_shape, Cp)
+        opname = "Neg" if node.op == "Neg" else "Abs"
+        (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc) = \
+            self._f32_activation_layout(node, opname)
         out_buf = self._out_buf(out)
         neg = self._materialize_scalar(-1.0, n_el)
 
@@ -1647,10 +1627,7 @@ class Lowerer:
             _binary("max", r["buf"], tmp, maxed)
             zero = self._materialize_scalar(0.0, n_el)
             _binary("add", maxed, zero, out_buf)
-        self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
-                           "C": C, "Cp": Cp, "logical_shape": out_shape}
-        if len(out_shape) == 3:
-            self.ready[out]["L"] = L
+        self._ready_after_f32_activation(out, out_shape, N, H, W, C, Cp, rank, L, nhwc, out_buf)
 
     def _operand_ready_same(self, node: Node, operand: str, out_shape: Tuple[int, ...],
                             Cp: int) -> Dict[str, Any]:

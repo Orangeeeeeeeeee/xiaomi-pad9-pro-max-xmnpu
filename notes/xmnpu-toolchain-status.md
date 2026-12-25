@@ -2399,3 +2399,28 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **限制**：仅本地 CI/文档，不触发 GitHub Actions 远端；21 项仍非全部测试（完整 e2e/device-smoke 依赖
   artifacts/设备/NDK）；干净归档使用仓库 venv Python，而非全新 Ubuntu runner；无新增真机/内核证据。
 - **文档**：新增 `notes/xmnpu-p4-ci-more.md`；更新本文件、`notes/xmnpu-v1-acceptance.md`、`README.md` 与 SDK。
+
+## §103 Round 49（P1 Neg/Abs 布局扩展集成、仅主机/文档/SDK）
+
+- **范围**：集成 `free-beam/negabs-layout`（tip `025b9e2`，含 `4d2abe8` + 小修）到 `free-beam/integrate-negabs`
+  （基线 `900f102`），fast-forward 合并；仅改动 3 个功能文件：`tools/xmnpu_lowering.py`、
+  `tools/test_xmnpu_lowering.py`、`notes/xmnpu-p1-negabs-layouts.md`。主仓 HEAD 核对 `900f102`、clean，
+  合并后主仓未被改动；worktree 本地状态（`models/golden/.gitkeep`、regress.log）未带入提交。
+- **实现**：`tools/xmnpu_lowering.py::_lower_neg_abs` 改用 `_f32_activation_layout` /
+  `_ready_after_f32_activation` 做布局解析与 ready 元数据，支持 rank-4 NHWC（ready.nhwc=True）并正确
+  传播 nhwc、N/H/W/C/Cp；rank-4 NCHW、rank-3 NLC、rank-2 NC 行为保持；空张量（n_el<=0）结构化拒绝
+  （E_LOWERING）；f16 语义 Neg=x*-1、Abs=max(x,-x)+0（canonical +0）；binary TileBackend hook / legacy
+  回退保持；`LOWERING_OPS` 中 Neg/Abs strategy 文案补充布局与 hook 信息。
+- **测试**：`tools/test_xmnpu_lowering.py` 275→**280/280 PASS**（新增 negabs_tileir_layouts_parity/accuracy、
+  nan/zero、empty rejection、NCHW 回归）；`tools/test_xmnpu_tilegen.py` **190/190 PASS**；py_compile 通过。
+- **全量主机回归** `/tmp/free_eval/lead_integrate_negabs/`（`OVERALL_RC=0`）：IR 35/35（7.52s）、
+  lowering 280/280（~10s）、passes 29/29（28.02s）、compile 32/32（~15s）、guard 209/209（8.182s）、
+  preflight 65/65（3.303s）、robustness 40/40（~31s）、QA 26/26（44.7s）。
+- **lead 核对**：功能已独立核对（lowering 280/0、tilegen 190 PASS）；本集成 worktree 仅主机离线验证，
+  未触设备/ADB/NPU，无新 ELF/plan，未改 guard/preflight 规则或 waiver。
+- **限制**：仅主机/离线；NHWC 路径依赖上游 Transpose/ready 元数据正确；未扩展新算子或渲染逻辑；
+  f16 位级一致（Neg/Abs 无零符号差异）；未真机；未改 guard/preflight/waiver/内核字典。
+- **文档与 SDK**：主笔记 `notes/xmnpu-p1-negabs-layouts.md`（补 lead 核对/集成/全回归/限制/分支来源）；
+  同步记录 `notes/xmnpu-p1-sdk-sync-20261225-negabs-layouts.md`；更新本文件 §103、acceptance、README；
+  同步 2 个工具与 4 篇 notes；终版 **247 tools / 300 notes.md**（notes/ 303 文件）、sdk/xmnpu
+  **1,424 文件**（字节以最终求和为准）。

@@ -94,6 +94,17 @@
 >   preflight 65/65、robustness 40/40、QA 26/26；**未改编译器/内核/guard/preflight、未触设备/ADB、无新 ELF/plan**；
 >   free-beam 只读复核 **PASS**（干净归档 21/21 rc=0、PyYAML 21 项、phase 37/37、kgraph 19/19、
 >   p3/p4 queue OK（19/13 tests），无触设备/ADB/NPU）；见 `notes/xmnpu-p4-ci-more.md`、toolchain §102。
+> - **P1 Neg/Abs 布局扩展集成（Round 49，仅主机/离线/文档/SDK）**：集成
+>   `free-beam/negabs-layout`（tip `025b9e2`）到 `free-beam/integrate-negabs`（基线 `900f102`）；
+>   `tools/xmnpu_lowering.py::_lower_neg_abs` 复用 `_f32_activation_layout` /
+>   `_ready_after_f32_activation`，支持 rank-4 NHWC（ready.nhwc=True）并正确传播 nhwc、N/H/W/C/Cp；
+>   rank-4 NCHW/rank-3 NLC/rank-2 NC 保持，空张量结构化 `E_LOWERING`，f16 语义不变。
+>   `tools/test_xmnpu_lowering.py` 275→**280/280**（+5 checks），tilegen 190/190；
+>   全量主机回归 IR 35/35、lowering 280/280、passes 29/29、compile 32/32、guard 209/209、
+>   preflight 65/65、robustness 40/40、QA 26/26；仅主机/离线，未触设备/ADB、无新 ELF/plan、
+>   未改 guard/preflight 规则或 waiver；同步 2 工具与 4 篇 notes；终版 247 tools / 300 notes.md
+>   （notes/ 303 文件）、sdk/xmnpu 1,424 文件；见 `notes/xmnpu-p1-negabs-layouts.md`、
+>   `notes/xmnpu-p1-sdk-sync-20261225-negabs-layouts.md`、toolchain §103。
 > - **R1c**：1080p 62 段需 per-node barrier + cache flush；生产 runner `xmnpu_kgraph_run_r1c_flush`
 >   sha `e3fd69a2…` 于 02:03 单窗 14/14 逐位 PASS；`--reuse-subgraph` 仍 opt-in，默认推荐 R2
 >   `--reuse-stream`；旧二进制勿用于共享 alias 全图。R2/R2M（`--frames 3`）已真机逐位 PASS。

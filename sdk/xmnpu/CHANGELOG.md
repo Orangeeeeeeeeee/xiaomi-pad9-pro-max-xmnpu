@@ -7,6 +7,16 @@
 > `artifacts/`、`models/`、二进制、缓存、虚拟环境与 git 不在自动同步范围。同步脚本按 SHA-256
 > 比较逐文件复制，并在扫描前后检查源文件 mtime/size 稳定性。
 
+## 2026-12-25 10:15 Round 49 P1 Neg/Abs 布局扩展集成补同步
+
+- 触发：Round 49（lead 集成；free-beam 只读复核 PASS，未使用 iceman）集成 `free-beam/negabs-layout`（tip `025b9e2`）到 `free-beam/integrate-negabs`（基线 `900f102`）；`tools/xmnpu_lowering.py::_lower_neg_abs` 复用 `_f32_activation_layout` / `_ready_after_f32_activation`，支持 rank-4 NHWC；仅改动 3 个功能文件。
+- 实现：rank-4 NCHW/NHWC、rank-3 NLC、rank-2 NC 行为保持；空张量结构化 `E_LOWERING`；f16 语义 Neg=x*-1、Abs=max(x,-x)+0；binary TileBackend hook / legacy 回退保持；`LOWERING_OPS` strategy 文案补充。
+- 测试：`tools/test_xmnpu_lowering.py` 275→**280/280**（+5 checks）；`tools/test_xmnpu_tilegen.py` **190/190**；py_compile 通过。
+- 主仓全量主机回归 `OVERALL_RC=0`：IR 35/35（7.52s）、lowering 280/280、passes 29/29（28.02s）、compile 32/32、guard 209/209（8.182s）、preflight 65/65（3.303s）、robustness 40/40、QA 26/26（44.7s）。
+- 复核：free-beam 只读 PASS（lowering 280/280、tilegen 190/190；未修改仓库、未触设备/ADB/NPU、未使用 iceman）。
+- 文档：更新主笔记 `notes/xmnpu-p1-negabs-layouts.md`、新增同步记录 `notes/xmnpu-p1-sdk-sync-20261225-negabs-layouts.md`、更新 toolchain §103、acceptance；同步 2 工具与 4 篇 notes；终版 **247 tools / 300 notes.md**（notes/ 303 文件）、sdk/xmnpu **1,424 文件**。workflow/README 不进 SDK；仅主机/离线、未触设备/未真机、无新 ELF/plan。
+
+
 ## 2026-12-25 09:40 Round 48 P4 CI 自包含主机回归 17→21 项补同步
 
 - 触发：Round 48（lead；free-beam 只读复核 PASS，未使用 iceman）在 `.github/workflows/xmnpu-local-ci.yml` self-contained 步骤追加 4 个纯主机测试：`test_xmnpu_phase.py`、`test_xmnpu_kgraph_runner_cli.py`、`test_xmnpu_p3_queue.py`、`test_xmnpu_p4_queue.py`（17→21 项）。仅改 workflow 与文档，未改编译器/lowering/passes/内核/guard/preflight。

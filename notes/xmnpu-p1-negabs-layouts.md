@@ -15,3 +15,12 @@
 - 仅主机/离线验证，未触碰设备。
 - NHWC 路径依赖上游 Transpose/ready 元数据正确；未扩展新算子或渲染逻辑。
 - TileIR parity 为 f16 位级一致（Neg/Abs 无零符号差异）。
+
+## lead 核对 / 集成（Round 49，2026-12-25）
+
+- 分支来源：`free-beam/negabs-layout` tip `025b9e2`（含 `4d2abe8` + 小修），仅改动
+  `tools/xmnpu_lowering.py`、`tools/test_xmnpu_lowering.py`、`notes/xmnpu-p1-negabs-layouts.md`。
+- 集成分支：`free-beam/integrate-negabs`（基线 `900f102`），合并后仅上述 3 个文件变更；worktree 本地状态（`models/golden/.gitkeep`、regress.log）未带入提交。
+- lead 独立核对：lowering 280/0、tilegen 190 PASS（功能已核对）。
+- 本集成 worktree 宿主全量回归（`/tmp/free_eval/lead_integrate_negabs/`）：IR 35/35、lowering 280/280、passes 29/29、compile 32/32、guard 209/209、preflight 65/65、robustness 40/40、QA 26/26（`OVERALL_RC=0`）。
+- 限制：仅主机/离线验证，未触设备/ADB/NPU；NHWC 路径依赖上游 Transpose/ready 元数据；f16 位级一致（Neg/Abs 无零符号差异）；未扩展新算子/渲染逻辑；未改 guard/preflight/waiver/内核字典。
