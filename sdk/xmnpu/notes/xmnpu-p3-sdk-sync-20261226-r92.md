@@ -74,7 +74,7 @@
 ## 5. 计数（main ff 后实测）
 
 - root：tools **293** py（未变）；notes **380** md / **383** files（+1 md：本记录）。
-- sdk：tools **293** py；notes **380** md / **383** files；`git ls-files sdk/xmnpu` **819 files / 20,613,237 B**；`find sdk/xmnpu -type f` **1,551 files / 299,026,600 B**；`du -sb sdk/xmnpu` **299,076,500 B**。
+- sdk：tools **293** py；notes **380** md / **383** files；`git ls-files sdk/xmnpu` **819 files / 20,613,237 B**；`find sdk/xmnpu -type f` **1,551 files / 299,026,600 B**；`du -sb sdk/xmnpu` **299,091,678 B**。
 - 基线（main `b1a913c`，Round91）：root tools 293 py；notes 379 md/382 files；sdk tracked 818 files/20,594,079 B；
   find 1,550 files/299,007,442 B；du 299,072,454 B。
 - SDK 增量：tracked +1（本记录 `notes/xmnpu-p3-sdk-sync-20261226-r92.md`）；镜像更新 5 文件（notes:
