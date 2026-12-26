@@ -4075,12 +4075,25 @@ class Lowerer:
             if len(plist) != 6:
                 raise _err("E_LOWERING", "Pad %r: rank-3 pads=%r length unsupported (expected 6)"
                            % (node.name or out, plist), node=node.name or out, op=node.op)
-            pn0, pl0, pc0, pn1, pl1, pc1 = plist
+            # Layout decision: a rank-3 NCL [N,C,L] value whose producer lifted it
+            # onto the ncl1d NHWC buffer [N,1,L,Cp] (rank-4 physical, H==1) is
+            # padded in NCL order [n0,c0,l0,n1,c1,l1]; otherwise this is the
+            # legacy rank-3 NLC [N,L,C] path with NLC order [n0,l0,c0,n1,l1,c1].
+            r_peek = self.ready.get(self._resolve(xin))
+            ncl1d_in = bool(r_peek is not None and r_peek.get("ncl1d")
+                            and r_peek.get("rank") == 4 and r_peek.get("H") == 1)
+            if ncl1d_in:
+                pn0, pc0, pl0, pn1, pc1, pl1 = plist
+                N, C, L = in_shape
+                ON, OC, OL = out_shape
+                exp = (N + pn0 + pn1, C + pc0 + pc1, L + pl0 + pl1)
+            else:
+                pn0, pl0, pc0, pn1, pl1, pc1 = plist
+                N, L, C = in_shape
+                ON, OL, OC = out_shape
+                exp = (N + pn0 + pn1, L + pl0 + pl1, C + pc0 + pc1)
             pt = pb = pr = pl = 0
             all_pads = list(plist)
-            N, L, C = in_shape
-            ON, OL, OC = out_shape
-            exp = (N + pn0 + pn1, L + pl0 + pl1, C + pc0 + pc1)
             H = W = OH = OW = 1
         else:
             if len(plist) != 4:
@@ -4178,6 +4191,88 @@ class Lowerer:
             self.stats["pad_ops"] = self.stats.get("pad_ops", 0) + 1
             self.notes.append("Pad %r mode=%s pads=[N%d,C%d,T%d,L%d,N%d,C%d,B%d,R%d] (NHWC phys Cp=%d)"
                               % (out, mode, pn0, pc0, pt, pl, pn1, pc1, pb, pr, Cp_out))
+
+        elif rank == 3 and ncl1d_in:
+            # rank-3 NCL [N,C,L] input lifted onto the ncl1d NHWC buffer
+            # [N,1,L,Cp] (rank-4 physical, H==1). Output stays NCL: logical
+            # [N,C,L'], physical [N,1,L',Cp']; ncl1d lifted-ready metadata is
+            # preserved so downstream Conv1d/Pool1d/BN1d/Activation and the
+            # Stage C pack/unpack graph-output path keep working.
+            Cp = int(r["Cp"])
+            # ncl1d physical NHWC [N,1,L,Cp]: r["N"]=batch, r["H"]=1, r["W"]=L,
+            # r["C"]=channels. Validate against ONNX logical [N,C,L].
+            if (r["rank"] != 4 or not r.get("ncl1d") or r.get("H") != 1
+                    or r["Cp"] != _align(C) or (r["N"], r["W"], r["C"]) != (N, L, C)):
+                raise _err("E_LOWERING", "Pad %r: input layout mismatch (expected ncl1d NCL [N,C,L])"
+                           % (node.name or out,), node=node.name or out, op=node.op)
+            Cp_out = int(_align(OC))
+            out_buf = self._out_buf(out)
+            any_pad = any(all_pads)
+            if any_pad:
+                if mode == "reflect":
+                    # reflect is supported on the L axis only; N/C pads fail closed.
+                    if pn0 or pc0 or pn1 or pc1:
+                        raise _err("E_LOWERING", "Pad %r: reflect mode supports L-axis pads only for rank-3 NCL (pads=%r)"
+                                   % (node.name or out, all_pads), node=node.name or out, op=node.op)
+                    if pl0 >= L or pl1 >= L:
+                        raise _err("E_LOWERING", "Pad %r: reflect pads must be < L=%d (pads=%r)"
+                                   % (node.name or out, int(L), all_pads), node=node.name or out, op=node.op)
+                    if XOPS is None or not hasattr(XOPS, "pad_reflect"):
+                        raise _err("E_LOWERING", "Pad %r: reflect requires xmnpu_ops.pad_reflect (unavailable)"
+                                   % (node.name or out,), node=node.name or out, op=node.op)
+                    try:
+                        XOPS.pad_reflect(self, r["buf"], out_buf, int(N), 1, int(L), Cp,
+                                         pt=0, pl=pl0, pb=0, pr=pl1, dtype="f16")
+                    except SystemExit as exc:
+                        raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
+                                   node=node.name or out, op=node.op)
+                elif mode == "constant":
+                    cv = node.attrs.get("constant_value", 0.0)
+                    try:
+                        cvf = float(cv)
+                    except Exception:
+                        raise _err("E_LOWERING", "Pad %r: constant_value %r is not numeric"
+                                   % (node.name or out, cv), node=node.name or out, op=node.op)
+                    if cvf != 0.0:
+                        raise _err("E_LOWERING", "Pad %r: constant_value=%r != 0 unsupported"
+                                   % (node.name or out, cv), node=node.name or out, op=node.op,
+                                   hint="only zero/reflect pad are lowered in P1")
+                    # output buffer is zero-initialized by GC; copy the valid region
+                    if not (pc0 or pc1):
+                        for n in range(int(N)):
+                            self._copy2d(r["buf"], out_buf, rows=int(L), copy=int(Cp),
+                                         src_row=int(Cp), dst_row=int(Cp_out),
+                                         src_off=n * L * Cp,
+                                         dst_off=((n + pn0) * OL + pl0) * Cp_out)
+                    else:
+                        if int(N) > 4096:
+                            raise _err("E_LOWERING",
+                                       "Pad %r: channel pads need %d copy2d nodes (>4096)"
+                                       % (node.name or out, int(N)),
+                                       node=node.name or out, op=node.op)
+                        try:
+                            for n in range(int(N)):
+                                self._copy2d(r["buf"], out_buf, rows=int(L), copy=int(C),
+                                             src_row=int(Cp), dst_row=int(Cp_out),
+                                             src_off=n * L * Cp,
+                                             dst_off=((n + pn0) * OL + pl0) * Cp_out + pc0)
+                        except SystemExit as exc:
+                            raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
+                                       node=node.name or out, op=node.op)
+                else:
+                    raise _err("E_LOWERING", "Pad %r: mode %r unsupported (constant 0/reflect only)"
+                               % (node.name or out, mode), node=node.name or out, op=node.op,
+                               hint="edge pad has no P1 kernel yet")
+            else:
+                self._copy2d(r["buf"], out_buf, rows=int(N), copy=int(L) * Cp,
+                             src_row=int(L) * Cp, dst_row=int(L) * Cp)
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": int(ON), "H": 1,
+                               "W": int(OL), "C": int(OC), "Cp": Cp_out,
+                               "logical_shape": out_shape, "ncl1d": True,
+                               "ncl_logical_shape": (int(ON), int(OC), int(OL))}
+            self.stats["pad_ops"] = self.stats.get("pad_ops", 0) + 1
+            self.notes.append("Pad %r rank=3 NCL mode=%s pads=[N%d,C%d,L%d,N%d,C%d,L%d] (Cp=%d)"
+                              % (out, mode, pn0, pc0, pl0, pn1, pc1, pl1, Cp_out))
 
         elif rank == 3:
             Cp = int(r["Cp"])
@@ -6756,7 +6851,12 @@ class Lowerer:
                 if len(shape) == 4:
                     nb *= int(shape[0]) * int(shape[2]) * int(shape[3]) * int(r["Cp"])
                 elif len(shape) == 3:
-                    nb *= int(shape[0]) * int(shape[1]) * int(r["Cp"])
+                    if r.get("ncl1d"):
+                        # NCL [N,C,L] lifted to physical NHWC [N,1,L,Cp]: the full
+                        # padded buffer is N*1*L*Cp elements (r["W"] is physical L).
+                        nb *= int(r["N"]) * int(r["W"]) * int(r["Cp"])
+                    else:
+                        nb *= int(shape[0]) * int(shape[1]) * int(r["Cp"])
                 else:
                     nb *= int(np.prod(shape)) if shape else 1
                     if r.get("Cp") is not None and len(shape) == 2:

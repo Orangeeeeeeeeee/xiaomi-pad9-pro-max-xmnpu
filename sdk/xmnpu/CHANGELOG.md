@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-26 Round 91：P1 rank-3 NCL `[N,C,L]` f16 Pad 主机 lowering 集成（host-only）
+
+- 仅 cherry-pick `qwen/pad1d@8102568` 单提交（父 `eb08fcf`；3 files +690/-5：`tools/xmnpu_lowering.py` +105/-5、`tools/test_xmnpu_onnx_pad1d.py` +492 新建（65/65）、`notes/xmnpu-p1-pad1d.md` +93 新建）；**未 pick 基线 `eb08fcf`**（= Round89，已在 main）；基线 `67acc35`，自动合并无文本冲突，提交 `887a788`；保留 `_f32_activation_layout` 14 元组、`_lower_elementwise` `ncl1d_ctx`、`_ncl1d_const_bias_buf`、`_init_state` ncl_lift 消费者七者与 R84–R90 全部行为；IR registry 87、LOWERING_OPS 49 不变。
+- 语义：rank-3 NCL `[N,C,L]` f16 `Pad`；pads 顺序 **NCL `[n0,c0,l0,n1,c1,l1]`**（`ncl1d_in` 判定 `ncl1d and rank==4 and H==1`），否则 legacy NLC 顺序；constant 0 用 copy2d，C pad 时 `Cp_out=align16(OC)` 重对齐（如 18→32）；reflect 仅 L 轴，N/C 轴 pad 或 `pl0/pl1>=L` → `E_LOWERING`；输出保持 `ncl1d` lifted-ready 元数据，下游 Conv1d/Pool1d/Activation/BN1d 与 Stage C pack/unpack 兼容；修复 NCL 输入校验 tuple 顺序 bug 与 rank-3 输出物理 buffer sizing（`nb *= N*W*Cp`）；rank-2 NC/rank-3 NLC/rank-4 NCHW Pad 行为字节不变；fail-closed：edge/constant_value≠0/负 pads/rank-5/f64/动态 shape/NLC↔NCL 混用；无新 ELF/kernel/runtime/plan ABI。
+- 测试：新增 `tools/test_xmnpu_onnx_pad1d.py` **65/65 PASS**（独立 numpy fp32 参考 + `GC.interpret`；实测最大误差 0.011920，atol 2e-2、Cp 重对齐 3e-2）；主机回归 **61 条目 + QA 26/26 全绿**（全部 RC=0；详见 `notes/xmnpu-p3-sdk-sync-20261226-r91.md`）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；**不得写 device proven**；N>4096 且 C pad 受 copy2d 节点上限约束。
+
 ## 2026-12-26 Round 90：P1 rank-3 NCL 通道偏置广播 `[C,1]`/`[1,C,1]` 主机 lowering 集成（host-only）
 
 - 仅 cherry-pick `qwen/ncl1d-bcast@1cacd66` 单提交（父 `3a80c6c`；3 files +606/-13：`tools/xmnpu_lowering.py` +57/-13、`tools/test_xmnpu_onnx_ncl1d_bcast.py` +431 新建（38/38）、`notes/xmnpu-p1-ncl1d-bcast.md` +118 新建）到 `eb08fcf`（保留 R80–R89 全部内容，含 R84 GAP1d、R85 Pool1d Stage B、R86 GMP rank-4、R87 GMP rank-3、R88 BN1d、R89 ncl1d 激活/Add-Sub-Mul）；**未 pick `3a80c6c`**（Stage A，已在 main `ac2968b`）；自动合并无文本冲突，提交 `3434553`；保留 `_init_state` ncl_lift 消费者七者、`_f32_activation_layout` 14 元组/ncl1d、`_lower_elementwise` ncl1d_ctx；IR registry 87、LOWERING_OPS 49 不变；未改 `xmnpu_ir.py`/`xmnpu_onnx_importer.py`/guard/preflight/阈值/默认行为/ELF/内核库/runtime/plan ABI/QA。
