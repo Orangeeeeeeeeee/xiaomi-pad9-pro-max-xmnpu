@@ -4538,6 +4538,26 @@ class Lowerer:
             if axis not in (0, 1, 2):
                 raise _err("E_LOWERING", "Concat %r: rank-3 axis=%d unsupported (axes 0/1/2)"
                            % (node.name or out, axis), node=node.name or out, op=node.op)
+            # NCL (1-D) detection: a rank-3 Concat whose inputs ALL carry the
+            # ncl1d lifted marker (Conv1d/Pool1d/BN1d/GAP1d/GMP1d/activation
+            # outputs or NCL-lifted graph inputs) lowers as NCL [N,C,L] concat
+            # (physical NHWC [N,1,L,Cp], axis 0=N / 1=C / 2=L).  All-NLC inputs
+            # keep the existing NLC path below byte-for-byte; mixed NCL/NLC
+            # layouts fail closed (no silent reinterpretation).
+            srs = [self._ensure_ready(src) for src in node.inputs]
+            ncl_flags = [bool(sr.get("ncl1d")) for sr in srs]
+            if any(ncl_flags) and not all(ncl_flags):
+                raise _err("E_LOWERING",
+                           "Concat %r: mixing NCL (ncl1d) and NLC rank-3 inputs is unsupported "
+                           "(%s)" % (node.name or out, ", ".join(
+                               "%s=%s" % (s, "NCL" if f else "NLC")
+                               for s, f in zip(node.inputs, ncl_flags))),
+                           node=node.name or out, op=node.op,
+                           hint="rewrite all Concat inputs to one rank-3 layout: NCL lifted buffers "
+                                "(Conv1d/Pool1d/BN1d/GAP1d/GMP1d/activation chain) or NLC linear buffers")
+            if srs and all(ncl_flags):
+                self._lower_concat_ncl1d(node, out, out_shape, axis, srs)
+                return
             Cp = _align(C)
             off = 0
             total = 0
@@ -4659,6 +4679,109 @@ class Lowerer:
             return
         raise _err("E_LOWERING", "Concat %r: rank-2 axis=%d unsupported (axes 0/1)"
                    % (node.name or out, axis), node=node.name or out, op=node.op)
+
+    def _lower_concat_ncl1d(self, node: Node, out: str, out_shape: Tuple[int, ...],
+                            axis: int, srs: List[Dict[str, Any]]) -> None:
+        """Lower a rank-3 NCL [N,C,L] Concat whose inputs all carry ncl1d.
+
+        Axis semantics are NCL (0=N, 1=C, 2=L); the output keeps the ncl1d
+        lifted-ready contract (rank-4 logical [N,C,1,L], physical NHWC
+        [N,1,L,Cp], ncl_logical_shape NCL) so downstream 1-D ops and Stage C
+        boundary IO see logical NCL.  Pure copy2d segments on existing f16
+        NHWC buffers — no new ELF/kernel/runtime/plan ABI.  C concat copies
+        only the logical channel segment per input (Cp_out-aligned output row
+        stride), so each input's zero pad region never overwrites the next
+        input's channels or the output tail pad [C',Cp').
+        """
+        label = node.name or out
+        No, Co, Lo = (int(d) for d in out_shape)
+        Cp_out = _align(Co)
+        out_buf = self._out_buf(out)
+        off = 0
+        total = 0
+        for src, sr in zip(node.inputs, srs):
+            shp = self._shape_of(self._resolve(src))
+            if len(shp) != 3:
+                raise _err("E_SHAPE_INFER",
+                           "Concat %r (axis=%d): input %r shape %r incompatible with output %r"
+                           % (label, axis, src, list(shp), list(out_shape)),
+                           node=label, op=node.op)
+            ncl_logical = tuple(int(d) for d in sr.get("ncl_logical_shape", ()))
+            if ncl_logical != tuple(shp):
+                raise _err("E_LOWERING",
+                           "Concat %r (axis=%d): input %r ncl1d logical NCL %r does not match "
+                           "graph shape %r" % (label, axis, src, list(ncl_logical), list(shp)),
+                           node=label, op=node.op)
+            if int(sr["rank"]) == 4:
+                if int(sr["H"]) != 1:
+                    raise _err("E_LOWERING",
+                               "Concat %r (axis=%d): input %r is not a lifted NCL buffer "
+                               "(rank-4 [N,C,1,L], physical NHWC [N,1,L,Cp])"
+                               % (label, axis, src), node=label, op=node.op)
+                Ni, Ci, Li, Cpi = int(sr["N"]), int(sr["C"]), int(sr["W"]), int(sr["Cp"])
+            elif int(sr["rank"]) == 3:
+                # rank-3 GAP convention [N,C,1]: physical [N,1,1,Cp]
+                if int(sr["H"]) != 1 or int(sr["W"]) != 1 or int(sr.get("L", 1)) != 1:
+                    raise _err("E_LOWERING",
+                               "Concat %r (axis=%d): input %r rank-3 NCL buffer must be [N,C,1] "
+                               "(physical [N,1,1,Cp])" % (label, axis, src), node=label, op=node.op)
+                Ni, Ci, Li, Cpi = int(sr["N"]), int(sr["C"]), 1, int(sr["Cp"])
+            else:
+                raise _err("E_LOWERING",
+                           "Concat %r (axis=%d): input %r ncl1d ready rank %d unsupported "
+                           "(expect rank-4 lifted [N,C,1,L] or rank-3 GAP [N,C,1])"
+                           % (label, axis, src, int(sr["rank"])), node=label, op=node.op)
+            if axis == 0:
+                # N concat: same C/L/Cp; copy whole per-batch row blocks.
+                if (Ci, Li) != (Co, Lo) or Cpi != Cp_out:
+                    raise _err("E_LOWERING",
+                               "Concat %r (axis=0): input %r NCL [N=%d,C=%d,L=%d,Cp=%d] incompatible "
+                               "with output [N=%d,C=%d,L=%d,Cp=%d]"
+                               % (label, src, Ni, Ci, Li, Cpi, No, Co, Lo, Cp_out),
+                               node=label, op=node.op)
+                self._copy2d(sr["buf"], out_buf, rows=Ni * Li, copy=Cp_out,
+                             src_row=Cp_out, dst_row=Cp_out, src_off=0,
+                             dst_off=off * Li * Cp_out)
+                off += Ni
+                total += Ni
+            elif axis == 1:
+                # C concat: same N/L; copy logical channel segments only.
+                if (Ni, Li) != (No, Lo):
+                    raise _err("E_SHAPE_INFER",
+                               "Concat %r (axis=1): input %r shape %r incompatible with output %r"
+                               % (label, src, list(shp), list(out_shape)),
+                               node=label, op=node.op)
+                if Cpi != _align(Ci):
+                    raise _err("E_LOWERING",
+                               "Concat %r (axis=1): input %r channel layout mismatch"
+                               % (label, src), node=label, op=node.op)
+                self._copy2d(sr["buf"], out_buf, rows=No * Li, copy=Ci,
+                             src_row=Cpi, dst_row=Cp_out, src_off=0, dst_off=off)
+                off += Ci
+                total += Ci
+            else:
+                # L concat: same N/C/Cp; copy per-batch row runs.
+                if (Ni, Ci) != (No, Co) or Cpi != Cp_out:
+                    raise _err("E_LOWERING",
+                               "Concat %r (axis=2): input %r NCL [N=%d,C=%d,L=%d,Cp=%d] incompatible "
+                               "with output [N=%d,C=%d,L=%d,Cp=%d]"
+                               % (label, src, Ni, Ci, Li, Cpi, No, Co, Lo, Cp_out),
+                               node=label, op=node.op)
+                for n in range(No):
+                    self._copy2d(sr["buf"], out_buf, rows=Li, copy=Cp_out,
+                                 src_row=Cp_out, dst_row=Cp_out,
+                                 src_off=n * Li * Cp_out,
+                                 dst_off=(n * Lo + off) * Cp_out)
+                off += Li
+                total += Li
+        expect = No if axis == 0 else (Co if axis == 1 else Lo)
+        if total != expect:
+            raise _err("E_SHAPE_INFER",
+                       "Concat %r: sum axis %d=%d != output dim=%d"
+                       % (label, axis, total, expect), node=label, op=node.op)
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": No, "H": 1, "W": Lo,
+                           "C": Co, "Cp": Cp_out, "logical_shape": (No, Co, 1, Lo),
+                           "ncl1d": True, "ncl_logical_shape": tuple(out_shape)}
 
     # -------------------------------------------------------------- pooling
     def _pool_common(self, idx: int, node: Node):
@@ -6854,6 +6977,7 @@ class Lowerer:
                     if r.get("ncl1d"):
                         # NCL [N,C,L] lifted to physical NHWC [N,1,L,Cp]: the full
                         # padded buffer is N*1*L*Cp elements (r["W"] is physical L).
+                        # (Equivalent to shape[0]*shape[2]*Cp for NCL [N,C,L].)
                         nb *= int(r["N"]) * int(r["W"]) * int(r["Cp"])
                     else:
                         nb *= int(shape[0]) * int(shape[1]) * int(r["Cp"])

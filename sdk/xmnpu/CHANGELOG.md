@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-26 Round 93：P1 rank-3 NCL `[N,C,L]` f16 Concat 主机 lowering 集成（host-only）
+
+- 仅 cherry-pick `qwen/concat1d@fdf545e` 单提交（父 `67acc35`；3 files +894/-1：`tools/xmnpu_lowering.py` +129/-1、`tools/test_xmnpu_onnx_concat1d.py` +32 新建（32/32）、`notes/xmnpu-p1-concat1d.md` +138 新建）到 `1dbf705`（Round92）；**未 pick 基线 `67acc35`**（= Round90，已在 main）；自动合并 `_finish` hunk（上游 `nb *= shape[0] * shape[2] * r["Cp"]` 与 R91 Pad1d 已有 `nb *= N*W*Cp` 语义等价），提交 `8d68359`，diff vs `1dbf705` 3 files +889/-0；保留 R91 Pad1d、R92 证据/验收计数口径、R89/R90 ncl1d 链；IR registry 87、LOWERING_OPS 49 不变。
+- 语义：rank-3 NCL `[N,C,L]` f16 `Concat` 主机 lowering（axis 0/1/2 + 负 axis）：全输入 ncl1d 时进入 `_lower_concat_ncl1d`（axis-wise copy2d，axis1 仅拷贝逻辑 C 通道、输出 `Cp_out=align16(Co)` 重对齐）；**全 NLC 保持既有 Concat 路径字节不变**；**NCL/NLC 混用 fail-closed `E_LOWERING`**；`_finish` rank-3 NCL 输出 buffer 定尺修复为 `N*L*Cp`（修复 C 轴非对齐欠定尺）；纯 Concat bit-exact（max error 0），链式最大误差 0.00096488；rank-5/axis 越界/维度不匹配 fail-closed；无新 ELF/kernel/runtime/plan ABI。
+- 测试：新增 `tools/test_xmnpu_onnx_concat1d.py` **32/32 PASS**；主机回归 **42 条目 + QA 26/26 全绿**（全部 RC=0）；py_compile 通过。
+- SDK 镜像：`tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_concat1d.py`、`notes/xmnpu-p1-concat1d.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-p3-sdk-sync-20261226-r93.md`；root `README.md`、`notes/xmnpu-toolchain-status.md` §147、`notes/xmnpu-v1-acceptance.md` Round 93 注同步。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；**不得写 device proven**；Concat1d 为 P1 主机支持，未真机验证，无新 ELF/kernel/runtime/plan ABI。
+
 ## 2026-12-26 Round 92：证据/验收计数口径收尾（host-only，不改设备证据）
 
 - 统一计数口径并落文档/注册表：真实模型真机通过 = 15 f16 + 2 int8 = 17；5 个合成非 CNN 单列（独立设备门禁 5/5，不计入 17）；tinyyolov3 非目标 local fail；23 模型 device_pass 22 = 17 + 5。Gate M1 PASS、验收 1 PASS、验收 2/3/4 PARTIAL；Gate M4 项1 PASS、项2/3/4 PARTIAL。
