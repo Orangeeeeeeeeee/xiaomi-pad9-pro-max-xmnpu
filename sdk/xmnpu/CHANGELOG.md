@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-26 Round 92：证据/验收计数口径收尾（host-only，不改设备证据）
+
+- 统一计数口径并落文档/注册表：真实模型真机通过 = 15 f16 + 2 int8 = 17；5 个合成非 CNN 单列（独立设备门禁 5/5，不计入 17）；tinyyolov3 非目标 local fail；23 模型 device_pass 22 = 17 + 5。Gate M1 PASS、验收 1 PASS、验收 2/3/4 PARTIAL；Gate M4 项1 PASS、项2/3/4 PARTIAL。
+- `models/models.json`（root 模型库，不同步 SDK）：新增顶层 `device_pass_counts` 与 `e2e_summary.real_model_device_pass`/`synthetic_noncnn_device_pass`/`clarified_at`；更新 `non_v1_diagnostic_note`/`e2e_summary.note`/`report_consistency.non_v1_report_note`；保留 `m1_*_int8.json` 历史 dry_run/fail 快照与 e2e 结果/plan_sha 不改写（`e2e_summary.updated_at` 仍 2026-12-25）。
+- `tools/test_xmnpu_e2e_registry.py` 增计数断言（5/5）；同步 `notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-toolchain-status.md` §146、`notes/xmnpu-p4-final.md`、`notes/xmnpu-p3-sdk-sync-20261226-r92.md`。
+- 主机回归：registry 5/5、e2e 29/29、IR 36/36、lowering 311/311、robustness 40/40、QA 26/26、py_compile，全绿。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不得写 device proven；无编译器/内核/runtime/ELF/plan 行为改动。
+
 ## 2026-12-26 Round 91：P1 rank-3 NCL `[N,C,L]` f16 Pad 主机 lowering 集成（host-only）
 
 - 仅 cherry-pick `qwen/pad1d@8102568` 单提交（父 `eb08fcf`；3 files +690/-5：`tools/xmnpu_lowering.py` +105/-5、`tools/test_xmnpu_onnx_pad1d.py` +492 新建（65/65）、`notes/xmnpu-p1-pad1d.md` +93 新建）；**未 pick 基线 `eb08fcf`**（= Round89，已在 main）；基线 `67acc35`，自动合并无文本冲突，提交 `887a788`；保留 `_f32_activation_layout` 14 元组、`_lower_elementwise` `ncl1d_ctx`、`_ncl1d_const_bias_buf`、`_init_state` ncl_lift 消费者七者与 R84–R90 全部行为；IR registry 87、LOWERING_OPS 49 不变。

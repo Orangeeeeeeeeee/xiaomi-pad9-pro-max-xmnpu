@@ -6,6 +6,13 @@
 > `models/reports/p4_device_20261222_100852.json`、`models/reports/p3_device_20261222_1134.json`。
 > 已知限制与验收逐条对照见 `notes/xmnpu-v1-acceptance.md`（§1–§5，尤其 §3 已知限制清单）。
 
+> **Round 92 校准（2026-12-26，仅主机/离线，不改历史证据）**：本文件正文为 2026-12-22 快照；当前计数口径以
+> `models/models.json` 的 `device_pass_counts` 与 `notes/xmnpu-v1-acceptance.md` §0 为准：**真实模型真机通过 =
+> 15 f16 + 2 int8 = 17**（mobile/shuffle 整模型 2026-12-23 已编译+真机 PASS，diff=0，`e2e_evidence_20261223`）；
+> **5 个合成非 CNN 单列**（独立 f16 atol=rtol=0.02 设备门禁 5/5，不计入 17）；`tinyyolov3` 为非目标 local fail；
+> 注册表 23 模型 = 15 + 2 + 5 + 1，device_pass 条目 22 = 17 + 5。正文中的 "15/18 模型设备 PASS"、"int8 compile/device
+> pending（`E_INT8_COMPILE_NOTIMPL`）" 等旧表述已被本注取代；`m1_*_int8.json` 保留为历史 dry_run/fail 快照不改写。
+
 ## 0. 一页结论
 
 - **15/15 个 v1 f16 目标模型真机 PASS**（含 M1 5/5：mnist、mobilenetv2、resnet18_v2、

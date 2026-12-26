@@ -2799,6 +2799,15 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 计数/校准见 `notes/xmnpu-p3-sdk-sync-20261225-r70.md`。
 - 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不改 guard/preflight/阈值/默认行为/ELF/内核库。ConvTranspose N>1 仍 fail-closed；ScatterND lowering 仍暂停。**不得写 device proven**。
 
+## §146 Round 92（2026-12-26）：证据/验收计数口径收尾（仅主机/离线；不改设备证据）
+
+- 基线/分支：`b1a913c`（Round91 校准提交）/ `flash/integrate-r92`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r92`；TMPDIR `.tmp_flash_r92`）；**仅主机/离线**，未触设备/adb/su/NPU/重启，不 push，不写 device proven。
+- 口径（统一并落文档）：**真实模型真机通过 = 15 f16 + 2 int8 = 17**；P4 5 个合成非 CNN 单列（独立 f16 atol=rtol=0.02 设备门禁 5/5），不计入 17；`tinyyolov3` v1 非目标 local fail；23 模型注册表 = 15 + 2 + 5 + 1，device_pass 条目 22 = 17 + 5。Gate M1 **PASS**；验收 1 **PASS**；验收 2/3/4 **PARTIAL**；Gate M4 项1 **PASS**、项2/3/4 **PARTIAL**。
+- 改动：`models/models.json` 新增顶层 `device_pass_counts`（registry 23 / total_device_pass 22 / real 17 = 15 f16 + 2 int8 / synthetic 5 / local_fail 1）与 `e2e_summary.real_model_device_pass`、`e2e_summary.synthetic_noncnn_device_pass`、`e2e_summary.clarified_at`；更新 `non_v1_diagnostic_note`、`e2e_summary.note`、`report_consistency.non_v1_report_note`；**保留** `m1_mobilenetv2_int8.json`/`m1_shufflenetv2_int8.json` 历史 dry_run/fail 快照与全部 e2e 结果/plan_sha 不改写（`e2e_summary.updated_at` 保持 2026-12-25）。`tools/test_xmnpu_e2e_registry.py` 在既有 `test_e2e_summary_metadata_matches_registry` 增计数断言（仍 5/5）；SDK 镜像同步。
+- 文档：`notes/xmnpu-v1-acceptance.md` 顶部 Round 92 注、§0（2026-12-26 校准）、§1.1/§1.2/§1.4 与 §2 M4 过期 int8/合成计数/交付行；`notes/xmnpu-p4-final.md` 加 12-26 校准注；`models/README.md` 计数口径；`README.md` 行 21/23/128–132；`sdk/xmnpu/README.md`/`CHANGELOG.md`；`notes/xmnpu-p3-sdk-sync-20261226-r92.md`。
+- 主机回归：见 `notes/xmnpu-p3-sdk-sync-20261226-r92.md` §3（registry 5/5、e2e 29/29、IR 36/36、lowering 311/311、robustness 40/40、QA 26/26、py_compile 全绿）。
+- 限制：仅文档/元数据/测试断言；无编译器/内核/runtime/ELF/plan/QA 行为改动；`m1_*_int8` 历史报告保留原样（不覆盖历史证据）；校准提交待 main ff 后实测计数。**不得写 device proven**。
+
 ## §145 Round 91（2026-12-26）：P1 rank-3 NCL `[N,C,L]` f16 Pad 主机 lowering 集成（仅主机/离线）
 
 - 基线/分支：`67acc35`（Round90）/ `flash/integrate-r91`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r91`）；仅 cherry-pick `qwen/pad1d@8102568` 单提交（父 `eb08fcf`；3 files +690/-5：`tools/xmnpu_lowering.py` +105/-5、`tools/test_xmnpu_onnx_pad1d.py` +492 新建、`notes/xmnpu-p1-pad1d.md` +93 新建）；**未 pick 基线 `eb08fcf`**（= Round89，已在 main；该分支未含 R90 bcast、main 有）；自动合并无文本冲突，提交 `887a788`；diff vs `67acc35` 为 **3 files +690/-5**；IR registry **87 不变**、`LOWERING_OPS` **49 不变**。

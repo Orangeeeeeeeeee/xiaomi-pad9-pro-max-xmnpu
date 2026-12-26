@@ -9472,7 +9472,18 @@
     "shufflenetv2_int8",
     "tinyyolov3"
   ],
-  "non_v1_diagnostic_note": "Models kept as diagnostic/manifest records only; excluded from v1 M1 local+device gate.",
+  "non_v1_diagnostic_note": "Manifest records listed here are NOT part of the 15-model f16 v1 device gate. mobilenetv2_int8 and shufflenetv2_int8 ARE real ONNX Model Zoo models with whole-graph int8 device PASS (bitwise exact, diff=0) and count toward real_model_device_pass = 15 f16 + 2 int8 = 17; tinyyolov3 is v1 non-goal local fail (no plan). The 5 synthetic non-CNN models are listed separately under e2e_summary.p4_noncnn (separate f16 atol=rtol=0.02 device gate) and are NOT counted in the 17 real models. Total device_pass entries in this 23-model registry = 22 = 17 real + 5 synthetic. See device_pass_counts.",
+  "device_pass_counts": {
+    "as_of": "2026-12-26",
+    "registry_model_count": 23,
+    "total_device_pass": 22,
+    "real_model_device_pass": 17,
+    "real_f16_v1_targets": 15,
+    "real_int8_whole_graph": 2,
+    "synthetic_noncnn_separate_gate": 5,
+    "non_goal_local_fail": 1,
+    "note": "真实模型真机通过 = 15 f16 + 2 int8 = 17（均为 ONNX Model Zoo 真实模型）；5 个合成非 CNN 走独立 f16 atol=rtol=0.02 真机门禁，单列且不计入 17；tinyyolov3 为 v1 非目标 local fail；注册表 device_pass 合计 22 = 17 + 5。"
+  },
   "local_pass_models_21_50": [
     "candy",
     "densenet121",
@@ -9552,7 +9563,7 @@
     "tolerance_note": "Per-model tolerance policy unchanged (fields preserved). 15 f16 v1 targets use their declared gates (mosaic device max_abs=1.043999 is within declared atol=0.6/rtol=0.02; see notes/xmnpu-candy-mosaic-f16-tolerance.md). The two int8 models use bitwise_exact (compare diff_count=0, max_abs=0.0). The five P4 non-CNN models use f16 atol=rtol=0.02 under a separate device gate (not the original 15/18 device matrix); strict ULP is not claimed for them (notes/xmnpu-p4-noncnn.md).",
     "history_preserved": true,
     "next_gate": "Model E2E coverage: 15/15 f16 targets, 2/2 int8 whole-graph compile+device PASS (bitwise exact), 5/5 non-CNN separate device gate PASS (atol=rtol=0.02; not the original 18); tinyyolov3 remains v1 non-goal local fail. This e2e snapshot does NOT assert v1.0 gates complete: P1 strict ULP/general coverage, P2 (TileIR/codegen/TMA loop), P3 (runtime/memory/fusion/perf) and P4 performance/strict-correctness remain tracked separately.",
-    "note": "Per-model e2e status is authoritative for final E2E state; P0 library fields retained; legacy p1_dispositions plan_sha are historical; int8 e2e now reflects full-graph compile+device PASS evidence (2026-12-23) rather than the earlier semantic-local-only snapshot; non-CNN five models added with separate device gate evidence; tinyyolov3 remains non-goal local fail; densenet121 phase1 history retained.",
+    "note": "Per-model e2e status is authoritative for final E2E state; P0 library fields retained; legacy p1_dispositions plan_sha are historical; int8 e2e now reflects full-graph compile+device PASS evidence (2026-12-23) rather than the earlier semantic-local-only snapshot; non-CNN five models added with separate device gate evidence; tinyyolov3 remains non-goal local fail; densenet121 phase1 history retained. Counting clarification (2026-12-26 Round92): real-model device pass = 15 f16 + 2 int8 = 17; the 5 synthetic non-CNN models are a separate device gate and NOT counted in 17; total device_pass entries in the 23-model registry = 22; tinyyolov3 is non-goal local fail.",
     "phase1_status": {
       "phase": "kc-asm task-74 Phase1 (scale_f32>4096 -> tile_pointwise ELF)",
       "status": "complete_device_pass",
@@ -9619,7 +9630,7 @@
           "resnet18_v2"
         ]
       },
-      "non_v1_report_note": "m1_mobilenetv2_int8.json and m1_shufflenetv2_int8.json remain historical dry_run/fail reports; e2e status uses tracked JSON result copies under models/reports/e2e_evidence_20261223/ (byte-identical copies of artifacts/xmnpu/int8_full/evidence_*_20261223_222*/result.json; large plan.xkg remains in artifacts); tinyyolov3 remains non-goal dry_run/fail."
+      "non_v1_report_note": "m1_mobilenetv2_int8.json and m1_shufflenetv2_int8.json remain historical dry_run/fail reports; e2e status uses tracked JSON result copies under models/reports/e2e_evidence_20261223/ (byte-identical copies of artifacts/xmnpu/int8_full/evidence_*_20261223_222*/result.json; large plan.xkg remains in artifacts); tinyyolov3 remains non-goal dry_run/fail. Counting clarification (2026-12-26 Round92): the two int8 models ARE counted as real-model device pass via e2e_summary (15 f16 + 2 int8 = 17); these m1_* int8 files stay preserved historical dry_run/fail snapshots and must not be used as current e2e truth."
     },
     "status_breakdown": {
       "f16_v1_targets_device_pass": 15,
@@ -9707,7 +9718,18 @@
       "tracked_at": "2026-12-25T07:04:59+08:00",
       "dir": "models/reports/e2e_evidence_20261223",
       "note": "Small int8/non-CNN e2e evidence JSONs (results/evidence/summary/device_result) are stored as tracked byte-identical copies; original generation output remains in artifacts/xmnpu/...; large plan.xkg and device logs are not copied. Per-model and summary sha256 fields match these tracked files."
-    }
+    },
+    "real_model_device_pass": {
+      "count": 17,
+      "f16_v1_targets": 15,
+      "int8_whole_graph": 2,
+      "note": "真实模型（ONNX Model Zoo）真机通过 17 = 15 f16（mode=device, fail_count=0）+ 2 int8 整模型（bitwise exact, diff=0）；5 个合成非 CNN 不计入。"
+    },
+    "synthetic_noncnn_device_pass": {
+      "count": 5,
+      "note": "5 个合成非 CNN（mlp_tabular/attn_pool/wide_deep_rec/seq_tagging_mlp/embedding_lookup）走独立设备门禁（f16 atol=rtol=0.02），单列，不计入 17 个真实模型真机。"
+    },
+    "clarified_at": "2026-12-26T08:25:00+08:00"
   },
   "e2e_updated_at": "2026-12-25T06:47:57+08:00",
   "e2e_summary_history_20261222": {

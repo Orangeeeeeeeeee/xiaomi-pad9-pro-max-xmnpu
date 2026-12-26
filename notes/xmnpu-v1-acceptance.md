@@ -1,14 +1,16 @@
 # xmnpu 通用编译器 v1.0 验收对照、已知限制与最终文档要点
 
-> 更新时间：2026-12-25 15:33（Asia/Shanghai，Round 59 集成提交实际时间；Round60 校准补记）· 原稿：kc-ir（task-99）· 本轮校准：lead / flash-r59（Round 59）
+> 更新时间：2026-12-26 08:30（Asia/Shanghai，Round 92 证据/验收口径收尾；Round 91 集成 08:18）· 原稿：kc-ir（task-99）· 本轮校准：flash-device-audit / lead（Round 92）
 > 口径来源：`notes/xmnpu-general-compiler-roadmap.md` §0（v1.0 验收 1–4）与 §1（P0–P4 验收项）；
-> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§112。
-> 性质：交付支撑件／验收盘点。**§0 为 2026-12-25 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
+> 逐条演进与证据见 `notes/xmnpu-toolchain-status.md` §20–§146。
+> 性质：交付支撑件／验收盘点。**§0 为 2026-12-26 当前口径；§1–§5 保留 2026-12-22 技术/证据快照**。
 > §1–§5 中的旧数字（guard 157、preflight 47、注册表 18、int8 未落地、默认 memplan 1.67×、regions 有效、
 > SDK 12-18 快照等）已过期，与 §0 或顶部更新注冲突时以后者为准。
 > 数字来源：仓库内冻结的报告、plan、guard/preflight 记录与各任务 notes（见每条证据）；本文件未触设备。
 > 状态标记：`PASS` 真机/主机证据通过 · `LOCAL` 本地/离线通过 · `PARTIAL` 部分覆盖/部分达成 ·
 > `MISSING` 未落地 · `NONGOAL` v1.0 非目标。
+
+> **2026-12-26 Round 92 证据/验收口径收尾（仅主机/离线；未触设备/ADB/su/NPU；不 push）**：不改任何 e2e 设备证据、`plan_sha`、模型实测结果与历史报告，仅统一计数与验收口径：**真实模型真机通过 = 15 f16 + 2 int8 = 17**（均为 ONNX Model Zoo 真实模型）；P4 **5 个合成非 CNN 单列**（独立 f16 atol=rtol=0.02 设备门禁 5/5），**不计入 17**；`tinyyolov3` = v1 非目标 local fail（无 plan）；23 模型注册表中 device_pass 条目合计 22 = 17 + 5。**Gate M1 PASS**（5/5 f16；另 int8 2/2、synthetic 5/5 独立门禁）；**验收 1 PASS**；**验收 2/3/4 PARTIAL**；**Gate M4 项1 PASS、项2/3/4 PARTIAL**。两个 int8 `models/reports/m1_*_int8.json` 保留为历史 dry_run/fail 快照不改写（当前 e2e 以 `models/reports/e2e_evidence_20261223/` 的 tracked result JSON 为准）；`models/models.json` 新增顶层 `device_pass_counts` 与 `e2e_summary.real_model_device_pass`/`synthetic_noncnn_device_pass`/`clarified_at`，更新 `non_v1_diagnostic_note`、`e2e_summary.note`、`report_consistency.non_v1_report_note`；`tools/test_xmnpu_e2e_registry.py` 增计数断言（仍 5/5）；§1.1/§1.2/§1.4 与 §2 M4 表的过期 int8/合成计数/交付状态行同步校准。主机回归（registry 5/5、e2e 29/29、IR 36/36、lowering 311/311、robustness 40/40、QA 26/26、py_compile）与计数见 `notes/xmnpu-p3-sdk-sync-20261226-r92.md`。
 
 > **2026-12-26 Round 91 P1 rank-3 NCL `[N,C,L]` f16 Pad 主机 lowering 集成（仅主机/离线）**：Round 91（`flash/integrate-r91`，基线 `67acc35` = Round90；保留 Round80–R90 全部内容）：仅 cherry-pick `qwen/pad1d@8102568` 单提交（父 `eb08fcf`；3 files +690/-5：`tools/xmnpu_lowering.py` +105/-5、`tools/test_xmnpu_onnx_pad1d.py` +492 新建（65/65）、`notes/xmnpu-p1-pad1d.md` +93 新建）；**未 pick 基线 `eb08fcf`**（= Round89，已在 main）；自动合并无文本冲突，提交 `887a788`；diff vs `67acc35` 3 files +690/-5；保留 `_f32_activation_layout` 14 元组/ncl1d、`_lower_elementwise` ncl1d_ctx、`_ncl1d_const_bias_buf`、`_init_state` ncl_lift 消费者七者与 R84–R90 全部行为；IR registry 87、LOWERING_OPS 49 不变。语义：rank-3 NCL `[N,C,L]` f16 `Pad`（逻辑输入 `[N,C,L]`/物理 NHWC `[N,1,L,Cp]`，输出 `[ON,OC,OL]`/物理 `[ON,1,OL,Cp_out]`、`Cp=align16(C)`/`Cp_out=align16(OC)`）；pads 顺序 **NCL `[n0,c0,l0,n1,c1,l1]`**（`ncl1d_in` 判定 `ncl1d` 且 `rank==4, H==1`），否则 legacy NLC 顺序；constant 0 用 copy2d（无 C pad 拷整行 `Cp`；有 C pad 仅拷 `C` 通道到 `c0` 偏移并 `Cp_out` 重对齐，如 18→32）；**reflect 仅 L 轴**（`XOPS.pad_reflect`），N/C 轴 pad 或 `pl0/pl1>=L` → `E_LOWERING`；输出保持 `ncl1d` lifted-ready 元数据，下游 Conv1d/Pool1d/Activation/BN1d 与 Stage C pack/unpack 兼容；修复 NCL 输入校验 tuple 顺序 bug 与 rank-3 输出物理 buffer sizing（`nb *= N*W*Cp`）；fail-closed：`edge`/`constant_value≠0`/负 pads（`E_ATTR_VALUE`）/rank-5/f64/动态 shape/NLC↔NCL 混用；rank-2 NC/rank-3 NLC/rank-4 NCHW Pad 行为字节不变；N>4096 且 C pad 受 copy2d 节点上限约束；无新 ELF/kernel/runtime/plan ABI，无 guard/preflight/waiver/阈值/默认行为/融合框架/QA 改动；`xmnpu_ir.py`/`xmnpu_onnx_importer.py`/registry 未改。测试：新增 `tools/test_xmnpu_onnx_pad1d.py` **65/65 PASS**（独立 numpy fp32 参考 + `GC.interpret` 对拍、`pack_input` staging 逐位；实测最大绝对误差 **0.011920**，atol 2e-2、Cp 重对齐 3e-2；65 用例：N=1/2、C=16/3、奇偶 L、L 非对称 pad、N pad、C pad 含 16→32 重对齐、reflect-L、链 Conv1d→Pad→Conv1d/Relu/MaxPool1d/AveragePool1d/BN1d；负例 edge/nonzero/负 pads/rank5/f64）；主机回归 **61 条目 + QA 26/26 全绿**（pad1d 65、ncl1d_bcast 38、ncl1d_act 23、bn1d 41、gmp1d 76、globalmaxpool 86、pool1d 144、gap1d 111、io_ncl1d 52、IR 36、lowering 311、lowering_extra 65、conv1d 13、conv1d_batch 19、conv_batch 15、conv_diag 6、convtranspose 33、ct_batch 24、ct1d 30、ct1d_batch 35、range 19、onehot 21、cumsum 24、matmul_bcast 37、matmul_b3 30、matmul_batch 19、gemm_rank2_m 46、matmul_rank2_m 24、convgen 43、combos 1、model_lib 8、passes 35、erf 12、topk 26、argmaxmin 18、gather 12、scatter 12、gather_nd 15、gather_elements 15、scatter_elements 16、gather_k64 13、guard 209、conv_guard 11、preflight 65、runner_preflight 14、frame_manifest 13、ULP 2 PASS、io_cache 17、memplan 40、tilegen 190、conv_ops 17、onnx_int8 3、int8_graph_compile 16、int8_quant_dd PASS、int8_qdq 6、int8_qadd 6、compile 32、onnx_conv --local-only 9、fsr402_scale PASS、QA 26/26（37.1s））；全部 RC=0；py_compile 通过；详见 `notes/xmnpu-p3-sdk-sync-20261226-r91.md`。**仅主机/离线，未触设备/adb/su/NPU；不得写 device proven。**
 
@@ -266,7 +268,7 @@
 >   可运行但 xmnpu importer 的 Loop 限制不变。**主机 CPU f32 与设备 f16 p4_bench
 >   不可直接计算加速比**；仍无 ORT GPU/xnnl/手写/同精度设备 A/B；见
 >   `notes/xmnpu-ort-baseline.md` 与 `notes/xmnpu-toolchain-status.md` §67。
-> - **诊断**：tinyyolov3 的 `Loop` 现清晰报 `E_UNSUPPORTED_OP`（非 `E_ATTR_VALUE`），IR 34/34。
+> - **诊断**：tinyyolov3 的 `Loop` 现清晰报 `E_UNSUPPORTED_OP`（非 `E_ATTR_VALUE`），IR 36/36。
 > - **回归基线（2026-12-24 10:37 复跑口径；e2e/noncnn 沿用 08:31 未重跑项）**：QA 26/26（35.9 s）、
 >   guard 209/209、preflight 65/65、E1 static 271/271、E1 runner 17/17、gemm static 1145/1145、
 >   gemm static device 74/74、AB0 250/250、AB0 device 66/66、AB0 runner 6/6、AB1a 454/454、
@@ -565,19 +567,19 @@
 
 ---
 
-## 0. 一页结论（TL;DR，2026-12-24 校准）
+## 0. 一页结论（TL;DR，2026-12-26 校准 / Round 92）
 
 | 验收口径（roadmap §0） | 结论 | 一句话数字 |
 |---|---|---|
-| 1. ≥15 真实模型编译+真机运行 | **PASS** | 15/15 f16 模型真机 PASS（`mode=device`、`fail_count=0`）；另有 int8 **2 个整模型**真机 PASS（mobile/shuffle，diff=0）；P4 非 CNN 5 模型独立真机门禁 5/5（合成测试，不计入 15/18）；注册表统一 **23 模型** |
+| 1. ≥15 真实模型编译+真机运行 | **PASS** | **真实模型真机通过 = 15 f16 + 2 int8 = 17**（15 f16 `mode=device`/`fail_count=0`；int8 mobile/shuffle 整模型 diff=0/max_abs=0）；P4 **5 个合成非 CNN** 独立真机门禁 5/5，**单列且不计入 17**；`tinyyolov3` v1 非目标 local fail；注册表 23 = 15 + 2 + 5 + 1，device_pass 条目 22 = 17 + 5；仅 host 编译未真机模型数 = 0 |
 | 2. 正确性（浮点容差、量化按约定逐位） | **PARTIAL（主路径 PASS）** | 15 f16 模型 `fail_count=0`（逐模型 atol/rtol）；FSR4 1080p R2 与 R1c cache-flush 均 **14/14 逐位**；int8 两整模型 **diff=0/max_abs=0**；P4 非 CNN 主机 5/5、真机 5/5（M1 atol=rtol=0.02，wide_deep_rec/seq_tagging_mlp max_ulp 119/16 仅诊断）；严格 ≤2 ULP 全量矩阵、通用量化/融合边界未覆盖 |
 | 3. 性能不系统性退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段、R2/R2M/R1c 均真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；`--memplan-regions` 5.03× 设计真机 FAIL（默认关闭）；**主机 ORT CPU 单线程 23 模型 f32 基线已补**（23/23 ok；2 量化仅 ReferenceEvaluator golden 诊断；见 notes/xmnpu-ort-baseline.md），但 CPU f32 与设备 p4_bench f16 不可直接比，仍缺 ORT GPU/xnnl/手写/同精度设备 A/B、异步流水与常驻 runner，Gate M2 未达 |
-| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 3/3）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，TMA cfg-decode 复核 996 引用/992 可定位后维持，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；E0 离线补齐 loop8 语义（d44 必需但条件未解、d4c 谓词/zero-trip 未证、d02/13 0/满/异常未证）；纯 VMEM E1 guard 登记后 count 0/1/2 三次单窗 PASS（仅 stock copyKernel 纯 VMEM，不外推 TMA 计数循环）；loop8/TMA 计数循环仍冻结；P1 ConvTranspose(stride1) 主机 lowering+独立复核，CT16 f16 16×16×16 唯一单窗 PASS（8192 B 全量 max_abs 0.0036273，guard waived=42 基线；其余几何未真机）；P1 Reduce Mean/Sum/Max/Min/Prod 扩展（空间/单轴 H/W keepdims、noop 恒等，主机 117/117、独立复核 PASS；**ReduceMean 空间 axes f16 唯一真机单窗 15:14 PASS** 与 **ReduceProd 空间 axes f16 唯一真机单窗 17:09 PASS**，各仅一个冻结 case；均值/求和/最值等其他 axes/模式未真机，`notes/xmnpu-p1-reduce.md` §6/toolchain §74/§78；P1 Softmax rank-4 通道轴主机 lowering 122/122、独立复核 PASS（未真机，`notes/xmnpu-p1-softmax-rank4.md`）；P1 逐点 Max/Min/Neg/Abs 主机 lowering 135/135，P3 simplify 逆 Transpose/Max-Min/Abs 幂等规则 27/27（未真机，限制见 `notes/xmnpu-p1-elementwise-ext.md`、`notes/xmnpu-p3-simplify-ext.md`）），通用 GEMM/Scatter 等缺口仍在，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
+| 4. 通用性（只写 ONNX、清晰诊断） | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 5/5）；`tinyyolov3` 的 `Loop` 现报 `E_UNSUPPORTED_OP`、IR 34/34；P2 静态探针已到 AB2a（3 描述符 ABI/box1+dispatch8，全 8 行 16,384 B 真机 PASS；B 行复制限制仍在，full AB2/K>7 未实现）；AB2b B box8 离线判 blocker（无 3 描述符 B box8 字段/实例证据，TMA cfg-decode 复核 996 引用/992 可定位后维持，未生成候选、未登记、未上机）；S1g 后补 PASS 确认保留 d44 时 A_SETUP 后 count read 不破坏静态 A/C 通路（仅 160 词无循环探针）；E0 离线补齐 loop8 语义（d44 必需但条件未解、d4c 谓词/zero-trip 未证、d02/13 0/满/异常未证）；纯 VMEM E1 guard 登记后 count 0/1/2 三次单窗 PASS（仅 stock copyKernel 纯 VMEM，不外推 TMA 计数循环）；loop8/TMA 计数循环仍冻结；P1 ConvTranspose(stride1) 主机 lowering+独立复核，CT16 f16 16×16×16 唯一单窗 PASS（8192 B 全量 max_abs 0.0036273，guard waived=42 基线；其余几何未真机）；P1 Reduce Mean/Sum/Max/Min/Prod 扩展（空间/单轴 H/W keepdims、noop 恒等，主机 117/117、独立复核 PASS；**ReduceMean 空间 axes f16 唯一真机单窗 15:14 PASS** 与 **ReduceProd 空间 axes f16 唯一真机单窗 17:09 PASS**，各仅一个冻结 case；均值/求和/最值等其他 axes/模式未真机，`notes/xmnpu-p1-reduce.md` §6/toolchain §74/§78；P1 Softmax rank-4 通道轴主机 lowering 122/122、独立复核 PASS（未真机，`notes/xmnpu-p1-softmax-rank4.md`）；P1 逐点 Max/Min/Neg/Abs 主机 lowering 135/135，P3 simplify 逆 Transpose/Max-Min/Abs 幂等规则 27/27（未真机，限制见 `notes/xmnpu-p1-elementwise-ext.md`、`notes/xmnpu-p3-simplify-ext.md`）），通用 GEMM/Scatter 等缺口仍在，P2 生成式 GEMM/Conv/TMA 覆盖不全，P3 融合/布局/异步受限 |
 
 **v1.0 总体判断（诚实口径）**：验收 1 达成；验收 2 的主路径（15 f16、FSR4 全链逐位、int8 两整模型）
 达成，但全量算子/严格 ULP/量化配置边界未完成；验收 3 的 1080p 自动分段与默认 memplan 4.11× 已达成，
 但主机 ORT CPU 基线已补齐（仍缺 GPU/手写与同精度设备 A/B）、缺常驻/异步流水与 P2 生成后端覆盖（Gate M2 未达）；验收 4 在 23 模型注册表、
-CI 与诊断上取得进展，通用算子/生成器覆盖仍有明确缺口。**发布口径**：f16 通用 CNN/MLP 子集 +
+CI 与诊断上取得进展，通用算子/生成器覆盖仍有明确缺口。**计数口径（Round 92 固定）**：真实模型真机通过 = 15 f16 + 2 int8 = 17（均为 ONNX Model Zoo 真实模型；15 f16 的 `m1_*.json` 均 `mode=device`/`fail_count=0`，2 int8 整模型 diff=0/max_abs=0）；5 个合成非 CNN 单列（独立 f16 atol=rtol=0.02 真机门禁 5/5），不计入 17；`tinyyolov3` 为 v1 非目标 local fail；23 模型注册表 = 15 f16 + 2 int8 + 5 synthetic + 1 local fail，device_pass 条目 22 = 17 + 5。**Gate 状态**：M1 **PASS**（5/5）；M4 **项1 PASS、项2/3/4 PARTIAL**；验收 1 **PASS**、验收 2/3/4 **PARTIAL**。**发布口径**：f16 通用 CNN/MLP 子集 +
 int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门禁的合成模型补充；
 通用 GEMM/完整量化/融合/常驻 runner/性能基线列为 v1.x 后续。
 
@@ -588,7 +590,7 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 
 ## 1. §0 验收口径 1–4 逐条对照
 
-### 1.1 验收 1：真实模型库 ≥15 个编译并真机运行 → PASS（15/15）
+### 1.1 验收 1：真实模型库 ≥15 个编译并真机运行 → PASS（真实 17 = 15 f16 + 2 int8；另 5 synthetic 独立门禁）
 
 证据：`models/reports/m1_<id>.json`（15 个 `summary.mode=device`、`summary.ok=true`、
 `checks.device.ok=true`、`compare.fail_count=0`）；汇总见 `notes/xmnpu-p4-model-catalog.md`、
@@ -613,11 +615,11 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 | tinyyolov2 | f16 | off | 0.015150 | 0.02 / 0.02 | `ba3db60e8170` | 检测（gather K≤64） |
 | ultraface_rfb320 | f16 | off | 0.000890 | 0.02 / 0.02 | `cfb7fb4fdb1c` | 检测 |
 
-- 模型库注册 18 个（`models/models.json` / `tools/xmnpu_model_lib.py --list`）：
+- 模型库注册 23 个（`models/models.json` / `tools/xmnpu_model_lib.py --list`；2026-12-26 校准）：
   - 15 个 f16 真机 PASS（上表；官方 P4 队列 15/15）；
-  - `mobilenetv2_int8`、`shufflenetv2_int8`：`mode=dry_run status=fail`，`blocker_codes=['E_COMPILE_ERROR']`
-    （`E_INT8_COMPILE_NOTIMPL op=quant_u8_f32`，见 §3.5）；语义 lowering + NumPy golden 逐位 0/1000 一致；
-  - `tinyyolov3`：`E_ATTR_VALUE`（子图属性 Loop 控制流），v1 非目标，清晰诊断非崩溃。
+  - `mobilenetv2_int8`、`shufflenetv2_int8`：整图 int8 编译+真机 PASS（2026-12-23，diff=0/max_abs=0，`e2e_evidence_20261223`，见 §0/§3.5）；**计入真实模型真机 17**。注意 `models/reports/m1_*_int8.json` 是保留的历史 dry_run/fail 快照（`E_INT8_COMPILE_NOTIMPL`），当前 e2e 以 tracked result JSON 为准；
+  - `tinyyolov3`：`E_ATTR_VALUE`/`E_UNSUPPORTED_OP`（Loop 控制流），v1 非目标 local fail（无 plan），不计入；
+  - P4 5 个**合成**非 CNN 模型（mlp_tabular/attn_pool/wide_deep_rec/seq_tagging_mlp/embedding_lookup）：独立设备门禁 f16 atol=rtol=0.02，真机 5/5，**单列且不计入 17**。
 - 复现（单模型本地/设备；设备命令需 lead 放行、持锁）：
   ```bash
   tools/mlvenv/bin/python tools/xmnpu_e2e_model.py --list-models
@@ -648,9 +650,11 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
     sha256 `76572381cd9442704d6ef24cfe772186c5a4f2404a89908230ea93093eb786a6` == golden == manifest；
     健康检查 boot_id 不变（无重启/未丢 root）。证据 `notes/xmnpu-int8-lowering.md` §7.3、
     `/tmp/kc_conv2_int8/v480_device_evidence_20261222_155920/`。
-  - 缺口：mobile/shuffle 两个**整模型** int8 尚未编译/真机（QAdd/QGAP/QDQ/Shuffle/QMM 等未落地），
-    详见 §3.5；非 QConv 算子离线调研已覆盖（2026-12-22 16:50，`notes/xmnpu-int8-lowering.md` §11、
-    `tools/test_xmnpu_int8_survey.py` 8/8 PASS），但均为本地/离线，未进生产 GC/语义前端/真机。
+  - 整模型（2026-12-23 已补齐，Round 92 校准）：mobile/shuffle 两整模型编译+真机 PASS，diff=0/max_abs=0，
+    证据 `models/reports/e2e_evidence_20261223/`（tracked result JSON：mobilenetv2 plan 113,337,583 B、
+    shufflenetv2 plan 47,400,113 B；`models/models.json` 的 `e2e` 字段）；v480 垂直切片为更早历史证据。
+    仍为 per-tensor 子集（QLinearConv/Add/GAP/Shuffle/MM/DD 等），其余 int8 配置 fail-closed（`E_INT8_COMPILE_NOTIMPL` 等），
+    通用量化配置边界未覆盖；详见 §3.5。
 - 复现：
   ```bash
   tools/mlvenv/bin/python tools/test_xmnpu_onnx_int8.py          # 2/2 PASS
@@ -688,12 +692,12 @@ int8 mobile/shuffle 整图 + FSR4 专用全链可用；P4 非 CNN 为独立门�
 - **只写 ONNX**：15 个真机模型均由 `tools/xmnpu_onnx_importer.py`（opset 13–17）→ IR v2 →
   `tools/xmnpu_lowering.py`/`xmnpu_convgen.py`/`xmnpu_tileir*` → plan/ELF；`xmnpu_compile.py`
   不要求手写 plan/配方；自动分段（1080p 62 段）替代手工 `--split-nodes`。
-- **诊断**：`tools/test_xmnpu_robustness.py` 23/23 PASS（`models/reports/p4_robustness.json`）：
+- **诊断**：`tools/test_xmnpu_robustness.py` 40/40 PASS（`models/reports/p4_robustness.json`，12-24 后）：
   `E_MODEL_PARSE`、`E_UNSUPPORTED_OPSET`、`E_DYNAMIC_SHAPE`、`E_UNSUPPORTED_OP`、`E_SHAPE_INFER`、
   `E_SSA`、`E_DTYPE`、`E_BUNDLE`、`E_LOWERING`、`E_INT8_COMPILE_NOTIMPL` 等，CLI 非零 rc 且无
   traceback；已知诊断小缺口见 §3.9。
 - **未达/缺口**：P1 通用算子表未全落地（通用 GEMM/MatMul 分块核、ConvTranspose、Scatter、
-  非行内 Reduce、部分 Resize/Pad 组合）；int8 仅 v480；动态 shape/控制流为 v1 非目标（有诊断）。
+  非行内 Reduce、部分 Resize/Pad 组合）；int8 已支持两整模型（per-tensor 子集）+ v480 切片，通用量化配置未覆盖；动态 shape/控制流为 v1 非目标（有诊断）。
 - 复现：`tools/mlvenv/bin/python tools/test_xmnpu_robustness.py`。
 
 ---
@@ -761,13 +765,13 @@ Gate M3 结论：**部分达成**：1080p 真机与自动分段、regions 内存
 
 | 验收/任务项 | 状态 | 证据与数字 | 未达/差距 |
 |---|---|---|---|
-| 1. ≥15 真实模型全部编译+真机+报告 | **PASS（15/15）** | 15 模型真机 PASS（§1.1）；报告 `models/reports/m1_*.json`；模型目录 `notes/xmnpu-p4-model-catalog.md`；队列 `p4_device_20261222_100852.json`；18/18 下载校验 | 2 int8 整模型未编译/真机（语义本地 PASS）；tinyyolov3 控制流非目标；报告含历史失败记录文件（`*_history_*`），最终口径以当前 `m1_*.json` 为准 |
+| 1. ≥15 真实模型全部编译+真机+报告 | **PASS（真实 17/17 = 15 f16 + 2 int8）** | 15 f16 模型真机 PASS（§1.1；报告 `models/reports/m1_*.json`）；2 int8 整模型真机 PASS（diff=0，`e2e_evidence_20261223`）；模型目录 `notes/xmnpu-p4-model-catalog.md`；队列 `p4_device_20261222_100852.json`；18/18 真实模型下载校验 | 5 个合成非 CNN 走独立门禁（不计入 17）；tinyyolov3 控制流非目标；`m1_*_int8.json` 保留历史 dry_run/fail 快照，当前口径以 `e2e_summary`/tracked result JSON 为准（Round 92 校准） |
 | 2. 性能基准（对手写/ORT CPU/GPU/xnnl，记录瓶颈与优化） | **PARTIAL** | `notes/xmnpu-p4-bench.md`（`models/reports/p4_bench.json`）：15 模型 compile/inst/launch/device 统计（如 efficientnet 单模型 all_steps 83.054s、graph_core 8,867.8ms；tinyyolov2 110.893s；mosaic 35.272s；candy 34.634s；mnist 0.71s）；FSR4 全链真机数字；**主机 ORT CPU 单线程 23 模型基线已补**（`models/reports/ort_cpu_baseline.json`，23/23 ok，2 量化 reference_golden_diff 仅诊断；`notes/xmnpu-ort-baseline.md`） | 已有 ORT CPU f32 基线但**不可与设备 f16 p4_bench 直接比**；仍无 ORT GPU、xnnl、手写/同精度设备基线对照表；无设备 A/B 分离 push/初始化开销；无 1080p 全链 baseline 对比；ORI/GPU 未测 |
 | 3. 健壮性（随机组合、边界 shape、量化边界、错误诊断、超时/恢复） | **PARTIAL** | `tools/test_xmnpu_robustness.py` **40/40 PASS**（12-24；`p4_robustness.json`：25 定向负例 + 15 个固定种子 ONNX 变异 fuzz，fuzz 15/15；`--report`/`--segment-report`/`--out` compile_report 与自动分段 segmentation 写失败均 `E_REPORT`；错误/诊断 JSON 可选键无 null；独立复核 kc-guard3 PASS）；`test_xmnpu_compile.py` 30/30；边界/错误矩阵涵盖解析、opset、动态、未知 op、P1 缺口、SSA/shape、CLI、精度、bundle、报告、坏 plan/ELF；超时/健康检查脚本 `test_xmnpu_int8_slice.py` 等有 timeout/健康 before-after 逻辑 | 随机 fuzz 仅 ONNX 变异（analyze-only），无随机 plan/ELF 变异或运行期故障注入；编译失败时 `--report` 写失败仍 best-effort；量化边界仅 v480/原型层 |
-| 4. 打包（CLI/API、README、notes、SDK 清理与版本快照、CI/真机冒烟） | **PARTIAL** | CLI/API 齐备（`xmnpu_compile.py` + `tools/xmnpu_*.py`）；notes 持续记录；本地 QA 26/26、设备冒烟脚本 `artifacts/xmnpu/qa/run_device_smoke.sh`（18 项）；`sdk/xmnpu/` 存在 | **`sdk/xmnpu/` 仍为 2026-12-18 快照**（未同步 P0–P4 新工具/notes/证据，SDK 同步待 lead）；最终 README/final report 待整合（本文件 §4 给草案）；CI 配置未见（仅有本地脚本） |
+| 4. 打包（CLI/API、README、notes、SDK 清理与版本快照、CI/真机冒烟） | **PARTIAL** | CLI/API 齐备（`xmnpu_compile.py` + `tools/xmnpu_*.py`）；notes 持续记录；本地 QA 26/26、设备冒烟脚本 `artifacts/xmnpu/qa/run_device_smoke.sh`（18 项）；`sdk/xmnpu/` 已同步至 Round 92（每轮增量同步，不再为 12-18 快照）；`README.md`、`notes/xmnpu-p4-final.md` 已有；CI `.github/workflows/xmnpu-local-ci.yml` 存在（self-contained 21 项） | 交付仍待 lead 最终签收与版本号/发布包冻结（非功能阻塞）；SDK 逐轮增量同步、非单一 P0–P4 快照；`sdk/xmnpu/` 约 299MB，体积控制仍待收口 |
 | 验收：满足 §0 v1.0 验收 1–4；已知限制清单与复现命令完整 | **PARTIAL** | 验收 1 满足；2/3/4 见 §1；限制清单见 §3；复现命令见 §4 | 差距即 §1.2–§1.4 未达项 + §3 限制 |
 
-Gate M4 结论：**主验收 1 达成，2/3/4 部分达成**；交付文档/SDK 需 lead 收口。
+Gate M4 结论：**项1 PASS（真实模型真机 17 = 15 f16 + 2 int8）；项2/3/4 PARTIAL**；交付文档/SDK 已同步至 Round 92，最终签收/发布冻结待 lead 收口（Round 92 校准）。
 
 ---
 

@@ -11,9 +11,12 @@ CI 干净 clone 只有已入库的 models/models.json（23 模型清单）与 to
 * P4 新增 5 个非 CNN 模型位于 manifest 末尾，suite=extended、host registry
   声明 f16 atol=rtol=0.02、strict_ulp 未通过，且不进入 v1 的 15/18 device 矩阵；
 * `--list-models` 离线输出 23 条 JSON；
-* `e2e_summary` / 各模型 `e2e` 与 23 模型证据快照一致（22 pass + tinyyolov3 历史
-  local fail），并保留 2026-12-22 的 18 模型历史快照；
-* int8 与非 CNN 的 e2e report/evidence/device_result 均为
+ * `e2e_summary` / 各模型 `e2e` 与 23 模型证据快照一致（22 pass + tinyyolov3 历史
+   local fail），并保留 2026-12-22 的 18 模型历史快照；
+ * 计数口径（2026-12-26 Round92）：真实模型真机通过 = 15 f16 + 2 int8 = 17；
+   5 个合成非 CNN 单列（独立设备门禁）不计入 17；`device_pass_counts` 与
+   `e2e_summary.real_model_device_pass`/`synthetic_noncnn_device_pass` 一致；
+ * int8 与非 CNN 的 e2e report/evidence/device_result 均为
   `models/reports/` 下的已入库 JSON，存在、可解析且 sha256/字段与快照一致。
 
 运行：tools/mlvenv/bin/python tools/test_xmnpu_e2e_registry.py
@@ -192,6 +195,33 @@ def test_e2e_summary_metadata_matches_registry():
     check(isinstance(int8, dict) and int8, "missing p1d_int8_whole_graph")
     check("mobilenetv2_int8" in str(int8) and "shufflenetv2_int8" in str(int8),
           sorted(int8.keys()))
+    counts = manifest.get("device_pass_counts", {})
+    check(counts.get("registry_model_count") == 23 and counts.get("total_device_pass") == 22, counts)
+    check(counts.get("real_model_device_pass") == 17
+          and counts.get("real_f16_v1_targets") == 15
+          and counts.get("real_int8_whole_graph") == 2, counts)
+    check(counts.get("synthetic_noncnn_separate_gate") == 5
+          and counts.get("non_goal_local_fail") == 1, counts)
+    check(counts.get("real_model_device_pass")
+          == counts.get("real_f16_v1_targets", 0) + counts.get("real_int8_whole_graph", 0), counts)
+    breakdown = summary.get("status_breakdown", {})
+    check(breakdown == {
+        "f16_v1_targets_device_pass": 15, "int8_whole_graph_device_pass": 2,
+        "p4_noncnn_device_gate_pass": 5, "non_goal_diagnostic_local_fail": 1,
+    }, breakdown)
+    real = summary.get("real_model_device_pass", {})
+    synth = summary.get("synthetic_noncnn_device_pass", {})
+    check(real.get("count") == 17 and real.get("f16_v1_targets") == 15
+          and real.get("int8_whole_graph") == 2, real)
+    check(synth.get("count") == 5, synth)
+    check(counts.get("real_model_device_pass") == real.get("count"), (counts, real))
+    check(counts.get("synthetic_noncnn_separate_gate") == synth.get("count"), (counts, synth))
+    check(str(summary.get("clarified_at", "")).startswith("2026-12-26"), summary.get("clarified_at"))
+    note = str(manifest.get("non_v1_diagnostic_note", ""))
+    check("NOT counted" in note and "15 f16 + 2 int8 = 17" in note, note)
+    check("NOT counted in 17" in str(summary.get("note", "")), summary.get("note"))
+    non_v1_note = str(summary.get("report_consistency", {}).get("non_v1_report_note", ""))
+    check("counted as real-model device pass" in non_v1_note, non_v1_note)
 
 
 @test

@@ -3,8 +3,10 @@
 本目录是 P0-MODEL / P4 交付：**18 个 ONNX Model Zoo 真实模型 + 5 个本地导出的非 CNN /
 异形状模型**（P4 新增，见 §9）的下载清单、静态化准备产物、
 golden 参考（非量化 ORT CPU；两个 int8 模型用 ONNX ReferenceEvaluator 规范口径）、逐模型报告与
-算子缺口统计。**全部只做主机侧参考**，未接触设备，
-不代表 xmnpu 编译器已能编译/运行这些模型；编译状态与 P1 算子缺口见 `notes/xmnpu-model-library.md`。
+算子缺口统计。（建库初期为主机侧参考；当前编译/真机状态以 §8/§9、`models/models.json`
+`e2e_summary` 与 `notes/xmnpu-v1-acceptance.md` §0 为准。）
+
+> **2026-12-26 Round 92 计数校准**：本模型库的真实模型 = **18 个 ONNX Model Zoo 下载模型**（15 f16 + 2 int8 + `tinyyolov3`）；其中**真机通过 17 = 15 f16 + 2 int8**（2 个 int8 整模型于 2026-12-23 编译+真机 PASS，diff=0/max_abs=0，证据 `models/reports/e2e_evidence_20261223/`，以 `models/models.json` `e2e_summary` 为准）；`tinyyolov3` 为 v1 非目标 local fail。另 **5 个合成非 CNN**（§9，`suite=extended`）走独立设备门禁（f16 atol=rtol=0.02，真机 5/5，登记于 `e2e_summary.p4_noncnn`），**单列且不计入 17**；注册表 23 模型 = 15 + 2 + 5 + 1，device_pass 条目 22 = 17 + 5。下文 §7/§8 为 2026-12-22 快照，其中 int8 "compile/device pending" 已被本校准取代；历史报告 `m1_*_int8.json`（dry_run/fail）保留不改写。
 
 - 规格：`notes/xmnpu-v1-spec.md` §2 精度口径 / §3 模型表
 - 工具：`tools/xmnpu_model_lib.py`（prepare / oracle / compare / report / models.json）
@@ -148,12 +150,13 @@ ULP 采用 IEEE 有序整数映射（`±0` 差 0，NaN 双向记 mismatch）。`
   P4 设备队列 15/15 PASS（`models/reports/p4_device_20261222_100852.json`，另见
   `p4_device_bench_20261222_100852.json`）；P3 队列 12/12 PASS（`models/reports/p3_device_20261222_1134.json`，
   sha256 `1a86ff53ba5e5ef2b69d19360b5edef9507ecb211b450273cf1c557264d5e288`）。
-  两个 int8 模型为 P1-d semantic local PASS、compile/device pending（`E_INT8_COMPILE_NOTIMPL`）；
-  `tinyyolov3` 为非 v1 控制流（Loop/NMS）local fail。`models/models.json` 的 15 模型 `e2e` 字段已与
-  m1 报告逐项同步（tile_backend/report_generated_at/plan_node_count/split_nodes）。
+  （2026-12-23 起）两个 int8 模型已整模型编译+真机 PASS（diff=0/max_abs=0，`e2e_evidence_20261223`）；
+  `m1_*_int8.json` 保留为历史 dry_run/fail 快照，不改写。`tinyyolov3` 为非 v1 控制流（Loop/NMS）local fail。
+  `models/models.json` 的 `e2e` 字段已与 15 个 `m1_*.json` + int8/non-CNN tracked 证据同步（23 模型；
+  计数口径见 `device_pass_counts` 与 `e2e_summary`）。
 - **`reports/index.json` 登记**：`bench_reports`（schema `xmnpu.reports.bench.v1`，count=4）登记
   `p3_memory_summary.json`、`p3_bench_io.json`、`p3_batch_64x40_smoke.json`、`p3_fsr4_io_bench.json`
-  （path/bytes/sha256/schema/摘要）；`report_counts` = models 18 + bench_reports 4 = total 22。
+  （path/bytes/sha256/schema/摘要）；`report_counts` = models 23 + bench_reports 4 = total 27（2026-12-26 实测 `models/reports/index.json`；12-22 历史快照为 18 + 4 = 22）。
   `fsr4_bench.pattern = models/reports/p3_fsr4_*_bench*.json`，`present = ["p3_fsr4_io_bench.json"]`
   （`p3_fsr4_io_bench_opt.json` 为已合并的中间产物，不单独登记）；`p3_regions_spotcheck.json` 列为
   `known_failure_reports`（experimental `--memplan-regions`，默认关闭，不计入 bench；见
