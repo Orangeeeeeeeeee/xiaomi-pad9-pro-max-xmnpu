@@ -75,11 +75,11 @@
 ## 5. 计数（worktree 实测；main ff 后以主仓实测校准）
 
 - root：tools **294** py；notes **382** md / **385** files（含本记录）。
-- sdk（tracked，worktree）：tools **294** py；notes **382** md / **385** files；`git ls-files sdk/xmnpu` **822** files / **20,680,212** B（git add 后实测）；`find sdk/xmnpu -type f` **821** files / **20,672,993** B（worktree，不含主仓未入库 artifacts）；`du -sb sdk/xmnpu` **20,713,043** B（worktree）。
+- sdk（main ff 后实测）：tools **294** py；notes **382** md / **385** files；`git ls-files sdk/xmnpu` **822** files / **20,680,208** B；`find sdk/xmnpu -type f` **1,554** files / **299,093,571** B；`du -sb sdk/xmnpu` **299,158,809** B。
 - 基线（main `1dbf705`，Round92）：root tools 293 py；notes 380 md / 383 files；sdk tracked 819 files / 20,613,237 B；find 1,551 files / 299,026,600 B；du 299,091,678 B。
 - SDK 增量：tracked +3（本记录 `notes/xmnpu-p3-sdk-sync-20261226-r93.md`、`tools/test_xmnpu_onnx_concat1d.py`、`notes/xmnpu-p1-concat1d.md`）；镜像更新 5 文件（`tools/xmnpu_lowering.py`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`sdk/xmnpu/README.md`、`sdk/xmnpu/CHANGELOG.md`）。
 - 同步范围：root `README.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-p1-concat1d.md`、`notes/xmnpu-p3-sdk-sync-20261226-r93.md`、`tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_concat1d.py`；SDK `README.md`、`CHANGELOG.md` 与上述 notes/tools 镜像。
-- **主仓 ff 后需再校准**：`find`/`du` 含未入库 artifacts，以 main 实测为准；最后写入同步记录会改变字节，需校准提交收尾。
+- **校准提交**：本记录最后写入同步记录后，以 main 实测终值为准；tracked bytes 20,680,208 B（与 git add 实测一致）。
 
 ## 6. 限制与未做
 
