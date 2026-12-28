@@ -5255,15 +5255,23 @@ class Lowerer:
             raise _err("E_LOWERING",
                        "%s %r: rank-3 NCL pool pads must have 2 entries (1-D), got %r"
                        % (node.op, label, P), node=label, op=node.op)
+        # rank-3 NCL pool extensions (task Q5): MaxPool dilation>=1 and ceil_mode
+        # are accepted and lowered through the gather+tile fallback (the kc-asm
+        # xmnpu_kernels_pool path rejects both).  AveragePool has no ONNX dilation
+        # attribute, so dil stays 1 there.  rank-4 2-D pool is untouched.
         if node.op == "MaxPool":
             D = list(a.get("dilations", [1]))
-            if len(D) != 1 or int(D[0]) != 1:
+            if len(D) != 1 or int(D[0]) < 1:
                 raise _err("E_LOWERING",
-                           "%s %r: dilations %r unsupported (rank-3 NCL pool requires dilation=1)"
+                           "%s %r: dilations %r must be one entry >= 1"
                            % (node.op, label, D), node=label, op=node.op)
-        if int(a.get("ceil_mode", 0)) != 0:
-            raise _err("E_LOWERING", "%s %r: ceil_mode=1 unsupported" % (node.op, label),
-                       node=label, op=node.op)
+            dil = int(D[0])
+        else:
+            dil = 1
+        ceil_mode = int(a.get("ceil_mode", 0))
+        if ceil_mode not in (0, 1):
+            raise _err("E_LOWERING", "%s %r: ceil_mode %r must be 0 or 1"
+                       % (node.op, label, ceil_mode), node=label, op=node.op)
         ap = str(a.get("auto_pad", "NOTSET"))
         if ap not in ("NOTSET", ""):
             raise _err("E_LOWERING",
@@ -5273,11 +5281,27 @@ class Lowerer:
             raise _err("E_LOWERING", "%s %r: storage_order unsupported" % (node.op, label),
                        node=label, op=node.op)
         L = int(xin_shape[2])
-        if L + pl + pr < KW:
+        eff_k = (KW - 1) * dil + 1
+        if L + pl + pr < eff_k:
             raise _err("E_SHAPE_INFER",
-                       "%s %r: input L=%d + pads (%d,%d) < kernel %d (empty window)"
-                       % (node.op, label, L, pl, pr, KW), node=label, op=node.op)
-        OW = (L + pl + pr - KW) // SW + 1
+                       "%s %r: input L=%d + pads (%d,%d) < effective kernel %d "
+                       "(kernel %d, dilation %d) (empty window)"
+                       % (node.op, label, L, pl, pr, eff_k, KW, dil), node=label, op=node.op)
+        num = L + pl + pr - eff_k
+        if ceil_mode:
+            OW = -(-num // SW) + 1
+            # importer shape rule (tools/xmnpu_onnx_importer.py ceil_mode branch):
+            # drop the last window when it starts at/after the end of valid input.
+            if (OW - 1) * SW >= L + pl:
+                OW -= 1
+        else:
+            OW = num // SW + 1
+        if OW < 1:
+            raise _err("E_SHAPE_INFER",
+                       "%s %r: inferred output (%d,) < 1 (L=%d, kernel %d, dilation %d, "
+                       "stride %d, pads (%d,%d), ceil_mode %d)"
+                       % (node.op, label, OW, L, KW, dil, SW, pl, pr, ceil_mode),
+                       node=label, op=node.op)
         if OW != OL:
             raise _err("E_SHAPE_INFER",
                        "%s %r: inferred output (%d,) != output shape (%d,)"
@@ -5325,27 +5349,40 @@ class Lowerer:
         xr, out, out_shape, g, out_rank = self._pool_common(idx, node)
         N, C, OH, OW, Cp, H, W, KH, KW, SH, SW, pt, pl, pb, pr = g
         out_buf = self._out_buf(out)
+        # rank-3 NCL pool extensions (task Q5): MaxPool dilation>=1 / ceil_mode=1 are
+        # lowered through the gather+tile fallback only (the kc-asm xmnpu_kernels_pool
+        # path rejects both).  rank-4 2-D pool always has dilation=1 / ceil_mode=0
+        # (validated in _pool_common), so dil/ceil stay 1/0 here and its emitted plan
+        # is byte-identical to before.
+        if out_rank == 3:
+            D = list(node.attrs.get("dilations", [1]))
+            dil = int(D[0]) if len(D) >= 1 else 1
+            ceil_mode = int(node.attrs.get("ceil_mode", 0))
+        else:
+            dil = 1
+            ceil_mode = 0
         # optional kc-asm pool node (preferred when available)
         emitted = False
         cip = int(node.attrs.get("count_include_pad", 0))
         op_name = "maxpool_f16" if node.op == "MaxPool" else "avgpool_f16"
-        if self._try_emit_pool_node(op_name, xr["buf"], out_buf, N, H, W, C, Cp,
-                                    KH, KW, SH, SW, pt, pl, pb, pr, cip):
+        if dil == 1 and ceil_mode == 0 and self._try_emit_pool_node(
+                op_name, xr["buf"], out_buf, N, H, W, C, Cp,
+                KH, KW, SH, SW, pt, pl, pb, pr, cip):
             emitted = True
             self.notes.append("%s %r lowered via xmnpu_kernels_pool %s"
                               % (node.op, node.name or out, op_name))
         if not emitted:
             if node.op == "MaxPool":
                 self._pool_fallback(xr, out_buf, N, H, W, Cp, OH, OW, KH, KW, SH, SW,
-                                    pt, pl, pb, pr, "max")
+                                    pt, pl, pb, pr, "max", dil=dil)
             else:
                 cip = int(node.attrs.get("count_include_pad", 0))
                 avg_scale_pos = None
-                if (pt or pl or pb or pr) and cip == 0:
+                if (pt or pl or pb or pr or ceil_mode) and cip == 0:
                     rows = (np.arange(OH, dtype=np.int64)[:, None] * SH - pt
                             + np.arange(KH, dtype=np.int64)[None, :])
                     cols = (np.arange(OW, dtype=np.int64)[:, None] * SW - pl
-                            + np.arange(KW, dtype=np.int64)[None, :])
+                            + np.arange(KW, dtype=np.int64)[None, :] * dil)
                     ch = ((rows >= 0) & (rows < H)).sum(axis=1)
                     cw = ((cols >= 0) & (cols < W)).sum(axis=1)
                     valid = ch[:, None] * cw[None, :]  # [OH, OW]
@@ -5358,7 +5395,7 @@ class Lowerer:
                         avg_scale_pos = (1.0 / valid.astype(np.float64)).astype(
                             np.float16).reshape(-1)
                 self._pool_fallback(xr, out_buf, N, H, W, Cp, OH, OW, KH, KW, SH, SW,
-                                    pt, pl, pb, pr, "avg", avg_scale_pos=avg_scale_pos)
+                                    pt, pl, pb, pr, "avg", avg_scale_pos=avg_scale_pos, dil=dil)
             self.notes.append("%s %r lowered via gather+tile_%s fallback"
                               % (node.op, node.name or out, "max" if node.op == "MaxPool" else "add"))
         if out_rank == 3:
@@ -5572,10 +5609,19 @@ class Lowerer:
     def _pool_fallback(self, xr: Dict[str, Any], out_buf: str, N: int, H: int, W: int,
                        Cp: int, OH: int, OW: int, KH: int, KW: int, SH: int, SW: int,
                        pt: int, pl: int, pb: int, pr: int, mode: str,
-                       avg_scale_pos: Optional[np.ndarray] = None) -> None:
-        padded = (pt or pl or pb or pr)
+                       avg_scale_pos: Optional[np.ndarray] = None, dil: int = 1) -> None:
+        # task Q5: dil>1 (MaxPool) spreads the kernel taps to padded position
+        # o*SW + kw*dil; ceil_mode=1 can push the last window's taps past the padded
+        # buffer, so widen the pad buffer by `tail` out-of-range columns (filled -inf
+        # for max / 0 for avg) and let those taps read pad values (ignored by max,
+        # +0 by avg).  dil=1 / ceil=0 (rank-4 and the pre-existing rank-3 path) give
+        # tail=0, so the emitted plan stays byte-identical to before.
+        Wp_base = W + pl + pr
+        max_tap_w = (OW - 1) * SW + (KW - 1) * dil
+        tail = max(0, max_tap_w - (Wp_base - 1))
+        padded = (pt or pl or pb or pr) or tail > 0
         if padded:
-            Hp, Wp = H + pt + pb, W + pl + pr
+            Hp, Wp = H + pt + pb, Wp_base + tail
             padbuf = self._scratch("poolpad")
             if mode == "max":
                 n_pad = N * Hp * Wp * Cp
@@ -5610,7 +5656,7 @@ class Lowerer:
             slices: List[str] = []
             for kh in range(KH):
                 for kw in range(KW):
-                    idx = (flat_base[p0:p0 + kb] + kh * Dstride + kw).astype("<i4")
+                    idx = (flat_base[p0:p0 + kb] + kh * Dstride + kw * dil).astype("<i4")
                     b = self._scratch("pl_%s_%d_%d_%d" % (mode, p0, kh, kw))
                     self._emit("gather", [data_buf], b, dtype="f16", dims=dims, axis=1,
                                K=int(kb), idx_hex=idx.tobytes().hex())
