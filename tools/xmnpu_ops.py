@@ -396,7 +396,16 @@ def _expand_resize_nearest(nd, nodes, used):
     if not vertical_identity:
         _vertical_copy_chunks(nodes, used, hsrc, out, N, H, OH, OW * C,
                               ymap, total_out)
-    elif hsrc is not None:
+    elif hsrc == x:
+        # Horizontal identity (OW==W and cmap==range): straight copy x -> out.
+        # When vertical_identity holds but the horizontal pass is NOT identity,
+        # the gather/copy2d chunks already wrote the full expansion into
+        # htarget (== out), so no final copy may be emitted: the previous
+        # unconditional copy2d overwrote the gathered columns with a contiguous
+        # strided truncation (silent corruption when OW<W, TMA box-width error
+        # when OW>W).  hsrc == x only when _horizontal_copy_chunks returned the
+        # source unchanged (identity); otherwise hsrc == htarget and the work
+        # is already done.
         _copy2d(nodes, x, out, "f16", N * H, OW * C, W * C, OW * C,
                 0, 0, out_bytes=total_out)
 
