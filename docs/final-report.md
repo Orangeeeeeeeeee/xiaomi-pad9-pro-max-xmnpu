@@ -1,5 +1,7 @@
 # 小米平板 9 Pro Max（玄戒 O3 / yingtian）系统逆向与 FSR4 工具链 — 阶段报告
 
+> **历史标注（2026-12-28 追加，Q27 文档一致性修正）：** 本报告为 **2026-12-16 阶段快照**（§13–§17 追加截至 2026-12-22），属历史记录，已被 v1.0 当前验收取代。当前能力与验收口径以 `notes/xmnpu-v1-acceptance.md` §0 与 `README.md`（Round 110 节）为准；本文件 §16/§17 的计数与状态陈述为当时快照（见各节「已过时」标注），不应作为当前状态引用。
+
 > **更正（2026-12-17 00:38）：** `NPU_OUT_BASE=16684928` 为错误偏移（K1 读取基址应为 **16687104**，差 2176B=136px）；本文中的旧 golden `e3a34a50…` 与 `1a10067d…` 分别是错位输出，新 golden 为 `ed6a2ac6…` 与 `81cca8ab…`。详见 `notes/o3-npu-k1-offset-fix.md`。
 
 
@@ -382,10 +384,12 @@ tools/mlvenv/bin/python tools/fsr4/run_full.py --ref tools/fsr4/tests/fsr4_ref_6
 
 ## 16. xmnpu 通用内核编译器与 FSR4.0.2 移植终稿（2026-12-18 14:30）
 
+> **历史状态（已过时）**：本节为 2026-12-18 时点快照；下文计数与状态（模型库、guard/preflight、memplan、SDK 体积等）已被后续轮次取代，当前口径以 `notes/xmnpu-v1-acceptance.md` §0 与 `README.md` 为准。
+
 本节接 §14–§15，总结 xmnpu 编译器逆向与 FSR4 移植的最终状态；完整工具/证据/复现见 `notes/xmnpu-toolchain-status.md` §16 与 `sdk/xmnpu/README.md`。
 
 - **编译器/运行时闭环**：xmnpu ISA/ELF/loader/ABI、汇编器、图编译器已覆盖 4 种内核族（基础/ALU/param/CVT/quant、tile、elem、phase、exactconv、stock conv/gather/quant raw、dense CVT、FP8 quant/dequant），全部在真机逐字节验证；图编译器支持 JSON IR→plan、stock 原语与自研节点混合、arena 复用（`GC.pack_arena`）、`GC.interpret` 参考；runner 支持 `--split-nodes`（规避 `midaGraphInstantiate` 在 >~8k 节点 SIGSEGV）与分块/VA 参数。本地 QA 26/26 PASS，真机冒烟 18 项 PASS。
-- **FSR4 4.0.2 i8 exact 全链（14 pass，逐位一致）**：真机 64x40/320x240/480x360/640x480/**960x544** 均 0 mismatch（960：27,369 节点、arena 22.0MB、buffers 0.512GB、12 段、inst+launch 10.5s，verify 88.3s）；**1920x1080 仅离线 compile-only**（128,698 节点、plan 116.5MB、arena 2.056GB、62 段、4,759 chunks，24.7s，final_ref `d9e5a5d1054db4f9`，未真机/未全量 interpret）。
+- **FSR4 4.0.2 i8 exact 全链（14 pass，逐位一致）**：真机 64x40/320x240/480x360/640x480/**960x544** 均 0 mismatch（960：27,369 节点、arena 22.0MB、buffers 0.512GB、12 段、inst+launch 10.5s，verify 88.3s）；**1920x1080 仅离线 compile-only**（128,698 节点、plan 116.5MB、arena 2.056GB、62 段、4,759 chunks，24.7s，final_ref `d9e5a5d1054db4f9`，未真机/未全量 interpret）。（历史推进注：「未真机」为 2026-12-18 时点状态；其后 §17（2026-12-21—22）已记录 1080p 真机 14/14 达成——`--device-verify-1080p`；两者为时间推进关系，非矛盾）
 - **FSR4 4.0.2 fp8_no_scale 严格链**：64x40 三配置真机 14/14 0 mismatch（857 节点、inst 84–89ms + launch 15ms），320x240 真机==本地严格链 0 mismatch（447MB）；与参考 f32 顺序累加差异已归因（p0 起 1/307200）。
 - **真实 GPU pre/post + NPU 全链 e2e**：exact 链 320x240 83.91dB/64x40 84.89dB；fast 近似链 320x240 52.12dB、480x360 54.84dB、640x480 51.37dB、temporal3 f0–f2 52.80–54.84dB；Mali pre 0.2–0.5ms、post 0.2–0.4ms，NPU launch 0.32–1.31s/帧，墙钟主耗在 runner 计划加载/IO（端到端 3–15s）。
 - **交付**：`sdk/xmnpu/`（274MB，SDK 快照终稿，旧副本已清理，artifacts 不含 tmp）；工作区 `tools/`（xmnpu_*/test_xmnpu_*/fsr4/e2e）、`notes/xmnpu-*`、`artifacts/xmnpu/`；`sdk/final-report.md` 同步本节。
@@ -393,12 +397,14 @@ tools/mlvenv/bin/python tools/fsr4/run_full.py --ref tools/fsr4/tests/fsr4_ref_6
 
 ## 17. xmnpu 通用编译器 v1.0（P0–P4）实施总结（2026-12-21—22）
 
-按 `notes/xmnpu-general-compiler-roadmap.md` 与 `AGENTS.md` 硬约束（KernelSU 软件 root、bootloader 锁定、只写 `/data/local/tmp/fsr4_npu` 与 `/tmp`、真机 `.devlock` + timeout + preflight + 前后健康检查、先本地后真机），在 18 个真实 ONNX 模型库上实施 P0–P4：
+> **历史状态（部分已过时）**：本节为 2026-12-21—22 时点快照；下文模型库计数（18）、guard/preflight 计数（166/53）与 memplan 数值（1.67×）为当时计数，已被当前注册表与口径取代（见节内各注）。
+
+按 `notes/xmnpu-general-compiler-roadmap.md` 与 `AGENTS.md` 硬约束（KernelSU 软件 root、bootloader 锁定、只写 `/data/local/tmp/fsr4_npu` 与 `/tmp`、真机 `.devlock` + timeout + preflight + 前后健康检查、先本地后真机），在 18 个真实 ONNX 模型库上实施 P0–P4（历史计数；当前注册表为 23 模型 = 15 f16 + 2 int8 + 5 synthetic + 1 local fail，见 `README.md`/`notes/xmnpu-v1-acceptance.md` §0）：
 
 - **P0（已完成，Gate M0 达成）**：冻结 v1.0 口径/模型库/容差；`tools/xmnpu_ir.py`（Graph IR v2）与 `tools/xmnpu_compile.py`（CLI+API）、ONNX importer v2、模型库 18 个（15 f16 + 2 int8 + tinyyolov3 非目标）、golden/报告/bench 工具、ISA 缺口表与静态 guard/preflight、本地 QA 26/26。
 - **P1（M1 Gate 达成）**：**15/15 真实模型真机通过**（mnist、super_resolution、resnet18_v2、mobilenetv2、squeezenet11、densenet121、tinyyolov2、emotion_ferplus、candy、mosaic、googlenet、inceptionv1、efficientnet_lite4、shufflenetv2、ultraface_rfb320）；修复 convSplitHW 几何（K=1/宽度 pad16+slice）、densenet BN f32、LRN/softmax 标量 fma watchdog→elem_affine、池化 gather K 分块、pool fallback、大图 runner 分段/参数文件化；逐模型误差与 plan sha 见 `notes/xmnpu-p4-final.md`、`models/reports/m1_*.json`。int8 两模型：语义 lowering+interpret 0 mismatch，exactconv_int8/merge/DD 单节点真机 v480 PASS；QAdd/QMM/QGAP/QDQ 等切片离线 0 mismatch，QDQ quant 近似配方被真实 scale 反例否决，严格 DD 除法待实现（`notes/xmnpu-int8-p1d-status.md`）。
 - **P2（部分，Gate M2 未达）**：TileIR v1 15/15、v2 21/21×3、v2b 8/8 真机 PASS；`--tile-backend tileir` 在 googlenet/densenet121 真机 PASS；计数循环 aluLoop 探针真机 PASS（1.206ms）；row_fallback/路基 reduce_anyd：R>7 行带化（MAX_R_PER_NODE=7/BAND_ROWS=4）后 **8/8 真机 PASS**（rb2 R=600 prefix sha `15ea185c…`、452 节点、inst 43.3ms + launch 8.2ms），本地 406/406；旧大 R ELF fail-closed；`tma_loop_v1` P-L2a v2a 两次真机 FAIL 已 fail-closed 冻结（旧 ELF 入 DEVICE_FAILED）；生成器已覆盖逐点/量化/reduce/计数循环，但 GEMM/Conv/Transpose 仍依赖手写/stock/exactconv 内核，性能对标 70–80% 未做。
-- **P3（部分，Gate M3 部分）**：自动分段（1080p 62 段，无需手工 `--split-nodes`）；通用 liveness memplan：15 模型 top buf 6093.2 MB→3651.4 MB（-40.1%，1.67×；目标 ≥2× 未达），`--memplan-regions` 设计 1210.8 MB（5.03×）但真机抽验 mobilenetv2 FAIL（s_cwidth_* 带 pad 读全 payload、行内 2 列未写，复用残留数据；默认关闭、实验性、不计入 bench）；IO 优化（`--pool-in-files/--io-cache/--pull-tar`）同 plan 逐位一致：**1920x1080 wall 260.7→196.2 s（-24.7%），960x544 46.7→36.7 s（-21.4%）**，warm 上传 1.82GB→0，runner 1080p 145.1→104.0 s；`--batch` 64x40 2 job 冒烟 PASS。
+- **P3（部分，Gate M3 部分）**：自动分段（1080p 62 段，无需手工 `--split-nodes`）；通用 liveness memplan：15 模型 top buf 6093.2 MB→3651.4 MB（-40.1%，1.67×；目标 ≥2× 未达——历史数值；当前默认 memplan 为 4.11×，见 `README.md`/`notes/xmnpu-v1-acceptance.md` §0/`notes/xmnpu-toolchain-status.md` §24），`--memplan-regions` 设计 1210.8 MB（5.03×）但真机抽验 mobilenetv2 FAIL（s_cwidth_* 带 pad 读全 payload、行内 2 列未写，复用残留数据；默认关闭、实验性、不计入 bench）；IO 优化（`--pool-in-files/--io-cache/--pull-tar`）同 plan 逐位一致：**1920x1080 wall 260.7→196.2 s（-24.7%），960x544 46.7→36.7 s（-21.4%）**，warm 上传 1.82GB→0，runner 1080p 145.1→104.0 s；`--batch` 64x40 2 job 冒烟 PASS。
 - **FSR4 4.0.2 1080p**：`--device-verify-1080p` 真机 14/14 逐位 0 mismatch（packed plan 118,404,990 B，62 段，inst 25.1 s + launch 11.0 s，device 167.9 s，final fnv `d9e5a5d1054db4f9`，前后 boot_id `26dedf3e…` 不变）；960x544 同样 14/14。
-- **P4（主验收 1 达成，交付收尾）**：统一真机队列 15/15 PASS（`p4_device_20261222_100852.json`），P3 队列 12/12（`p3_device_20261222_1134.json`）；P4 bench（1080p plan 88,092,436 B/147,889 nodes/compile 17.5s/run 106.2s）、健壮性 23/23；`notes/xmnpu-v1-acceptance.md` 逐条验收/限制、`notes/xmnpu-p4-final.md` 15 模型表；README/SDK 已同步；guard 166/166、preflight 53/53、QA 26/26。
+- **P4（主验收 1 达成，交付收尾）**：统一真机队列 15/15 PASS（`p4_device_20261222_100852.json`），P3 队列 12/12（`p3_device_20261222_1134.json`）；P4 bench（1080p plan 88,092,436 B/147,889 nodes/compile 17.5s/run 106.2s）、健壮性 23/23；`notes/xmnpu-v1-acceptance.md` 逐条验收/限制、`notes/xmnpu-p4-final.md` 15 模型表；README/SDK 已同步；guard 166/166、preflight 53/53、QA 26/26（历史计数；当前 guard 209/209、preflight 65/65，见 `README.md`/`notes/xmnpu-v1-acceptance.md` §0）。
 - **已知限制**：见 `notes/xmnpu-v1-acceptance.md` §3（ISA 18 项缺口、TMA/对齐、convSplitHW 旧几何、f16 逐模型容差、int8 未整模型、regions 实验 FAIL、tma_loop fail-closed、guard provenance 白名单、SDK 快照）。设备全程健康（boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`，root uid=0，未重启、未写系统分区）。
