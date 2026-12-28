@@ -870,10 +870,14 @@ class Lowerer:
         self.stats["emitted_nodes"] += 1
 
     def _copy2d(self, src: str, out: str, rows: int, copy: int, src_row: int,
-                dst_row: int, src_off: int = 0, dst_off: int = 0) -> None:
-        self._emit("copy2d", [src], out, dtype="f16", rows=int(rows), copy=int(copy),
-                   src_row=int(src_row), dst_row=int(dst_row),
-                   src_off=int(src_off), dst_off=int(dst_off))
+                dst_row: int, src_off: int = 0, dst_off: int = 0,
+                out_bytes: Optional[int] = None) -> None:
+        kw: Dict[str, Any] = {"dtype": "f16", "rows": int(rows), "copy": int(copy),
+                              "src_row": int(src_row), "dst_row": int(dst_row),
+                              "src_off": int(src_off), "dst_off": int(dst_off)}
+        if out_bytes is not None:
+            kw["out_bytes"] = int(out_bytes)
+        self._emit("copy2d", [src], out, **kw)
         self.stats["copy2d_nodes"] += 1
 
     def _scratch(self, tag: str) -> str:
@@ -3238,20 +3242,24 @@ class Lowerer:
             r0 = self._ensure_ready(node.inputs[0])
             if r0.get("ncl1d"):
                 # NCL [N,C,L] on a lifted NCL operand (Conv1d/Pool1d/BN1d
-                # Stage A contract): physical NHWC [N,1,L,Cp].  Only axis=1
-                # (C) is supported: channels are contiguous within each
-                # (n,l) row, so softmax_f16(rows=N*L, cols=C, cp=Cp) is exact.
-                # axis=0 (N) / axis=2 (L) reduce across rows strided by Cp --
-                # no strided-reduce/transpose primitive exists, so they fail
-                # closed instead of silently mis-interpreting the layout.
+                # Stage A contract): physical NHWC [N,1,L,Cp].
+                # axis=1 (C): channels are contiguous within each (n,l) row, so
+                #   softmax_f16(rows=N*L, cols=C, cp=Cp) is exact.
+                # axis=2 (L): the L axis is strided by Cp; materialize one row
+                #   per (n,c) channel, softmax over L, scatter back (helper).
+                # axis=0 (N) reduces across batch -- no strided-batch primitive,
+                #   fail closed.
                 N, C, L = out_shape
+                if axis == 2:
+                    self._lower_softmax_ncl_axis2(r0, node, out, out_shape)
+                    return
                 if axis != 1:
                     raise _err("E_LOWERING",
-                               "Softmax %r: NCL rank-3 supports axis=1 (C) only, got axis=%d"
+                               "Softmax %r: NCL rank-3 supports axis=1 (C) and axis=2 (L), got axis=%d"
                                % (node.name or out, axis), node=node.name or out, op=node.op,
-                               hint="axis=2 (L) elements are strided by Cp in the physical "
-                                    "NHWC [N,1,L,Cp] layout and no strided-reduce/transpose "
-                                    "primitive exists; use axis=1 (C) or restructure the graph")
+                               hint="axis=0 (N) reduces across batch; the physical NHWC "
+                                    "[N,1,L,Cp] layout has no strided-batch reduce primitive; "
+                                    "use axis=1 (C) / axis=2 (L) or restructure the graph")
                 N, C, L, Cp, L_phys = self._ncl1d_geom(r0, out_shape, node.name or out, node.op)
                 rows, cols = int(N * L_phys), int(C)
                 ncl1d_in = r0
@@ -3341,6 +3349,88 @@ class Lowerer:
             elif rank == 4:
                 rr["H"] = int(out_shape[2])
                 rr["W"] = int(out_shape[3])
+        self.ready[out] = rr
+
+    def _lower_softmax_ncl_axis2(self, r0: Dict[str, Any], node: Node, out: str,
+                                 out_shape: Tuple[int, ...]) -> None:
+        """Lower rank-3 NCL [N,C,L] Softmax over axis=2 (length axis L).
+
+        The physical NHWC [N,1,L,Cp] layout strides the L axis by Cp, so
+        softmax_f16 (contiguous-row reduce) cannot be applied in place.  Instead:
+          1. materialize one row per (n,c) channel -- scratch [N*C, cpL] with
+             cpL=align(L) -- via a per-channel copy2d (source strided by Cp,
+             dest contiguous);
+          2. softmax_f16(rows=N*C, cols=L, cp=cpL) -- numerically stable
+             (max-shift, exp clamp at -18);
+          3. scatter the result back into physical [N,1,L,Cp] via a per-channel
+             copy2d (source contiguous, dest strided by Cp).
+        L padding columns (cpL-L) are never read by the reduction (softmax packs
+        only cols=L) and the output buffer is zero-initialised, so channel padding
+        (Cp-C) and L padding stay zero.  Pure copy2d + softmax_f16 -- no new
+        kernel/ELF/plan ABI/guard.
+        """
+        label = node.name or out
+        N, C, L, Cp, L_phys = self._ncl1d_geom(r0, out_shape, label, node.op)
+        if int(L_phys) != int(L):
+            raise _err("E_LOWERING",
+                       "Softmax %r: NCL axis=2 physical length W=%d != logical L=%d"
+                       % (label, L_phys, L), node=label, op=node.op)
+        rows = int(N) * int(C)
+        cols = int(L)
+        cpL = _align(cols)
+        # fail-closed limit diagnostics (never silently mis-compute)
+        if rows <= 0 or cols <= 0:
+            raise _err("E_LOWERING",
+                       "Softmax %r: empty tensor (rows=N*C=%d, cols=L=%d) is not supported"
+                       % (label, rows, cols), node=label, op=node.op)
+        if rows > 60000:
+            raise _err("E_LOWERING",
+                       "Softmax %r: rows=N*C=%d exceeds kernel row limit 60000"
+                       % (label, rows), node=label, op=node.op)
+        if cols > 65535:
+            raise _err("E_LOWERING",
+                       "Softmax %r: cols=L=%d exceeds TMA width limit 65535"
+                       % (label, cols), node=label, op=node.op)
+        if Cp > 65535:
+            raise _err("E_LOWERING",
+                       "Softmax %r: channel pad Cp=%d exceeds TMA stride limit 65535"
+                       % (label, Cp), node=label, op=node.op)
+        # axis=2 materialization emits 2 copy2d nodes per (n,c) channel pair;
+        # cap the expansion so pathological N*C fails closed instead of exploding.
+        if rows > 32768:
+            raise _err("E_LOWERING",
+                       "Softmax %r: NCL axis=2 needs 2 copy2d nodes per (n,c) pair "
+                       "(N*C=%d > 32768); reduce N*C or restructure the graph"
+                       % (label, rows), node=label, op=node.op)
+        xops = self._require_xops(node, "Softmax")
+        src_buf = r0["buf"]
+        # 1. materialize scratch [N*C, cpL]: row (n*C+c) = x[n, :, c]
+        scratch = self._scratch("sm_ncl_a2_%s" % _sanitize(out))
+        for n in range(int(N)):
+            for c in range(int(C)):
+                self._copy2d(src_buf, scratch, rows=int(L), copy=1,
+                             src_row=int(Cp), dst_row=1,
+                             src_off=int(n) * int(L) * int(Cp) + int(c),
+                             dst_off=(int(n) * int(C) + int(c)) * cpL)
+        # 2. softmax over L for each (n,c) row
+        sm_buf = self._scratch("sm_ncl_a2s_%s" % _sanitize(out))
+        xops.softmax_f16(self, scratch, sm_buf, rows=rows, cols=cols, cp=cpL,
+                         dtype="f16")
+        self.stats["softmax_ops"] = self.stats.get("softmax_ops", 0) + 1
+        # 3. scatter sm_buf rows back into physical [N,1,L,Cp]
+        out_buf = self._out_buf(out)
+        phys_bytes = int(N) * int(L) * int(Cp) * 2
+        for n in range(int(N)):
+            for c in range(int(C)):
+                self._copy2d(sm_buf, out_buf, rows=int(L), copy=1,
+                             src_row=1, dst_row=int(Cp),
+                             src_off=(int(n) * int(C) + int(c)) * cpL,
+                             dst_off=int(n) * int(L) * int(Cp) + int(c),
+                             out_bytes=phys_bytes)
+        # ncl1d lifted-ready output contract (same as axis=1 path)
+        rr = {"buf": out_buf, "rank": 4, "N": int(N), "H": 1, "W": int(L),
+              "C": int(C), "Cp": Cp, "logical_shape": (int(N), int(C), 1, int(L)),
+              "ncl1d": True, "ncl_logical_shape": tuple(out_shape)}
         self.ready[out] = rr
 
     def _lower_exp(self, idx: int, node: Node) -> None:

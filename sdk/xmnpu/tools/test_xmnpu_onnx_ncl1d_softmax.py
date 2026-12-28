@@ -6,10 +6,12 @@ NHWC [N,1,L,Cp]）上的 axis=1 (C) 语义：Conv1d/BN1d/GlobalAveragePool1d →
 Softmax 链，独立 numpy fp32 参考 + GC interpret 对拍（f16 容差）。
 
 语义口径（与 ONNX ReferenceEvaluator 一致）：
-- axis 归一化（负轴 += rank）；NCL 仅 axis=1 (C) 走 softmax_f16(rows=N*L,
+- axis 归一化（负轴 += rank）；NCL axis=1 (C) 走 softmax_f16(rows=N*L,
   cols=C, cp=Cp)——通道在每 (n,l) 行内连续，精确；
-- axis=0 (N) / axis=2 (L) 在物理 NHWC [N,1,L,Cp] 下跨行跨 Cp 步长归约，
-  无 strided-reduce/transpose 原语，fail-closed（E_LOWERING）；
+- NCL axis=2 (L)（Q17 新增）经 per-(n,c) copy2d 物化 + softmax_f16
+  (rows=N*C, cols=L, cp=align(L)) + copy2d 写回，纯 copy2d/softmax_f16；
+- axis=0 (N) 跨 batch 归约，物理 NHWC [N,1,L,Cp] 无 strided-batch 原语，
+  fail-closed（E_LOWERING）；
 - NLC（rank-3 linear，未 lift）保持旧行为：仅 axis=2 (C) 支持；
 - rank-2 / rank-4 路径不变（由 test_xmnpu_lowering.py 回归覆盖）。
 
@@ -240,6 +242,23 @@ def positive_cases(tmp):
     _report("Softmax rows sum to 1 (f16)", float(np.abs(rowsum - 1.0).max()) < 5e-2,
             "max|sum-1|=%.6f" % float(np.abs(rowsum - 1.0).max()))
 
+    # --- Conv1d -> Softmax(axis=2)：Q17 新增，L 轴归约（per-(n,c) 物化）---
+    N, C, L, OC, K = 2, 8, 6, 8, 3
+    x = rng.standard_normal((N, C, L)).astype(np.float32)
+    w = rng.standard_normal((OC, C, K)).astype(np.float32)
+    pl = (K - 1) // 2
+    conv = helper.make_node("Conv", ["x", "w"], ["conv"], kernel_shape=[K],
+                            strides=[1], pads=[pl, pl], group=1)
+    sm = helper.make_node("Softmax", ["conv"], ["y"], axis=2)
+    p = save_model(tmp, "conv_sm_a2", [conv, sm],
+                   [("x", TensorProto.FLOAT, [N, C, L])],
+                   [("y", TensorProto.FLOAT, [N, OC, L])], {"w": w})
+    got = run_lowered(p, {"x": x})[1]["y"]
+    ref = ref_softmax(ref_conv1d(x, w, pads=(pl, pl)), 2)
+    e = _maxerr(got, ref)
+    _report("Conv1d->Softmax(a=2) N=%d C=%d L=%d OC=%d" % (N, C, L, OC),
+            e < ATOL, "err=%.6f" % e)
+
 
 # ---------------------------------------------------------------- NLC 回归（旧行为不变）
 def nlc_regression(tmp):
@@ -312,14 +331,6 @@ def negative_cases(tmp):
                    [("x", TensorProto.FLOAT, [N, C, L])],
                    [("y", TensorProto.FLOAT, [N, OC, L])], {"w": w})
     expect_err("NCL Softmax axis=0 fail-closed", lambda: run_lowered(p, {"x": x}),
-               {"E_LOWERING"})
-
-    # NCL axis=2 (L)：跨 L 归约，物理布局步长 Cp，无原语 -> fail-closed
-    sm2 = helper.make_node("Softmax", ["conv"], ["y"], axis=2)
-    p = save_model(tmp, "neg_sm_axis2", [conv, sm2],
-                   [("x", TensorProto.FLOAT, [N, C, L])],
-                   [("y", TensorProto.FLOAT, [N, OC, L])], {"w": w})
-    expect_err("NCL Softmax axis=2 fail-closed", lambda: run_lowered(p, {"x": x}),
                {"E_LOWERING"})
 
     # NCL axis=-2（归一化到 1）：应走 axis=1 成功（归一化正确性）
