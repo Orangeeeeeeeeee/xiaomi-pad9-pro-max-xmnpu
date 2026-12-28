@@ -1,15 +1,17 @@
-# P2-AB2b-W4a（dispatch=8、K=1、B box8）主机离线实现笔记
+# P2-AB2b-W4a（dispatch=8、K=1、B box8）实现与设备单窗验证笔记
 
-日期：2026-12-29（主机离线阶段；**设备未运行**）
+日期：2026-12-29（主机离线实现；lead 批准后设备唯一单窗 **PASS**，见 §10）
 分支：`ds/p2-ab2b-w4a`
 设计输入：`beam/p2-ab2b-w4a-design` @`9805ad4`（`notes/xmnpu-p2-ab2b-w4a-design.md`）
 前置审计：`qwen/p2-ab2b-w4a-prereq` @`d617f5b`（`notes/xmnpu-p2-ab2b-w4a-prerequisites.md`）
 
 ## 1. 范围
 
-- 只做主机离线实现：生成器/emit/check/plan/meta/expected、runner（`--check`/
+- 主机离线实现：生成器/emit/check/plan/meta/expected、runner（`--check`/
   `--dry-run`/`--run`，单窗纪律）、guard 最小 hunk、单测与笔记。
-- **不触设备**：本轮未运行 `adb`/`su`/`--run`，未 push，未改主仓/main。
+- 离线阶段**不触设备**；其后经 lead 明确批准（Q53 审计 + 03:05:41 锁内
+  复检），仅执行一次设备单窗 `--run --confirm-window`（见 §10）。
+- 全程未 push，未改主仓/main，未重试、未切变体、未执行第二次。
 - 几何与 W2/W3 相同，唯一差异是 `dispatch=8`；ELF 逐字节复用 W2，input 与 W3
   相同，expected 从 W3 的 4096 B（2 行）扩展为 16384 B（全 8 行）。
 
@@ -177,18 +179,21 @@ claim W2、合同 meta 校验、artifact 篡改检测、strict/no-waiver、waive
 - `tools/fsr4/tests -> <主仓>/tools/fsr4/tests`（QA fsr402 参考 npz）
 - `tools/npu/out -> <主仓>/tools/npu/out`（QA runner 二进制）
 
-这些 symlink 均未纳入提交，提交前已移除/不加入索引；测试结果均可按上述
+这些 symlink 均未纳入提交，主机测试提交前已移除/不加入索引。设备单窗时
+仅重新建立 `tools/mlvenv` 只读 symlink；W4a 夹具与证据位于 worktree 本地
+`artifacts/xmnpu/p2gemm_static/`（ignored），未改主仓。测试结果均可按上述
 命令在具备相同主仓夹具的环境复现。
 
 ## 8. 限制与遗留风险
 
-- **设备未运行**：以上全部为主机离线证据，`device_verified=false`；
-  W4a 是否真机 PASS 待 lead 批准后的一次 `--run --confirm-window` 单窗。
+- **设备单窗已 PASS**：20261229_031000 唯一窗口 `result.json` `ok=true`、
+  `match=true`、`classification="h1_exact"`、`attempts=1`、`retry=false`、
+  `variant_switch=false`；`out[0:16384]` 全 8 行与 expected 逐字节一致
+  （`out_full_sha256 == expected_sha256`）。详见 §10。
 - 共享 W2 ELF 的 11 个策略告警（2×ctrl + 9×sync）仍由既有 W2 P1 waiver
   覆盖；本轮不新增 waiver、不放宽旧合同，`--no-waiver` 仍 FAIL 11。
-- 真机窗口风险集中在 dispatch=8 时 block d 对 A/B/C 的偏移与 d=7 是否越界
-  fault；runner 已对 NaN/垃圾/缺行/短输出/挂死/超时统一 fail-closed
-  FROZEN 且无重试、无 variant switch。
+- 本次仅验证单节点 dispatch=8、K=1、B box8 的结构正确性（H1 全 8 行）；
+  未做 W4b（K=8）、性能/吞吐测量、多 window 重复性统计。
 - 远端 runner SHA 门依赖设备上 `sha256sum`/`awk` 可用；缺失或工具异常时
   脚本 fail-closed（不执行 kernel）。
 - 本轮未做 W4b（K=8）或性能测量；未更新 SDK/路线图状态（超出本轮写范围）。
@@ -219,6 +224,88 @@ $PY tools/xmnpu_guard.py plan --summary --no-waiver \
   --elf-root artifacts/xmnpu/p2gemm_static/ab2b_w4a \
   artifacts/xmnpu/p2gemm_static/ab2b_w4a/tma_ab2b_w4a_d8k1n512.xkg
 
-# 仅在 lead 明确批准后（本轮禁止执行）：
-# $PY tools/xmnpu_p2_tma_probe_w4a_run.py --run --confirm-window
+# 设备单窗已于 20261229_031000 执行一次（PASS，见 §10）；禁止再次执行。
 ```
+
+## 10. 设备唯一单窗结果（2026-12-29，lead 批准）
+
+### 命令与退出码
+
+在 `.worktrees/ds_ab2b_w4a` 下按序执行（仅一次窗口）：
+
+1. `tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_w4a_run.py --check`
+   → exit 0，`TMA PROBE-AB2b-W4a RUN PRECHECK: PASS`
+   （strict PASS `errors=0 waived=11`；no-waiver 负向保持 FAIL 11）
+2. `... --dry-run --timestamp 20261229_031000` → exit 0，未调用 adb/su，
+   未产生 evidence 目录
+3. `timeout 300 tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_w4a_run.py
+   --run --confirm-window --timestamp 20261229_031000` → **exit 0**，
+   `SINGLE-WINDOW TMA PROBE-AB2b-W4a: PASS`
+
+设备：`192.168.233.158:5555`，M367FC，boot_id
+`26dedf3e-08ea-45fa-84f7-a615a0c1101a`（运行前 lead 03:05:41 锁内复检），
+uid=0（ksu context），无并发 xmnpu/kgraph/fsr4 进程。
+
+### 结果摘要
+
+- attempts=1，retry=false，variant_switch=false，`failed_at=null`，
+  `error=null`，`output_size_ok=true`，`output_bytes=16384`，
+  `compare_bytes=16384`，`compare_range="out[0:16384]"`，
+  `undefined_rows=[]`
+- `out.bin` 16384 B；`out_full_sha256` =
+  `out_sha256` = `expected_sha256` =
+  `66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2`
+- `out[0:16384]` 全 8 行逐字节比较：**全部 `match_expected=true`**，
+  每行 `classification="h1_exact"`，总体 `classification="h1_exact"`、
+  `match=true`
+- 结果解释：dispatch=8 时 block d 使用 A row d、B row d 并写 C row d，
+  d=7 不 fault；H1 在 dispatch=8 确认。
+
+| 行 d | lane0 | lane1 | (L,R) | 分类 |
+|---|---|---|---|---|
+| 0 | 2.0 | 4.0 | (2,2) | h1_exact |
+| 1 | 4.0 | 12.0 | (4,3) | h1_exact |
+| 2 | 8.0 | 32.0 | (8,4) | h1_exact |
+| 3 | 16.0 | 80.0 | (16,5) | h1_exact |
+| 4 | 32.0 | 192.0 | (32,6) | h1_exact |
+| 5 | 64.0 | 448.0 | (64,7) | h1_exact |
+| 6 | 128.0 | 1024.0 | (128,8) | h1_exact |
+| 7 | 256.0 | 2304.0 | (256,9) | h1_exact |
+
+每行 `nonzero_count=2`、`nan_count=0`、`inf_count=0`、`all_zero=false`。
+
+### runner / 健康 / 清理证据
+
+- runner SHA（脚本在 `.devlock` 内 `sha256sum` 计算并比对，非仅记录）：
+  `6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986`，
+  `remote_runner_sha_ok=true`，`remote_runner_sha_recorded_only=false`；
+  `runner.txt`：`LOCK_ACQUIRED=1`、`RUNNER_SHA_VERIFIED=1`、
+  `RUNNER_RC=0`、`graph-launch nodes=1 iters=1 avg=1.354 ms`、
+  `instantiate ... (0.326 ms)`；`runner.elapsed_s=0.14`
+- health_before：`ok=true`，boot_id
+  `26dedf3e-08ea-45fa-84f7-a615a0c1101a`，uptime
+  `947758.22 6887623.10`，uid=0(root) ksu，`problems=[]`
+- health_after：`ok=true`，同一 boot_id，uptime
+  `947758.66 6887627.01`，uid=0(root) ksu，`problems=[]`；
+  `transition_problems=[]`（无重启、无 root 丢失）
+- 清理：`cleanup.skipped=false`、`cleanup.ok=true`、`cleanup.rc=0`，仅删除
+  本轮远端时间戳目录
+  `/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_w4a_20261229_031000`；
+  未触发 FROZEN，未产生 `FROZEN.json`
+- 时间：`started=2026-12-29 03:06:21`，`finished=2026-12-29 03:06:22`
+
+### 证据目录与文件 SHA256
+
+证据目录：
+`artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_w4a_20261229_031000/`
+
+| 文件 | 大小 | SHA256 |
+|---|---|---|
+| `result.json` | 9958 B | `0ff698547fe712a0dbc5723686be691420791451f1ac330645c0a3b1c1fc6929` |
+| `out.bin` | 16384 B | `66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2` |
+| `runner.txt` | 1346 B | `2dad71a427027972bb79dd504b3e865518b98d6d7fe251bd49e9ef3fc68be288` |
+| `health_before.json` | 396 B | `f86f8a55354f39401060febaa255bdc91ecf3f6892d0c78ef877595de3106e72` |
+| `health_after.json` | 396 B | `633cd72d3cc5601029bc81edfbd578c3b94ea2de93f2bcae0c3c269e0f54f5bd` |
+| `guard_summary.txt` | 2918 B | `b5f64298f70aaffafa795d99210f6aade9279f8a085606f9bdd332656d9405dc` |
+| `sha256sums.txt` | 1128 B | `ac1f0a5b6fdf45cb4ecd047e925636f91834449bc0e45ccab1fe9923887c4c3a` |
+| `run_tma_probe_ab2b_w4a.sh` | 976 B | `638538a0874fcb7dc96bd41b6131c40eb9ea4daa920b3eb686f92643bd3858e1` |
