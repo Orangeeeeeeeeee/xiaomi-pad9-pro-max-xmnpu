@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 125：Route A stock GEMM OC>64 真机单窗复核链集成（worktree 本地，host-only 集成）
+
+- **基线/分支**：main `6a338cd`（R124）；worktree `.worktrees/ice_batch_r125` / `ice/batch-r125`；不 push / 本轮未触设备 / 未改验收判定。
+- **cherry-pick（无冲突）**：`36e5c5d`→`60ff8b1`（Q62 `notes/xmnpu-p2-gemm-route-a-oc-guard-review.md`）；`3d7294c`→`17014e0`（ds 工具/测试/说明：`tools/xmnpu_dev_verify_gemm_oc.py`、`tools/test_xmnpu_dev_verify_gemm_oc.py`、`notes/xmnpu-p2-gemm-route-a-oc-dev-verify.md`）；`ae516fe`→`fbf8b35`（单窗结果 `notes/xmnpu-p2-gemm-route-a-oc-dev-verify-result.md`）；`87197cd`→`297ecd0`（Q63 复核 `notes/xmnpu-p2-gemm-route-a-oc-dev-verify-review.md`）。
+- **事实/边界（不重写 R124 历史“仅主机”表述）**：20261229_070000 唯一单窗 PASS：`M=4,K=256,N=128` f16 Route A stock conv 路径（Q61 OC>64 宽填充 W=16）真机单次执行；runner `lock_acquired/sha_verified=true`（`6cccfb7a…`/179896B）、boot_id 前后一致、cleanup ok、无 FROZEN/BLOCKED；`y.bin` 4096B sha `cb417440…`、payload `f36e645d…`；Path C limit `0.086696`，设备 vs f32 逻辑参考 `max_abs=0.001363754`，vs f16 操作数参考 `max_abs=0.000816106`；严格 ULP 诊断 `max=64/>1=97/>2=57`（不达 ≤1–2 ULP，仅诊断口径，不得当验收通过）。Q62 PASS（P2：flatten/batch 数值用例缺口）；Q63 PASS（P2：严格 ULP 口径/attempts 字段）。证据归档主仓 `artifacts/xmnpu/qa/gemm_oc_dev_verify_20261229_070000/`。边界：仅单形状真机证明；flatten/batch OC>64 数值/真机验证待 Q64/后续；K≥8177 split-K 未实现；Route A P1-1/P1-2 仍待用户/lead 裁决，本批不改代码/默认值/验收；不得宣称 Gate M2/通用 GEMM/生产化完成。未触 Q64 的 `test_xmnpu_gemm_oc_bundle.py` 改动与 `notes/xmnpu-p2-gemm-oc-flatten-batch-tests.md`。
+- **验证（主机/离线）**：`test_xmnpu_dev_verify_gemm_oc.py` 18/18；`test_xmnpu_gemm_oc_bundle.py` 23/23；`test_xmnpu_guard.py` 214/214（32.740s）；`run_local_tests.py` 26/26 PASS（35.5s，FAILS: []）；`xmnpu_dev_verify_gemm_oc.py --out-dir /tmp/ice_r125_gemm_oc_host` 默认 host/offline precheck PASS（conv_width_pad=1、W=16/OC=128>64）；`git diff --check` 通过。
+
 ## 2026-12-29 Round 124：Q60/Q61 Route A GEMM 形状矩阵审计 + stock OC>64 bundle 守卫修复（worktree 本地，host-only）
 
 - **基线/分支**：main `eb99c4d`（R123）；worktree `.worktrees/ice_batch_r124` / `ice/batch-r124`；不 push / 未触设备 / 未改验收判定。
