@@ -8,7 +8,9 @@
   constant 0；
 - 下游链 Conv1d→Pad→Conv1d / →Relu / →MaxPool1d / →AveragePool1d / →BatchNormalization；
 - reflect 仅 L 轴正例；
-- 负例 fail-closed 并断言错误码：edge、constant_value!=0、负 pads、rank-5、f64 dtype。
+- 负例 fail-closed 并断言错误码：edge 带 N/C pad、constant_value!=0 带 N/C pad、
+  负 pads、rank-5、f64 dtype（edge 与 constant_value!=0 的 L 轴正例见
+  test_xmnpu_onnx_pad1d_modes.py）。
 
 仅主机/离线；不触设备/adb/su/NPU；无新 ELF/kernel/runtime/plan ABI；不改 guard/preflight。
 f16 容差：与 fp32 参考最大绝对误差 <= 2e-2（conv 累加 + f16 舍入），逐用例打印实测最大误差。
@@ -394,13 +396,13 @@ def main():
 
     print("== 4) 负例 fail-closed ==")
 
-    # edge 模式 -> E_LOWERING
+    # edge 模式带 N pad -> E_LOWERING（edge 仅支持 L 轴；L 轴正例见 modes 测试）
     def neg_edge():
         N, C, Lx = 1, 4, 5
         x = rng.standard_normal((N, C, Lx), dtype=np.float32)
         w = rng.standard_normal((4, C, 3), dtype=np.float32)
         b = rng.standard_normal((4,), dtype=np.float32)
-        pads = [0, 0, 1, 0, 0, 1]
+        pads = [1, 0, 1, 0, 0, 1]  # N pad=1 -> edge fail-closed
         inits = {"w": w, "b": b, "pads": np.asarray(pads, np.int64)}
         nodes = [_conv1d_node("x", "w", "b", "c1", 3, (1, 1)),
                  helper.make_node("Pad", ["c1", "pads"], ["y"], mode="edge")]
@@ -410,15 +412,15 @@ def main():
         g = import_onnx(path, fold_constants=True, verify=True)
         L.lower_graph(g, precision="f16")
 
-    expect_err("neg: edge mode -> E_LOWERING", neg_edge, "E_LOWERING")
+    expect_err("neg: edge mode with N pad -> E_LOWERING", neg_edge, "E_LOWERING")
 
-    # constant_value != 0 -> E_LOWERING
+    # constant_value != 0 带 C pad -> E_LOWERING（非零仅支持 L 轴；L 轴正例见 modes 测试）
     def neg_nonzero():
         N, C, Lx = 1, 4, 5
         x = rng.standard_normal((N, C, Lx), dtype=np.float32)
         w = rng.standard_normal((4, C, 3), dtype=np.float32)
         b = rng.standard_normal((4,), dtype=np.float32)
-        pads = [0, 0, 1, 0, 0, 1]
+        pads = [0, 1, 1, 0, 0, 1]  # C pad=1 -> constant_value!=0 fail-closed
         inits = {"w": w, "b": b, "pads": np.asarray(pads, np.int64),
                  "cv": np.asarray(3.0, np.float32)}
         nodes = [_conv1d_node("x", "w", "b", "c1", 3, (1, 1)),
@@ -429,7 +431,7 @@ def main():
         g = import_onnx(path, fold_constants=True, verify=True)
         L.lower_graph(g, precision="f16")
 
-    expect_err("neg: constant_value!=0 -> E_LOWERING", neg_nonzero, "E_LOWERING")
+    expect_err("neg: constant_value!=0 with C pad -> E_LOWERING", neg_nonzero, "E_LOWERING")
 
     # 负 pads -> E_ATTR_VALUE（importer 捕获）
     def neg_negpads():

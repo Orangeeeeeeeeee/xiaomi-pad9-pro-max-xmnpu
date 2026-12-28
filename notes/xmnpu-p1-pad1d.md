@@ -162,3 +162,9 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_pad1d.py          # 65 passed, 0 f
 - 待集成轮：文档/README/toolchain/acceptance/SDK 同步、真机验证由 lead 安排。
 
 _最后更新：2026-12-28（Q13 rank-3 NCL Pad 扩展 mode=edge 与 constant_value!=0，仅 L 轴；pad1d_modes 120/120、pad1d 65/65、回归全绿；仅主机/离线，未设备验证）。_
+
+## 8. 集成注（Round 106，2026-12-28，`flash/integrate-r106`）
+
+- 集成：Round 106 在 main `74ab676`（Round 105 校准提交）上**仅 cherry-pick** `qwen/pad-edge-const @ 80785a3`（父 `93e4195` = Round 104 校准提交，已在 main；1 commit，4 files +666/-29）→ worktree 提交 `09f192f`；**无冲突**自动合并；diff vs `74ab676` 恰 **4 files +666/-29**（`tools/xmnpu_lowering.py` +90/-18、`tools/test_xmnpu_onnx_pad1d.py` +9/-7、新建 `tools/test_xmnpu_onnx_pad1d_modes.py` 492 行（120 项）、`notes/xmnpu-p1-pad1d.md` +75/-4）；保留 R104/R105（ReduceMean/Sum/Max/Min/Prod rank-3 NCL）与既有 rank-4/NLC/rank-2 Pad 行为；`LOWERING_OPS` 49、IR registry 87 不变；无新 ELF/kernel/runtime/plan ABI/guard/preflight/阈值/默认行为改动。
+- 回归（全绿，TMPDIR `.tmp_flash_r106`，30 测试脚本 + py_compile + QA 26/26）：pad1d_modes 120/120、pad1d 65/65、lowering 311/311、IR 36/36、conv1d 13/13、bn1d 41/41、p1_lowering_extra 65/65、reduce_ncl1d 460/460、prod1d 171/171、in1d 45/45、gap1d 111/111、gmp1d 76/76、conv_batch 15/15、conv1d_batch 19/19、pool1d 148/148、pool1d_ext 139/139、softmax 25/25、resize 36/36、globalmaxpool 86/86、io_ncl1d 52/52、gemm_transa_dynamic 23/23、gemm_transa 63/63、doc_counts 15/15、ulp_report 23/23、e2e_registry 5/5、e2e_model 29/29、p4_evidence 8/8、guard 209/209、preflight 65/65、QA 26/26；fixtures 仅临时只读 symlink、跑后删除；`models/reports/p4_robustness.json` 已还原。
+- 仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不得写 device proven。验收口径与结论不变（Path C）。详见 `notes/xmnpu-p3-sdk-sync-20261228-r106.md`。

@@ -4709,6 +4709,42 @@ class Lowerer:
                     except SystemExit as exc:
                         raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
                                    node=node.name or out, op=node.op)
+                elif mode == "edge":
+                    # edge mode: replicate the first/last valid L row into the
+                    # pad regions.  L-axis only for rank-3 NCL (N/C pads fail
+                    # closed).  Implemented with the stock gather kernel (no
+                    # new kernel/ELF): one gather per <=32-row band over the
+                    # output L axis (outer=N, idx map = [0]*pl0 + arange(L) +
+                    # [L-1]*pl1, all indices < L), then copy2d each band into
+                    # the output row band — same primitive pattern as the
+                    # reflect expansion in xmnpu_ops._vertical_copy_chunks.
+                    if pn0 or pc0 or pn1 or pc1:
+                        raise _err("E_LOWERING", "Pad %r: edge mode supports L-axis pads only for rank-3 NCL (pads=%r)"
+                                   % (node.name or out, all_pads), node=node.name or out, op=node.op)
+                    _EDGE_K_MAX = 32  # stock gather block-y limit
+                    bands = (int(OL) + _EDGE_K_MAX - 1) // _EDGE_K_MAX
+                    if int(N) > 60000 or bands * (int(N) + 1) > 4096:
+                        raise _err("E_LOWERING",
+                                   "Pad %r: edge mode needs %d gather/copy2d nodes (N=%d, OL=%d; limit 4096)"
+                                   % (node.name or out, bands * (int(N) + 1), int(N), int(OL)),
+                                   node=node.name or out, op=node.op)
+                    edge_idx = np.concatenate([
+                        np.zeros(int(pl0), dtype="<i4"),
+                        np.arange(int(L), dtype="<i4"),
+                        np.full(int(pl1), int(L) - 1, dtype="<i4")])
+                    for oy0 in range(0, int(OL), _EDGE_K_MAX):
+                        cnt = min(_EDGE_K_MAX, int(OL) - oy0)
+                        tmp = self._scratch("pad_edge_%s_%d" % (out, oy0))
+                        self._emit("gather", [r["buf"]], tmp, dtype="f16",
+                                   outer=int(N), D=int(L), inner=Cp, K=cnt,
+                                   idx_hex=edge_idx[oy0:oy0 + cnt].tobytes().hex(),
+                                   src_off=0, dst_off=0)
+                        self.stats["gather_nodes"] += 1
+                        for n in range(int(N)):
+                            self._copy2d(tmp, out_buf, rows=cnt, copy=int(Cp),
+                                         src_row=int(Cp), dst_row=int(Cp_out),
+                                         src_off=n * cnt * Cp,
+                                         dst_off=(n * int(OL) + oy0) * Cp_out)
                 elif mode == "constant":
                     cv = node.attrs.get("constant_value", 0.0)
                     try:
@@ -4717,31 +4753,67 @@ class Lowerer:
                         raise _err("E_LOWERING", "Pad %r: constant_value %r is not numeric"
                                    % (node.name or out, cv), node=node.name or out, op=node.op)
                     if cvf != 0.0:
-                        raise _err("E_LOWERING", "Pad %r: constant_value=%r != 0 unsupported"
-                                   % (node.name or out, cv), node=node.name or out, op=node.op,
-                                   hint="only zero/reflect pad are lowered in P1")
-                    # output buffer is zero-initialized by GC; copy the valid region
-                    if not (pc0 or pc1):
+                        # nonzero constant fill: L-axis only for rank-3 NCL.
+                        # The valid region is copied as usual; the pad regions
+                        # are filled with cv via copy2d from a full f16 scalar
+                        # buffer (_materialize_scalar, cached by value+len; no
+                        # new kernel/ELF).  Fill width = C (valid channels) so
+                        # the zero channel padding [C, Cp) stays untouched.
+                        if pn0 or pc0 or pn1 or pc1:
+                            raise _err("E_LOWERING", "Pad %r: constant_value!=0 supports L-axis pads only for rank-3 NCL (pads=%r, cv=%r)"
+                                       % (node.name or out, all_pads, cv), node=node.name or out, op=node.op)
+                        if int(N) > 4096 or (int(pl0) + int(pl1)) > 65535:
+                            raise _err("E_LOWERING",
+                                       "Pad %r: constant_value!=0 unsupported geometry (N=%d, total L pad=%d; "
+                                       "limits N<=4096 and pl0+pl1<=65535)"
+                                       % (node.name or out, int(N), int(pl0) + int(pl1)),
+                                       node=node.name or out, op=node.op)
                         for n in range(int(N)):
                             self._copy2d(r["buf"], out_buf, rows=int(L), copy=int(Cp),
                                          src_row=int(Cp), dst_row=int(Cp_out),
-                                         src_off=n * L * Cp,
-                                         dst_off=((n + pn0) * OL + pl0) * Cp_out)
+                                         src_off=n * int(L) * Cp,
+                                         dst_off=(n * int(OL) + int(pl0)) * Cp_out)
+                        if pl0 > 0 or pl1 > 0:
+                            # Per-batch fill of the pad regions, valid channels
+                            # [0,C) only (channel padding [C, Cp) stays zero).
+                            # The scalar buffer is all-cv; the front fill reads
+                            # pl0*C and the back fill pl1*C elements (src_off=0,
+                            # src_row=C), so size it to max(pl0, pl1)*C.
+                            scalar = self._materialize_scalar(cvf, max(int(pl0), int(pl1)) * int(C))
+                            if pl0 > 0:
+                                for n in range(int(N)):
+                                    self._copy2d(scalar, out_buf, rows=int(pl0), copy=int(C),
+                                                 src_row=int(C), dst_row=int(Cp_out),
+                                                 src_off=0, dst_off=(n * int(OL)) * Cp_out)
+                            if pl1 > 0:
+                                for n in range(int(N)):
+                                    self._copy2d(scalar, out_buf, rows=int(pl1), copy=int(C),
+                                                 src_row=int(C), dst_row=int(Cp_out),
+                                                 src_off=0,
+                                                 dst_off=(n * int(OL) + int(OL) - int(pl1)) * Cp_out)
                     else:
-                        if int(N) > 4096:
-                            raise _err("E_LOWERING",
-                                       "Pad %r: channel pads need %d copy2d nodes (>4096)"
-                                       % (node.name or out, int(N)),
-                                       node=node.name or out, op=node.op)
-                        try:
+                        # output buffer is zero-initialized by GC; copy the valid region
+                        if not (pc0 or pc1):
                             for n in range(int(N)):
-                                self._copy2d(r["buf"], out_buf, rows=int(L), copy=int(C),
+                                self._copy2d(r["buf"], out_buf, rows=int(L), copy=int(Cp),
                                              src_row=int(Cp), dst_row=int(Cp_out),
                                              src_off=n * L * Cp,
-                                             dst_off=((n + pn0) * OL + pl0) * Cp_out + pc0)
-                        except SystemExit as exc:
-                            raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
-                                       node=node.name or out, op=node.op)
+                                             dst_off=((n + pn0) * OL + pl0) * Cp_out)
+                        else:
+                            if int(N) > 4096:
+                                raise _err("E_LOWERING",
+                                           "Pad %r: channel pads need %d copy2d nodes (>4096)"
+                                           % (node.name or out, int(N)),
+                                           node=node.name or out, op=node.op)
+                            try:
+                                for n in range(int(N)):
+                                    self._copy2d(r["buf"], out_buf, rows=int(L), copy=int(C),
+                                                 src_row=int(Cp), dst_row=int(Cp_out),
+                                                 src_off=n * L * Cp,
+                                                 dst_off=((n + pn0) * OL + pl0) * Cp_out + pc0)
+                            except SystemExit as exc:
+                                raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
+                                           node=node.name or out, op=node.op)
                 else:
                     raise _err("E_LOWERING", "Pad %r: mode %r unsupported (constant 0/reflect only)"
                                % (node.name or out, mode), node=node.name or out, op=node.op,
