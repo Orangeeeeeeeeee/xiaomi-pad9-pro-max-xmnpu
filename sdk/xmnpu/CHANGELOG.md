@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 94：P4 证据矩阵 + 严格 ULP 诊断只读工具集成（host-only）
+
+- 仅 cherry-pick `qwen/p4-matrix@337d226`（3 files +1463：`tools/xmnpu_p4_evidence.py` 912、`tools/test_xmnpu_p4_evidence.py` 416、`notes/xmnpu-p4-evidence-matrix.md` 135）与 `qwen/ulp-diag@f1ee33d`（3 files +1313：`tools/xmnpu_ulp_report.py` 734、`tools/test_xmnpu_ulp_report.py` 444、`notes/xmnpu-p4-ulp-diag.md` 135）到 `08c47f2`（Round 93 校准提交）；均无冲突，提交 `1b0ae1f`/`76528d3`，diff vs `08c47f2` 6 files +2776。
+- 两工具均为只读诊断/复核：P4 证据矩阵（声明 vs 重算计数 mismatches=0，如实标记缺口）；严格 ULP 诊断（现状 strict ≤2 ULP Fail、atol 门禁 Pass，Path A/C 口径决策仍待用户确认，不宣告达标）。不改编译器/内核/runtime/ELF/plan/guard/preflight/阈值/验收口径/模型注册表结论。
+- 测试：p4_evidence 8/8、ulp_report 23/23（1 条件 SKIP）；主机回归 IR 36/36、lowering 311/311、passes 35/35、e2e_registry 5/5、e2e_model 29/29、QA 26/26、py_compile 全绿（全部 RC=0）。
+- SDK 镜像：`tools/xmnpu_p4_evidence.py`、`tools/test_xmnpu_p4_evidence.py`、`tools/xmnpu_ulp_report.py`、`tools/test_xmnpu_ulp_report.py`、`notes/xmnpu-p4-evidence-matrix.md`、`notes/xmnpu-p4-ulp-diag.md`、`notes/xmnpu-p3-sdk-sync-20261228-r94.md`（新增）；`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`（镜像更新）；root `README.md`、`notes/xmnpu-toolchain-status.md` §148、`notes/xmnpu-v1-acceptance.md` Round 94 注同步。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；**不得写 device proven**；严格 ULP 达标口径（Path A/C）仍待用户确认。
+
 ## 2026-12-26 Round 93：P1 rank-3 NCL `[N,C,L]` f16 Concat 主机 lowering 集成（host-only）
 
 - 仅 cherry-pick `qwen/concat1d@fdf545e` 单提交（父 `67acc35`；3 files +894/-1：`tools/xmnpu_lowering.py` +129/-1、`tools/test_xmnpu_onnx_concat1d.py` +32 新建（32/32）、`notes/xmnpu-p1-concat1d.md` +138 新建）到 `1dbf705`（Round92）；**未 pick 基线 `67acc35`**（= Round90，已在 main）；自动合并 `_finish` hunk（上游 `nb *= shape[0] * shape[2] * r["Cp"]` 与 R91 Pad1d 已有 `nb *= N*W*Cp` 语义等价），提交 `8d68359`，diff vs `1dbf705` 3 files +889/-0；保留 R91 Pad1d、R92 证据/验收计数口径、R89/R90 ncl1d 链；IR registry 87、LOWERING_OPS 49 不变。
