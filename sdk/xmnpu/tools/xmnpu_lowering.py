@@ -6664,6 +6664,54 @@ class Lowerer:
                    w_hex=packed.hex(), per_tensor=True)
         self.stats["conv_stock"] += 1
 
+    def _emit_gemm_stock_conv(self, x_buf: str, w16: np.ndarray, H: int, W: int,
+                              Cp: int, OCp: int, KH: int, KW: int,
+                              out_buf: str, tag: str) -> None:
+        """Emit a stock Route-A GEMM conv, width-padding when the bundle
+        geometry guard would reject it (Q61).
+
+        Route A GEMM lowers to a stock convSplitHW whose full-resolution output
+        width is OW=1 (rank-2/batch: W=1,KW=1; flatten: W=pW,KW=pW).  For OC>64
+        ``check_convsplit_geometry`` rejects OW%16!=0 (task-65/67/69), so bundle
+        export fails E_CONV_GEOMETRY -> E_BUNDLE (Q60 audit).  OC<=64 is the
+        device-verified safe class for K=1 at any width (task-54), so those stay
+        byte-identical (W=1, no padding).  For OC>64 apply the same right-zero
+        width-pad workaround ``_emit_conv_image`` uses: pad input width to
+        align16(OW), run the stock kernel on the physical width, slice the
+        logical OW columns back.  KW=1 reads only real input column 0 (flatten
+        column 0 reads only real columns), so the sliced output is numerically
+        identical.  GEMM convs use pad=0.  If the padded geometry exceeds stock
+        smem, or the kernel is non-square, raise _NeedConvGen so the caller falls
+        back to xmnpu_convgen.lower_gemm (W=16 padding / OC chunking).
+        """
+        OW = W - KW + 1  # pad=0, stride=1
+        if OCp <= 64 or OW % 16 == 0:
+            # OC<=64 device-verified safe for K=1 (task-54); already-aligned OW.
+            self._emit_stock_conv(x_buf, w16, H, W, Cp, OCp, KH, KW, 0, out_buf)
+            return
+        if KH != KW:
+            # Non-square kernel: guard rejects regardless of width; convgen.
+            raise _NeedConvGen()
+        delta = (-int(OW)) % 16  # right-pad to align16(OW)
+        W2 = W + delta
+        OW2 = OW + delta  # == align16(OW); 16 for GEMM OW=1
+        if not self._stock_conv_fits(H, W2, Cp, OCp, KH, KW, 0):
+            raise _NeedConvGen()  # padded geometry overflows smem -> convgen
+        pad_x = self._scratch("cwidth_%s" % tag)
+        # right delta*Cp elements per row stay zero (scratch is zero-init by GC)
+        self._copy2d(x_buf, pad_x, rows=H, copy=W * Cp,
+                     src_row=W * Cp, dst_row=W2 * Cp)
+        phys_out = self._scratch("convphys_%s" % tag)
+        self._emit_stock_conv(pad_x, w16, H, W2, Cp, OCp, KH, KW, 0, phys_out)
+        OH = H - KH + 1
+        self._copy2d(phys_out, out_buf, rows=OH, copy=OW * OCp,
+                     src_row=OW2 * OCp, dst_row=OW * OCp)
+        self.stats["conv_width_pad"] += 1
+        self.notes.append(
+            "GEMM conv: width-padded W=%d->%d (OW=%d->%d) and sliced to logical OW "
+            "to satisfy stock convSplitHW geometry guard (OC=%d>64)" %
+            (W, W2, OW, OW2, OCp))
+
     def _conv_weights(self, idx: int):
         """Return folded f32 dense weights [OC,KH,KW,Cin], bias [OC] and attrs."""
         nd = self.graph.nodes[idx]
@@ -7542,8 +7590,8 @@ class Lowerer:
             Wconv = np.zeros((OCp, pH, pW, pCp), dtype=np.float32)
             Wconv[:N, :, :, :pC] = w4
             try:
-                self._emit_stock_conv(pr["buf"], Wconv.astype(F16), pH, pW, pCp, OCp,
-                                      pH, pW, 0, conv_out)
+                self._emit_gemm_stock_conv(pr["buf"], Wconv.astype(F16), pH, pW, pCp, OCp,
+                                           pH, pW, conv_out, "gemm_flat_%s" % _sanitize(out))
             except _NeedConvGen:
                 # Oversized full-window GEMM: xmnpu_convgen.lower_gemm does the
                 # OC chunking/row bands transparently (full N, physical C_pad).
@@ -7612,7 +7660,7 @@ class Lowerer:
             Wconv = np.zeros((OCp, 1, 1, ar["Cp"]), dtype=np.float32)
             Wconv[:N, 0, 0, :K] = W_mat.T
             try:
-                self._emit_stock_conv(ar["buf"], Wconv.astype(F16), conv_H, 1, ar["Cp"], OCp, 1, 1, 0, conv_out)
+                self._emit_gemm_stock_conv(ar["buf"], Wconv.astype(F16), conv_H, 1, ar["Cp"], OCp, 1, 1, conv_out, "gemm_r2_%s" % _sanitize(out))
             except _NeedConvGen:
                 cgen = getattr(CGEN, "lower_gemm", None) if CGEN is not None else None
                 if callable(cgen):
@@ -7838,7 +7886,7 @@ class Lowerer:
                              src_row=Cp, dst_row=Cp, src_off=b * a_off, dst_off=0)
             bout_buf = self._scratch("bout_%s" % btag)
             try:
-                self._emit_stock_conv(xin_buf, w16, M, 1, Cp, OCp, 1, 1, 0, bout_buf)
+                self._emit_gemm_stock_conv(xin_buf, w16, M, 1, Cp, OCp, 1, 1, bout_buf, "gemm_b_%s" % btag)
             except _NeedConvGen:
                 cgen = getattr(CGEN, "lower_gemm", None) if CGEN is not None else None
                 if callable(cgen):

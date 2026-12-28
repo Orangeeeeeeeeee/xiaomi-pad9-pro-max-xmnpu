@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 124：Q60/Q61 Route A GEMM 形状矩阵审计 + stock OC>64 bundle 守卫修复（worktree 本地，host-only）
+
+- **基线/分支**：main `eb99c4d`（R123）；worktree `.worktrees/ice_batch_r124` / `ice/batch-r124`；不 push / 未触设备 / 未改验收判定。
+- **cherry-pick（无冲突）**：`d787e71`→`e297978`（Q60 `notes/xmnpu-p2-gemm-route-a-shape-matrix.md`）；`591c43c`→`b57bb37`（Q61：`tools/xmnpu_lowering.py` `_emit_gemm_stock_conv`，OC>64 输入宽度零填充到 align16 后 stock conv 再切回逻辑列；OC≤64 字节不变；超 smem/非方核回落 convgen；`tools/test_xmnpu_gemm_oc_bundle.py` 23/23；`notes/xmnpu-p2-gemm-route-a-oc-guard-fix.md`）。
+- **事实/边界**：Q60 发现 stock Route A GEMM 在 `OC=align16(N)>64`（OW=1）触发 bundle guard 失败（E_CONV_GEOMETRY/E_BUNDLE），数值 interpret 仍 PASS；K=8176 接受、K>=8177 拒绝（split-K 未实现）。Q61 仅 host lowering 修复，不放宽 guard/waiver/几何约束；**仅主机仿真，W=1→16 stock 路径尚无真机具体 GEMM 形状验证，不得宣称 device proven/生产化完成/M2 达成**。Route A P1-1/P1-2 口径仍待用户/lead 决策，本批不改验收/`AGENTS.md`/roadmap。
+- **验证（主机/离线）**：`test_xmnpu_gemm_oc_bundle.py` 23/23；`test_xmnpu_gemm_chunking.py` 67/67；`test_xmnpu_onnx_matmul_rank2_m.py` 24/24；`test_xmnpu_guard.py` 214/214；`xmnpu_conv_ops.py --check-tpl` 17/17；`run_local_tests.py` 26/26 PASS（35.4s，FAILS: []）；可选附加 matmul_batch 19/19、matmul_b3 30/30、matmul_bcast 37/37、gemm_rank2_m 46/46 PASS；`git diff --check` 通过。
+
 ## 2026-12-29 Round 123：Q58/Q59 int8 QLinearMatMul 审计 + per-row a_scale/a_zp fail-closed 集成（worktree 本地，host-only）
 
 - **基线/分支**：main `d09e8f1`（R122）；worktree `.worktrees/ice_batch_r123` / `ice/batch-r123`；不 push / 未触设备 / 未改验收判定。

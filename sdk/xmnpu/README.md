@@ -2,6 +2,12 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+
+## 2026-12-29 Round 124 Q60/Q61 Route A GEMM 形状矩阵审计 + stock OC>64 bundle 守卫修复（host-only）
+
+- **R124（worktree `.worktrees/ice_batch_r124` / `ice/batch-r124`，基线 main `eb99c4d` = R123；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 2 提交（无冲突）→ `e297978`←`d787e71`（Q60 审计笔记 `notes/xmnpu-p2-gemm-route-a-shape-matrix.md`）+ `b57bb37`←`591c43c`（Q61：`tools/xmnpu_lowering.py` 新增 `_emit_gemm_stock_conv`，OC>64 时输入宽度零填充到 align16、stock conv 跑物理宽后 `copy2d` 切回逻辑列；OC≤64 字节不变；超 smem/非方核回落 convgen；新增 `tools/test_xmnpu_gemm_oc_bundle.py` 23/23 + `notes/xmnpu-p2-gemm-route-a-oc-guard-fix.md`）。
+- **事实/边界**：Q60 发现 stock Route A GEMM 在 `OC=align16(N)>64` 时 `check_convsplit_geometry` 因 `OW%16!=0` 拒绝（E_CONV_GEOMETRY/E_BUNDLE），但数值 interpret 仍 PASS；OC≤64/convgen 路径全 PASS；K=8176 接受、K>=8177 拒绝（E_LOWERING，split-K 未实现）。Q61 仅做 host 侧 lowering 修复并保持 OC≤64 字节不变、**不放宽 guard/waiver/几何约束**。**仅主机仿真，W=1→16 的 stock 路径尚无真机具体 GEMM 形状验证，不得宣称 device proven / 生产化完成 / M2 达成**。Route A P1-1/P1-2 口径仍待用户/lead 决策，本批不改验收/`AGENTS.md`/roadmap。
+- **验证（主机/离线）**：`test_xmnpu_gemm_oc_bundle.py` 23/23；`test_xmnpu_gemm_chunking.py` 67/67；`test_xmnpu_onnx_matmul_rank2_m.py` 24/24；`test_xmnpu_guard.py` 214/214；`xmnpu_conv_ops.py --check-tpl` 17/17；`run_local_tests.py` 26/26 PASS（35.4s，FAILS: []）；可选附加 `onnx_matmul_batch` 19/19、`onnx_matmul_b3` 30/30、`onnx_matmul_bcast` 37/37、`onnx_gemm_rank2_m` 46/46 PASS；`git diff --check` 通过。未触设备/未 push/未改验收判定。
 ## 2026-12-29 Round 123 Q58/Q59 int8 QLinearMatMul 审计 + per-row a_scale/a_zp fail-closed 集成（host-only）
 
 - **R123（worktree `.worktrees/ice_batch_r123` / `ice/batch-r123`，基线 main `d09e8f1` = R122；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 2 提交（无冲突）→ `69f0b28`←`658aa4e`（Q58 审计笔记 `notes/xmnpu-p2-qlinearmatmul-int8-audit.md`）+ `c3f2085`←`2f70170`（Q59：`tools/xmnpu_int8_ops.py` `_build_qmm` per-row/non-scalar `a_scale/a_zp` fail-closed（`E_INT8_OP_UNSUPPORTED`）+ `tools/test_xmnpu_int8_qmm.py` 4 新增共 9/9 + `notes/xmnpu-int8-qmm-ascale-failclosed.md`）。
