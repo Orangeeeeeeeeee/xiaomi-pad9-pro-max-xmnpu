@@ -1,8 +1,9 @@
-# P2-AB2b-B8 实现与离线验证记录（纯离线，设备未运行）
+# P2-AB2b-B8 实现与验证记录（离线实现 + 已批准单窗真机验证）
 
 - 任务：AB2b 探针 AB2b-B8（3-desc DemoAdd 模板，B TMA `512,8,1:512,8,1,1:512,8,1,1`，B box rows=8 / 0x4000 B，K=8 静态展开，dispatch=1）
 - 基线：`36c2dc2`（worktree `.worktrees/ds_ab2b_b8`，分支 `ds/p2-ab2b-b8`）
-- 本阶段约束：仅主机/离线实现与验证；**不调用 adb/su，不 push，不执行真机**。
+- 阶段 1：仅主机/离线实现与验证；**不调用 adb/su，不 push，不执行真机**。
+- 阶段 2（lead 批准后）：2026-12-28 执行唯一设备单窗，PASS；见 §9。未重试、未切换变体、未第二次执行。
 - 设计稿：`notes/xmnpu-p2-ab2b-window-design.md`（未修改）；本文件记录实现、生成物 SHA、测试证据与设备前检查清单。
 
 ## 1. 交付文件
@@ -96,6 +97,7 @@
 | `tools/test_xmnpu_p2_tma_probe_a_run.py` | **12/12 OK** |
 | `artifacts/xmnpu/qa/run_local_tests.py` | **26/26 PASS**（QA 全量） |
 | runner `--check` / `--dry-run` | PASS；dry-run 打印命令与证据布局，未调用 adb/su |
+| runner `--run --confirm-window` | **PASS**（唯一单窗；详见 §9） |
 
 ## 6. 设备单窗 runner（本阶段未执行）
 
@@ -142,7 +144,21 @@ tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_ab2b_run.py --run --confirm-win
 
 - **waiver 计数**：由“既有 11”调整为 lead 批准的 18（新 ELF 的 exact-SHA reviewed P1 条目）；旧合同仍 11，`--no-waiver` 仍拒 18。这是本任务唯一需要 lead 知悉的合同口径变化（已在 §4 说明）。
 - **词数偏差**：设计稿约 182 words，实际 192 words（21 NOP pad）；已冻结并被 guard/测试固定。
-- **仅静态验证**：尚未真机执行；内核 body 中 `a00 T=9` 4-byte uniform A scalar、`a00 T=2` B vector、B 8-row TMA box、sync4 low=0 的顺序等待，以及 `d4c/06` 控制形式均依赖既有 AB2a/AB1 证据与静态检查，真机结果仍未知；不得在未获批准时尝试。
+- **已验证范围**：静态检查 + 唯一单窗真机 PASS（§9）；未做重复执行/变体矩阵/性能标定，后续如需调整或扩展仍须重新审批与冻结 SHA。
 - **plan SHA 包含注释**：任何注释/空白改动都会使 SHA 不匹配（fail-closed）；不要手工编辑 plan。
 - **runner 的 boot_id 固定**：设备重启后 runner 会拒绝；需按设备恢复流程重新获取授权/更新 runner，而不是绕过。
 - **artifacts 未提交**：默认目录是 ignored；复现须先 `--emit`，或运行 runner 时显式 `--art-dir` 指向已生成的同 SHA 目录。
+
+## 9. 设备单窗结果（lead 批准，唯一一次）
+
+- 授权：lead 2026-12-28 批准 AB2b-B8 唯一单窗（用户 m01333 继续推进 + ds 设备探针口径）。
+- 执行前核对：adb device、`M367FC`、`CP2A.260605.016`、boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`、`su -c id` uid=0、无其他 runner 进程、`.devlock` 可获取；主机 `--check` PASS（guard strict PASS waived=18）。
+- 命令：`CASE_DIR=.worktrees/ds_ab2b_b8` 下执行 `./tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_ab2b_run.py --run --confirm-window`
+- 退出码：**0**；`result.ok=true`，`attempts=1`，`retry=false`，`variant_switch=false`。
+- timestamp / 远端根：`20261228_225426` / `/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_b8_20261228_225426`（已清理，复查不存在）。
+- 证据目录：`artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_b8_20261228_225426/`（ignored，保留供复核）：`result.json`、`runner.txt`、`guard_summary.txt`、`health_before.json`、`health_after.json`、`out.bin`、`sha256sums.txt`、`run_tma_probe_ab2b_b8.sh`。
+- 输出：`out.bin` 16384 B；全文件 SHA-256 `0fac0d4ac5141c73bc05f9e667ee6ce088582996217a3208796dd7c07f3613af`；`out[0:2048]` SHA-256 = expected SHA-256 `0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2`；**`match=true`**，输出长度检查通过。
+- 执行耗时：`runner.elapsed_s=0.13`（adb shell 单次执行，含 `timeout 30` 内）；`result.started=2026-12-28 22:54:26`，`finished=2026-12-28 22:54:27`；kernel 日志 `LaunchGraphAsync=0 StreamSync=0 DeviceSync=0`，`graph-launch ... avg=1.058 ms`，`RUNNER_RC=0`。
+- 健康前后：boot_id 均为 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`；uid=0；`health_before.ok=true`、`health_after.ok=true`；`transition_problems=[]`；uptime `932643.35` → `932643.78`（无重启）。
+- 清理：`cleanup={skipped:false, ok:true, rc:0}`；外部复查远端窗口目录不存在。无 FROZEN 文件，无异常。设备保持可用，未重启/未改系统分区/未自行恢复。
+- 结论：AB2b-B8（B 窗口 `[0x8000,0xC000)`、B TMA `512,8,1` box 0x4000 B、K=8 静态展开无 FMA、192 words/1536 B）单窗真机行为与预期 oracle 的 `C[0,:]` 前 2048 B 完全一致；其余 C 行（1..7）仍为 undefined，不作结论。
