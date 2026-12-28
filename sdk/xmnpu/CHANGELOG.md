@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 99：P1 Gemm transA=1 常量 A 主机 lowering 集成（host-only）
+
+- 源分支 `qwen/gemm-transa@064c664`；仅 cherry-pick `2a0ee21`（lowering：`_attr_bool01` + Gemm 常量 A transA=1 物化 A^T）与 `064c664`（新测试 63 项 + `notes/xmnpu-p1-matmul-batch.md` 追加），**未带源分支基线历史**；无冲突，提交 `9a5803e`/`6509f04`；diff vs `c626990` 3 files +656/-20（`tools/xmnpu_lowering.py` +79/-20、`tools/test_xmnpu_onnx_gemm_transa.py` 477 行新建、`notes/xmnpu-p1-matmul-batch.md` +100/-0）；IR registry 87 / `LOWERING_OPS` 49 不变；保留 R98/Q5 Pool1d 改动与 `LOWERING_OPS["Pool"]`。
+- 语义：Gemm `transA=1` **仅 rank-2 且 A 必须常量**、A shape `(K,M)`，物化 `A^T` 为物理 NLC rank-2 f16 缓冲 `[M,_align(K)]`（通道零填充）后复用现有 rank-2 Gemm/1x1 conv GEMM 路径；`_attr_bool01` 严格 0/1（2/-1/1.0/"1"/None/tuple/list → `E_ATTR_VALUE`，缺省 0）；动态 A + transA=1 → `E_LOWERING`；rank-3 batched Gemm transA=1 在 importer 即 `E_SHAPE_INFER` fail-closed；transA=0 Gemm/MatMul 与 legacy IR 不变（5 模型逐字节一致）。
+- 测试：`tools/test_xmnpu_onnx_gemm_transa.py` 63/63（max_abs 0.01023，atol/rtol 2e-2）；回归：gemm_rank2_m 46、matmul_rank2_m 24、matmul_batch 19、IR 36、passes 35、lowering 311、guard 209、preflight 65、runner_preflight 14、frame_manifest 13、QA 26/26、softmax 25、resize 36、ncl1d_act 23、conv1d 13、conv1d_batch 19、conv_batch 15、convtranspose 33、convtranspose_batch 24、convtranspose1d 30、convtranspose1d_batch 35、pool1d_ext 139、pool1d 148、gap1d 111、gmp1d 76、globalmaxpool 86、bn1d 41、io_ncl1d 52、slice1d 38、split1d 33、slice 8、bcast 35、bcast_pos 40、concat1d 32、pad1d 65、layout_ops 30、compile 32、robustness 40、ops_kernels 8、p4_evidence 8、ulp_report 23/23、e2e_registry 5、e2e_model 29 全部 RC=0。
+- SDK 镜像：新增 `tools/test_xmnpu_onnx_gemm_transa.py`、`notes/xmnpu-p3-sdk-sync-20261228-r99.md`；更新 `tools/xmnpu_lowering.py`、`notes/xmnpu-p1-matmul-batch.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、本 README、`CHANGELOG.md`。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；**不得写 device proven**；仅 rank-2 Gemm、A 必须常量；动态 A transA=1 与 rank-3 batched Gemm transA=1 fail-closed；transA=0/MatMul 不变；无新 ELF/kernel/runtime/ABI/guard/阈值/默认行为/验收口径变更。
+
 ## 2026-12-28 Round 98：P1 rank-3 NCL Pool1d dilation/ceil_mode 主机 lowering 集成（host-only）
 
 - 仅 cherry-pick `qwen/pool1d-ext@75814b7`（父 `6c571b5`）单提交，**未带源分支基线历史**；无冲突，提交 `b136f42`；diff vs `69212df` 4 files +693/-32（`tools/xmnpu_lowering.py` +65/-19、`tools/test_xmnpu_onnx_pool1d.py` +36/-13、`tools/test_xmnpu_onnx_pool1d_ext.py` 499 行新建、`notes/xmnpu-p1-ncl1d-pool-ext.md` 93 行新建）；IR registry 87 / `LOWERING_OPS` 49 不变。

@@ -786,3 +786,13 @@ tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_o
 - 物化 A^T 走现有常量/物理布局规则（`_hex_buf` 内容寻址 + NLC rank-2 f16 + `_align` 通道填充），无新
   kernel/ELF/ABI；未触设备，真机验证待后续（仅本地通过）。
 - 未改 guard/preflight/阈值/默认行为/文档同步文件；未 push。
+
+### Round99 集成记录（2026-12-28，flash/integrate-r99）
+
+- 源分支 `qwen/gemm-transa` @ `064c664`；仅 cherry-pick `2a0ee21`（lowering）与 `064c664`（本测试 63 项 + 本笔记 transA 节）到 `flash/integrate-r99`（基线 `c626990` = Round 98 校准；含 Q5 Pool1d `b136f42` 与 R98 `2fff8d9`），提交 `9a5803e` → `6509f04`；**未带源分支基线历史**；两提交无冲突；保留 R98 Pool1d 改动与 `LOWERING_OPS["Pool"]` 全部内容。
+- diff vs `c626990`：3 files +656/-20（`tools/xmnpu_lowering.py` +79/-20、`tools/test_xmnpu_onnx_gemm_transa.py` 477 行新建、本笔记 +100/-0）；`xmnpu_ir.py`/importer/registry/内核库/ELF/guard/preflight 未改；IR registry 87、`LOWERING_OPS` 49 不变。
+- 复审：仅 rank-2 Gemm、A 必须常量、物化 A^T 后复用现有 Gemm/1x1 conv 路径（`stats["gemm_fused_conv"] >= 1`、输出 NC）；动态 A + transA=1 → `E_LOWERING`；常量 A rank-3 / K 不匹配 / 不可广播 C → `E_SHAPE_INFER`；rank-3 batched Gemm（transA=1 与 0）在 importer 即 `E_SHAPE_INFER`（`Gemm requires 2-D A and B (use MatMul for batched inputs)`，附加探针确认）；`_attr_bool01` 仅 0/1（bool/False/True 接受，2/-1/1.0/"1"/None/tuple/list → `E_ATTR_VALUE`，缺省 0）；importer 已先拒绝 transA/transB 非 0/1（`E_ATTR_VALUE`）。
+- 字节级不变性：worktree 与主仓基线 `c626990` 的 `lower_graph(precision="f16").legacy_ir` 对 `mlp_tabular`、`mnist`、`mobilenetv2`、`googlenet`、`efficientnet_lite4` 5 模型逐字节一致（JSON canonical cmp 相同；sha256 见 `notes/xmnpu-p3-sdk-sync-20261228-r99.md` §4）。
+- 主机回归（全部 RC=0）：gemm_transa **63/63**（max_abs 0.01023，参考自校验 worst 4.768e-07）、gemm_rank2_m 46、matmul_rank2_m 24、matmul_batch 19、lowering 311、IR 36、passes 35、guard 209、preflight 65、runner_preflight 14、frame_manifest 13、QA 26/26、softmax 25、resize 36、ncl1d_act 23、conv1d 13、conv1d_batch 19、conv_batch 15、convtranspose 33、convtranspose_batch 24、convtranspose1d 30、convtranspose1d_batch 35、pool1d_ext 139、pool1d 148、gap1d 111、gmp1d 76、globalmaxpool 86、bn1d 41、io_ncl1d 52、slice1d 38、split1d 33、slice 8、bcast 35、bcast_pos 40、concat1d 32、pad1d 65、layout_ops 30、compile 32、robustness 40、ops_kernels 8、p4_evidence 8、ulp_report 23/23、e2e_registry 5、e2e_model 29；另加 `test_xmnpu_bcast.py` 16/16。
+- 限制：**仅主机/离线**，未触设备/adb/su/NPU/重启，不 push，不得写 device proven；仅 rank-2 Gemm、A 必须常量；动态 A transA=1 fail-closed；rank-3 batched Gemm transA=1 fail-closed；transA=0 Gemm/MatMul 不变；无新 ELF/kernel/runtime/ABI/guard/preflight/阈值/默认行为/验收口径变更。
+- 文档/SDK 同步见 `notes/xmnpu-p3-sdk-sync-20261228-r99.md`。

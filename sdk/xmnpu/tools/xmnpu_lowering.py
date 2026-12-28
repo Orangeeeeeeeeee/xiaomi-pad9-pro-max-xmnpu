@@ -201,7 +201,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Conv": {"category": "conv", "strategy": "stock conv (p5+p6+p7<0x80000) -> row-band split copy2d+conv -> xmnpu_convgen.lower_conv (stride/dilation/group/OC chunks transparent)"},
     "ConvTranspose": {"category": "conv", "strategy": "ONNX ConvTranspose stride>=1/output_padding supported via zero-insertion upsampling + spatially flipped dense Conv weights per group [OC,Cin/G,KH,KW] + equivalent pads effK-1-pad_ct (+output_padding) -> existing Conv path (stock/row_split/convgen); rank-4 NCHW N>=1 per-batch (zero-insertion and conv both per batch); rank-3 NCL N>=1 (ConvTranspose1d) lifted H=1 into the same 2-D path, N>1 via per-batch decomposition"},
     "MatMul": {"category": "gemm", "strategy": "xmnpu_convgen.lower_gemm or fused flatten full-window conv / GAP+1x1 conv; 2-D only"},
-    "Gemm": {"category": "gemm", "strategy": "same as MatMul (alpha/beta/bias/transB supported; flatten view fusion)"},
+    "Gemm": {"category": "gemm", "strategy": "same as MatMul (alpha/beta/bias/transB supported; transA=1 via constant-A transpose materialization; flatten view fusion)"},
 }
 
 
@@ -228,6 +228,23 @@ def _err(code: str, msg: str, node: Optional[str] = None,
 def _sanitize(name: str) -> str:
     s = re.sub(r"[^A-Za-z0-9_]", "_", str(name))
     return s[:40] if s else "x"
+
+
+def _attr_bool01(attrs: Dict[str, Any], key: str, node: Node, out: str) -> int:
+    """Strict boolean-int attribute read: only False/True/0/1 accepted.
+
+    Anything else (other ints, floats, strings, ...) is a structured
+    E_ATTR_VALUE error -- never silently truncated or reinterpreted.
+    """
+    v = attrs.get(key, 0)
+    if isinstance(v, bool):
+        return int(v)
+    if isinstance(v, int) and v in (0, 1):
+        return int(v)
+    raise _err("E_ATTR_VALUE",
+               "%s %r: attribute %r must be 0 or 1 (boolean int), got %r"
+               % (node.op, node.name or out, key, v),
+               node=node.name or out, op=node.op)
 
 
 @dataclass
@@ -6450,14 +6467,34 @@ class Lowerer:
         attrs = node.attrs
         alpha = float(attrs.get("alpha", 1.0))
         beta = float(attrs.get("beta", 1.0))
-        transA = int(attrs.get("transA", 0))
-        transB = int(attrs.get("transB", 0))
         if node.op == "MatMul":
             alpha = beta = 1.0
             transA = transB = 0
+        else:
+            # strict boolean-int attrs: only 0/1 accepted (the ONNX importer
+            # already rejects other values with E_ATTR_VALUE; this is defence
+            # for hand-built graphs -- never silently reinterpret).
+            transA = _attr_bool01(attrs, "transA", node, out)
+            transB = _attr_bool01(attrs, "transB", node, out)
+        # transA=1 (Gemm only; MatMul forces transA=0 above): A must be a
+        # constant [K,M]; A^T [M,K] is materialized as a physical NLC rank-2
+        # f16 buffer below and the existing rank-2 Gemm GEMM path is reused
+        # (no new kernel/ELF/ABI).  Dynamic A with transA=1 stays fail-closed.
+        transA_mat = None
+        a_raw = None
         if transA:
-            raise _err("E_LOWERING", "%s %r: transA=1 unsupported" % (node.op, node.name or out),
-                       node=node.name or out, op=node.op)
+            if not self._is_const(a):
+                raise _err("E_LOWERING",
+                           "%s %r: transA=1 requires A to be a constant initializer "
+                           "(dynamic A with transA=1 is unsupported)" % (node.op, node.name or out),
+                           node=node.name or out, op=node.op,
+                           hint="constant-fold a host-side Transpose of A, or supply A as [M,K] with transA=0")
+            a_raw = self._const_array(a)
+            if a_raw.ndim != 2:
+                raise _err("E_SHAPE_INFER",
+                           "%s %r: transA=1 constant A must be rank-2 [K,M], got shape %r"
+                           % (node.op, node.name or out, list(a_raw.shape)),
+                           node=node.name or out, op=node.op)
         B_raw = self._const_array(b_name).astype(np.float32)
         b_shape = self._shape_of(b_name)
         if node.op == "Gemm" and transB:
@@ -6483,6 +6520,23 @@ class Lowerer:
             else:
                 raise _err("E_SHAPE_INFER", "%s %r: weight shape %r unsupported"
                            % (node.op, node.name or out, list(b_shape)), node=node.name or out, op=node.op)
+        if transA:
+            Ka, Ma = int(a_raw.shape[0]), int(a_raw.shape[1])
+            if Ka != K or Ma != M:
+                raise _err("E_SHAPE_INFER",
+                           "%s %r: transA=1 constant A shape %r incompatible with output %r "
+                           "(need A [K=%d, M=%d])"
+                           % (node.op, node.name or out, list(a_raw.shape), list(out_shape), K, M),
+                           node=node.name or out, op=node.op)
+            # Materialize A^T [M,K] as physical NLC rank-2 f16 (rows=M,
+            # Cp=_align(K), zero channel padding) -- the exact layout the
+            # rank-2 GEMM path expects from a materialized A.
+            Cp_a = _align(K)
+            phys_a = np.zeros((M, Cp_a), dtype=np.float16)
+            phys_a[:, :K] = np.ascontiguousarray(a_raw.T).astype(np.float16)
+            transA_mat = {"buf": self._hex_buf(phys_a.tobytes(), "k"), "rank": 2,
+                         "N": M, "H": 1, "W": 1, "C": K, "Cp": Cp_a,
+                         "logical_shape": (M, K)}
         W_mat = W_mat * alpha
         OCp = _align(N)
         # bias (Gemm C) optional
@@ -6587,21 +6641,26 @@ class Lowerer:
                               % (node.op, node.name or out, pH, pW, parent, K, N))
         else:
             # A must materialize to a rank-2 NC buffer with N == M (typically M == 1)
-            ar = self._ensure_ready(a_name)
-            a_shape = self._shape_of(a)
-            if ar["rank"] != 2 or ar["N"] != M or len(a_shape) != 2 or a_shape[1] != K:
-                raise _err("E_LOWERING",
-                           "%s %r: A operand %r (%r, phys rank %d N=%d Cp=%d) is not a supported "
-                           "flattened matmul operand (M=%d,K=%d)"
-                           % (node.op, node.name or out, a_name, list(a_shape), ar["rank"], ar["N"],
-                              ar["Cp"], M, K), node=node.name or out, op=node.op,
-                           hint="MatMul A must be a Reshape/Flatten of a rank-4 NHWC feature map or [1,C] pooled vector")
-            if ar["Cp"] != _align(ar["C"]):
-                raise _err("E_LOWERING", "%s %r: A buffer Cp mismatch" % (node.op, node.name or out),
-                           node=node.name or out, op=node.op)
-            if ar["C"] != K:
-                raise _err("E_SHAPE_INFER", "%s %r: A logical C=%d != K=%d"
-                           % (node.op, node.name or out, ar["C"], K), node=node.name or out, op=node.op)
+            if transA_mat is not None:
+                # transA=1 constant A: A^T [M,K] already materialized above as
+                # physical NLC rank-2 f16 (shape validated against K/M above).
+                ar = transA_mat
+            else:
+                ar = self._ensure_ready(a_name)
+                a_shape = self._shape_of(a)
+                if ar["rank"] != 2 or ar["N"] != M or len(a_shape) != 2 or a_shape[1] != K:
+                    raise _err("E_LOWERING",
+                               "%s %r: A operand %r (%r, phys rank %d N=%d Cp=%d) is not a supported "
+                               "flattened matmul operand (M=%d,K=%d)"
+                               % (node.op, node.name or out, a_name, list(a_shape), ar["rank"], ar["N"],
+                                  ar["Cp"], M, K), node=node.name or out, op=node.op,
+                               hint="MatMul A must be a Reshape/Flatten of a rank-4 NHWC feature map or [1,C] pooled vector")
+                if ar["Cp"] != _align(ar["C"]):
+                    raise _err("E_LOWERING", "%s %r: A buffer Cp mismatch" % (node.op, node.name or out),
+                               node=node.name or out, op=node.op)
+                if ar["C"] != K:
+                    raise _err("E_SHAPE_INFER", "%s %r: A logical C=%d != K=%d"
+                               % (node.op, node.name or out, ar["C"], K), node=node.name or out, op=node.op)
             # MatMul rank-2 M>1 and Gemm rank-2 M>1 are both supported below
             # (per-row 1x1 conv GEMM).  Gemm applies alpha on W (already scaled
             # into W_mat above) and beta*C as a column-broadcast bias via

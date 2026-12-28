@@ -2,6 +2,16 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-28 Round 99 P1 Gemm transA=1 常量 A 主机 lowering 集成（host-only）
+
+> 最新状态：Round 99（`flash/integrate-r99`，基线 `c626990` = Round 98 校准提交；保留 Round80–R98 全部内容，含 Q5 Pool1d 与 R98 Pool1d dilation/ceil）：源分支 `qwen/gemm-transa@064c664`，仅 cherry-pick `2a0ee21`（lowering：`_attr_bool01` + Gemm 常量 A transA=1 物化 A^T）与 `064c664`（新 `tools/test_xmnpu_onnx_gemm_transa.py` 63 项 + `notes/xmnpu-p1-matmul-batch.md` 追加），提交 `9a5803e`/`6509f04`；**未带源分支基线历史**；无冲突；diff vs `c626990` 3 files +656/-20（`tools/xmnpu_lowering.py` +79/-20、`tools/test_xmnpu_onnx_gemm_transa.py` 477 行新建、`notes/xmnpu-p1-matmul-batch.md` +100/-0）；IR registry 87 / `LOWERING_OPS` 49 不变；`xmnpu_ir.py`/importer/registry/内核库/ELF/guard/preflight 未改。
+>
+> 语义：Gemm `transA=1` **仅 rank-2 且 A 必须常量**（initializer/Constant/常量折叠子图）、A shape `(K,M)`，物化 `A^T` 为物理 NLC rank-2 f16 缓冲 `[M,_align(K)]`（通道零填充）后**复用现有 rank-2 Gemm/1x1 conv GEMM 路径**（`stats["gemm_fused_conv"] >= 1`、输出 NC）；`_attr_bool01` 严格 0/1（2/-1/1.0/"1"/None/tuple/list → `E_ATTR_VALUE`，缺省 0）。
+>
+> 限制/fail-closed：动态 A + `transA=1` → `E_LOWERING`（hint：主机侧 Transpose 常量折叠或 `[M,K]` + transA=0）；常量 A 非 rank-2 / shape 不兼容 → `E_SHAPE_INFER`；**rank-3 batched Gemm transA=1 在 importer 即 `E_SHAPE_INFER` fail-closed**（`Gemm requires 2-D A and B (use MatMul for batched inputs)`，transA=0 同）；**transA=0 Gemm/MatMul 与 legacy IR 不变**（`mlp_tabular`/`mnist`/`mobilenetv2`/`googlenet`/`efficientnet_lite4` 5 模型 legacy IR 与基线 `c626990` 逐字节一致）；仅 rank-2 Gemm；无新 ELF/kernel/runtime/ABI/guard/阈值/默认行为/验收口径变更。**仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不得写 device proven。** 主机回归 45 条目（44 测试脚本 + py_compile）+ QA 26/26 全 RC=0（gemm_transa 63/63、lowering 311/311、gemm_rank2_m 46/46、matmul_rank2_m 24/24、matmul_batch 19/19、IR 36、passes 35、guard 209、preflight 65 等）。
+>
+> 文档/SDK：`notes/xmnpu-p3-sdk-sync-20261228-r99.md`（Round 99 同步记录）、`notes/xmnpu-toolchain-status.md` §153、`notes/xmnpu-v1-acceptance.md` 顶部 Round99 注（口径不变）；SDK 镜像 `tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_gemm_transa.py`、`notes/xmnpu-p1-matmul-batch.md`、`notes/xmnpu-p3-sdk-sync-20261228-r99.md`、toolchain/acceptance 镜像。
+
 ## 2026-12-28 Round 98 P1 rank-3 NCL Pool1d dilation/ceil_mode 主机 lowering 集成（host-only）
 
 > 最新状态：Round 98（`flash/integrate-r98`，基线 `69212df` = Round 97 校准提交；保留 Round80–R97 全部内容，含 R94–R97、ULP Path C 与 AB2b 备注）：仅 cherry-pick `qwen/pool1d-ext@75814b7`（父 `6c571b5`；4 files +693/-32：`tools/xmnpu_lowering.py` +65/-19、`tools/test_xmnpu_onnx_pool1d.py` +36/-13（148/148）、`tools/test_xmnpu_onnx_pool1d_ext.py` 499 行新建（139/139）、`notes/xmnpu-p1-ncl1d-pool-ext.md` 93 行新建）；**未带源分支基线历史**；无冲突，提交 `b136f42`；IR registry 87 / `LOWERING_OPS` 49 不变；`xmnpu_ir.py`/importer/registry/内核库/ELF/guard/preflight 未改。
