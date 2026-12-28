@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 95：P1 rank-3 NCL Slice/Split 主机 lowering 集成（host-only）
+
+- 仅 cherry-pick `qwen/slice-split@613e59e` 单提交（4 files +1086/-2：`tools/xmnpu_lowering.py` +166/-2、`tools/test_xmnpu_onnx_slice1d.py` 411 行新建、`tools/test_xmnpu_onnx_split1d.py` 376 行新建、`notes/xmnpu-p1-ncl1d-slice-split.md` 133 行新建）到 `52b9ddb`（Round 94 同步提交）；无冲突，提交 `ed78efb`，diff vs `52b9ddb` 4 files +1086/-2；保留 R94/R93/R91/R89–R90 全部内容；IR registry 87、LOWERING_OPS 49 不变。
+- 语义：rank-3 NCL `[N,C,L]` f16 `Slice`/`Split` 主机 lowering（消费并产出 `ncl1d` lifted 表示，物理 NHWC `[N,1,L,Cp]`、逻辑 `[N,C,L]`，输出恒写 rank-4 lifted ncl1d ready；`_lower_slice` 提前 `_ensure_ready` 并将既有通道 step 检查加 `and not r.get("ncl1d")` 守卫；新增 `_ncl1d_geom`/`_lower_slice_ncl1d`/`_lower_split_ncl1d`）。纯拷贝/重排，纯 Slice/Split max error 0，链式 0.000460885/0.000307381（ATOL_CHAIN=2e-2）。**fail-closed**：C 轴 step>1 `E_LOWERING`（hint 改写通道轴 Gather/逐通道 Slice 链）、负 step 全局拒绝、多轴 Slice `E_LOWERING`、strided N/L 上限 `length≤4096`/`N*length≤4096`（`rows≤65535`）、零尺寸输出/段 `E_SHAPE_INFER`、split 段和≠轴维 `E_SHAPE_INFER`、axis 越界 `E_ATTR_VALUE`、动态 shape/非 const 属性不支持。无新 ELF/kernel/runtime/plan ABI；不改 guard/preflight/waiver/阈值/默认行为/融合框架/QA/验收口径/模型注册表结论。
+- 测试：slice1d 38/38、split1d 33/33、slice 8/8、lowering 311/311、IR 36/36、passes 35/35、guard 209/209、preflight 65/65、conv1d 13、conv1d_batch 19、conv_batch 15、convtranspose 33、convtranspose_batch 24、concat1d 32、pad1d 65、pool1d 144、gap1d 111、gmp1d 76、globalmaxpool 86、bn1d 41、io_ncl1d 52、p4_evidence 8/8、ulp_report 23/23（1 条件 SKIP：无 npz）、e2e_registry 5/5、e2e_model 29/29、QA 26/26、py_compile 全绿（全部 RC=0）。
+- SDK 镜像：`tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_slice1d.py`、`tools/test_xmnpu_onnx_split1d.py`、`notes/xmnpu-p1-ncl1d-slice-split.md`、`notes/xmnpu-p3-sdk-sync-20261228-r95.md`（新增）；`notes/xmnpu-toolchain-status.md` §149、`notes/xmnpu-v1-acceptance.md` Round 95 注（镜像更新）；root `README.md` 与 `sdk/xmnpu/README.md`、`sdk/xmnpu/CHANGELOG.md` 同步；`diff -q` 校验字节一致。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；**不得写 device proven**；Slice/Split 为 P1 主机支持，未真机验证。
+
 ## 2026-12-28 Round 94：P4 证据矩阵 + 严格 ULP 诊断只读工具集成（host-only）
 
 - 仅 cherry-pick `qwen/p4-matrix@337d226`（3 files +1463：`tools/xmnpu_p4_evidence.py` 912、`tools/test_xmnpu_p4_evidence.py` 416、`notes/xmnpu-p4-evidence-matrix.md` 135）与 `qwen/ulp-diag@f1ee33d`（3 files +1313：`tools/xmnpu_ulp_report.py` 734、`tools/test_xmnpu_ulp_report.py` 444、`notes/xmnpu-p4-ulp-diag.md` 135）到 `08c47f2`（Round 93 校准提交）；均无冲突，提交 `1b0ae1f`/`76528d3`，diff vs `08c47f2` 6 files +2776。

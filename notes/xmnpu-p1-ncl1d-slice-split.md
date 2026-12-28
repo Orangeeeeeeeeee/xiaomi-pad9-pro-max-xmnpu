@@ -131,3 +131,14 @@ tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py \
 - `notes/xmnpu-p1-ncl1d-slice-split.md`（本文）。
 
 _最后更新：2026-12-28（Qwen slice-split 子代理，分支 `qwen/slice-split`，基线 `52b9ddb`）。_
+
+---
+
+## 9. Round 95 集成记录（ice/integrate-r95，2026-12-28）
+
+- 基线/分支：`52b9ddb`（Round 94 同步后）/ `ice/integrate-r95`（worktree `/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/ice_integration_r95`；TMPDIR `.tmp_ice_r95`）；仅 cherry-pick `qwen/slice-split@613e59e` 单提交（父 `52b9ddb`；4 files +1086/-2：`tools/xmnpu_lowering.py` +166/-2、`tools/test_xmnpu_onnx_slice1d.py` 411 行新建、`tools/test_xmnpu_onnx_split1d.py` 376 行新建、`notes/xmnpu-p1-ncl1d-slice-split.md` 133 行新建），无冲突；提交 `ed78efb`，diff vs `52b9ddb` 为 4 files +1086/-2。
+- 保留 R94/R93/R91/R89–R90 全部内容；本轮文档/SDK 同步见 `notes/xmnpu-p3-sdk-sync-20261228-r95.md`。
+- 测试：`tools/test_xmnpu_onnx_slice1d.py` **38/38 PASS**；`tools/test_xmnpu_onnx_split1d.py` **33/33 PASS**；`tools/test_xmnpu_lowering.py` **311/311 PASS**；`tools/test_xmnpu_onnx_slice.py` **8/8 PASS**；py_compile 通过；主机全量回归见同步记录 §4（全部 RC=0）。
+- 严格限制不变：**仅主机/离线/`interpret` 对拍**，未真机验证（不得写 device proven）、未触设备/adb/su/NPU/重启；C 轴 step>1 与负 step fail-closed、多轴拒绝、strided N/L 上限 4096、零尺寸/段和校验、动态 shape/非常量属性不支持；不改 guard/preflight/阈值/默认行为；无新 ELF/kernel/runtime/plan ABI。
+
+_最后更新：2026-12-28（ice/integrate-r95 cherry-pick 集成，38/38 + 33/33，主机回归全绿）。_
