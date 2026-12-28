@@ -58,7 +58,7 @@
 **口径**：`root/tools` 顶层 `*.py`（非递归）；`root/notes` 顶层 `*.md` 与顶层全部文件；`sdk/xmnpu` 的 `tracked`（`git ls-files`）vs `disk`（`os.walk` 含 ignored）vs `du`（`du -sb` 含目录 inode）；字节为 st_size 表观字节。
 
 - **worktree（同步提交，`--root .../flash_integration_r108`）**：`tools_top_level_py` **315**（R107 为 314；+1 新测试 `test_xmnpu_onnx_transpose_ncl1d.py`）；`notes_md` **410**（R107 408；+2：`xmnpu-p1-ncl1d-transpose.md`、本同步记录），`notes_top_level_files` **413**（410 md + 3 txt）；`sdk_xmnpu.tracked` **870** files / 21,816,947 B（R107 867 / 21,749,111 B；+3 新文件：`tools/test_xmnpu_onnx_transpose_ncl1d.py`、`notes/xmnpu-p1-ncl1d-transpose.md`、`notes/xmnpu-p3-sdk-sync-20261228-r108.md`，另 lowering/`test_xmnpu_lowering`/`gmp1d`/README/CHANGELOG/状态/验收/计数笔记更新）；worktree `disk` == `tracked`（870 / **21,816,947** B，检出仅含 tracked）；`du_bytes` **21,859,927** B（含目录 inode）。
-- **main（ff 到同步提交后实测）**：`sdk_xmnpu.tracked` **870** / **21,816,947** B；`disk` **1,602** files / **300,230,310** B（diff **732** files / **278,413,363** B 为 `sdk/xmnpu/artifacts/`、`out/` 等 gitignore 构建产物）；`du_bytes` **300,298,222** B（比纯文件字节和多目录 inode 开销）。`tools`/`notes` 计数与 worktree 一致（315 / 410 / 413）。
+- **main（ff 到同步提交后实测）**：`sdk_xmnpu.tracked` **870** / **21,816,947** B；`disk` **1,602** files / **300,230,310** B（diff **732** files / **278,413,363** B 为 `sdk/xmnpu/artifacts/`、`out/` 等 gitignore 构建产物）；`du_bytes` **300,298,412** B（比纯文件字节和多目录 inode 开销）。`tools`/`notes` 计数与 worktree 一致（315 / 410 / 413）。
 - 交叉校验：`tools/xmnpu_doc_counts.py --json` 的 tracked/disk/du 与 `git ls-files -z -- sdk/xmnpu`、`find sdk/xmnpu`、`du -sb sdk/xmnpu` 一致；SDK 镜像文件用 `cmp` 核对与根文件字节一致。历史快照（R107 的 867/21,749,111 B、main 1599/300,162,474 B 等）按项目惯例保留为历史，不随活仓库回改。
 
 ## 7. 限制与遗留
