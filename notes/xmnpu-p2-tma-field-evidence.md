@@ -109,3 +109,51 @@ Probe D（用户语境：M=1,K=8,N=512 f32, A/C box1, B box8, dispatch=1, DemoAd
 ## 9. 最终状态
 
 **仍阻塞。** 原因不是缺 probe 代码，而是缺 B box8 的可审计字段来源（`f00` 低字段语义 + B/C 窗口/冲突证据 + 3-desc B box>1 参考样本）。在缺失证据下不给出猜测性 probe D 配方。
+
+## 10. AINR 设备样本补充审计（2026-12-28，离线）
+
+样本（只读，不触设备）：`/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/device_samples_20261228/`
+- bells：`ainr/model_id_9/AINR_WIDE_BINNING_MODEL_1.bell`、`ainr/model_id_15/AINR_WIDE_BINNING_MODEL_1.bell`、`ainr/model_id_20/AINR_FRONT1_BINNING_MODEL_1.bell`（另有其他 model_id/stripe/FD/FLR cipher 文件未逐一深挖）。
+- bell 内 NPU ELF（完整 ELF blob，按 section table 末尾截取；`extracted_npu_elfs/*.mida` 为截断拷贝，缺 section-table 尾部，分析时未使用）：
+  - `model_id_9` @`0xb0800` sha256 `7c7aec5d7cf102e54d7aa45477c619020aff61121948a9d8e1c93e29d472a742`（17 kernels, AINR_WIDE）
+  - `model_id_15` @`0xb3780` sha256 `d27449bf3ca6ca6ff95a9481e0ab3d48330f4f40d9190fdb43b67db6d82d250c`（18 kernels, AINR_WIDE）
+  - `model_id_20` @`0xb3580` sha256 `c460c34728cbca252249ac7c12ddb9d716eb6de37068b33374bf4b1e374c9dc7`（18 kernels, AINR_FRONT1）
+- host ELF：`extracted_host_elfs_full/host_x86_64.so`（symbols 含 `model_main`、`xnnlDPPCreateKernel`、`xnnlCreate/Set/DestroyTensorDescriptor`；无 `tma/box` 字符串）。OMDL（`.bell`）字符串仅见 TensorDescriptor 相关，无 `tma/box_rows/p3/descriptor` 可审计几何字段。
+
+### 10.1 可观测事实（实测）
+
+| ELF | kernel | arg bytes(slots) | f00 count / lows | f10 count / lows | d2000f01/d2001f01 窗口词数 |
+|---|---|---:|---|---|---:|
+| 7c7a | kernel_16 | 20(10) | 5: 0x2501a,0x701a,0x701a,0x201a,0x2000001a | 1: 0xb016 | 8 |
+| 7c7a | kernel_13 | 20(10) | 5: 0x2501a,0x701a,0x701a,0x401a,0x2000001a | 1: 0xb016 | 8 |
+| 7c7a | kernel_10 | 20(10) | 5: 0x2501a,0x501a,0x501a,0x501a,0x2000001a | 1: 0xb01c | 6 |
+| 7c7a | kernel_0 | 8(4) | 2: 0x1000d00c,0x2000700c | 1: 0x4 | 2 |
+| 7c7a | kernel_14 | 8(4) | 2: 0x1000d00c,0x2002000c | 1: 0x13004 | 3 |
+| 7c7a | kernel_2/1/6/5/4/3/8/7/18/19 | 10(5) | 1: 0x2000b000(或 kernel_2=0xb000) | 1: 0xd014/0xd012 | 8-12 |
+| d274 | kernel_slc_input_pad_0 | 8(4) | 2: 0x10011010,0x20002010 | 1: 0x6 | 2 |
+| d274/c460 | (对应 kernel_* 同结构，部分 f10/窗口数有小差异) | 同上 | 同上模式 | 同上/见脚本输出 | 见脚本输出 |
+
+（完整逐 kernel 明细由 `tools/check_xmnpu_p2_tma_field_evidence.py` 同风格可复现；本次用只读 Python 脚本从 in-bell ELF 解析，命令见下。）
+
+复现命令（只读）：
+```bash
+cd "/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/ice_p2_tma_fields"
+TMPDIR="/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_ice_p2_tma_fields" \
+  tools/mlvenv/bin/python - <<'PY'  # 解析 3 个 in-bell NPU ELF 的 f00/f10/arg/win
+# (same logic as audit: MidaElf.parse on in-bell blob [off:end], scan top-byte F0/F1 and d2000f01/d2001f01)
+PY
+```
+
+### 10.2 对问题的回答
+
+- **能否提供 3 描述符 B box>1 的可审计证据？不能。** 样本中没有 plan/xkg/TMA 描述符 blob，无法观测 P3[1]/box rows。ELF 内核形态也不是 DemoAdd 3-desc (2 f00 + 1 f10 + 6 arg slots)；出现的是 5 f00+1 f10(10 slots)、2 f00+1 f10(4 slots)、1 f00+1 f10(5 slots) 等不同家族。没有任何对象可被审计标定为“3 描述符 B 且 box>1”。
+- **能否提供 f00/f10/窗口字段语义的可审计证据？不能（仍不可审计）。** 可确认的只有“这些字段存在且值域比现有语料更宽”；但缺少 plan/descriptor/shape/stride/box 的配对真值，无法把任一 f00/f10 低位或 d200* 窗口字映射到 box rows/width/window base/role 等语义。特别地：
+  - 5-f00 kernels 的 `f00` 低值含 `0x2501a/0x701a/0x201a/0x401a/0x501a/0x2000001a`，但无对应 box/几何真值，不能推导字段含义。
+  - `d2000f01/d2001f01` 窗口词数量多且值与 DemoAdd 0x2000/0x4000 模式不同（大量非 0x2000/0x4000 立即数），不能外推为“B/C 窗口基址字段=固定 0x2000/0x4000”的通用规则，也不能反推出 AB2b 所需 B box8 窗口。
+  - arg slot 数量与 f00/f10 数量存在粗相关（10 slots->5f00+1f10；4->2f00+1f10；5->1f00+1f10），但这不是字段语义证据，也不能推出 TMA 描述符个数/角色/box。
+- **host/OMDL 是否有可验证张量形状/box/plan 几何？未发现可审计证据。** `host_x86_64.so` 仅暴露 `model_main`/`xnnlDPPCreateKernel`/TensorDescriptor API 符号；无 tma/box 字符串；未见可直接读取的 plan/TMA descriptor 参数表。`.bell`(OMDL) 中无 `tma/box_rows/p3/descriptor` 字符串命中。未做反编译推断（会变成不可审计猜测）。
+
+### 10.3 边界/结论
+
+- 这些 AINR 样本**扩展了 f00/f10/窗口值域观察**（有价值的反例来源），但**不构成** B box8 或 f00/f10/窗口字段语义的可审计证据。
+- 对 AB2b/probe D 的阻塞状态无改变：**仍不可审计，仍阻塞**。不得因 AINR 值域更宽而外推任何 B box8 字段配方。
