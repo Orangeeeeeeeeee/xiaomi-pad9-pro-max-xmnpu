@@ -85,13 +85,13 @@
 - **协作与写范围**：根代理用 Timeline 任务树与 Team 任务板分派；子代理按明确写范围（文件）工作，共享大文件
   （`xmnpu_graph_compiler.py`、`xmnpu_onnx_min.py`、内核库）用最小 hunk 局部修改并先读最新文件，避免整文件覆盖；
   完成后报告修改文件、测试证据、遗留问题。跨代理协调通过 `send_message`，阻塞立即上报。
-- **子代理模型选择（2026-12-25 用户口径）**：子智能体主用免费模型
-  `dsh-opencode-go/iceman-contributor-free`（1M context）；`beam-contributor` 常规不使用，
-  仅作为集成任务的回退模型（见下方集成任务回退顺序）。
-  持续用客观任务测试模型能力；遇到复杂任务可酌情选择 `dsh-opencode-go/deepseek-v4.1-flash`。
+- **子代理模型选择（2026-12-28 用户口径）**：子智能体优先使用免费模型
+  `dsh-opencode-go/iceman-contributor-free` 与 `dsh-opencode-go/beam-contributor`；
+  **尽量不使用 `dsh-opencode-go/deepseek-v4.1-flash`（ds）**，除非用户明确同意或两者均不可用。
+  复杂任务可同时派给 iceman 与 beam，对比能力/方案后择优集成。
   **并发限制（2026-12-25 用户口径）：最多 6 个子代理同时工作，每个账号最多 3 个。**
 - **本地 Qwen 子代理（2026-12-25 用户口径）**：provider `orange`（model `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf`）可用作子代理，**可与免费模型同时使用**；本地服务单槽，**Qwen4 只能单并发**（并发会排队，压测并发曾致后端 503）。只读审计、小范围测试修补等边界清晰任务可交给 Qwen。
-- **Qwen 滚动使用（2026-12-26 用户口径）**：Qwen 是本地免费模型，**不要让它空闲等待**；当前 Qwen 任务一完成，就立即派下一个边界清晰的任务（可与 iceman 集成并行）。每个新任务用**全新上下文的 Qwen 子代理**（新 agent，最好配新 worktree/分支）承接，避免单个代理上下文耗尽；长任务应分阶段验证并提交，若上下文耗尽则保留 WIP 并由新代理接续。任务须独立 worktree、TMPDIR 设在 `/vol1`、仅主机/离线、不触设备、不 push，产物经 lead 复核后排队集成。
+- **Qwen 滚动使用（2026-12-26 用户口径）**：Qwen 是本地免费模型，**不要让它空闲等待**；当前 Qwen 任务一完成，就立即派下一个边界清晰的任务（可与 iceman 集成并行）。每个新任务用**全新上下文的 Qwen 子代理**（新 agent，最好配新 worktree/分支）承接，避免单个代理上下文耗尽；长任务应分阶段验证并提交，若上下文耗尽则保留 WIP 并由新代理接续。任务须独立 worktree、TMPDIR 设在 `/vol1`、仅主机/离线、不触设备、不 push，产物经 lead 复核后排队集成。Qwen 最大输出 **200K tokens**，任务应分阶段、控制单次输出规模。
 - **集成任务回退顺序（2026-12-28 用户口径）**：集成任务优先交给 `dsh-opencode-go/iceman-contributor-free`；
   若 iceman 不可用（如 403、额度或服务故障），回退 `dsh-opencode-go/beam-contributor`；
   beam 也不可用时由父模型直接接手集成。不要对不可用模型反复重试；为避免 token 浪费，
