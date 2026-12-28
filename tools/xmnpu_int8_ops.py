@@ -332,6 +332,24 @@ def _build_qmm(nd, buffers, consts, idx):
         if name not in consts:
             raise _xerr("E_INT8_OP_UNSUPPORTED",
                         "%s: qmm missing %s const %r" % (nd.get("out"), role, name), nd)
+    # Compile route is scalar-only for activation quantization: the qconv plan
+    # build reads a_scale/a_zp as element [0] (build_plan in
+    # xmnpu_int8_device.py). The importer accepts per-row a_scale/a_zp (same
+    # shape) and the semantic route handles them correctly via numpy broadcast,
+    # but no compile implementation exists — fail closed instead of silently
+    # approximating with a_scale[0] (Q58 audit P1). Weight per-channel b_scale
+    # (size==N) and scalar y_scale stay supported as before.
+    for name, role in ((a_s, "a_scale"), (a_z, "a_zp")):
+        arr = np.asarray(consts[name])
+        if arr.size != 1:
+            raise _xerr("E_INT8_OP_UNSUPPORTED",
+                        "%s: qmm %s %r size %d != 1: compile route supports scalar "
+                        "(per-tensor) a_scale/a_zp only; per-row activation "
+                        "quantization is accepted by the importer and handled by "
+                        "the semantic route but has no compile path yet"
+                        % (nd.get("out"), role, name, arr.size), nd,
+                        hint="use scalar a_scale/a_zp for the compile route; "
+                             "interpret_ir remains the exact semantic reference")
 
     fake_consts = dict(consts)
     fake_consts["__qmm_w"] = np.ascontiguousarray(w_kn.T.reshape(N, K, 1, 1)).astype(np.int8)
