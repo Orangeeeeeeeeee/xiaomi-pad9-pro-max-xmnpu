@@ -203,3 +203,5 @@ tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_w2_run.py --run --confirm-windo
 - 限制：单窗仅一次、无重试；B sentinel 为线性倍数导致偏移归属歧义；runner 的
   `row1_match_canary_b7` 只覆盖 B7，未单列 r=1..6（本次证据 `result.json` 保持原样未改写，
   事后分析见本节）。如需区分行偏移归属，需重新设计非线性的 B 行 sentinel 探针（新设计/新单窗）。
+
+> 证据路径说明（R118 集成核对）：本次单窗 result.json 内 `evidence_dir` 为执行时 worktree 路径（`.../.worktrees/ds_ab2b_w2/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_w2_20261229_011000`），不改写历史字段；主仓副本位于 `artifacts/xmnpu/qa/ab2b_w2_evidence_20261229_011000/`，产物位于 `artifacts/xmnpu/p2gemm_static/ab2b_w2/`。

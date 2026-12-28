@@ -4,6 +4,8 @@
 >
 > **2026-12-28 R116（worktree 本地集成，未 ff main）事实补注**：集成 AB2b-B8（ds `e5df020+d199798`，受控单窗探针 PASS 证据记录见 `notes/xmnpu-p2-ab2b-b8-implementation.md`；证据 `artifacts/xmnpu/qa/ab2b_b8_evidence_20261228_225426/` 由 lead 复制于主仓，本轮未复跑；**M2 仍未达成**）+ Q34 golden 复现审计（`notes/xmnpu-v1-golden-repro-audit.md`）+ Q35 MiMo 资产清单（`notes/xmnpu-mimo-xiaoai-assets-inventory.md`，独立研究记录，不纳入编译器验收）。仅主机/离线验证；不改 §1–§17 历史结论。
 
+> **2026-12-29 R118（worktree 本地集成，待 ff main）事实补注**：集成 AB2b M8N/W2/C8 与 Q43/Q44/Q45 审计（13 唯一提交，`tools/xmnpu_guard.py` M8N+W2 合同冲突已保留双方）。M8N 单窗 PASS（2026-12-29 00:39:25 ts 20261229_004200，全 8 行 16384B bit-exact，sha `6a421aa8…`，证据 `artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/`）。W2 单窗 compare FAIL（2026-12-29 01:06:53 ts 20261229_011000，exit 2 FROZEN 单次无重试；row0=`2*B0` 精确，row1=`3*B1`=`6*B0` 非预期 `3*B0`，rows2..7 全零；dispatch 行偏移语义未解）——**负语义发现，不得写 PASS**。C8 仍阻塞（`c8_blocked=true`）。lead 2026-12-29 01:06:37 `.devlock` fd0 锁内确认 runner sha256 `6cccfb7a…`（179896B）/boot_id `26dedf3e…`；旧 `ae37d85a…`（171072B）已被覆盖；代码级 G1 缺口仍在。**M2 仍未达成，验收 3 仍 PARTIAL，不宣称 C box>1/生产化完成。** 仅主机/离线集成，不触设备。
+
 > **更正（2026-12-17 00:38）：** `NPU_OUT_BASE=16684928` 为错误偏移（K1 读取基址应为 **16687104**，差 2176B=136px）；本文中的旧 golden `e3a34a50…` 与 `1a10067d…` 分别是错位输出，新 golden 为 `ed6a2ac6…` 与 `81cca8ab…`。详见 `notes/o3-npu-k1-offset-fix.md`。
 
 

@@ -24,6 +24,8 @@
 ## 近期更新（2026-12-28 Round 117 MiMo/TMA/perf 研究笔记集成 + e2e 透传表述同步，host-only）
 
 - **R117（worktree `ice/batch-r117`，基线 `b107fd2` = R116 本地集成；仅本地集成，不 ff main / 不 push / 未触设备）**：按序 cherry-pick 7 笔记提交（无冲突）→ `16d9a09`←`416b47f`（Q36 VoiceAssist 触发链）、`0d0a70b`←`81fc62c`（beam MiMo/Taiyi 运行时）、`5f289b9`←`3de9b61`（beam loader/下载/mimoVlm 深挖）、`a1a27be`←`2c50d7a`（ds MiMo 设备状态只读核查）、`9ccfb17`←`dbbf272`（Q37 P2 TMA 生产化差距审计）、`c4aaac3`←`d3511c3`（Q38 验收 3 性能 A/B 证据审计，源提交消息误标 Q34/内容为 Q38）、`0132423`←`302b9fe`（Q39 MiMo 综合报告）。
+
+- **R118（worktree `ice/batch-r118`，基线 `cf7dcee` = R117 后 main；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 13 唯一 AB2b 提交（M8N/W2/C8/Q43/Q44/Q45/台账+设计）→ `781bed9..e4e763d`（`69af46a` 与 M8N 在 `tools/xmnpu_guard.py` 冲突已保留双方合同）。M8N 单窗 PASS（20261229_004200，全 8 行 16384B bit-exact，sha `6a421aa8…`）；W2 单窗 compare FAIL（20261229_011000，row0=`2*B0`、row1=`3*B1`=`6*B0`、rows2..7 全零，dispatch 行偏移语义未解）——**负语义发现，不得写 PASS**；C8 仍阻塞（`c8_blocked=true`）。lead 2026-12-29 01:06:37 `.devlock` fd0 锁内确认 runner sha256 `6cccfb7a…`（179896B）/boot_id `26dedf3e…`；代码级 G1 缺口仍在。**M2 仍未达成，验收 3/4 仍 PARTIAL。**
 - **事实边界**：MiMo 分析（Q35/Q36/beam runtime/beam loader/ds device/Q39）为独立研究，**不纳入 xmnpu 编译器验收结论**。Q37 为 P2 TMA 缺口清单（不改变 Gate M2 未达成/验收 3 PARTIAL）。Q38 审计确认 mnist/googlenet 两窗为协议验证（非受控 A/B；googlenet tileir off/on 差异在噪声内、未控频），**验收 3 仍 PARTIAL**。
 - **陈旧表述修正（本批）**：`docs/xmnpu-v1.0-release-notes-draft.md` 与 `tools/xmnpu_perf_ab.py` 中“e2e 不透传 --timing/--iters”已同步为事实（Q25/main `3ad1cb4` 后 e2e 支持 6 个 `--runner-*` 透传；`xmnpu_p4_queue.py` 仍不透传）；相关 perf-ab 笔记补充历史/修正说明。`test_xmnpu_perf_ab.py` 17/17 PASS。
 - **不改判定**：不改验收 PASS/PARTIAL/门禁/阈值/waiver/ULP 口径；不宣称 M2/M3/验收 3 PASS/发布就绪；未触设备/未 ff main/未 push。

@@ -4715,7 +4715,8 @@ TEMPLATE_ELF_CONTRACTS: Dict[str, str] = {
     # P2-AB2b-W2 single-variable isolation probe (2026-12-29; device NOT
     # RUN): exact-SHA-only template contract.
     "1b34824c652308daf280cb72bca5183ac94d4768bf518ed68ccb3b79dd2aa91b":
-        "tma_probe_ab2b_w2_f32",    # P2 E1 pure-VMEM counted-copy probe (kc-elem; kc-guard3 review
+        "tma_probe_ab2b_w2_f32",
+    # P2 E1 pure-VMEM counted-copy probe (kc-elem; kc-guard3 review
     # 2026-12-24; device NOT RUN): exact-SHA-only; the 32-word text is
     # byte-identical to stock copyKernel.  No TEMPLATE_CONTRACTS addition:
     # counted_loop_v1 already exists.  Plan SHA whitelist + exact ELF binding

@@ -2,6 +2,12 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-29 Round 118 AB2b M8N/W2/C8 + Q43/Q44/Q45 审计批次集成（host-only）
+
+> 最新状态：Round 118（`ice/batch-r118`，基线 `cf7dcee`；保留 R117 及以前全部内容）：按序 cherry-pick 13 唯一 AB2b 提交（`eacce90,934498a,80d526c,b9abade,3e98a02,ecdb25f,b9b4aa5,283e60f,c734920,8fb3524,69af46a,f8c9771,f0d5719`），`tools/xmnpu_guard.py` M8N+W2 合同冲突保留双方。
+> **M8N PASS**：单窗 20261229_004200，全 8 行 16384B bit-exact，sha `6a421aa8...`（证据 `artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/`）。**W2 compare FAIL（负语义发现，不得写 PASS）**：单窗 20261229_011000，row0=`2*B0` 精确、row1=`3*B1`=`6*B0`、rows2..7 全零、dispatch 行偏移语义未解（证据 `artifacts/xmnpu/qa/ab2b_w2_evidence_20261229_011000/`）。C8 仍阻塞（`c8_blocked=true`）。
+> **G1**：lead 2026-12-29 01:06:37 `.devlock` fd0 锁内确认 runner sha256 `6cccfb7a...`（179896B，boot_id `26dedf3e...`）；旧 `ae37d85a...`（171072B）已覆盖；代码级 G1 缺口仍在。**M2 仍未达成，验收 3/4 仍 PARTIAL；不宣称 C box>1/生产化完成。** 仅主机/离线，不触设备/不 push。
+
 ## 2026-12-28 Round 117 MiMo/TMA/perf 研究笔记集成 + e2e 透传表述同步（host-only）
 
 > 最新状态：Round 117（`ice/batch-r117`，基线 `b107fd2` = R116 本地集成；保留 Round80–R116 全部内容）：按序 cherry-pick 7 笔记提交（无冲突）→ `16d9a09`←`416b47f`（Q36 VoiceAssist 触发链）、`0d0a70b`←`81fc62c`（beam MiMo/Taiyi 运行时）、`5f289b9`←`3de9b61`（beam loader/下载/mimoVlm 深挖）、`a1a27be`←`2c50d7a`（ds MiMo 设备状态只读核查）、`9ccfb17`←`dbbf272`（Q37 P2 TMA 生产化差距审计）、`c4aaac3`←`d3511c3`（Q38 验收 3 性能 A/B 证据审计，源提交消息误标 Q34/内容为 Q38）、`0132423`←`302b9fe`（Q39 MiMo 综合报告）。

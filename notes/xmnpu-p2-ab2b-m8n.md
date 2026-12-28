@@ -148,4 +148,6 @@ worktree 默认缺 ignored fixtures（`artifacts/` 未入库）；本次以“�
 ## 8. 后续
 
 单窗已用完，**未重试、未切换变体**。evidence 与 artifacts 保留在 worktree 的 ignored 目录，
-等待 lead 复制/整合入 main；旧合同与 guard 规则未变，不新增 waiver。
+等待 lead 复制/整合入 main；旧合同与 guard 规则未变，不新增 waiver.
+
+> 证据路径说明（R118 集成核对）：本次单窗 result.json 内 `evidence_dir` 为执行时 worktree 路径（`.../.worktrees/ds_ab2b_m8n/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_m8n_20261229_004200`），不改写历史字段；主仓副本位于 `artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/`，产物位于 `artifacts/xmnpu/p2gemm_static/ab2b_m8n/`。

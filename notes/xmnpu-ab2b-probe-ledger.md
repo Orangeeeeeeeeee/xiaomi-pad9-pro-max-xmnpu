@@ -37,9 +37,27 @@
 - 结论：BLOCKED。3-desc C_SETUP 恒 23 词、f10=0x1006、C box 恒 1（DemoAdd stock [73:96]）；AB2a/AB2b-B8 共用同一 C_SETUP，C 逐行写出来自 dispatch 而非 C_SETUP 行数。
 - 唯一 8 行 C_SETUP 先例在 2-desc unary（`xmnpu_p2_gemm_ab1.AB1_STOCK_WORDS[106:130]`，24 词、f10=0x100c、窗口 0x10000），21/21 对齐前置词全不同，不可搬。
 - 候选 C box8 窗口 [0x4000,0x8000) 仅几何不重叠 [推断]，未硬件验证。
-- 来源：`.worktrees/ds_ab2b_c8` 分支 `ds/p2-ab2b-c8`@`b9abade`：`notes/xmnpu-p2-ab2b-c8.md`（109 行）+ `tools/check_xmnpu_p2_ab2b_c8_blocker.py`（144 行，只读审计 → `c8_blocked=true`、`c8_setup_derivable=false`）；**主仓未合并该分支**。
-- 负证据：`.worktrees/beam_ab2b_c8_evidence` 分支 `beam/p2-ab2b-c8-evidence`@`80d526c`：`notes/xmnpu-p2-ab2b-c8-evidence.md`（95 行）——992 可定位 3-desc ELF 全 P3[1]=1、C 恒 box1 f10=0x1006；guard 不校验 p3[1]（仅 `tools/xmnpu_guard.py:9718` 查 p3[2]）。
+- 来源：分支 `ds/p2-ab2b-c8`@`b9abade`：`notes/xmnpu-p2-ab2b-c8.md`（109 行）+ `tools/check_xmnpu_p2_ab2b_c8_blocker.py`（144 行，只读审计 → `c8_blocked=true`、`c8_setup_derivable=false`）；本批次已 cherry-pick 入 `ice/batch-r118`（待 ff main）。
+- 负证据：分支 `beam/p2-ab2b-c8-evidence`@`80d526c`：`notes/xmnpu-p2-ab2b-c8-evidence.md`（95 行）——992 可定位 3-desc ELF 全 P3[1]=1、C 恒 box1 f10=0x1006；guard 不校验 p3[1]（仅 `tools/xmnpu_guard.py:9718` 查 p3[2]）。本批次已 cherry-pick 入 `ice/batch-r118`（待 ff main）。
 - Guard：无 `ab2b_c8`/`AB2B_C8_` 合同；AB2b-B8 合同未动。
+
+### 1.5 AB2b-M8N（8 节点 × dispatch=1 共享 B box8，全 8 行 C）[已验证=单窗 PASS]
+- 目的/内容：绕过 C box8/f10 未解码，用 8 个 dispatch=1 节点（n0..n7）共享同一 B box8（`ab+16384`，0x8000..0xC000），每节点 A/C 各自 `ab+d*2048` / `c+d*2048`；K=8 静态展开 192 词（与 AB2b-B8 body 逐词一致），无 FMA；全 8 行 C（16384B）比较。
+- 日期/来源：2026-12-29；分支 `ds/p2-ab2b-m8n` 提交 `b9b4aa5`/`283e60f`/`c734920`；复核 `qwen/p2-ab2b-m8n-review`@`8fb3524`；本批次 cherry-pick 入 `ice/batch-r118`。
+- 已验证字段：8 节点共享只读 B box8 + dispatch=1 组合在本次几何下 PASS；A[d,k]=2^(d+k) 行可区分、无行置换/缺行；8 行 16384B 逐字节 bit-exact（sha `6a421aa867a253e59a2b82d7ad8e97a5f8501a5304f6d1ab547049703e382b19`）；runner 单次 attempts=1、无重试/无变体切换。
+- 未验证字段：f00/f10 语义；B 窗口 d2000f01 immediate 语义（仍为推断）；K>8/其它几何；8 节点并发/调度顺序（结果按行独立）；通用 GEMM 能力。
+- 设备单窗：PASS 2026-12-29 00:39:25–00:39:26（ts `20261229_004200`）；out 16384B 全比较 16384/16384 bit-exact，rc=0 elapsed 0.124s，graph instantiate 1.324ms，graph launch avg 1.144ms（8 节点 1 iter），LaunchGraphAsync/StreamSync/DeviceSync 全 0；boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 前后一致；health before/after ok，`uid=0(root)`，cleanup rc=0。
+- Guard：合同 `tma_probe_ab2b_m8k8_f32` / `tma_probe_ab2b_m8k8_f32_plan`（`tools/xmnpu_guard.py`）；waived=18（2×ISA_CTRL d4c/06 + 16×ISA_SYNC d60，同 AB2b-B8 body）；`--no-waiver` FAIL 18（设计预期）。旧 AB2a/Probe-A/AB2b-B8 合同未改。
+- 证据落盘：主仓 `artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/`（8 文件：result.json/out.bin/runner.txt/health_before.json/health_after.json/guard_summary.txt/run_tma_probe_ab2b_m8n.sh/sha256sums.txt）；产物 `artifacts/xmnpu/p2gemm_static/ab2b_m8n/`（6 文件）。**注意**：result.json 内 `evidence_dir` 为执行时 worktree 路径（`.../.worktrees/ds_ab2b_m8n/artifacts/...`），主仓副本路径为 `artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/`；不改写历史 result.json 字段。
+
+### 1.6 AB2b-W2（B box8 + dispatch=2，K=1 单变量隔离）[已验证=单窗 FAIL（负语义发现）]
+- 目的/内容：在 AB2a/AB2b-B8 基础上单变量引入 B box rows=8 + dispatch=2（K=1 单轮 128 词），隔离“dispatch×B box8 行语义”；仅比较 C row0+row1（4096B），rows2..7 未定义。
+- 日期/来源：2026-12-29；分支 `ds/p2-ab2b-w2` 提交 `69af46a`/`f8c9771`；安全审计 `qwen/p2-ab2b-w2-safety-audit`@`f0d5719`；本批次 cherry-pick 入 `ice/batch-r118`。
+- 已验证字段：dispatch=2 × B box8 在本次几何下 **不复用同一 B row0**；row0 精确等于 `2*B0`（PASS）；row1 实测为 `3*B1`（= `6*B0`，逐字节精确），**不是**预期 `3*B0`；C rows2..7 全零（未写入）；无 NaN/无截断/无异常/无挂死；runner exit code=2（compare FAIL），FROZEN 已生成；attempts=1、无重试/无变体切换。
+- 未验证字段：B 行偏移归属（线性 canary 留下 A0·B2 等价歧义）；f00/f10 语义；其它 B 几何/dispatch 组合；通用 K-slice / 通用 GEMM。
+- 设备单窗：**FAIL（compare）** 2026-12-29 01:06:53–01:06:54（ts `20261229_011000`）；out 16384B，out[0:4096] sha `be5f395d...` != expected `ecb21665...`；row0 sha `589d7245...` 匹配 expected row0；row1 sha `43e7765b...` = `3*B1`；boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 前后一致；health before/after ok，`uid=0(root)`，cleanup rc=0。**这是负语义发现，不得写成 PASS。**
+- Guard：合同 `tma_probe_ab2b_w2_f32` / `tma_probe_ab2b_w2_f32_plan`（`tools/xmnpu_guard.py`）；waived=11（2×ISA_CTRL + 9×ISA_SYNC）；`--no-waiver` FAIL 11（设计预期）。旧合同未改。
+- 证据落盘：主仓 `artifacts/xmnpu/qa/ab2b_w2_evidence_20261229_011000/`（9 文件，含 FROZEN.json/result.json/out.bin/runner.txt/health/guard/sha256sums）；产物 `artifacts/xmnpu/p2gemm_static/ab2b_w2/`（6 文件）。**注意**：result.json 内 `evidence_dir` 为执行时 worktree 路径（`.../.worktrees/ds_ab2b_w2/artifacts/...`），主仓副本路径为 `artifacts/xmnpu/qa/ab2b_w2_evidence_20261229_011000/`；不改写历史 result.json 字段。
 
 ## 2. 关键 SHA256（只读核对）
 
@@ -94,11 +112,20 @@
 
 ## 5. 证据缺口与不可写进验收的边界
 
-- 不构成 M2/性能/生产可用：AB2b-B8 单窗 PASS 是受控事实；Gate M2 未达成、v1.0 验收 3 PARTIAL（`notes/xmnpu-p2-tma-production-gap.md`，92 行，R117 已入主仓）。
+- 不构成 M2/性能/生产可用：AB2b-M8N 单窗 PASS 与 AB2b-W2 单窗 compare FAIL 均为受控单窗事实；Gate M2 未达成、v1.0 验收 3 PARTIAL（`notes/xmnpu-p2-tma-production-gap.md`，92 行，R117 已入主仓）。
+- AB2b-W2 FAIL 语义发现：dispatch=2 × B box8 下 row0=`2*B0` 精确、row1=`3*B1`（= `6*B0`）而非 `3*B0`，rows2..7 全零；说明 dispatch 在该几何下对行施加偏移/选择，**不能**假设“多 block 复用同一 B row0”。不得写成 PASS，不得外推为通用 GEMM 结论。
 - MiMo 分析不属于 xmnpu 验收（R117 仅清理其笔记行尾空白）。
 - 缺口 G1-G8：G1 f00/f10 语义（高）、G2 窗口/地址边界（中）、G3 dispatch×box 组合（中高）、G4 C 多行输出（高）、G5 guard/waiver 边界（中）、G6 性能/稳定性（中）、G7 AINR/独立复现（高）、G8 文档/SDK 入册（中）。
-- G5 具体：waiver 文本 "device NOT RUN"（guard :860）写于设备执行前未更新 [已验证]。
+- G5 具体：waiver 文本 "device NOT RUN"（guard reviewed P1 描述）写于设备执行前未更新 [已验证]；M8N/W2 笔记与 guard_summary 文案仍有 “device NOT RUN” 残留，但合同 SHA 未变，结果以证据 result.json 为准。
 - AINR 设备样本（`/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/device_samples_20261228/`）无 plan/几何配对真值，不构成 B box8 证据 [已验证=不构成]。
+
+## 5.1 2026-12-29 lead 锁内 runner 版本确认（Q43/Q45 G1）
+
+- 测量时间：2026-12-29 01:06:37（Asia/Shanghai），由 lead 在 `.devlock`（fd0，flock）持锁内执行，只读核对。
+- 设备/环境：`uid=0(root) context=u:r:ksu:s0`；boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`（与 AB2a/Probe-A/AB2b-B8/M8N/W2 同一 boot）。
+- 设备 runner：`/data/local/tmp/fsr4_npu/xmnpu/xmnpu_kgraph_run` sha256=`6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986`，size=179896B。
+- 历史对照：旧笔记 `notes/xmnpu-guard-review-v5safe.md`（2026-12-23）记录的设备 runner SHA 为 `ae37d85a25451da5f0402de60924704c6a87a801406438cdb72b232cf757c2fa`（171072B）——**已被当前设备版本覆盖**（不同文件，非同一二进制）。
+- 解释：本次 M8N/W2 单窗使用的远端 runner 版本已由本次锁内实测确认（6cccfb7a…/179896B）。Q43/Q45 中“代码级 G1 缺口仍在”的判断保持不变：runner 脚本仍不在执行前校验远端二进制 SHA/存在性（缺失时会误归因、异版时会用未验证二进制）；本次仅补充“本次单窗实际 runner 版本已确认”这一事实，不代表 G1 已修复。
 
 ## 6. 本次核对状态
 
