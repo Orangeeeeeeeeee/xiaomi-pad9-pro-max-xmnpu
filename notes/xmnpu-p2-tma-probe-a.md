@@ -1,7 +1,7 @@
-# xmnpu P2-TMA-Probe-A：候选 A（B box rows=2，单 block dispatch=1）离线准备
+# xmnpu P2-TMA-Probe-A：候选 A（B box rows=2，单 block dispatch=1）离线准备与单窗执行
 
 - 日期：2026-12-28
-- 状态：**仅离线/主机准备完成；未上机、未生成/执行 runner、未触设备**
+- 状态：**离线/主机准备完成；获用户（经 lead）授权后已完成唯一一次真机单窗执行并 PASS（2026-12-28 20:21:52），无重试、无第二窗**
 - 分支/worktree：`ds/p2-tma-probe-a` / `.worktrees/ds_tma_probe_a`（基线 `7eac730`）
 - 任务：Timeline tree `tree-73f5a29c8ac27b1c` / `p2-tma-probe-a`
 
@@ -32,6 +32,11 @@
   `PLAN_TMA_PROBE_A_*` 错误码）；不改任何旧 AB2a/GEMM 合同、阈值、waiver、SHA 集，
   不新增 waiver。`xmnpu_guard.py plan` 严格校验 PASS（`errors=0 waived=11`，
   11 条为 AB2a ELF 原有已评审豁免）。
+- **真机单窗结果**：PASS。`result.json`: adb_rc=0 / runner rc=0 / elapsed
+  0.12 s、`out[0:2048]` 与 expected 逐字节一致（sha256 `7dcc5f80…`）、
+  `output_size_ok=true`、`match=true`、attempts=1、retry=false、boot_id 前后不变、
+  uid=0、cleanup ok。证据在 `artifacts/xmnpu/p2gemm_static/evidence_tma_probe_a_20261228_202152/`
+  （gitignored），详见 §9。
 
 ## 1. 设计稿不一致的裁决
 
@@ -383,6 +388,17 @@ TMPDIR="$PWD/.tmp_probe_a" "$PY" tools/xmnpu_p2_tma_probe_a.py --check --out-dir
 `PASS (strict=True errors=0 warnings=0 infos=0 waived=11)`、
 `ProbeA GUARD: PASS (strict precheck; contract=tma_probe_a_b2_f32_plan)`。
 
+6. 单窗 runner 离线测试（12 项，mock adb，不触设备）与主机预检：
+
+```bash
+TMPDIR="$PWD/.tmp_probe_a" "$PY" -m unittest -v tools.test_xmnpu_p2_tma_probe_a_run
+TMPDIR="$PWD/.tmp_probe_a" "$PY" tools/xmnpu_p2_tma_probe_a_run.py --check
+```
+
+结果：`Ran 12 tests ... OK`；`--check` 输出
+`GUARD: == PLAN .../tma_probe_a_b2_f32.xkg : PASS (strict=True errors=0 warnings=0 infos=0 waived=11) ==`
+与 `TMA PROBE-A RUN PRECHECK: PASS`。runner 与测试见提交 `a3cb557`。
+
 ## 8. 已知限制、风险与混杂因素
 
 1. **新几何组合无先例**：已有 3-descriptor 语料中 `p3[1]` 全为 1；
@@ -392,42 +408,109 @@ TMPDIR="$PWD/.tmp_probe_a" "$PY" tools/xmnpu_p2_tma_probe_a.py --check --out-dir
    guard 只能做静态几何/字节约束，不能证明硬件 TMA 语义。
 2. **dispatch=1 新组合**：AB2a 已有结果来自 dispatch=8；候选 A 只执行 block 0。
    虽然复用同一 kernel，且 block 0 的 row0 语义与 AB2a 的 block0 一致，
-   但单 block 启动未经上机验证，不能由 AB2a 结果直接推出。
+   但单 block 启动在本次单窗前未经上机验证，不能由 AB2a 结果直接推出；
+   2026-12-28 单窗已实测通过（见 §9），仍只覆盖本输入/本 plan 这一种组合。
 3. **B row1 不被消费**：box-2 TMA 会加载 row1，但 AB2a kernel 只读 row0；
    本次预期不验证 row1 的内容/映射正确性。如果只需要验证 B box rows=2
    是否能运行且不破坏 row0，这是可接受的覆盖；若想验证 row1 加载，需要新 kernel
    或后续探针。
-4. **C 只比较 row0**：C 其余行未定义/不比较；不能据此宣称完整 8 行输出正确。
+4. **C 只比较 row0**：C 其余行未定义/不比较；本次单窗实测中 C rows 1..7 读出
+   全 +0，与输入 A rows 1..7 全 0 的数学结果一致，但合同仍只比较 row0，
+   不能据此宣称已把完整 8 行比较纳入验收。
 5. **不验证 C 以外的内存**：输入/输出缓冲区布局、runner 的 buffer 初始化/读回
-   行为依赖 runner；本轮未运行 runner，未验证 runner 端到端。
+   行为依赖 runner；本次单窗已端到端运行 runner 一次（见 §9），但未验证
+   C 以外内存/文件系统的副作用；证据目录为 gitignored，不入库。
 6. **ELF 既有 11 条 waive**：复用 AB2a ELF 带来既有的 2 条控制流未解码和
    9 条同步模式未验证豁免；本次没有新增 waiver，但上机时这些仍是已知风险。
 7. **plan SHA 冻结**：任何 plan 文本变化（哪怕注释）都会改变 SHA 并触发
    `PLAN_TMA_PROBE_A_SHA`；若后续需要改 plan 字段，应新建合同/新 SHA 并重新评审，
    不能复用本 SHA。
 8. **环境**：worktree 缺主仓 artifacts/夹具，旧 AB2a/guard 测试通过临时只读符号
-   链接运行；符号链接和 `.tmp_probe_a` 均已删除，未纳入提交。未执行任何
-   adb/su/NPU/runner/真机命令，未生成完整探针运行脚本。
+   链接运行；符号链接和 `.tmp_probe_a` 均已删除，未纳入提交。离线阶段未执行
+   任何 adb/su/NPU/runner/真机命令；真机阶段仅在用户（经 lead）授权并备案后
+   执行了 §9 记录的唯一一次单窗，未生成/保留可复用的真机脚本（远端目录已删）。
 9. **设计稿差异**：本方案明确不采用 stock DemoAdd A+B 语义、不采用 A/C
    `tensor rows=1` 的表格写法、并做了 guard 登记（见 §1、§6）；这些均与设计稿
    个别表述不同，已在此记录。
 
-## 9. 待 lead + 用户批准的单窗执行方案
+## 9. 真机单窗执行结果（2026-12-28 20:21:52，PASS）
 
-本轮只到“离线可审查”状态。若 lead 与用户批准单窗执行，建议的最小方案如下
-（**本轮未执行、未生成脚本、未触设备**）：
-
-1. 审核并采用本提交（新 plan SHA、guard 合同、产物 SHA256）；
-   确认设备 root 状态（`su -c id`）与设备锁可用，且无其他 NPU 任务。
-2. 准备一次性运行目录（设备端 `/data/local/tmp/fsr4_npu/p2_tma_probe_a/`，
-   仅放本次 6 个产物文件），不要写入系统分区；不碰用户数据。
-3. 持锁（`flock /data/local/tmp/fsr4_npu/.devlock`），单次执行、`timeout` 包裹；
-   仅执行候选 A 的 plan（`dispatch=1`），不重试、不批量试其他配置；
-   读回 C 前 2048 B 与 expected.bin 逐字节比较，保存输出/耗时/退出码/SHA。
-4. 若出现超时、挂起、异常输出或设备重启迹象：立即停止后续 NPU 操作，
-   保留现场并离线分析；重启导致 root 丢失则先确认状态、不得自行恢复。
-5. 记录真机结果（通过/失败、误差、耗时）到本笔记后续版本，再决定是否
-   继续 B box rows=2 的其他组合。
-
-具体执行前需 lead/用户确认 runner 路径、设备端目录、加锁命令、超时值与
-读回/校验命令的最终形式。
+- **授权与备案**：lead 于 2026-12-28 转达用户新授权：离线+主机测试+guard
+  严格通过后，可在 AGENTS §2 红线内执行最小单窗，执行前向 lead 备案具体
+  adb/runner 命令、文件路径、输入尺寸、预期行为与风险；无需每次再等批准，
+  异常除外。已发送备案（含命令/路径/SHA/预期/停止条件），lead 回复无异议，
+  并要求执行前额外确认：远端 `../xmnpu_kgraph_run` 存在且可执行、`.devlock`
+  当前无持有者。
+- **执行前只读确认**：
+  - `adb -s 192.168.233.158:5555 shell ls -l /data/local/tmp/fsr4_npu/xmnpu/xmnpu_kgraph_run`
+    → `-rwxrwxrwx ... 179896 ...`，`test -x` → `EXEC_OK`；
+  - 非阻塞锁检查（toybox `flock` 只收 fd）：`( exec 0< /data/local/tmp/fsr4_npu/.devlock; flock -n 0; echo LOCK_NB_RC=$? )`
+    → `LOCK_NB_RC=0`（未持有；检查后子 shell 退出即释放）；
+  - 设备系统 `flock` 为 toybox 0.8.13（`flock [-sxun] fd`），故脚本用 `exec 0< ...; flock -x 0`。
+- **提交/产物**：`a09b808`（生成器/guard 合同/离线测试/笔记）、`a3cb557`
+  （单窗 runner + 离线测试）；执行前 runner 通过 pin 校验与
+  `xmnpu_guard.py plan --summary` 严格 PASS（`errors=0 waived=11`），产物目录
+  `artifacts/xmnpu/p2gemm_static/tma_probe_a/`（gitignored）与 `meta.json` 一致。
+- **主机命令（唯一一次，无重试）**：
+  ```
+  cd "/vol1/1000/DeepSeek 工作区/小米Pad项目/.worktrees/ds_tma_probe_a"
+  TMPDIR="$PWD/.tmp_probe_a" \
+    "/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python" \
+    tools/xmnpu_p2_tma_probe_a_run.py --run --confirm-window
+  ```
+- **主机输出**：
+  `SINGLE-WINDOW TMA PROBE-A: PASS remote=/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_a_20261228_202152 evidence=<worktree>/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_a_20261228_202152`，
+  退出码 0。
+- **设备端动作**：`mkdir` 一次性远目录 → push ELF/plan/input/`run_tma_probe_a.sh`
+  → `su -c "sh <remote>/run_tma_probe_a.sh"` → pull `out_tma_probe_a.bin`
+  → 比较 → 健康复查 → `rm -rf` 远目录；未 push 其他文件、未改动系统分区。
+- **设备端脚本（生成并 `sh -n` 检查）**：
+  ```
+  #!/system/bin/sh
+  exec 0< /data/local/tmp/fsr4_npu/.devlock || exit 91
+  flock -x 0 || exit 92
+  cd /data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_a_20261228_202152 || exit 93
+  export LD_LIBRARY_PATH=/data/local/tmp/fsr4_npu:/vendor/lib64:/system/lib64
+  timeout 30 ../xmnpu_kgraph_run --plan tma_probe_a_b2_f32.xkg --elf-dir . \
+    --in-file ab:tma_probe_a_b2_f32.input.bin --out-file c:out_tma_probe_a.bin
+  rc=$?
+  echo RUNNER_RC=$rc
+  exit $rc
+  ```
+- **runner 日志关键行**（完整见证据 `runner.txt`）：
+  - `alloc ab req=32768 alloc=32768 va=0x1000 init=0`、
+    `alloc c req=16384 alloc=16384 va=0x9000 init=0`；
+  - `elf file: ./probe_ProbeGemmAb2aM8K1N512F32_7cca64e1d8.elf size=2672 magic=7f 45 4c 46`；
+  - `node n0 kernel=ProbeGemmAb2aM8K1N512F32 ... args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0`；
+  - `midaGraphInstantiate -> 0 ... (0.275 ms)`、`LaunchGraphAsync=0 StreamSync=0 DeviceSync=0 (1.215 ms)`、
+    `graph-launch nodes=1 iters=1 avg=1.215 ms`；
+  - `buf ab va=0x1000 size=32768 fnv64=f6fbc713321e3bba changed_vs_0x55=32762`、
+    `buf c va=0x9000 size=16384 fnv64=a7e7a02705bc1e2a changed_vs_0x55=16381`；
+  - `wrote out_tma_probe_a.bin <- buf c (16384 bytes)`、`RUNNER_RC=0`。
+- **结果（`result.json`）**：`ok=true`、`adb_rc=0`、`rc=0`、`elapsed_s=0.12`、
+  `out_bytes=16384`、`output_size_ok=true`、`match=true`、`compare_bytes=2048`、
+  `out_sha256=expected_sha256=7dcc5f80ef94abfd9e20a92be101aca0b2babfc7b9f97b8f0ae469026e856265`（out 前
+  2048 B 与 expected 逐字节相同）、`out_full_sha256=3a008b10df95c13725d24b1466576ddfa9c7f748ff6e4d22e59c583e020c2400`、
+  `attempts=1`、`retry=false`、`variant_switch=false`、`failed_at=null`。
+- **健康/清理**：health before/after `boot_id=26dedf3e-08ea-45fa-84f7-a615a0c1101a`
+  不变、`uid=0(root)`、`problems=[]`；uptime 923488.62 → 923489.00 s；
+  `cleanup ok=true rc=0`；执行后独立只读复查：远目录不存在、`.devlock`
+  `LOCK_NB_RC=0`、boot_id 不变；`FROZEN.json` 不存在。
+- **离线复核 out.bin**（字节级/数值级，独立于 runner）：
+  - `out[0:2048] == expected`；无 NaN/Inf；
+  - C row0 = `A[0,0]*B[0,i]`（A[0,0]=1.0，B row0 原样，multiply oracle）；
+  - C rows 1..7 全为 `+0`（与 A rows 1..7 全 0 的数学结果一致）；
+    `out[2048:]` 全零，不是 `0x55` 残留，说明本次硬件执行确实写满了 C 的
+    8 行，而非仅写 row0；但验收合同仍只比较 row0（保守口径，见 §8 第 4 条）。
+- **证据文件**（`artifacts/xmnpu/p2gemm_static/evidence_tma_probe_a_20261228_202152/`，
+  gitignored、不提交）：`result.json`、`runner.txt`、`guard_summary.txt`、
+  `health_before.json`、`health_after.json`、`out.bin`（16384 B，sha256
+  `3a008b10…`）、`run_tma_probe_a.sh`、`sha256sums.txt`。
+- **结论**：候选 A（B TMA `512,2,1:512,2,1,1:512,2,1,1` + `dispatch=1` +
+  `block=512` + `shared=0x20000` + 复用 AB2a multiply ELF）在唯一一次单窗中
+  通过：无超时、无非零退出、无重启/root 丢失，输出 C row0 与 CPU oracle
+  逐字节一致。这验证了在当前输入/窗口下，box-2 B 描述符与 `dispatch=1`
+  组合可正确执行且不破坏 row0。
+- **未覆盖/后续**：B row1 的加载内容未被 kernel 消费，仍未验证；C rows 1..7
+  未纳入合同比较；未开第二窗、未扫参、未改旧 AB2a 工件/合同/waiver、未 push。
+  是否进一步验证 B row1/C 全 8 行或扩展其他几何，由 lead/用户决定。
