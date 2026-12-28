@@ -64,3 +64,15 @@
 - P2 的离线主线建议转向 `p2-parent-codegen`（TileIR 代码生成覆盖 GEMM/Conv/Transpose），
   以在设备前先把可离线验证的代码生成能力推进。
 
+## 6. 2026-12-28 用户批准后的离线复核（仍未生成探针 D）
+
+- 用户 m27439 已批准 AB2b 探针 D 的单窗口设备实验；lead 随即复核 `notes/xmnpu-p2-gemm-ab2b.md`、
+  `notes/xmnpu-p2-tma-cfg-decode.md`、`notes/xmnpu-p2-loop8-analysis.md`、`notes/xmnpu-p2-tma-loop-decision.md`
+  及 `tools/xmnpu_p2_gemm_ab2.py` 的三描述符模板。
+- 全仓文本扫描（排除 `mlvenv`/`.git`/worktree，共 8,944 个候选文件；识别 570 万余个三描述符 TMA 参数）
+  未发现任何 `rows != 1` 的三描述符样本；唯一已知的非 box1 样本是 2 描述符 stock unary A/C 的 `box8`，
+  其 setup 与 3 描述符 DemoAdd 模板的 A/B/C setup 字段不对称，不能作为 B box8 的安全外推依据。
+- 结论：B 描述符 box8 的 `f00/f10/cfg` 低字段仍无可审计来源；按本笔记 §4 的
+  “先确认字段来源（不能猜）”，**未生成任何探针 D 的 plan/ELF，未占用设备窗口，guard 未改**。
+  本次批准的设备单窗暂不执行；下一步必须先取得 B box8 setup 的权威编码依据，或由用户明确改变该
+  低字段反推策略后再做离线设计复核。
