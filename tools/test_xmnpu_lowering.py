@@ -618,11 +618,14 @@ def main():
           str(res.io_layout["outputs"]["y"]))
 
     # Rank-3 permutations that move the channel off the last axis stay
-    # unsupported (no physical NHWC buffer can represent them here).
+    # unsupported.  NOTE: perm=[0,2,1] (NLC<->NCL swap) is now SUPPORTED by the
+    # Q15 NCL/NLC Transpose path (see test_xmnpu_onnx_transpose_ncl1d.py), so this
+    # negative case uses perm=[2,1,0] (channel to the front axis), which no
+    # physical NHWC/[N,L,Cp] buffer can represent here.
     mp = save_model(tmp, "transpose_nlc_bad", [
-        helper.make_node("Transpose", ["x"], ["y"], perm=[0, 2, 1]),
+        helper.make_node("Transpose", ["x"], ["y"], perm=[2, 1, 0]),
     ], [("x", TensorProto.FLOAT, [2, 3, 8])],
-        [("y", TensorProto.FLOAT, [2, 8, 3])], {})
+        [("y", TensorProto.FLOAT, [8, 3, 2])], {})
     try:
         L.lower_graph(import_onnx(mp, fold_constants=True))
         check("transpose_nlc_nonlast_rejected", False, "no exception")
