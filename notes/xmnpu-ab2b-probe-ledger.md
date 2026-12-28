@@ -59,6 +59,16 @@
 - Guard：合同 `tma_probe_ab2b_w2_f32` / `tma_probe_ab2b_w2_f32_plan`（`tools/xmnpu_guard.py`）；waived=11（2×ISA_CTRL + 9×ISA_SYNC）；`--no-waiver` FAIL 11（设计预期）。旧合同未改。
 - 证据落盘：主仓 `artifacts/xmnpu/qa/ab2b_w2_evidence_20261229_011000/`（9 文件，含 FROZEN.json/result.json/out.bin/runner.txt/health/guard/sha256sums）；产物 `artifacts/xmnpu/p2gemm_static/ab2b_w2/`（6 文件）。**注意**：result.json 内 `evidence_dir` 为执行时 worktree 路径（`.../.worktrees/ds_ab2b_w2/artifacts/...`），主仓副本路径为 `artifacts/xmnpu/qa/ab2b_w2_evidence_20261229_011000/`；不改写历史 result.json 字段。
 
+### 1.7 AB2b-W3（B box8 + dispatch=2，K=1，非线性哨兵 H1）[已验证=单窗 PASS（受控探针）]
+- 目的/内容：复用 W2 128 词 ELF（`1b34824c…`，不新增 kernel 词），保持 B box8/B window `0x8000`/A-C window/`f00=0x1b010`/`f10=0x1006`/K=1/dispatch=2/5 条语义行不变；仅替换输入/期望为非线性无碰撞哨兵：A[d,0]=2^(d+1)（d=0..7）、B[r,0]=1、B[r,1]=r+2，H1 期望仅比较 `out[0:4096]`（row0+row1），rows2..7 未定义/不判定。用于区分 W2 线性 canary 的 H1(A+1,B+1)/H2(A+0,B+2) 碰撞。
+- 日期/来源：2026-12-29；W3 设计/实现/审计/Q49 `4cd20e6`/`fefea21`/`645efd1`/`0a6d28f`；设备结果记录 `fd9a73b`（本批 R119 集成）。
+- 已验证字段：单窗 PASS（exit 0，attempts=1，无重试/无变体切换）；`classification=both_shift_plus1`（H1 确认）；row0=(2,4)、row1=(4,12)，`(L,R)=(4,3)`（A_used=A1=4，B_used=B1 lane1=3）；`out` full 16384B sha `a4d6b2c1e237e7554a511c99818bb8f3efc8834557f769f345efd4b41f696d56`；`out[0:4096]` sha `8d77a91b9d90a46700b2a465ce277d100a96a93b91f710abdf6bdbb0d7ef3a8b` == expected；rows2..7 未定义且不判定；boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` before==after；root/health before/after 正常；远端目录清理 ok。
+- 未验证字段：rows2..7 语义；f00/f10 真语义；B 窗口 d2000f01 immediate 语义；K>1/其它几何/其它 dispatch 组合；通用 GEMM/生产路径；独立 AINR 复现。
+- 设备单窗：PASS 2026-12-29 02:05:00（ts `20261229_020500`）；attempts=1；runner rc=0；out 16384B；compare `out[0:4096]` 逐字节一致。runner sha `6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986`（179896B）仅记录（Q45 G1 代码级缺口仍在：runner 不校验远端二进制 SHA）。
+- Guard/合同：合同 `tma_probe_ab2b_w3_f32` / `tma_probe_ab2b_w3_f32_plan`；W3 plan SHA `c0cedf23a79a9054149d3be2e8feccb5f0f98d65b34873b7df281e5c4a93900e` + marker `P2-AB2b-W3` 唯一绑定；ELF 复用 W2（ELF→W2 模板映射唯一）；`PLAN_AB2B_W3_*` 8 个错误码全不可豁免；strict PASS waived=11（复用 W2 policy waived=2×d4c/06 + 9×d60）；`--no-waiver` FAIL 11。旧 AB2a/Probe-A/B8/M8N/W2 合同与旧 waived 数不变。
+- 证据落盘：主仓 `artifacts/xmnpu/qa/ab2b_w3_evidence_20261229_020500/`（8 文件）；产物 `artifacts/xmnpu/p2gemm_static/ab2b_w3/`（6 文件）。result.json 的 `evidence_dir` 为执行时 worktree 路径（历史字段，不改写）；主仓副本路径以本目录为准。
+- 低危备注（不阻塞本次 PASS 事实记录）：(4,5) 标签差一（不影响 H1/H2 判别）；health 未含型号/版本；plan 删 marker 后可被 W2 合同放行（SHA 门仍在）；`oob_hang` 仅 dry-run 分类；G1 仍在。
+
 ## 2. 关键 SHA256（只读核对）
 
 | 探针 | 产物 | SHA256（完整） |
@@ -76,10 +86,18 @@
 | AB2b-B8 | input 32768B | `b1e6cee6d7284a089a82b41896b34fd351e2f2af513752c9bf73343051d613b0` |
 | AB2b-B8 | expected 2048B | `0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2` |
 | AB2b-B8 | meta 8431B | `8a0975057e35a4d738f8500dd993829632a62492dd2940af756bc3a66e2d1b42` |
+| AB2b-W2 | ELF `probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf` 2048B | `1b34824c652308daf280cb72bca5183ac94d4768bf518ed68ccb3b79dd2aa91b` |
+| AB2b-W2 | plan `tma_ab2b_w2_d2k1n512.xkg` 1193B | `2b82b539aa21e5373e925104c0682960893a0542646df9cbada1dc2a95f5e61c` |
+| AB2b-W3 | ELF（复用 W2）`probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf` 2048B | `1b34824c652308daf280cb72bca5183ac94d4768bf518ed68ccb3b79dd2aa91b` |
+| AB2b-W3 | plan `tma_ab2b_w3_d2k1n512.xkg` 1193B | `c0cedf23a79a9054149d3be2e8feccb5f0f98d65b34873b7df281e5c4a93900e` |
+| AB2b-W3 | input `tma_ab2b_w3_d2k1n512.input.bin` 32768B | `379fd6984b1cd456082b03f483d5bb79c3cc880b9c11b74d3187ccb4de8db27c` |
+| AB2b-W3 | expected prefix(out[0:4096]) `tma_ab2b_w3_d2k1n512.expected.bin` 4096B | `8d77a91b9d90a46700b2a465ce277d100a96a93b91f710abdf6bdbb0d7ef3a8b` |
+| AB2b-W3 | out full（设备实测）16384B | `a4d6b2c1e237e7554a511c99818bb8f3efc8834557f769f345efd4b41f696d56` |
 
 - Probe-A 复用 AB2a ELF（同 `7cca64e1…` SHA）[已验证，guard :7798 复用同一 ELF token]。
 - AB2a 6 文件与 `evidence_ab2a_*` out.bin/result.json、B8 qa 证据 8 文件：本次只读 sha256 核对一致 [已验证]。
 - Probe-A/B8 的产物目录主仓缺失（gitignored），SHA 仅来自笔记与 qa manifest，**未对文件本体复测** [待核对]。
+- W2/W3 产物与 W3 QA 证据在主仓存在；上表 W2/W3 SHA 由主仓产物文件 sha256sum + result.json 本地复核一致 [已验证]。M8N 产物目录主仓缺失（gitignored），SHA 仅来自 guard 常量/笔记记录 [待核对]。
 
 ## 3. 已验证事实与禁止外推点
 
@@ -112,11 +130,12 @@
 
 ## 5. 证据缺口与不可写进验收的边界
 
-- 不构成 M2/性能/生产可用：AB2b-M8N 单窗 PASS 与 AB2b-W2 单窗 compare FAIL 均为受控单窗事实；Gate M2 未达成、v1.0 验收 3 PARTIAL（`notes/xmnpu-p2-tma-production-gap.md`，92 行，R117 已入主仓）。
+- 不构成 M2/性能/生产可用：AB2b-M8N 单窗 PASS、AB2b-W2 单窗 compare FAIL、AB2b-W3 单窗 PASS（非线性哨兵）均为受控单窗事实；Gate M2 未达成、v1.0 验收 3 PARTIAL（`notes/xmnpu-p2-tma-production-gap.md`，92 行，R117 已入主仓）。
 - AB2b-W2 FAIL 语义发现：dispatch=2 × B box8 下 row0=`2*B0` 精确、row1=`3*B1`（= `6*B0`）而非 `3*B0`，rows2..7 全零；说明 dispatch 在该几何下对行施加偏移/选择，**不能**假设“多 block 复用同一 B row0”。不得写成 PASS，不得外推为通用 GEMM 结论。
+- AB2b-W3 PASS（H1）语义收敛：在同一 W2 ELF/几何下，非线性哨兵确认 row0/row1 为 `both_shift_plus1`（A/B/C 均 +1 行，`(L,R)=(4,3)`）；它消解 W2 线性碰撞，但**不**外推 rows2..7、其它几何/dispatch、f00/f10 真语义或通用 GEMM/生产路径。
 - MiMo 分析不属于 xmnpu 验收（R117 仅清理其笔记行尾空白）。
 - 缺口 G1-G8：G1 f00/f10 语义（高）、G2 窗口/地址边界（中）、G3 dispatch×box 组合（中高）、G4 C 多行输出（高）、G5 guard/waiver 边界（中）、G6 性能/稳定性（中）、G7 AINR/独立复现（高）、G8 文档/SDK 入册（中）。
-- G5 具体：waiver 文本 "device NOT RUN"（guard reviewed P1 描述）写于设备执行前未更新 [已验证]；M8N/W2 笔记与 guard_summary 文案仍有 “device NOT RUN” 残留，但合同 SHA 未变，结果以证据 result.json 为准。
+- G5 具体：waiver 文本 "device NOT RUN"（guard reviewed P1 描述）写于设备执行前未更新 [已验证]；M8N/W2/W3 笔记与 guard_summary 文案仍有 “device NOT RUN” 残留，但合同 SHA 未变，结果以证据 result.json 为准。
 - AINR 设备样本（`/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/device_samples_20261228/`）无 plan/几何配对真值，不构成 B box8 证据 [已验证=不构成]。
 
 ## 5.1 2026-12-29 lead 锁内 runner 版本确认（Q43/Q45 G1）
@@ -125,7 +144,7 @@
 - 设备/环境：`uid=0(root) context=u:r:ksu:s0`；boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`（与 AB2a/Probe-A/AB2b-B8/M8N/W2 同一 boot）。
 - 设备 runner：`/data/local/tmp/fsr4_npu/xmnpu/xmnpu_kgraph_run` sha256=`6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986`，size=179896B。
 - 历史对照：旧笔记 `notes/xmnpu-guard-review-v5safe.md`（2026-12-23）记录的设备 runner SHA 为 `ae37d85a25451da5f0402de60924704c6a87a801406438cdb72b232cf757c2fa`（171072B）——**已被当前设备版本覆盖**（不同文件，非同一二进制）。
-- 解释：本次 M8N/W2 单窗使用的远端 runner 版本已由本次锁内实测确认（6cccfb7a…/179896B）。Q43/Q45 中“代码级 G1 缺口仍在”的判断保持不变：runner 脚本仍不在执行前校验远端二进制 SHA/存在性（缺失时会误归因、异版时会用未验证二进制）；本次仅补充“本次单窗实际 runner 版本已确认”这一事实，不代表 G1 已修复。
+- 解释：本次 M8N/W2/W3 单窗使用的远端 runner 版本已由本次锁内实测确认（6cccfb7a…/179896B）。Q43/Q45/Q48 中“代码级 G1 缺口仍在”的判断保持不变：runner 脚本仍不在执行前校验远端二进制 SHA/存在性（缺失时会误归因、异版时会用未验证二进制）；本次仅补充“本次单窗实际 runner 版本已确认”这一事实，不代表 G1 已修复。
 
 ## 6. 本次核对状态
 
@@ -133,4 +152,4 @@
 - 未核对：Probe-A/B8 产物文件本体（主仓缺失，无法复测）；设备结果未复测（离线约束）；AINR 样本目录未读取。
 - 发现的不一致：B8 笔记 §9 "证据落盘"重复两遍，且声称 artifact 内含 `notes/` 子目录，但主仓 qa 证据目录无 notes/ [待核对]。
 
-_最后更新：2026-12-29（台账整理；基线 cf7dcee）。_
+_最后更新：2026-12-29（R119 补记 AB2b-W3 单窗 PASS 结果 + Q49 复核；基线 main 7d0ac58）。_
