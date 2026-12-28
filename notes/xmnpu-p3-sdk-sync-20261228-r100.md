@@ -48,10 +48,10 @@
 
 ## 6. 计数（tracked 与主仓磁盘含 ignored artifacts 口径）
 
-- 本轮 worktree 实测：根 `tools/*.py` **306**（基线 `cacf090` 305 + Q7 `check_device_queue_evidence.py` 1）；根 `notes/*.md` **397**（基线 395 + Q7 记录 1 + 本记录 1），`notes/` 共 **400** 文件（基线 398 + 2）；`git ls-files sdk/xmnpu` **848** files（基线 845 + 新增 `tools/check_device_queue_evidence.py`、`notes/xmnpu-p4-device-rerun-20261226.md`、`notes/xmnpu-p3-sdk-sync-20261228-r100.md` 3）；SDK tracked 字节合计 **21,233,097** B；`du -sb sdk/xmnpu` **21,274,717** B；worktree `find sdk/xmnpu -type f` 848（tracked == 磁盘，无 ignored 残留）。
+- 本轮 worktree 实测：根 `tools/*.py` **306**（基线 `cacf090` 305 + Q7 `check_device_queue_evidence.py` 1）；根 `notes/*.md` **397**（基线 395 + Q7 记录 1 + 本记录 1），`notes/` 共 **400** 文件（基线 398 + 2）；`git ls-files sdk/xmnpu` **848** files（基线 845 + 新增 `tools/check_device_queue_evidence.py`、`notes/xmnpu-p4-device-rerun-20261226.md`、`notes/xmnpu-p3-sdk-sync-20261228-r100.md` 3）；SDK tracked 字节合计 **21,233,115** B；`du -sb sdk/xmnpu` **21,274,735** B；worktree `find sdk/xmnpu -type f` 848（tracked == 磁盘，无 ignored 残留）。
 - 基线 main `cacf090`：`git ls-files sdk/xmnpu` 845 files / 21,182,605 B；根 tools 305 py、notes 395 md / 398 files；根目录 `git diff --stat` vs `cacf090` = 2 files +405/-0（Q7 两个 cherry-pick；不含本轮文档/SDK 同步）。
 - R99 计数笔误更正：R99 原写 348/347 更正为 305/304（见 §2；实测 main 顶层 tools），notes/sdk 计数原值不变。
-- 主仓 main ff 后实测（`/vol1/1000/DeepSeek 工作区/小米Pad项目`）：根 `tools/*.py` 306；根 `notes/*.md` 397 / `notes/` 400 文件；`git ls-files sdk/xmnpu` 848 files / 21,233,097 B；`find sdk/xmnpu -type f` 1,580 files / 299,646,460 B；`du -sb sdk/xmnpu` 299,713,202 B；`git status` clean
+- 主仓 main ff 后实测（`/vol1/1000/DeepSeek 工作区/小米Pad项目`）：根 `tools/*.py` 306；根 `notes/*.md` 397 / `notes/` 400 文件；`git ls-files sdk/xmnpu` 848 files / 21,233,115 B；`find sdk/xmnpu -type f` 1,580 files / 299,646,478 B；`du -sb sdk/xmnpu` 299,713,220 B；`git status` clean
 - 提交链：`cacf090 → 1e43bba`（cherry-pick `ab95628`）`→ 0172002`（cherry-pick `30dd68d`）`→ 文档/SDK 同步提交` `→ 校准提交（本节计数，HEAD）`。
 
 ## 7. 限制与未做
