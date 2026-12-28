@@ -119,3 +119,10 @@ tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_o
 ```
 
 _最后更新：2026-12-28（task Q11，rank-3 NCL 长度轴 Reduce Mean/Sum/Max/Min，keepdims 0/1，仅主机/离线）。_
+
+## Round 104 集成记录（2026-12-28）
+
+- 集成分支/工作树：`flash/integrate-r104`（`/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r104`），基线 main `1bd8b47`（Round 103 校准提交，含 Round80–R103）。源分支 `qwen/reduce-ncl1d-l @ 8a6af50`（基线 `6e0a8f5` = Round 102 同步提交，已在 main；源分支未含 R103）。**仅 cherry-pick `8a6af50`** → worktree 提交 `2fff43a`；**未带 `6e0a8f5` 基线历史**；自动合并与 R103 InstanceNormalization 改动无冲突（R103/R102 lowering 全部内容与行为保留：in1d 45/45、gemm_transa 63/63、gemm_transa_dynamic 23/23 worst 0.006886）。
+- 集成后 diff vs `1bd8b47` 恰 3 files **+822/-5**（`tools/xmnpu_lowering.py` +65/-5、新建 `tools/test_xmnpu_onnx_reduce_ncl1d.py` 641 行/460 项、本笔记 121 行新建）；IR registry 87、`LOWERING_OPS` 49 不变；未改 `xmnpu_ir.py`/importer/registry/内核库/ELF/ABI、guard/preflight、阈值、默认行为、模型注册表。上文「未改 SDK/主仓/docs」为**源提交当时范围**；Round 104 集成轮按项目惯例补齐 README/工具链状态/验收注/同步记录与 SDK 镜像（见 `notes/xmnpu-p3-sdk-sync-20261228-r104.md`）。
+- 集成验证（主机/离线，TMPDIR `.tmp_flash_r104`，日志 `.tmp_flash_r104/logs`）：`tools/test_xmnpu_onnx_reduce_ncl1d.py` **460/460 PASS**（全用例最大误差 `0.00446606`（conv_add）；负例全 fail-closed）；全量主机回归 **52 条目（51 测试脚本 + py_compile）+ QA 26/26 全 RC=0**（含 in1d 45、bn1d 41、conv1d 13、gap1d 111、gmp1d 76、lowering 311、IR 36、passes 35、guard 209、preflight 65、gemm_transa 63、gemm_transa_dynamic 23、compile 32、robustness 40、ops_kernels 8、ULP `ulp_report` 23/23 PASS、`ulp_accum`/`ulp_phase1` PASS 等；详见同步记录 §5）。fixtures `models/prepared` 23、`models/golden` 27、`tools/fsr4/tests` 4 仅临时只读 symlink、跑后删除。
+- 状态：**P1 主机 lowering 能力，仅主机/离线、未真机验证，不得写 device proven**；验收口径/阈值/guard/模型注册表结论不变。复现命令见上文「复现」节（将工作树路径换为 `flash_integration_r104` 或最终 main 即可）。

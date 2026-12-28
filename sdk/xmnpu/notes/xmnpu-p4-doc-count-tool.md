@@ -23,14 +23,14 @@
 | 磁盘全部 | `sdk_xmnpu.disk.count` / `.file_bytes` | 磁盘上**全部**文件（递归，含 gitignore 产物） | `os.walk(sdk/xmnpu)`，不含目录；st_size 求和 |
 | du 磁盘 | `sdk_xmnpu.du.du_bytes` | `du -sb` 表观字节（**含目录 inode 大小**） | `du -sb sdk/xmnpu` |
 
-**为什么数字会不同（实测示例，活仓库会变；2026-12-28 Round 103 集成为集成后实测快照）：**
+**为什么数字会不同（实测示例，活仓库会变；2026-12-28 Round 104 集成后实测快照）：**
 
 - **tracked < disk**：`sdk/xmnpu/artifacts/`、`out/` 等被 `.gitignore` 排除（仓库根 `.gitignore` 的
-  `artifacts/`、`out/` 规则在任意层级生效）。主仓实测（sdk/xmnpu）：tracked 857 文件 / 21,460,893 B，
-  disk 1589 文件 / 299,874,256 B——差的约 732 文件 / 约 278MB 就是被 gitignore 的构建产物。
-  **worktree 检出只含 tracked 文件**，故 worktree 里 tracked == disk（均 857）。
+  `artifacts/`、`out/` 规则在任意层级生效）。主仓实测（sdk/xmnpu）：tracked 860 文件 / 21,539,869 B，
+  disk 1592 文件 / 299,953,232 B——差的约 732 文件 / 约 278MB（278,413,363 B）就是被 gitignore 的构建产物。
+  **worktree 检出只含 tracked 文件**，故 worktree 里 tracked == disk（均 860）。
 - **du_bytes ≥ disk.file_bytes**：`du -sb` 额外计入每个目录 inode 的表观大小（通常每目录数 KB），
-  所以 `du_bytes` 比纯文件字节和大一点。主仓实测 disk.file_bytes ≈ 299,874,256、du_bytes ≈ 299,941,542，
+  所以 `du_bytes` 比纯文件字节和大一点。主仓实测 disk.file_bytes ≈ 299,953,232、du_bytes ≈ 300,020,518，
   差约 67KB 即目录 inode 开销。**`du_bytes` 字段名固定，不复用 `file_bytes`。**
 - **文件字节 = st_size（表观大小）**：符号链接解析到目标大小；`sdk/xmnpu` 实测无符号链接，
   此时 `os.walk` 文件数与 `find -type f` 一致。若存在符号链接，`os.walk` 会把链接计入文件、
@@ -42,7 +42,7 @@
   指向文件的符号链接计入，目录不计）。注意 `tools/mlvenv` 是指向主仓的符号链接（目录），不计入。
 - `notes_md`：`root/notes` 顶层 `*.md` 文件数。
 - `notes_top_level_files`：`root/notes` 顶层**全部**文件数（任意扩展名，非递归，不含子目录）。
-  例：主仓 notes 顶层有 402 个 `.md` 加 3 个 `.txt`（`mida_elf_names.txt`、`xnnl_exports.txt`、
+  例：主仓 notes 顶层有 404 个 `.md` 加 3 个 `.txt`（`mida_elf_names.txt`、`xnnl_exports.txt`、
   `xnnl_exports_flat.txt`），故顶层全部文件数比 `.md` 数多 3。
 
 ## 3. CLI 用法
@@ -80,17 +80,17 @@ tools/mlvenv/bin/python tools/xmnpu_doc_counts.py --expected expected.json
 ```json
 {
   "counts": {
-    "notes_md": {"source": "os.scandir(notes/) 顶层，仅 *.md 文件", "value": 402},
-    "notes_top_level_files": {"source": "os.scandir(notes/) 顶层全部文件（任意扩展名，不含子目录）", "value": 405},
+    "notes_md": {"source": "os.scandir(notes/) 顶层，仅 *.md 文件", "value": 404},
+    "notes_top_level_files": {"source": "os.scandir(notes/) 顶层全部文件（任意扩展名，不含子目录）", "value": 407},
     "sdk_xmnpu": {
-      "disk": {"count": 857, "file_bytes": 21,460,893, "source": "os.walk(sdk/xmnpu) 递归全部文件（含符号链接指向的文件，不含目录；st_size 求和）", "status": "ok"},
-      "du": {"du_bytes": 21,503,057, "source": "du -sb …/sdk/xmnpu（表观字节，含目录 inode 大小，故通常 > file_bytes）", "status": "ok"},
-      "tracked": {"count": 857, "file_bytes": 21,460,893, "source": "git ls-files -z -- sdk/xmnpu（仅 git 跟踪文件）+ os.stat st_size 求和", "status": "ok"}
+      "disk": {"count": 860, "file_bytes": 21,539,869, "source": "os.walk(sdk/xmnpu) 递归全部文件（含符号链接指向的文件，不含目录；st_size 求和）", "status": "ok"},
+      "du": {"du_bytes": 21,582,211, "source": "du -sb …/sdk/xmnpu（表观字节，含目录 inode 大小，故通常 > file_bytes）", "status": "ok"},
+      "tracked": {"count": 860, "file_bytes": 21,539,869, "source": "git ls-files -z -- sdk/xmnpu（仅 git 跟踪文件）+ os.stat st_size 求和", "status": "ok"}
     },
-    "tools_top_level_py": {"source": "os.scandir(tools/) 顶层，仅 *.py 文件（含指向文件的符号链接，不含子目录）", "value": 310}
+    "tools_top_level_py": {"source": "os.scandir(tools/) 顶层，仅 *.py 文件（含指向文件的符号链接，不含子目录）", "value": 311}
   },
   "extra_dirs": {},
-  "root": "/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r103",
+  "root": "/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r104",
   "schema_version": 1
 }
 ```
@@ -129,7 +129,7 @@ tools/mlvenv/bin/python tools/xmnpu_doc_counts.py --expected expected.json   # �
 - **不合并 gitignore 产物**：`tracked` 口径只反映 git 索引；`sdk/xmnpu/artifacts/`、`out/` 等构建产物
   只在 `disk`/`du` 口径出现，工具不会把它们「算进」tracked，也不会替你做清理。
 - **不遍历大目录**：只遍历 `tools/`（顶层）、`notes/`（顶层）、`sdk/xmnpu`（递归）及 `--extra-dir` 指定目录；
-  不会扫描 `models/`、`rom/` 等大目录。`sdk/xmnpu` 约 300MB/1586 文件，递归遍历可接受。
+  不会扫描 `models/`、`rom/` 等大目录。`sdk/xmnpu` 约 300MB/1592 文件，递归遍历可接受。
 - **活仓库数字会变**：多代理并行时计数随提交变化；本笔记数字均为快照示例，引用前请用复现命令重新生成。
 - **符号链接**：`sdk/xmnpu` 实测无符号链接；若未来出现，`disk` 按 `os.walk` 口径计入链接（解析到目标大小），
   与 `find -type f` 可能有差异，已在 source 标注。
@@ -138,7 +138,7 @@ tools/mlvenv/bin/python tools/xmnpu_doc_counts.py --expected expected.json   # �
 ## 7. 复现命令
 
 ```bash
-cd "/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r102"
+cd "/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r104"
 tools/mlvenv/bin/python -m py_compile tools/xmnpu_doc_counts.py          # 编译检查
 tools/mlvenv/bin/python tools/test_xmnpu_doc_counts.py                   # 自包含测试（15 项）
 tools/mlvenv/bin/python tools/xmnpu_doc_counts.py --json                 # worktree 实测
@@ -169,4 +169,4 @@ tracked/untracked 区分），共 **15 项**，全部 PASS：
 运行：`tools/mlvenv/bin/python tools/test_xmnpu_doc_counts.py`（退出 0 = 全过）。
 
 ---
-_最后更新：2026-12-28（Round 103 集成时按实测更新示例快照计数：tools 310、notes 402/405、sdk tracked 857；字节/du 见 `notes/xmnpu-p3-sdk-sync-20261228-r103.md` §6；工具语义未改）。_
+_最后更新：2026-12-28（Round 104 集成时按实测更新示例快照计数：tools 311、notes 404/407、sdk tracked/disk 860、file_bytes 21,539,869、worktree du 21,582,211；main disk 1592 文件 / 299,953,232 B、du 约 300,020,518 B，字节/du 见 `notes/xmnpu-p3-sdk-sync-20261228-r104.md` §6；工具语义未改）。_

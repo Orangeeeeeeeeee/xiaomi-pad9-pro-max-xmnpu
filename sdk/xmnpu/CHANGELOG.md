@@ -1,5 +1,16 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 104：Q11 P1 rank-3 NCL `[N,C,L]` 长度轴 ReduceMean/Sum/Max/Min 主机 lowering 集成与文档/SDK 同步（host-only）
+
+- 源分支 `qwen/reduce-ncl1d-l@8a6af50`（基线 `6e0a8f5` = Round 102 同步提交，已在 main；源分支未含 R103），仅 cherry-pick `8a6af50` → 提交 `2fff43a`；无冲突、未带源分支基线历史；diff vs `1bd8b47` 恰 3 files +822/-5（`tools/xmnpu_lowering.py` +65/-5、新增 `tools/test_xmnpu_onnx_reduce_ncl1d.py` 641 行/460 项、新增 `notes/xmnpu-p1-ncl1d-reduce.md` 121 行）。
+- `tools/xmnpu_lowering.py`：`_lower_reduce` 补齐 rank-3 **NCL** `[N,C,L]`（ncl1d lifted，物理 `NHWC [N,1,L,Cp]`，`Cp=align16(C)`）**长度轴** `axes=[2]`/`[-1]`、`keepdims=0/1` 的 ReduceMean/ReduceSum/ReduceMax/ReduceMin（Stage A 主机 lowering，f16 静态）；复用既有 `xmnpu_ops.reduce`（`outer=N, D=L, inner=Cp`，与 rank-3 NCL GlobalMaxPool 同一原语）；`keepdims=1` → 逻辑 `[N,C,1]`（ncl1d，物理 `[N,1,1,Cp]`），`keepdims=0` → 逻辑 `[N,C]` rank-2 NC（物理 `[N,Cp]`，IO 只读 `:C`，padding 不泄入）；`_lower_reduce` 入口 rank-3 解包按 `ncl1d` 区分 NCL/NLC，新增 `elif rank == 3 and r.get("ncl1d")` 分支；`LOWERING_OPS` 四条 reduce strategy 文案追加 "rank-3 NCL length axis {2} (keepdims 0/1)"；无新 kernel/ELF/runtime/plan ABI/guard/preflight/阈值/默认行为；rank-4 NCHW / rank-3 NLC / rank-2 NC Reduce 与 GAP/GMP 不变。
+- fail-closed：空/全轴、C 轴 `{1}`、N 轴 `{0}`、多轴、ReduceProd（padding 零污染乘积）、lifted layout 不符、`inner > MAX_DIM` → `E_LOWERING`；非 f16 `E_LOWERING`/`E_DTYPE`；动态 shape `E_DYNAMIC_SHAPE`/`E_GRAPH`；越界 axes `E_ATTR_VALUE`/`E_SHAPE_INFER`；不静默降级/错算。
+- 限制：仅长度轴 `{2}`/`{-1}`、仅 f16 静态、NCL 输入须来自 1-D 生产者；`keepdims=0` 输出 rank-2 NC；仅 Stage A 主机 lowering（`interpret` 对拍），**未真机验证，不得写 device proven**；未做训练/反向/动态 shape/多输出。
+- 测试：`tools/test_xmnpu_onnx_reduce_ncl1d.py` 460/460（独立显式循环 numpy fp32 参考；全用例最大误差 `0.00446606`（conv_add）；负例 9 项全 fail-closed）；全量主机回归 **52 条目（51 测试脚本 + py_compile）全 RC=0 + QA 26/26**（含 R103 in1d 45、R102 gemm_transa 63、gemm_transa_dynamic 23、lowering 311、IR 36、passes 35、guard 209、preflight 65、compile 32、robustness 40、ops_kernels 8、ULP worktree `ulp_report` 23/23、`ulp_accum`/`ulp_phase1` PASS）；fixtures 临时只读 symlink、跑后删除，`p4_robustness.json` 已还原。
+- 文档/SDK：`notes/xmnpu-p3-sdk-sync-20261228-r104.md`、`notes/xmnpu-toolchain-status.md` §158、`notes/xmnpu-v1-acceptance.md` 顶部 Round104 注（口径不变）、`notes/xmnpu-p1-ncl1d-reduce.md` 集成记录、根 `README.md` Round 104 节、`notes/xmnpu-p4-doc-count-tool.md` 快照；SDK 镜像新增新测试、p1 笔记与同步记录，更新 lowering、toolchain/acceptance/p4-doc 笔记、SDK README/CHANGELOG。
+- 计数（最终 main 实测）：根 `tools/*.py` 311、根 `notes/*.md` 404 / `notes/` 顶层 407 文件、`git ls-files sdk/xmnpu` 860 files（基线 857 + 3 新文件）；字节见同步记录 §6。
+- **验收口径/结论不变**：验收 2 PASS（Path C 口径）、验收 3/4 PARTIAL；Gate M1 PASS；Gate M4 项1 PASS 项2/3/4 PARTIAL；真实模型真机 17 = 15 f16 + 2 int8、5 合成非 CNN 单列、tinyyolov3 非目标。**仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不得写 device proven。**
+
 ## 2026-12-28 Round 103：Q10 P1 InstanceNormalization rank-3 NCL（1-D）主机 lowering 集成与文档/SDK 同步（host-only）
 
 - 源分支 `qwen/instancenorm1d@f9d91de`（基线 `2b59136` = Round 101 校准提交，已在 main；源分支未含 R102），仅 cherry-pick `ca1d7e2`（lowering）与 `f9d91de`（tests+notes）→ 提交 `5d8b0b2`、`c7e027b`；无冲突、未带源分支基线历史；diff vs `6e0a8f5` 恰 3 files +970/-30（`tools/xmnpu_lowering.py` +172/-30、新增 `tools/test_xmnpu_onnx_instancenorm1d.py` 694 行/45 项、新增 `notes/xmnpu-p1-ncl1d-instancenorm.md` 104 行）。
