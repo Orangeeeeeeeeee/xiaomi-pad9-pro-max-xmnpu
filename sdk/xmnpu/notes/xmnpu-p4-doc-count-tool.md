@@ -30,7 +30,7 @@
   disk 1594 文件 / 300,031,806 B——差的约 732 文件 / 约 278MB（278,413,363 B）就是被 gitignore 的构建产物。
   **worktree 检出只含 tracked 文件**，故 worktree 里 tracked == disk（均 862）。
 - **du_bytes ≥ disk.file_bytes**：`du -sb` 额外计入每个目录 inode 的表观大小（通常每目录数 KB），
-  所以 `du_bytes` 比纯文件字节和大一点。主仓实测 disk.file_bytes ≈ 300,031,806、du_bytes ≈ 300,099,270，
+  所以 `du_bytes` 比纯文件字节和大一点。主仓实测 disk.file_bytes ≈ 300,031,806、du_bytes ≈ 300,099,408，
   差约 67KB 即目录 inode 开销。**`du_bytes` 字段名固定，不复用 `file_bytes`。**
 - **文件字节 = st_size（表观大小）**：符号链接解析到目标大小；`sdk/xmnpu` 实测无符号链接，
   此时 `os.walk` 文件数与 `find -type f` 一致。若存在符号链接，`os.walk` 会把链接计入文件、
@@ -169,4 +169,4 @@ tracked/untracked 区分），共 **15 项**，全部 PASS：
 运行：`tools/mlvenv/bin/python tools/test_xmnpu_doc_counts.py`（退出 0 = 全过）。
 
 ---
-_最后更新：2026-12-28（Round 105 集成时按实测更新示例快照计数：tools 312、notes 405/408、sdk tracked/disk 862、file_bytes 21,618,443、worktree du 21,660,923；main disk 1594 文件 / 300,031,806 B、du 约 300,099,270 B，字节/du 见 `notes/xmnpu-p3-sdk-sync-20261228-r105.md` §6；工具语义未改）。_
+_最后更新：2026-12-28（Round 105 集成时按实测更新示例快照计数：tools 312、notes 405/408、sdk tracked/disk 862、file_bytes 21,618,443、worktree du 21,660,923；main disk 1594 文件 / 300,031,806 B、du 约 300,099,408 B，字节/du 见 `notes/xmnpu-p3-sdk-sync-20261228-r105.md` §6；工具语义未改）。_
