@@ -18,6 +18,13 @@ Modes (--dry-run | --local-only | default device):
   device  : local + guard, then guarded single-shot device run (only if all gates
             pass).  A failed gate never touches the device.
 
+Runner pass-through (opt-in; default device command unchanged):
+  --runner-timing / --runner-iters N / --runner-reuse N / --runner-frames N /
+  --runner-reuse-stream / --runner-quiet forward the safe xmnpu_kgraph_run
+  subset (TIMING line, iteration count, resident frames, R2 stream reuse, quiet
+  logs) for same-precision perf A/B.  Experimental runner flags
+  (--reuse-subgraph*, --reuse-fd-budget, ...) are deliberately not exposed.
+
 IO layout contract
 ------------------
 The plan works in physical NHWC f16.  Lowering returns ``CompileResult.io_layout``
@@ -2447,11 +2454,81 @@ def run_local(contract: Dict[str, Any], golden_inputs: Dict[str, np.ndarray],
 
 
 # ------------------------------------------------------------------ device staging
+def _runner_extra_args(runner_timing: bool = False, runner_iters: Optional[int] = None,
+                       runner_reuse: Optional[int] = None, runner_frames: Optional[int] = None,
+                       runner_reuse_stream: bool = False,
+                       runner_quiet: bool = False) -> List[str]:
+    """Validate optional device-runner pass-through flags; return them in fixed order.
+
+    The all-default call returns [] so staging runner_args stay byte-identical to
+    the historical device command.  Mirrors the safe xmnpu_kgraph_run subset
+    (--timing / --iters / --reuse|--frames / --reuse-stream / --quiet); the
+    experimental flags (--reuse-subgraph*, --reuse-fd-budget, ...) are
+    deliberately not exposed here.
+    """
+    def _pos_int(name: str, val: Any) -> int:
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise ModelE2EError("E_RUNNER_ARGS",
+                                "%s must be an integer, got %r" % (name, val))
+        return val
+
+    if runner_iters is not None:
+        v = _pos_int("--runner-iters", runner_iters)
+        if v < 1:
+            raise ModelE2EError("E_RUNNER_ARGS",
+                                "--runner-iters must be >= 1, got %d" % v)
+    if runner_reuse is not None:
+        v = _pos_int("--runner-reuse", runner_reuse)
+        if v < 1:
+            raise ModelE2EError("E_RUNNER_ARGS",
+                                "--runner-reuse must be >= 1, got %d" % v)
+    if runner_frames is not None:
+        v = _pos_int("--runner-frames", runner_frames)
+        if v < 1 or v > 1000000:
+            raise ModelE2EError("E_RUNNER_ARGS",
+                                "--runner-frames must be 1..1000000, got %d" % v)
+    if runner_reuse is not None and runner_frames is not None:
+        raise ModelE2EError(
+            "E_RUNNER_ARGS",
+            "--runner-reuse and --runner-frames are mutually exclusive (both set the "
+            "resident frame count; the runner requires them to agree)")
+    if runner_reuse_stream and runner_reuse is None and runner_frames is None:
+        raise ModelE2EError(
+            "E_RUNNER_ARGS",
+            "--runner-reuse-stream requires --runner-reuse N or --runner-frames N")
+    if ((runner_reuse is not None or runner_frames is not None)
+            and runner_iters is not None and runner_iters != 1):
+        raise ModelE2EError(
+            "E_RUNNER_ARGS",
+            "reuse/frames mode requires --runner-iters 1 (runner constraint), got %d"
+            % runner_iters)
+    out: List[str] = []
+    if runner_timing:
+        out.append("--timing")
+    if runner_iters is not None:
+        out.extend(["--iters", str(runner_iters)])
+    if runner_reuse is not None:
+        out.extend(["--reuse", str(runner_reuse)])
+    if runner_frames is not None:
+        out.extend(["--frames", str(runner_frames)])
+    if runner_reuse_stream:
+        out.append("--reuse-stream")
+    if runner_quiet:
+        out.append("--quiet")
+    return out
+
+
 def stage_device_artifacts(case_id: str, work_dir: str, plan_path: str,
                            plan_text: str, elf_info: Dict[str, Any],
                            contract: Dict[str, Any], binding: Dict[str, Any],
                            golden_inputs: Dict[str, np.ndarray],
-                           compiled: Optional[Dict[str, Any]] = None
+                           compiled: Optional[Dict[str, Any]] = None,
+                           runner_timing: bool = False,
+                           runner_iters: Optional[int] = None,
+                           runner_reuse: Optional[int] = None,
+                           runner_frames: Optional[int] = None,
+                           runner_reuse_stream: bool = False,
+                           runner_quiet: bool = False
                            ) -> Dict[str, Any]:
     """Write plan + inputs + compiled hex constants + manifest under work_dir/device.
 
@@ -2459,7 +2536,15 @@ def stage_device_artifacts(case_id: str, work_dir: str, plan_path: str,
     The device runner fills any `in` buffer without `--in-file` with a synthetic
     pattern, so every non-input `in` buffer must be staged from its compiled
     `hex:` init and passed with `--in-file` (fail-closed otherwise).
+
+    Optional runner_* keyword flags forward the safe xmnpu_kgraph_run subset via
+    _runner_extra_args (validated first, before any staging write); the
+    all-default call keeps runner_args byte-identical to the historical command.
     """
+    extra_runner_args = _runner_extra_args(
+        runner_timing=runner_timing, runner_iters=runner_iters,
+        runner_reuse=runner_reuse, runner_frames=runner_frames,
+        runner_reuse_stream=runner_reuse_stream, runner_quiet=runner_quiet)
     parsed = parse_plan(plan_text)
     if parsed["errors"]:
         raise ModelE2EError("E_PLAN_PARSE", "plan parse errors: %s" % "; ".join(parsed["errors"][:5]))
@@ -2607,6 +2692,10 @@ def stage_device_artifacts(case_id: str, work_dir: str, plan_path: str,
                             "internal staging error: unbound in buffers %r" % (unbound_in,))
     if split_nodes:
         runner_args.extend(["--split-nodes", str(split_nodes), "--no-inspect"])
+    # Opt-in runner pass-through flags (empty by default); appended after the
+    # in-file/out-file/split args so the --in-list rewrite below keeps them in
+    # other_args and they survive both argv branches.
+    runner_args.extend(extra_runner_args)
     # Linux MAX_ARG_STRLEN is 128 KiB for one argv string; a model with thousands of
     # const buffers would overflow it when all --in-file pairs are inlined into the
     # single `su -c "... runner ..."` command (tinyyolov2: 2128 in-files / ~149 KB,
@@ -3140,7 +3229,13 @@ def run_case(case: Any, *, mode: str = "local", precision: Optional[str] = None,
              remote_root: str = DEFAULT_REMOTE_ROOT, runner: str = DEFAULT_RUNNER,
              probe_fn=None, adb_run_fn=None, artifacts_dir: Optional[str] = None,
              allow_extended_device: bool = False,
-             tile_backend: str = "off") -> Dict[str, Any]:
+             tile_backend: str = "off",
+             runner_timing: bool = False,
+             runner_iters: Optional[int] = None,
+             runner_reuse: Optional[int] = None,
+             runner_frames: Optional[int] = None,
+             runner_reuse_stream: bool = False,
+             runner_quiet: bool = False) -> Dict[str, Any]:
     """Compile -> (local -> guard -> device) for one model case.
 
     mode: "dry_run" | "local" | "device".
@@ -3507,7 +3602,10 @@ def run_case(case: Any, *, mode: str = "local", precision: Optional[str] = None,
             binding = bind_io_buffers(contract, parts["compiled"], parts["legacy_ir"])
         staging = stage_device_artifacts(
             case_id, work_dir, plan_path, plan_text, elf_info, contract, binding,
-            golden["inputs"], compiled=parts["compiled"])
+            golden["inputs"], compiled=parts["compiled"],
+            runner_timing=runner_timing, runner_iters=runner_iters,
+            runner_reuse=runner_reuse, runner_frames=runner_frames,
+            runner_reuse_stream=runner_reuse_stream, runner_quiet=runner_quiet)
         checks["staging"] = {"ran": True, "ok": True, **staging}
         staging_ok = True
     except ModelE2EError as exc:
@@ -3667,6 +3765,22 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--remote-root", default=DEFAULT_REMOTE_ROOT,
                    help="remote staging dir under /data/local/tmp/fsr4_npu")
     p.add_argument("--runner", default=DEFAULT_RUNNER, help="host xmnpu_kgraph_run binary")
+    p.add_argument("--runner-timing", action="store_true",
+                   help="pass --timing to the device runner (emit a TIMING JSON line; "
+                        "opt-in, default runner output unchanged)")
+    p.add_argument("--runner-iters", type=int, default=None, metavar="N",
+                   help="pass --iters N to the device runner (positive integer >= 1)")
+    p.add_argument("--runner-reuse", type=int, default=None, metavar="N",
+                   help="pass --reuse N to the device runner (R1 resident frames, >= 1; "
+                        "mutually exclusive with --runner-frames)")
+    p.add_argument("--runner-frames", type=int, default=None, metavar="N",
+                   help="pass --frames N to the device runner (reuse-path frame count, "
+                        "1..1000000; mutually exclusive with --runner-reuse)")
+    p.add_argument("--runner-reuse-stream", action="store_true",
+                   help="pass --reuse-stream to the device runner (R2 stream reuse; "
+                        "requires --runner-reuse N or --runner-frames N)")
+    p.add_argument("--runner-quiet", action="store_true",
+                   help="pass --quiet to the device runner (suppress per-node/alloc/elf logs)")
     p.add_argument("--allow-extended-device", action="store_true",
                    help="explicitly allow device execution for newly registered extended models "
                         "(blocked by default; requires prior lead approval)")
@@ -3705,6 +3819,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 mid, ", ".join(ALL_MODELS)))
     if args.work_dir and len(model_ids) != 1:
         ap.error("--work-dir requires exactly one --model")
+    try:
+        _runner_extra_args(runner_timing=args.runner_timing, runner_iters=args.runner_iters,
+                           runner_reuse=args.runner_reuse, runner_frames=args.runner_frames,
+                           runner_reuse_stream=args.runner_reuse_stream,
+                           runner_quiet=args.runner_quiet)
+    except ModelE2EError as exc:
+        ap.error(str(exc))
     mode = "dry_run" if args.dry_run else ("local" if args.local_only else "device")
     reports: List[Dict[str, Any]] = []
     for mid in model_ids:
@@ -3723,7 +3844,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             adb=args.adb, serial=args.serial, timeout=args.timeout,
             remote_root=args.remote_root, runner=args.runner,
             allow_extended_device=args.allow_extended_device,
-            tile_backend=args.tile_backend)
+            tile_backend=args.tile_backend,
+            runner_timing=args.runner_timing, runner_iters=args.runner_iters,
+            runner_reuse=args.runner_reuse, runner_frames=args.runner_frames,
+            runner_reuse_stream=args.runner_reuse_stream,
+            runner_quiet=args.runner_quiet)
         reports.append(rep)
         if not args.json:
             print("")
