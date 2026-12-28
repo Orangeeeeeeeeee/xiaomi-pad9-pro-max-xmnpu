@@ -1796,7 +1796,20 @@ NONWAIVABLE_CODES = frozenset({
     "PLAN_AB2B_W2_U32",
     "PLAN_AB2B_W2_BUFFER",
     "PLAN_AB2B_W2_LAUNCH",
-    "PLAN_AB2B_W2_LAYOUT",    # kc-guard3 (2026-12-24): P2 E1 pure-VMEM counted-copy exact plan
+    "PLAN_AB2B_W2_LAYOUT",
+    # 2026-12-29: P2-AB2b-W3 nonlinear-sentinel probe on the reused W2 ELF
+    # (identical geometry/windows/f00/f10/5 semantic lines; dispatch=2, K=1;
+    # device NOT RUN).  A plan-SHA waiver must never hide the 6-arg/3-TMA/
+    # B-box8/B-window/A-C-window/buffer/launch/ELF-SHA contract.
+    "PLAN_AB2B_W3_SHA",
+    "PLAN_AB2B_W3_ELF_SHA",
+    "PLAN_AB2B_W3_ARGS",
+    "PLAN_AB2B_W3_TMA",
+    "PLAN_AB2B_W3_U32",
+    "PLAN_AB2B_W3_BUFFER",
+    "PLAN_AB2B_W3_LAUNCH",
+    "PLAN_AB2B_W3_LAYOUT",
+    # kc-guard3 (2026-12-24): P2 E1 pure-VMEM counted-copy exact plan
     # whitelist/ELF binding; a (future) plan-SHA waiver must never hide a
     # non-whitelisted count/cap/truncated/wrong-order/TMA variant or a
     # same-name ELF substitution.
@@ -4620,6 +4633,28 @@ TEMPLATE_CONTRACTS = {
                     "artifacts/xmnpu/p2gemm_static/ab2b_w2/; "
                     "tools/xmnpu_p2_tma_probe_w2.py; "
                     "tools/xmnpu_guard.py:9.65b",
+    },
+    "tma_probe_ab2b_w3_f32": {
+        "description": "P2-AB2b-W3 nonlinear-sentinel probe (exact SHA "
+                       "binding only): reuses the exact W2 128-word ELF "
+                       "byte-for-byte (same A/B/C geometry, windows, "
+                       "f00/f10, 5 semantic lines, dispatch=2, K=1); only "
+                       "the plan header/marker P2-AB2b-W3 and the input "
+                       "sentinel/oracle differ.  Because the ELF SHA is "
+                       "shared, the ELF-SHA -> template-contract mapping "
+                       "stays uniquely W2; W3 is selected by its exact "
+                       "plan SHA (c0cedf23…) + marker, and every W3 "
+                       "structural finding is non-waivable PLAN_AB2B_W3_*.",
+        "status": "offline-structural policy, exact plan SHA binding only; "
+                  "device NOT RUN; the shared W2 ELF's 2x d4c/06 + 9x d60 "
+                  "policy findings use the existing W2 exact-SHA reviewed "
+                  "P1 waiver (waived=11; --no-waiver still FAIL 11); review "
+                  "notes/xmnpu-p2-ab2b-w3.md and guard §9.65c",
+        "evidence": "notes/xmnpu-p2-ab2b-w3-design.md; "
+                    "notes/xmnpu-p2-ab2b-w3.md; "
+                    "artifacts/xmnpu/p2gemm_static/ab2b_w3/; "
+                    "tools/xmnpu_p2_tma_probe_w3.py; "
+                    "tools/xmnpu_guard.py:9.65c",
     },
     # REVOKED 2026-12-23 08:24: the P-G1 gemm_probe_f32 ELF 9b1b771b… and
     # K=1/2/3 plans are recorded device-failure artifacts (K=1 run FAILED
@@ -8114,6 +8149,44 @@ AB2B_W2_U32_SLOTS = (6, 7, 8)
 AB2B_W2_ARG_HALFWORDS = (
     0x0300, 0x0302, 0x0304, 0x0206, 0x0207, 0x0208)
 
+# ---------------------------------------------------------------------------
+# P2-AB2b-W3: nonlinear-sentinel probe reusing the exact W2 ELF.
+# Device NOT RUN (offline 2026-12-29; notes/xmnpu-p2-ab2b-w3.md).
+# The ELF SHAs are identical to W2 on purpose: the ELF-SHA -> template
+# contract mapping stays uniquely W2 (a byte-identical kernel cannot carry
+# two ELF contracts).  W3 is a distinct PLAN contract selected by its exact
+# plan SHA (c0cedf23…) + marker P2-AB2b-W3; every W3 structural finding is
+# hard/non-waivable PLAN_AB2B_W3_*.  Geometry/windows/f00/f10/args/launch
+# are byte-identical to W2, so the shared 2x d4c/06 + 9x d60 policy
+# findings keep the existing exact-SHA W2 P1 waiver (waived=11).
+# ---------------------------------------------------------------------------
+AB2B_W3_CONTRACT = "tma_probe_ab2b_w3_f32"
+AB2B_W3_KERNEL = AB2B_W2_KERNEL
+AB2B_W3_ELF_SHA256 = AB2B_W2_ELF_SHA256
+AB2B_W3_ELF_TOKEN = AB2B_W2_ELF_TOKEN
+AB2B_W3_PLAN_CONTRACT = "tma_probe_ab2b_w3_f32_plan"
+AB2B_W3_PLAN_SHA256 = (
+    "c0cedf23a79a9054149d3be2e8feccb5f0f98d65b34873b7df281e5c4a93900e")
+AB2B_W3_MARKER = "P2-AB2b-W3"
+AB2B_W3_WORDS = AB2B_W2_WORDS
+AB2B_W3_WIDTH = AB2B_W2_WIDTH
+AB2B_W3_K = AB2B_W2_K
+AB2B_W3_B_BOX_ROWS = AB2B_W2_B_BOX_ROWS
+AB2B_W3_B_TENSOR_ROWS = AB2B_W2_B_TENSOR_ROWS
+AB2B_W3_B_BOX_BYTES = AB2B_W2_B_BOX_BYTES
+AB2B_W3_B_WINDOW_START = AB2B_W2_B_WINDOW_START
+AB2B_W3_B_WINDOW_END = AB2B_W2_B_WINDOW_END
+AB2B_W3_A_WINDOW_START = AB2B_W2_A_WINDOW_START
+AB2B_W3_A_WINDOW_END = AB2B_W2_A_WINDOW_END
+AB2B_W3_C_WINDOW_START = AB2B_W2_C_WINDOW_START
+AB2B_W3_C_WINDOW_END = AB2B_W2_C_WINDOW_END
+AB2B_W3_A_C_ROWS = AB2B_W2_A_C_ROWS
+AB2B_W3_DISPATCH = AB2B_W2_DISPATCH
+AB2B_W3_SHARED = AB2B_W2_SHARED
+AB2B_W3_ARGS = AB2B_W2_ARGS
+AB2B_W3_LAUNCH = AB2B_W2_LAUNCH
+
+
 def _ab2a_expected_words() -> Tuple[int, ...]:
     """Exact 128-word P-G1-AB2a probe (review 2026-12-24)."""
     words = (
@@ -9690,6 +9763,12 @@ def _tp_run_contract(contract: str, kernel: str, words: Sequence[int],
                                 raws if require_meta else None,
                                 report, require_meta=require_meta)
     elif contract == AB2B_W2_CONTRACT:
+        _tp_check_gemm_ab2b_w2(kernel, words,
+                               raws if require_meta else None,
+                               report, require_meta=require_meta)
+    elif contract == AB2B_W3_CONTRACT:
+        # P2-AB2b-W3 reuses the exact W2 ELF byte-for-byte; the W3
+        # template contract is an alias for the same kernel vocabulary.
         _tp_check_gemm_ab2b_w2(kernel, words,
                                raws if require_meta else None,
                                report, require_meta=require_meta)
@@ -12419,6 +12498,31 @@ def _tma_ab2b_w2_plan_node_check(nd: PlanNode,
         fail("PLAN_AB2B_W2_LAYOUT", "; ".join(layout_problems), "layout")
 
 
+def _tma_ab2b_w3_plan_node_check(nd: PlanNode,
+                                 parsed: Sequence[Optional[PlanArg]],
+                                 bufs: Dict[str, int],
+                                 report: Report,
+                                 plan_text: str) -> None:
+    """Exact plan contract for P2-AB2b-W3 (shares the W2 ELF/geometry).
+
+    W3 reuses the exact W2 ELF byte-for-byte and the exact 5 semantic plan
+    lines; only the header/marker and plan SHA differ.  Run the reviewed W2
+    structural checker into a scratch report and re-emit every finding under
+    the W3 non-waivable codes, so a W3 plan can never surface PLAN_AB2B_W2_*
+    and a plan-SHA waiver can never hide a W3 structural error.  Exact W3
+    plan/ELF binding is enforced by the caller.
+    """
+    scratch = Report("<w3-plan-node>", "plan", True)
+    _tma_ab2b_w2_plan_node_check(nd, parsed, bufs, scratch, plan_text)
+    for f in scratch.findings:
+        code = f.code.replace("PLAN_AB2B_W2_", "PLAN_AB2B_W3_")
+        msg = (f.message.replace("tma_probe_ab2b_w2_f32_plan",
+                                 "tma_probe_ab2b_w3_f32_plan")
+               .replace("AB2b-W2", "W3"))
+        report.hard(code, msg, line=nd.line, kernel=nd.kernel,
+                    key=(code, nd.id))
+
+
 def _is_gather_tma_kernel(kernel: str) -> bool:
     """True for the stock TMA gather kernel family (gather*TmaSt)."""
     return kernel.startswith("gather") and kernel.endswith("TmaSt")
@@ -12814,6 +12918,24 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
             % (plan_sha, AB2B_W2_PLAN_SHA256,
                AB2B_W2_ELF_SHA256[:8]),
             key=("plan_ab2b_w2_sha_marker", plan_sha))
+
+    # 2026-12-29: P2-AB2b-W3.  Any plan that mentions the W3 marker must
+    # have exactly the one reviewed W3 plan sha256.  The ELF is the exact
+    # W2 ELF (shared SHA; ELF-SHA mapping stays uniquely W2); W3 is the
+    # distinct plan contract, selected here by marker + plan SHA, with all
+    # PLAN_AB2B_W3_* codes non-waivable.  Device NOT RUN.
+    if (AB2B_W3_MARKER in text
+            and plan_sha != AB2B_W3_PLAN_SHA256):
+        report.hard(
+            "PLAN_AB2B_W3_SHA",
+            "plan mentions the P2-AB2b-W3 marker but sha256=%s != pinned %r "
+            "(only the exact reviewed AB2b-W3 plan for the shared W2 ELF %s… "
+            "is allowed; nonlinear sentinel, dispatch=2, K=1, out[0:4096] "
+            "compare; device NOT RUN)"
+            % (plan_sha, AB2B_W3_PLAN_SHA256,
+               AB2B_W3_ELF_SHA256[:8]),
+            key=("plan_ab2b_w3_sha_marker", plan_sha))
+
     # ---- state -----------------------------------------------------------
     bufs: Dict[str, int] = {}
     nodes: List[PlanNode] = []
@@ -13631,10 +13753,37 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
         # invariants are hard (PLAN_AB2B_W2_*), even though the W2 ELF's
         # policy-only sync/control findings are covered by a new exact-SHA
         # reviewed P1 waiver (waived=11; --no-waiver FAIL 11).
-        ab2b_w2_marked = (plan_sha == AB2B_W2_PLAN_SHA256
+        # ---- kc-elem (2026-12-29): P2-AB2b-W3 (reuses the exact W2 ELF;
+        # nonlinear sentinel, dispatch=2, K=1) ---------------------------
+        # The W3 plan is identified by its exact plan SHA + P2-AB2b-W3
+        # marker only (the ELF SHA/geometry/kernel are shared with W2 and
+        # the ELF-SHA mapping stays uniquely W2).  W3 findings are hard
+        # PLAN_AB2B_W3_*; a W3-marked node must never enter the W2 branch.
+        ab2b_w3_marked = (plan_sha == AB2B_W3_PLAN_SHA256
+                          or AB2B_W3_MARKER in text)
+        if ab2b_w3_marked:
+            ab2b_w3_elf_sha = _cached_sha(resolved)
+            if (nd.kernel != AB2B_W3_KERNEL
+                    or nd.elf != AB2B_W3_ELF_TOKEN
+                    or ab2b_w3_elf_sha != AB2B_W3_ELF_SHA256):
+                report.hard(
+                    "PLAN_AB2B_W3_ELF_SHA",
+                    "node %s: tma_probe_ab2b_w3_f32_plan exact plan requires "
+                    "kernel %s + ELF %s sha256=%s, got kernel %s ELF %s "
+                    "sha256=%s (device NOT RUN; reuses W2 ELF, B box rows=8, "
+                    "B window 0x8000, K=1, dispatch=2)"
+                    % (nd.id, AB2B_W3_KERNEL, AB2B_W3_ELF_TOKEN,
+                       AB2B_W3_ELF_SHA256, nd.kernel, nd.elf,
+                       ab2b_w3_elf_sha),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_ab2b_w3_elf_sha", nd.id))
+            _tma_ab2b_w3_plan_node_check(nd, parsed, bufs, report, text)
+
+        ab2b_w2_marked = (not ab2b_w3_marked
+                          and (plan_sha == AB2B_W2_PLAN_SHA256
                           or AB2B_W2_MARKER in text
                           or nd.kernel == AB2B_W2_KERNEL
-                          or nd.elf == AB2B_W2_ELF_TOKEN)
+                          or nd.elf == AB2B_W2_ELF_TOKEN))
         if ab2b_w2_marked:
             ab2b_w2_elf_sha = _cached_sha(resolved)
             if (nd.kernel != AB2B_W2_KERNEL
@@ -13656,7 +13805,7 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                 and _cached_sha(resolved) == AB2A_ELF_SHA256
                 and not probe_a_marked and not ab2b_b8_marked
                 and not ab2b_m8n_marked
-                and not ab2b_w2_marked):
+                and not ab2b_w2_marked and not ab2b_w3_marked):
             if plan_sha != AB2A_PLAN_SHA256:
                 report.hard(
                     "PLAN_GEMM_AB2A_SHA",
