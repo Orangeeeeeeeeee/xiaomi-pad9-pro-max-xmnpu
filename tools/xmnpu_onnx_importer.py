@@ -3544,7 +3544,7 @@ class _HandlersMixin:
             raise XmnpuError("E_DTYPE", "dtype mismatch")
         shape = ctx.shape(x)
         rank = len(shape)
-        axis = _norm_axis(ctx.int_attr("axis", -1), rank, "axis")
+        axis = self._norm_axis_ctx(ctx, ctx.int_attr("axis", -1), rank, "axis")
         stash = int(ctx.int_attr("stash_type", 1))
         if stash != 1:
             ctx.fail("E_ATTR_VALUE",
@@ -3630,7 +3630,12 @@ class _HandlersMixin:
         one_raw = _array_to_raw(np.asarray(1.0, dtype=np.float32), "f32")
         self._add_const_value(one_name, "f32", (), one_raw, source="LayerNormalization one (f32)")
 
-        mean_shape = tuple(1 if i == axis else shape[i] for i in range(rank))
+        # ONNX LayerNormalization normalizes over every dimension from `axis`
+        # through the last dimension (not only `axis` itself).  For a rank-3
+        # NCL tensor this means axis=1 reduces the (C, L) pair together, so
+        # the mean/variance keepdims shapes are (N, 1, 1), not (N, 1, L).
+        ln_axes = list(range(axis, rank))
+        mean_shape = tuple(1 if i >= axis else shape[i] for i in range(rank))
 
         # Cast X to float32 for stage 1 when needed.
         if dx == "f32":
@@ -3648,7 +3653,7 @@ class _HandlersMixin:
         self.env[mean_name] = ("f32", mean_shape)
         self.origin[mean_name] = "LayerNormalization mean"
         self.graph.add_node("ReduceMean", [x32], [mean_name],
-                            attrs={"axes": [int(axis)], "keepdims": 1}, name=mean_name, domain="ai.onnx")
+                            attrs={"axes": ln_axes, "keepdims": 1}, name=mean_name, domain="ai.onnx")
         self._bump("nodes")
 
         diff_name = uniq("%s_ln_diff" % ctx.name)
@@ -3670,7 +3675,7 @@ class _HandlersMixin:
         self.env[var_name] = ("f32", mean_shape)
         self.origin[var_name] = "LayerNormalization var"
         self.graph.add_node("ReduceMean", [sq_name], [var_name],
-                            attrs={"axes": [int(axis)], "keepdims": 1}, name=var_name, domain="ai.onnx")
+                            attrs={"axes": ln_axes, "keepdims": 1}, name=var_name, domain="ai.onnx")
         self._bump("nodes")
 
         var_eps_name = uniq("%s_ln_vareps" % ctx.name)
