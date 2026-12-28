@@ -7810,6 +7810,188 @@ class TestE1VmemLoopPolicy(_TmpMixin, unittest.TestCase):
             self.assertTrue(rep.has_code(code, "ERROR", waived=False))
 
 
+class TestTmaProbeAPolicy(_TmpMixin, unittest.TestCase):
+    """P2-TMA-Probe-A candidate A (B box rows=2, dispatch=1), 2026-12-28.
+
+    New exact plan SHA reusing the exact AB2a multiply ELF byte-for-byte
+    (device NOT RUN); the old AB2a contract must remain unchanged.  All
+    artifacts are generated deterministically in a temp dir (generator
+    build_probe_a_variant), so no main-repo artifacts are required.
+    """
+
+    def _artifacts(self) -> Tuple[str, str, bytes, str, dict]:
+        import xmnpu_p2_tma_probe_a as PA
+        elfb, _xb, _yb, plan, meta = PA.build_probe_a_variant()
+        root = os.path.join(self.tmp, "probe_a")
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, PA.PROBE_A_ELF_NAME), "wb") as fh:
+            fh.write(elfb)
+        path = os.path.join(root, PA.PROBE_A_STEM + ".xkg")
+        with open(path, "w") as fh:
+            fh.write(plan)
+        return root, path, elfb, plan, meta
+
+    def test_registration_state(self) -> None:
+        import xmnpu_p2_tma_probe_a as PA
+        self.assertEqual(G.TMA_PROBE_A_PLAN_SHA256,
+                         PA.PROBE_A_PLAN_SHA256)
+        self.assertEqual(G.TMA_PROBE_A_PLAN_SHA256,
+                         "7b4dcc324e657aa61a760b04afe61375c4d9b7c3e5f77ba6b0ce3c481fbe5c53")
+        self.assertEqual(G.TMA_PROBE_A_ELF_SHA256, G.AB2A_ELF_SHA256)
+        self.assertEqual(G.TMA_PROBE_A_KERNEL, G.AB2A_KERNEL)
+        self.assertEqual(G.TMA_PROBE_A_CONTRACT, "tma_probe_a_b2_f32_plan")
+        self.assertNotEqual(G.TMA_PROBE_A_CONTRACT, G.AB2A_CONTRACT)
+        self.assertEqual(G.TMA_PROBE_A_DISPATCH, 1)
+        self.assertEqual(G.TMA_PROBE_A_B_BOX_ROWS, 2)
+        self.assertEqual(G.TMA_PROBE_A_B_BOX_BYTES, 0x1000)
+        self.assertEqual(G.TMA_PROBE_A_B_WINDOW_END, 0x3000)
+        self.assertEqual(G.TMA_PROBE_A_C_WINDOW_START, 0x4000)
+        self.assertNotIn(G.TMA_PROBE_A_PLAN_SHA256,
+                         G.BASELINE_PLAN_SHA256)
+        self.assertNotIn(G.TMA_PROBE_A_PLAN_SHA256,
+                         G.DEVICE_FAILED_PLAN_SHA256)
+        self.assertNotIn(G.TMA_PROBE_A_ELF_SHA256,
+                         G.DEVICE_FAILED_ELF_SHA256)
+        self.assertEqual(G.TEMPLATE_ELF_CONTRACTS.get(G.AB2A_ELF_SHA256),
+                         G.AB2A_CONTRACT)
+        self.assertIn(G.AB2A_CONTRACT, G.TEMPLATE_CONTRACTS)
+        for code in ("PLAN_TMA_PROBE_A_SHA", "PLAN_TMA_PROBE_A_ELF_SHA",
+                     "PLAN_TMA_PROBE_A_ARGS", "PLAN_TMA_PROBE_A_TMA",
+                     "PLAN_TMA_PROBE_A_U32", "PLAN_TMA_PROBE_A_BUFFER",
+                     "PLAN_TMA_PROBE_A_LAUNCH", "PLAN_TMA_PROBE_A_LAYOUT"):
+            self.assertIn(code, G.NONWAIVABLE_CODES)
+            self.assertFalse(G._is_waivable_code(code))
+        for code in ("PLAN_GEMM_AB2A_SHA", "PLAN_GEMM_AB2A_LAUNCH"):
+            self.assertIn(code, G.NONWAIVABLE_CODES)
+
+    def test_exact_plan_strict_pass_no_new_waiver(self) -> None:
+        root, path, _elfb, _plan, meta = self._artifacts()
+        self.assertEqual(G._sha256_file(path), G.TMA_PROBE_A_PLAN_SHA256)
+        self.assertEqual(meta["plan_sha256"], G.TMA_PROBE_A_PLAN_SHA256)
+        r = G.validate_plan(path, strict=True, waiver=True, elf_root=root)
+        self.assertTrue(r.ok, r.text())
+        self.assertEqual(r.errors, [])
+        self.assertFalse(any(f.code.startswith("PLAN_TMA_PROBE_A_")
+                             for f in r.findings), r.text())
+        self.assertEqual(r.waived_count, 11)  # existing AB2a ELF waiver only
+        self.assertFalse(any(f.code.startswith("PLAN_TMA_PROBE_A_")
+                             for f in r.warnings), r.text())
+        r = G.validate_plan(path, strict=True, waiver=False, elf_root=root)
+        self.assertFalse(r.ok, r.text())
+        self.assertEqual(sum(f.count for f in r.errors), 11)
+        self.assertFalse(any(f.code.startswith("PLAN_TMA_PROBE_A_")
+                             for f in r.findings), r.text())
+
+    def test_plan_mutations_fail_closed(self) -> None:
+        root, _path, _elfb, base, _meta = self._artifacts()
+        import xmnpu_p2_tma_probe_a as PA
+        b_ok = "arg=tma:b:3:1:512,2,1:512,2,1,1:512,2,1,1"
+        a_ok = "arg=tma:a:3:0:512,1,1:512,8,1,1:512,1,1,1"
+        c_ok = "arg=tma:c:3:2:512,1,1:512,8,1,1:512,1,1,1"
+        launch_ok = "block=512 dispatch=1 traversal=0 shared=0x20000"
+        cases = [
+            ("b_p1_rows_1", "PLAN_TMA_PROBE_A_TMA", base.replace(
+                b_ok, "arg=tma:b:3:1:512,1,1:512,2,1,1:512,2,1,1")),
+            ("b_p2_rows_8", "PLAN_TMA_PROBE_A_TMA", base.replace(
+                b_ok, "arg=tma:b:3:1:512,2,1:512,8,1,1:512,2,1,1")),
+            ("b_p3_rows_1", "PLAN_TMA_PROBE_A_TMA", base.replace(
+                b_ok, "arg=tma:b:3:1:512,2,1:512,2,1,1:512,1,1,1")),
+            ("b_p3_rows_8", "PLAN_TMA_PROBE_A_TMA", base.replace(
+                b_ok, "arg=tma:b:3:1:512,2,1:512,2,1,1:512,8,1,1")),
+            ("b_width_256", "PLAN_TMA_PROBE_A_TMA", base.replace(
+                b_ok, "arg=tma:b:3:1:256,2,1:256,2,1,1:256,2,1,1")),
+            ("a_box_rows_8", "PLAN_TMA_PROBE_A_TMA", base.replace(
+                a_ok, "arg=tma:a:3:0:512,8,1:512,8,1,1:512,1,1,1")),
+            ("c_tensor_rows_4", "PLAN_TMA_PROBE_A_TMA", base.replace(
+                c_ok, "arg=tma:c:3:2:512,1,1:512,4,1,1:512,1,1,1")),
+            ("dispatch_8", "PLAN_TMA_PROBE_A_LAUNCH", base.replace(
+                launch_ok, "block=512 dispatch=8 traversal=0 shared=0x20000")),
+            ("shared_0x10000", "PLAN_TMA_PROBE_A_LAUNCH", base.replace(
+                launch_ok,
+                "block=512 dispatch=1 traversal=0 shared=0x10000")),
+            ("u32_value_1", "PLAN_TMA_PROBE_A_U32", base.replace(
+                "arg=u32:0 arg=u32:0", "arg=u32:1 arg=u32:0")),
+            ("extra_arg", "PLAN_TMA_PROBE_A_ARGS", base.replace(
+                launch_ok, "arg=u32:0 " + launch_ok)),
+            ("ab_small", "PLAN_TMA_PROBE_A_BUFFER", base.replace(
+                "buf ab 32768 zero", "buf ab 16384 zero")),
+            ("a_subbuf_offset", "PLAN_TMA_PROBE_A_LAYOUT", base.replace(
+                "subbuf a ab 0 16384", "subbuf a ab 1 16384")),
+            ("extra_comment", "PLAN_TMA_PROBE_A_SHA", base + "# note\n"),
+        ]
+        for i, (label, expect, plan) in enumerate(cases):
+            self.assertNotEqual(plan, base, label)
+            p = os.path.join(root, "mut_%02d.xkg" % i)
+            with open(p, "w") as fh:
+                fh.write(plan)
+            self.assertNotEqual(PA._sha(plan.encode()),
+                                G.TMA_PROBE_A_PLAN_SHA256, label)
+            r = G.validate_plan(p, strict=True, waiver=True, elf_root=root)
+            self.assertFalse(r.ok, "%s passed\n%s" % (label, r.text()))
+            self.assertTrue(
+                r.has_code(expect, "ERROR", waived=False),
+                "%s missing %s\n%s" % (label, expect, r.text()))
+            self.assertTrue(
+                r.has_code("PLAN_TMA_PROBE_A_SHA", "ERROR", waived=False),
+                "%s missing SHA error\n%s" % (label, r.text()))
+
+    def test_same_name_elf_mutation_fails(self) -> None:
+        import xmnpu_p2_tma_probe_a as PA
+        root, path, elfb, _base, _meta = self._artifacts()
+        for idx in (34, 49, 98, 48, 97, 12, 75, 54, 71, 64, 65, 68):
+            elf = XELF.MidaElf.parse(elfb)
+            text = bytearray(elf.kernels[0].text)
+            struct.pack_into("<Q", text, idx * 8, G.TEMPLATE_NOP_WORD)
+            elf.kernels[0].text = bytes(text)
+            with open(os.path.join(root, PA.PROBE_A_ELF_NAME),
+                      "wb") as fh:
+                fh.write(elf.build())
+            r = G.validate_plan(path, strict=True, waiver=True,
+                                elf_root=root)
+            self.assertFalse(r.ok, "word %d mutation passed" % idx)
+            self.assertTrue(
+                r.has_code("PLAN_TMA_PROBE_A_ELF_SHA", "ERROR",
+                           waived=False),
+                "word %d missing ELF_SHA\n%s" % (idx, r.text()))
+            self.assertGreaterEqual(len(r.errors), 2,
+                                    "word %d: %s" % (idx, r.text()))
+
+    def test_old_ab2a_contract_unchanged(self) -> None:
+        import xmnpu_p2_gemm_ab2 as AB2
+        ab2_elfb, _ = AB2.build_ab2_elf()
+        ab2_name = "probe_ProbeGemmAb2aM8K1N512F32_7cca64e1d8.elf"
+        ab2_plan = AB2.gen_ab2_plan(ab2_name)
+        root = os.path.join(self.tmp, "old_ab2a")
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, ab2_name), "wb") as fh:
+            fh.write(ab2_elfb)
+        p = os.path.join(root, "gemm_ab2a_m8k1n512.xkg")
+        with open(p, "w") as fh:
+            fh.write(ab2_plan)
+        self.assertEqual(G._sha256_file(p), G.AB2A_PLAN_SHA256)
+        r = G.validate_plan(p, strict=True, waiver=True, elf_root=root)
+        self.assertTrue(r.ok, r.text())
+        self.assertFalse(any(f.code.startswith("PLAN_TMA_PROBE_A_")
+                             for f in r.findings), r.text())
+        self.assertFalse(any(f.code.startswith("PLAN_GEMM_AB2A_")
+                             for f in r.findings), r.text())
+        mut = ab2_plan.replace(
+            "block=512 dispatch=8 traversal=0 shared=0x20000",
+            "block=512 dispatch=1 traversal=0 shared=0x20000")
+        self.assertNotEqual(mut, ab2_plan)
+        pm = os.path.join(root, "ab2a_mut.xkg")
+        with open(pm, "w") as fh:
+            fh.write(mut)
+        r = G.validate_plan(pm, strict=True, waiver=True, elf_root=root)
+        self.assertFalse(r.ok, r.text())
+        self.assertTrue(r.has_code("PLAN_GEMM_AB2A_SHA", "ERROR",
+                                   waived=False), r.text())
+        self.assertTrue(r.has_code("PLAN_GEMM_AB2A_LAUNCH", "ERROR",
+                                   waived=False), r.text())
+        self.assertFalse(any(f.code.startswith("PLAN_TMA_PROBE_A_")
+                             for f in r.findings), r.text())
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     json_out: Optional[str] = None

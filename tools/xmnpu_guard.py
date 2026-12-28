@@ -1717,6 +1717,19 @@ NONWAIVABLE_CODES = frozenset({
     "PLAN_GEMM_AB2A_LAUNCH",
     "PLAN_GEMM_AB2A_SHA",
     "PLAN_GEMM_AB2A_LAYOUT",
+    # kc-guard4 (2026-12-28): P2-TMA-Probe-A candidate A (B box rows=2 on
+    # the exact AB2a ELF, single block dispatch=1; review notes/
+    # xmnpu-p2-tma-probe-a.md; device NOT RUN).  New exact plan SHA; a plan
+    # SHA waiver must never hide the 6-arg/3-TMA/B-box2/A-C-box1/buffer/
+    # launch/ELF-SHA contract.
+    "PLAN_TMA_PROBE_A_SHA",
+    "PLAN_TMA_PROBE_A_ELF_SHA",
+    "PLAN_TMA_PROBE_A_ARGS",
+    "PLAN_TMA_PROBE_A_TMA",
+    "PLAN_TMA_PROBE_A_U32",
+    "PLAN_TMA_PROBE_A_BUFFER",
+    "PLAN_TMA_PROBE_A_LAUNCH",
+    "PLAN_TMA_PROBE_A_LAYOUT",
     # kc-guard3 (2026-12-24): P2 E1 pure-VMEM counted-copy exact plan
     # whitelist/ELF binding; a (future) plan-SHA waiver must never hide a
     # non-whitelisted count/cap/truncated/wrong-order/TMA variant or a
@@ -7725,6 +7738,39 @@ AB2A_ARGS = (
 )
 AB2A_LAUNCH = "block=512 dispatch=8 traversal=0 shared=0x20000"
 
+# P2-TMA-Probe-A (candidate A, guard §9.65a): the same exact AB2a ELF
+# 7cca64e1… (multiply body, 128 words, f00/f10/window words unchanged) with
+# one new exact plan: B TMA box/tensor rows=2 (B box bytes 512*2*4 = 0x1000,
+# B window [0x2000,0x3000) < C window 0x4000), A/C keep AB2a box1/tensor
+# rows 8, single block dispatch=1, block=512, traversal=0, shared=0x20000.
+# Device NOT RUN; compare C row0 only (2048 B).
+TMA_PROBE_A_CONTRACT = "tma_probe_a_b2_f32_plan"
+TMA_PROBE_A_KERNEL = AB2A_KERNEL
+TMA_PROBE_A_ELF_SHA256 = AB2A_ELF_SHA256
+TMA_PROBE_A_ELF_TOKEN = AB2A_ELF_TOKEN
+TMA_PROBE_A_PLAN_SHA256 = (
+    "7b4dcc324e657aa61a760b04afe61375c4d9b7c3e5f77ba6b0ce3c481fbe5c53")
+TMA_PROBE_A_MARKER = "P2-TMA-Probe-A"
+TMA_PROBE_A_WORDS = 128
+TMA_PROBE_A_WIDTH = 512
+TMA_PROBE_A_B_BOX_ROWS = 2
+TMA_PROBE_A_B_TENSOR_ROWS = 2
+TMA_PROBE_A_B_BOX_BYTES = 0x1000
+TMA_PROBE_A_B_WINDOW_START = 0x2000
+TMA_PROBE_A_B_WINDOW_END = 0x3000
+TMA_PROBE_A_C_WINDOW_START = 0x4000
+TMA_PROBE_A_A_C_ROWS = 8
+TMA_PROBE_A_DISPATCH = 1
+TMA_PROBE_A_ARGS = (
+    "arg=tma:a:3:0:512,1,1:512,8,1,1:512,1,1,1",
+    "arg=tma:b:3:1:512,2,1:512,2,1,1:512,2,1,1",
+    "arg=tma:c:3:2:512,1,1:512,8,1,1:512,1,1,1",
+    "arg=u32:0",
+    "arg=u32:0",
+    "arg=u32:0",
+)
+TMA_PROBE_A_LAUNCH = "block=512 dispatch=1 traversal=0 shared=0x20000"
+
 
 def _ab2a_expected_words() -> Tuple[int, ...]:
     """Exact 128-word P-G1-AB2a probe (review 2026-12-24)."""
@@ -11083,6 +11129,185 @@ def _ab2a_plan_node_check(nd: PlanNode,
         fail("PLAN_GEMM_AB2A_LAYOUT", "; ".join(layout_problems), "layout")
 
 
+def _tma_probe_a_plan_node_check(nd: PlanNode,
+                                 parsed: Sequence[Optional[PlanArg]],
+                                 bufs: Dict[str, int],
+                                 report: Report,
+                                 plan_text: str) -> None:
+    """Exact plan contract for P2-TMA-Probe-A candidate A (B box rows=2).
+
+    Exact ELF/plan SHA binding is enforced by the caller (same exact AB2a ELF
+    7cca64e1…, new plan SHA 7b4dcc32…).  This structural gate survives a
+    plan-SHA waiver: exactly 6 args (3 TMA descriptors + 3 u32:0 scalars);
+    TMA descriptors gid 0/1/2 with A/C boxes 512x1 and tensor rows 8 (AB2a
+    unchanged) and B box/tensor rows 2 (P1/P2/P3 = 512,2 / 512,2 / 512,2,
+    box bytes 512*2*4 = 0x1000, so B window [0x2000,0x3000) stays strictly
+    below C window 0x4000); distinct buffers >= 16384 B (ab >= 32768 B);
+    launch block=[512,1,1], dispatch/grid=[1,1,1], traversal=0, shared=0x20000;
+    and exactly the five reviewed semantic plan lines.  Violations are hard
+    (PLAN_TMA_PROBE_A_*); device NOT RUN (2026-12-28).
+    """
+    def fail(code: str, msg: str, key: str) -> None:
+        report.hard(
+            code,
+            "node %s: tma_probe_a_b2_f32_plan plan contract: %s"
+            % (nd.id, msg),
+            line=nd.line, kernel=nd.kernel, key=(key, nd.id))
+
+    if len(nd.args) != 6:
+        fail("PLAN_TMA_PROBE_A_ARGS",
+             "kernel %s expects exactly 6 args (3 TMA descriptors + 3 u32 "
+             "scalars), got %d" % (nd.kernel, len(nd.args)), "args")
+
+    tma_problems: List[str] = []
+    names: List[str] = []
+    if len(parsed) < 6:
+        tma_problems.append("fewer than 6 parsed args")
+    for i in (0, 1, 2):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            tma_problems.append("arg[%d] failed to parse" % i)
+            names.append("")
+            continue
+        if pa.kind != 6 or not pa.tma:
+            tma_problems.append("arg[%d] %r is not a TMA descriptor (kind=6)"
+                                % (i, pa.spec))
+            names.append(pa.name if pa.kind == 6 else "")
+            continue
+        tm = pa.tma
+        names.append(pa.name)
+        if tm.get("fmt") != 3:
+            tma_problems.append("arg[%d] TMA fmt=%r != 3 (f32)"
+                                % (i, tm.get("fmt")))
+        if tm.get("gid") != i:
+            tma_problems.append("arg[%d] TMA gid=%r != %d"
+                                % (i, tm.get("gid"), i))
+        p1, p2, p3 = tm.get("p1"), tm.get("p2"), tm.get("p3")
+        if i == 1:
+            if p1 != [TMA_PROBE_A_WIDTH, TMA_PROBE_A_B_TENSOR_ROWS, 1]:
+                tma_problems.append("B arg[%d] P1=%r != [512,2,1]"
+                                    % (i, p1))
+            if p2 != [TMA_PROBE_A_WIDTH, TMA_PROBE_A_B_TENSOR_ROWS, 1, 1]:
+                tma_problems.append("B arg[%d] P2=%r != [512,2,1,1]"
+                                    % (i, p2))
+            if p3 != [TMA_PROBE_A_WIDTH, TMA_PROBE_A_B_BOX_ROWS, 1, 1]:
+                tma_problems.append("B arg[%d] P3=%r != [512,2,1,1]"
+                                    % (i, p3))
+            if isinstance(p3, list) and len(p3) >= 2:
+                b_box_bytes = p3[0] * p3[1] * 4
+                if b_box_bytes != TMA_PROBE_A_B_BOX_BYTES:
+                    tma_problems.append(
+                        "B box bytes %d != 512*2*4 = 0x1000"
+                        % b_box_bytes)
+                if (TMA_PROBE_A_B_WINDOW_START + b_box_bytes
+                        >= TMA_PROBE_A_C_WINDOW_START):
+                    tma_problems.append(
+                        "B window end %#x not < C window start %#x"
+                        % (TMA_PROBE_A_B_WINDOW_START + b_box_bytes,
+                           TMA_PROBE_A_C_WINDOW_START))
+        else:
+            if p1 != [TMA_PROBE_A_WIDTH, 1, 1]:
+                tma_problems.append("arg[%d] P1=%r != [512,1,1]"
+                                    % (i, p1))
+            if p2 != [TMA_PROBE_A_WIDTH, TMA_PROBE_A_A_C_ROWS, 1, 1]:
+                tma_problems.append("arg[%d] P2=%r != [512,8,1,1]"
+                                    % (i, p2))
+            if p3 != [TMA_PROBE_A_WIDTH, 1, 1, 1]:
+                tma_problems.append("arg[%d] P3=%r != [512,1,1,1]"
+                                    % (i, p3))
+    if names != ["a", "b", "c"]:
+        tma_problems.append("TMA buffers %r != ['a','b','c']" % (names,))
+    if tma_problems:
+        fail("PLAN_TMA_PROBE_A_TMA", "; ".join(tma_problems), "tma")
+
+    u32_problems: List[str] = []
+    for i in (3, 4, 5):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            u32_problems.append("arg[%d] missing" % i)
+        elif pa.kind != 1 or pa.ptype != 0 or pa.size != 4:
+            u32_problems.append("arg[%d] %r is not a u32 scalar "
+                                "(kind=u32,size=4,ptype=0)"
+                                % (i, pa.spec))
+        elif pa.spec != "u32:0":
+            u32_problems.append("arg[%d] %r must be the literal u32:0"
+                                % (i, pa.spec))
+    if u32_problems:
+        fail("PLAN_TMA_PROBE_A_U32", "; ".join(u32_problems), "u32")
+
+    buf_problems: List[str] = []
+    if len(names) == 3 and len(set(names)) != 3:
+        buf_problems.append("TMA buffers %r must be distinct" % (names,))
+    for i, name in enumerate(names):
+        if not name:
+            continue
+        if name not in bufs:
+            buf_problems.append("arg[%d] buffer %r is not declared"
+                                % (i, name))
+        elif bufs[name] < AB2A_PLAN_BUFFER_BYTES:
+            buf_problems.append("buffer %r size=%d < required %d"
+                                % (name, bufs[name],
+                                   AB2A_PLAN_BUFFER_BYTES))
+    for name in ("ab", "c"):
+        need = (AB2A_PARENT_BUFFER_BYTES if name == "ab"
+                else AB2A_PLAN_BUFFER_BYTES)
+        if name not in bufs:
+            buf_problems.append("buffer %r is not declared" % name)
+        elif bufs[name] < need:
+            buf_problems.append("buffer %r size=%d < required %d"
+                                % (name, bufs[name], need))
+    if buf_problems:
+        fail("PLAN_TMA_PROBE_A_BUFFER", "; ".join(buf_problems), "buffer")
+
+    launch_problems: List[str] = []
+    if nd.block != (TMA_PROBE_A_WIDTH, 1, 1):
+        launch_problems.append("block=%s != [512,1,1]"
+                               % (list(nd.block),))
+    if nd.dispatch != (TMA_PROBE_A_DISPATCH, 1, 1):
+        launch_problems.append("dispatch=%s != [1,1,1]"
+                               % (list(nd.dispatch),))
+    if nd.grid != (1, 1, 1):
+        launch_problems.append("grid=%s != [1,1,1] (single launch)"
+                               % (list(nd.grid),))
+    if nd.traversal != 0:
+        launch_problems.append("traversal=%d != 0" % nd.traversal)
+    if nd.shared != 0x20000:
+        launch_problems.append("shared=%#x != 0x20000"
+                               % (nd.shared,))
+    if launch_problems:
+        fail("PLAN_TMA_PROBE_A_LAUNCH", "; ".join(launch_problems), "launch")
+
+    lines = []
+    for raw in plan_text.splitlines():
+        s = raw.split("#", 1)[0].strip()
+        if s:
+            lines.append(s)
+    expected_lines = [
+        "buf ab %d zero" % AB2A_PARENT_BUFFER_BYTES,
+        "subbuf a ab 0 %d" % AB2A_PLAN_BUFFER_BYTES,
+        "subbuf b ab %d %d" % (AB2A_PLAN_BUFFER_BYTES,
+                               AB2A_PLAN_BUFFER_BYTES),
+        "buf c %d zero" % AB2A_PLAN_BUFFER_BYTES,
+        "node n0 %s %s %s %s"
+        % (TMA_PROBE_A_ELF_TOKEN, TMA_PROBE_A_KERNEL,
+           " ".join(TMA_PROBE_A_ARGS), TMA_PROBE_A_LAUNCH),
+    ]
+    layout_problems: List[str] = []
+    if lines != expected_lines:
+        layout_problems.append(
+            "plan semantic lines differ from the reviewed 5-line candidate-A "
+            "layout (B box rows=2, dispatch=1; got %d lines)" % len(lines))
+    if nd.id != "n0":
+        layout_problems.append("node id %r != 'n0'" % nd.id)
+    if nd.elf != TMA_PROBE_A_ELF_TOKEN:
+        layout_problems.append("node ELF token %r != %r"
+                               % (nd.elf, TMA_PROBE_A_ELF_TOKEN))
+    if nd.deps:
+        layout_problems.append("node deps %r must be empty" % nd.deps)
+    if layout_problems:
+        fail("PLAN_TMA_PROBE_A_LAYOUT", "; ".join(layout_problems), "layout")
+
+
 def _is_gather_tma_kernel(kernel: str) -> bool:
     """True for the stock TMA gather kernel family (gather*TmaSt)."""
     return kernel.startswith("gather") and kernel.endswith("TmaSt")
@@ -11222,6 +11447,21 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                ", ".join("%s(count=%d)" % (k[:8], v) for k, v in
                          sorted(E1_VMEM_LOOP_PLAN_COUNT_BY_SHA256.items()))),
             key=("plan_e1_vmem_sha_marker", plan_sha))
+
+    # kc-guard4 (2026-12-28): P2-TMA-Probe-A candidate A.  Any plan that
+    # mentions the Probe-A marker must have exactly the one reviewed plan
+    # sha256 (B box rows=2, dispatch=1, exact AB2a ELF); a mutated/truncated
+    # probe plan is rejected before parsing.  Device NOT RUN.
+    if (TMA_PROBE_A_MARKER in text
+            and plan_sha != TMA_PROBE_A_PLAN_SHA256):
+        report.hard(
+            "PLAN_TMA_PROBE_A_SHA",
+            "plan mentions the P2-TMA-Probe-A marker but sha256=%s != pinned "
+            "%r (only the exact reviewed candidate-A plan for the exact AB2a "
+            "ELF %s… is allowed; B box rows=2, dispatch=1; device NOT RUN)"
+            % (plan_sha, TMA_PROBE_A_PLAN_SHA256,
+               TMA_PROBE_A_ELF_SHA256[:8]),
+            key=("plan_tma_probe_a_sha_marker", plan_sha))
 
     # ---- state -----------------------------------------------------------
     bufs: Dict[str, int] = {}
@@ -11954,8 +12194,34 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
         # contract or the 8-row (16384 B) compare scope.  The stock DemoAdd
         # prefix/suffix (including word8 and d44@12/75) is checked on the
         # ELF side; word8 is NOT treated as the unary d44 gate.
+        # ---- kc-guard4: P2-TMA-Probe-A candidate A (B box rows=2) --------
+        # Device NOT RUN (review 2026-12-28; notes/xmnpu-p2-tma-probe-a.md).
+        # New exact plan SHA, reusing the exact AB2a ELF byte-for-byte
+        # (multiply body, f00/f10/window words unchanged).  B TMA box/tensor
+        # rows=2 (box bytes 0x1000; B window [0x2000,0x3000) < C 0x4000),
+        # A/C keep AB2a box1/tensor rows 8, single block dispatch=1.
+        probe_a_marked = (plan_sha == TMA_PROBE_A_PLAN_SHA256
+                          or TMA_PROBE_A_MARKER in text)
+        if probe_a_marked:
+            probe_a_elf_sha = _cached_sha(resolved)
+            if (nd.kernel != TMA_PROBE_A_KERNEL
+                    or nd.elf != TMA_PROBE_A_ELF_TOKEN
+                    or probe_a_elf_sha != TMA_PROBE_A_ELF_SHA256):
+                report.hard(
+                    "PLAN_TMA_PROBE_A_ELF_SHA",
+                    "node %s: tma_probe_a_b2_f32_plan exact plan requires "
+                    "kernel %s + ELF %s sha256=%s, got kernel %s ELF %s "
+                    "sha256=%s (device NOT RUN; B box rows=2, dispatch=1)"
+                    % (nd.id, TMA_PROBE_A_KERNEL, TMA_PROBE_A_ELF_TOKEN,
+                       TMA_PROBE_A_ELF_SHA256, nd.kernel, nd.elf,
+                       probe_a_elf_sha),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_tma_probe_a_elf_sha", nd.id))
+            _tma_probe_a_plan_node_check(nd, parsed, bufs, report, text)
+
         if (nd.kernel == AB2A_KERNEL
-                and _cached_sha(resolved) == AB2A_ELF_SHA256):
+                and _cached_sha(resolved) == AB2A_ELF_SHA256
+                and not probe_a_marked):
             if plan_sha != AB2A_PLAN_SHA256:
                 report.hard(
                     "PLAN_GEMM_AB2A_SHA",
