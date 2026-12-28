@@ -29,8 +29,10 @@ Conv1d->MaxPool and MaxPool->MaxPool (ncl1d intermediates).
 Covered (Stage B batch): N=2/3/4 MaxPool/AveragePool, asymmetric pads,
 count_include_pad, auto_pad, f16 input dtype, Cp>C, multi-band (banded
 fallback), chained Conv1d->MaxPool N=2/3 and MaxPool->MaxPool N=2.
-Negatives (fail-closed): rank-5, dilation=2, ceil_mode=1, f64 / i8 dtype,
-wrong declared output shape, empty window, AveragePool zero-valid window.
+Negatives (fail-closed): rank-5, f64 / i8 dtype, wrong declared output shape,
+empty window, AveragePool zero-valid window.  (task Q5: MaxPool dilation>1 and
+ceil_mode=1 moved from negatives to positives — see pos dilation=2 / pos
+ceil_mode=1 above and tools/test_xmnpu_onnx_pool1d_ext.py for the full matrix.)
 
 Run:  tools/mlvenv/bin/python tools/test_xmnpu_onnx_pool1d.py
 No device, no NPU, no adb/su.  Host-only.
@@ -92,22 +94,31 @@ def _save_model(path, nodes, inputs, outputs, inits, opset=13):
 
 
 # ---------------------------------------------------------------- references
-def _ref_maxpool1d(x, K, S, pl=0, pr=0):
+def _ref_maxpool1d(x, K, S, pl=0, pr=0, dil=1, ceil=0):
     """Independent explicit-loop MaxPool1d reference (fp32, -inf padding).
 
-    x [N,C,L] -> [N,C,OL]; window o covers input positions o*S-pl .. o*S-pl+K-1;
-    positions outside [0,L) are -inf (ONNX MaxPool padding).
+    x [N,C,L] -> [N,C,OL]; window o covers input positions o*S-pl + k*dil for
+    k in 0..K-1; positions outside [0,L) are -inf (ONNX MaxPool padding).
+    dil>1 spreads the taps (task Q5); ceil=1 rounds the output length up using
+    the ONNX rule.  dil=1 / ceil=0 reproduce the pre-existing behaviour exactly.
     """
     x = np.asarray(x, dtype=np.float32)
     N, C, Lin = x.shape
-    OL = (Lin + pl + pr - K) // S + 1
+    eff_k = (K - 1) * dil + 1
+    num = Lin + pl + pr - eff_k
+    if ceil:
+        OL = -(-num // S) + 1
+        if (OL - 1) * S >= Lin + pl:
+            OL -= 1
+    else:
+        OL = num // S + 1
     out = np.full((N, C, OL), -np.inf, dtype=np.float32)
     for n in range(N):
         for c in range(C):
             for o in range(OL):
                 best = -np.inf
                 for k in range(K):
-                    j = o * S - pl + k
+                    j = o * S - pl + k * dil
                     if 0 <= j < Lin and x[n, c, j] > best:
                         best = x[n, c, j]
                 out[n, c, o] = best
@@ -561,16 +572,28 @@ def main():
             L.lower_graph(g, precision="f16")
         expect_err("neg rank-5", _rank5, ("E_LOWERING", "E_SHAPE_INFER"))
 
-        # dilation=2 (lowering gate; declare dilation-aware output shape)
+        # dilation=2 now SUPPORTED (task Q5): MaxPool dilations=[2] lowers via the
+        # gather+tile fallback (taps at o*S + k*dil).  Was a fail-closed negative;
+        # updated to a positive numeric case against the dilation-aware reference.
         x = rng.standard_normal((1, 2, 6)).astype(np.float32)
         OLd = _pool_ol(6, 2, 2, dil=2)  # eff_k=3 -> OL=2
         p, _ = _make_pool1d_model(tmp, "MaxPool", (1, 2, 6), 2, 2, dil=2,
-                                  out_shape=[1, 2, OLd], tag="neg_dil2")
-        expect_err("neg dilation=2", lambda: _run_pool1d(p, x), ("E_LOWERING",))
+                                  out_shape=[1, 2, OLd], tag="pos_dil2")
+        out = _run_pool1d(p, x)
+        ref = _ref_maxpool1d(x, 2, 2, dil=2)
+        e = _max_err(out, ref)
+        check("pos dilation=2 numeric", e <= ATOL + RTOL * float(np.max(np.abs(ref))),
+              "max_abs_err=%.6f" % e)
 
-        # ceil_mode=1
-        p, OLc = _make_pool1d_model(tmp, "MaxPool", (1, 2, 6), 2, 2, ceil=1, tag="neg_ceil")
-        expect_err("neg ceil_mode=1", lambda: _run_pool1d(p, x), ("E_LOWERING",))
+        # ceil_mode=1 now SUPPORTED (task Q5): MaxPool ceil_mode=1 lowers via the
+        # gather+tile fallback (out-of-range taps read -inf pad).  Was a fail-closed
+        # negative; updated to a positive numeric case against the ceil-aware reference.
+        p, OLc = _make_pool1d_model(tmp, "MaxPool", (1, 2, 6), 2, 2, ceil=1, tag="pos_ceil")
+        out = _run_pool1d(p, x)
+        ref = _ref_maxpool1d(x, 2, 2, ceil=1)
+        e = _max_err(out, ref)
+        check("pos ceil_mode=1 numeric", e <= ATOL + RTOL * float(np.max(np.abs(ref))),
+              "max_abs_err=%.6f" % e)
 
         # f64 dtype (graph input gate)
         def _f64():
