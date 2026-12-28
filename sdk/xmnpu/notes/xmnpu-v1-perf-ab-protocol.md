@@ -124,3 +124,8 @@ sha256sum <work_dir>/outputs/out_0.bin   # 对比 golden / baseline 臂；逐位
 
 ---
 _最后更新：2026-12-28（只读审计 + 协议设计稿；未触设备、未改代码、未 push）。_
+
+## 附注（2026-12-28，Q32 刷新）
+
+- Q25 e2e runner flags 已于 main `3ad1cb4` 合入（commit `51ac5db`）：`tools/xmnpu_e2e_model.py` 现支持 `--runner-timing`/`--runner-iters`/`--runner-reuse`/`--runner-frames`/`--runner-reuse-stream`/`--runner-quiet` 六个透传 flag（详见 `notes/xmnpu-e2e-runner-flags.md`）。**本文 §4「e2e 工具不透传 `--timing`/`--iters`」的限制已解除**（§7 限制清单中对应条目同样不再适用于 e2e；`xmnpu_p4_queue.py` 仍不透传）。
+- 最新主机准备（flag 核对、mnist/densenet121 主机复验、设备窗口执行清单与推荐命令、runner 前置条件）见 `notes/xmnpu-v1-perf-ab-host-prep.md`（Q32 刷新版）。协议主体未改写。

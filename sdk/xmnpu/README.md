@@ -2,6 +2,16 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-28 Round 115 Q29/Q32/ds mnist+googlenet/Q33 发布包 dry-run 文档证据批次集成 + SDK/文档同步（host-only）
+
+> 最新状态：Round 115（`ice/batch-r115`，基线 `3ad1cb4` = R114 后 main；保留 Round80–R114 全部内容）：cherry-pick/整合 docs-notes 来源 `d6b1901`（Q32 host-prep，含 Q31 `9b95e5e` 内容；**Q31 不单独 cherry-pick**）→`c894026`、`25faa5b`（ds mnist R1c runner base-vs-base 单窗协议验证）→`2e3c008`、`87b7144`（ds googlenet f16 tileir off/on 单窗协议验证）→`dd3f932`、`a131d72`（Q33 发布包/SDK 干净检出 dry-run 审计）→`8a10425`；Q29 `9772c3f` / Q30 `f07d602` 已在 main（R112 `9ad333f` / R113 `aa14473`）本批 skip。
+>
+> **性能状态（仅协议验证，非验收 3 PASS）**：mnist R1c runner base-vs-base 单窗协议验证完成（`notes/xmnpu-v1-perf-ab-mnist.md`）；googlenet f16 tileir off/on 单窗完成（8 runs 全 exit0、输出 sha 相同；timed n=3 中位 total off 4658.4ms vs on 4705.6ms，+1.01%，范围重叠、未控频，**不构成退化/提升或验收 3 PASS**，`notes/xmnpu-v1-perf-ab-googlenet.md`）。证据在 ignored artifacts，本轮未触设备/未复跑，**不得写 device proven**。
+>
+> **Q33 dry-run 结论纳入（P1）**：SDK 镜像滞后 6+3（`sdk/xmnpu/tools/xmnpu_compile.py`、`xmnpu_lowering.py` 未同步 b67f330；4 个测试未同步 a2355e1；缺失 `notes/xmnpu-p2-reduce-anyd-optin.md`、`notes/xmnpu-p2-tma-loop-decision.md`、`notes/xmnpu-p4-device-rerun-20261228.md`，最后一篇被发布草案引为验收 1 证据）已在本批补齐并同步 SDK。`sdk/xmnpu/tools/README.md` 与 `sdk/xmnpu/tools/CHANGELOG.md` 为 payload-dumper-go 无关文件，**本批不删除**，仅记录待决。
+>
+> **测试（主机/离线）**：`artifacts/xmnpu/qa/run_local_tests.py` **26/26 PASS, FAILS: []**（worktree 缺夹具用只读临时 symlink+临时补丁副本，跑后清理）；`git diff --check` 通过。**未触设备/adb/su/NPU/重启；不 push**；不改 `AGENTS.md`；不改验收 PASS/PARTIAL 判定/门禁/阈值/AGENTS ULP 口径。详见 `notes/xmnpu-p3-sdk-sync-20261228-r115.md`。
+
 ## 2026-12-28 Round 114 Q25 e2e 安全 runner 参数透传（--runner-*）批次集成 + 文档/SDK 同步（host-only）
 
 > 最新状态：Round 114（`ice/batch-r114`，基线 `fd551b8` = R113 后 main；保留 Round80–R113 全部内容）：cherry-pick `80297ee`（Q25，分支 `qwen/v1-e2e-runner-flags`，基底 `532a825`）→ `51ac5db`，无冲突。纳入 `tools/xmnpu_e2e_model.py`/`tools/test_xmnpu_e2e_model.py`/`notes/xmnpu-e2e-runner-flags.md`：`xmnpu_e2e_model.py` 新增安全 `--runner-*` 子集（`--runner-timing/--runner-iters/--runner-reuse/--runner-frames/--runner-reuse-stream/--runner-quiet`，固定顺序、校验非法组合，默认参数/默认 runner_args 不变；风险 flag 未放开）。

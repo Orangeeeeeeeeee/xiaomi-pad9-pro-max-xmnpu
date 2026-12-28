@@ -2,6 +2,13 @@
 
 > 生成：2026-12-28，Qwen 子代理（local-qwen4-release-readiness），任务 tree-73f5a29c8ac27b1c / Q29。
 > 审计基线：worktree `.worktrees/qwen_release_readiness`，分支 `qwen/v1-release-readiness`，HEAD = main = `6b243c97630ba559e0daa8c50fa1eea34a96ea31`（2026-12-28 20:18），`git status --short` 干净。
+
+## R115 同步注记（2026-12-28，离线/仅主机事实同步；不重写本审计主体）
+- 本清单原审计基线仍为 `6b243c9`（2026-12-28 20:18）时点；以下仅补记 R112–R115 已合入 main 的事实，供后续裁决参考。
+- Q28 QA 复现夹具预检工具已由 R112 合入 main（`notes/xmnpu-qa-reproducibility.md` §9 / `tools/xmnpu_qa_repro.py`；R112 集成链含 `82c5ce5`）。
+- P2-TMA-Probe-A 候选 A 已由 R112 合入 main，且真机单窗 PASS（源记录：commit `ed1b6a5` / `6b243c9` 链内 note `notes/xmnpu-p2-tma-probe-a.md`；证据在 gitignored `artifacts/`，本轮未复跑/未触设备/不得写 device proven）。本清单正文 §4 P0-3 关于 “待定/待复核” 的描述为 6b243c9 审计时点原文，保留不改写。
+- Q25 e2e 安全 runner 参数透传（`--runner-*`）已由 R114 合入 main（`3ad1cb4`）。
+- 当前 main/R115 集成后基线推进到 R115 最终 HEAD（见本轮同步记录/发布说明草案）；本注记不改变发布结论与待用户裁决项。
 > 本清单为**只读审计产物**：仅新增本文件，未修改任何现有文件、未改验收口径/门禁/结论、未触设备、未跑重型测试、未 push、未 rebase。
 > 所有引用均为本次审计实际核对过的路径/行号/commit；未核实条目一律标注「未验证/待补证据」，不从旧笔记外推。
 

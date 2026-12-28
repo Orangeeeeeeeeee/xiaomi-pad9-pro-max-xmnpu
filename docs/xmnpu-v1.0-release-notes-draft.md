@@ -1,10 +1,10 @@
 # xmnpu 通用 NPU 编译器 v1.0 发布说明（草案）
 
-> **状态：草案，未获最终发布批准。** 本文档由只读审计生成（Q30 事实更新，2026-12-28），供 lead/用户裁决。
-> 基于 main `3305dde`（Round112 集成）与截至 2026-12-28 的仓库证据；未触设备、未改代码/阈值/guard、未 push。
-> 本轮（Q30）仅做事实更新：基线推进到 R112、同步 SDK/计数与主机回归数字、补候选 A 与 Q28/Q29 证据；
+> **状态：草案，未获最终发布批准。** 本文档由只读审计生成（Q30 事实更新，2026-12-28）并经 R115 主机/离线事实同步，供 lead/用户裁决。
+> 基于 main R115（本批集成后 ff 入 main 的最终 HEAD，见 §7/R115 同步记录）与截至 2026-12-28 的仓库证据；未触设备、未改代码/阈值/guard、未 push。
+> R115 同步仅做事实更新：基线推进到 R115、同步 R113/R114/R115 批次索引与 SDK/计数、补 Q32 主机准备笔记（含 Q31 9b95e5e 内容，Q31 不单独 cherry-pick）、ds mnist/googlenet 真机单窗协议验证记录，以及 Q33 发布包/SDK 干净检出 dry-run 结论；
+> 性能状态（仅协议验证，非验收 3 PASS）：mnist R1c runner base-vs-base 单窗协议验证完成（`notes/xmnpu-v1-perf-ab-mnist.md`）；googlenet f16 tileir off/on 单窗完成（8 runs 全 exit0、输出 sha 相同；timed n=3 中位 total off 4658.4ms vs on 4705.6ms，+1.01%，范围重叠、未控频，不构成退化/提升或验收 3 PASS，`notes/xmnpu-v1-perf-ab-googlenet.md`）。**不宣称验收 3 完成、不宣称验收通过/发布就绪**。
 > **发布批准状态与待用户裁决事项未变**（仍为草案，未获最终发布批准；裁决项见 §6）。
-> 所有需要用户裁决的事项在各节显式标注（见 §6 发布决策清单）。
 
 ## 1. 一句话定位与范围
 
@@ -80,19 +80,20 @@
 
 ## 4. 已知限制与风险
 
-1. **性能 A/B 未执行**：Q22 同精度设备 A/B 协议（`git show 83c9905:notes/xmnpu-v1-perf-ab-protocol.md`）为设计稿，未在任何真机窗口执行；验收 3 因此 PARTIAL。
+1. **性能 A/B 未达成验收 3**：Q22 同精度设备 A/B 协议（`git show 83c9905:notes/xmnpu-v1-perf-ab-protocol.md`）为设计稿；R115 仅补齐主机准备/协议验证记录（mnist R1c runner base-vs-base 单窗；googlenet f16 tileir off/on 单窗 8 runs 全 exit0、输出 sha 相同、timed n=3 中位 total off 4658.4ms vs on 4705.6ms +1.01%、范围重叠、未控频）。这些**不构成回归/提升结论，也不构成验收 3 PASS**；受控 before/after 同精度 A/B 仍未执行，验收 3 仍 PARTIAL。
 2. **手写 FSR4 链无同图同精度基线**：方案 B 仅诊断（XFG4 540x960 31 ops 8.801 GMAC/帧等历史数据，NBG/TIM-VX 在 O3 不可执行）。
 3. **ORT GPU / xnnl 基线缺失**：ORT CPU f32 与设备 f16 不可直接相除算加速比；缺 ORT GPU/xnnl 基线。
 4. **e2e 不透传 timing/iters**：`tools/xmnpu_e2e_model.py:2525–2646` 内部构建 runner_args，A/B 计时需手动设备命令或未来工具扩展（Q23 `tools/xmnpu_perf_ab.py` 为 host-only 报告工具，未接入 e2e）。
 5. **host-only 分支未真机验证**：Q21 盘点（`git show ab50f39:notes/xmnpu-host-only-device-verify-audit.md`）9 个分支中仅部分有设备路径；12-28 复跑基线 `260e716` 不含这些分支的设备语义。
 6. **TMA B box8 阻塞 / 候选 A 仅最小组合**：`ab2b_blocked=true`——无 3 描述符样本证据、f00/f10 未解码、AINR 样本不可审计（R111 `23c6441` 真机调研维持阻塞）。候选 A（P2-TMA-Probe-A）真机单窗 PASS（2026-12-28 20:21:52，`notes/xmnpu-p2-tma-probe-a.md`）**仅证明「3 描述符 B box rows=2 + dispatch=1」最小组合**；其真机证据在 gitignore 的 `artifacts/` 且来自源提交 `ed1b6a5` 记录（本轮未复跑），**不得写 M2 达成或泛化 device proven**。
 7. **设备安全红线**（AGENTS.md §2）：仅软件 root（KernelSU）、BL 锁定；**重启即丢 root**；真机操作必须持 `.devlock` 锁 + `timeout` + 最小规模单次执行；禁止动系统分区。
-8. **批次已全部合入，无待集成代码**：R109–R112 均已合入 main `3305dde`（`git merge-base --is-ancestor` 逐项核验，见 §7）；GEMM 扩形内容已经 R111 `b4c18f0` 集成（`ds/p2-gemm-shapes@6ca16ad` 分支冗余）。剩余为待用户裁决与设备窗口事项（§6）。
+8. **代码批次已全部合入（截至 R115）**：R109–R115 均已合入 main（R112=`3305dde`，R113/R114 已合入，R115 本批 ff 集成，见 §7）；GEMM 扩形内容已经 R111 `b4c18f0` 集成（`ds/p2-gemm-shapes@6ca16ad` 分支冗余）。剩余为待用户裁决与设备窗口事项（§6）。
 9. **strict ≤2 ULP 全量 Fail**（明确为诊断指标，非验收门禁）。
 10. **不随仓分发内容 / QA 夹具复现限制**：`models/prepared/`、`artifacts/`、`rom/`、`nx/out/`、NDK 均 gitignore；复现需按 README 指引重新获取。本地 QA 26/26 依赖 gitignore 的 `artifacts/` 夹具，干净检出不可复现（Q26 实测 MISS）；Q28 新增 `tools/xmnpu_qa_repro.py` 只读预检 11 项夹具依赖（`notes/xmnpu-qa-reproducibility.md` §9），仅检查/提示，不替代真实 QA 运行、不提交夹具。
-11. **SDK 非单一快照**：逐轮同步（R112/main `3305dde` 计数 `tools_top_level_py=332` / `notes_md=436` / `notes_top_level_files=439` / `sdk/xmnpu` tracked=910 文件 / 22,565,386 B，`tools/xmnpu_doc_counts.py --json` 实测），最终签收待 lead。
+11. **SDK 非单一快照**：逐轮同步（R112/main `3305dde` tracked 910 文件 / 22,565,386 B；R115 同步后计数见 `notes/xmnpu-p3-sdk-sync-20261228-r115.md`，commit 前实测）。Q33 dry-run 发现并在 R115 补齐的镜像滞后：`sdk/xmnpu/tools/xmnpu_compile.py`、`xmnpu_lowering.py`（b67f330 reduce_anyd opt-in）、4 个测试（a2355e1 测试卫生）及 3 篇缺失笔记（`xmnpu-p2-reduce-anyd-optin.md`、`xmnpu-p2-tma-loop-decision.md`、`xmnpu-p4-device-rerun-20261228.md`，最后一篇被本草案引为验收 1 证据）；补齐后仍为逐轮同步快照，最终签收待 lead。
 12. **常驻/异步 runner 未做**：P3 异步流水/常驻 runner 未交付（验收 3 / Gate M3 因此 PARTIAL）；memplan 4.11× 为当前口径抽验。
 13. **M2 生成覆盖不全**：GEMM/Transpose/通用 Conv 生成 MISSING；P2 生成式 tile 内核仅覆盖 googlenet 1.08–1.57% 节点；候选 A TMA 探针不构成生成覆盖（Gate M2 未达）。
+14. **发布包/SDK dry-run（Q33）**：`notes/xmnpu-v1-release-bundle-dry-run.md`（基线 3ad1cb4，主机/离线）确认干净检出冒烟无真实代码缺陷（2 项失败为 gitignored 夹具缺失且诊断清晰）；但发现 SDK 镜像滞后 6+3（已在 R115 补齐，见 §11）、`sdk/xmnpu/tools/README.md` 与 `CHANGELOG.md` 为 payload-dumper-go 无关文件（本批不删除，仅记录待决）、golden 无生成脚本、SDK README 标题过期/无快速开始、sdk 磁盘含 ignored artifacts 使 du 口径偏大。
 
 ## 5. 复现与验证入口
 
@@ -176,10 +177,27 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_qconv.py  # 自动持锁+push+su
 
 **已集成、分支冗余**：`ds/p2-gemm-shapes@6ca16ad` 内容已经 R111 `b4c18f0` 集成；`qwen/v1-qa-repro`、`ds/p2-tma-probe-a` 内容已经 R112 集成；`qwen/v1-docs-fixes@fb623ff` 与 main `a67c175` 逐字节相同。
 
-**待用户裁决与设备窗口事项**（见 §6）：性能 A/B 口径与真机窗口、频点策略、AGENTS.md:14/:78 ULP 措辞统一授权、复跑/候选 A 证据归档、tinyyolov3 归属确认。候选 A 真机单窗 PASS 仅证明最小组合，证据在 gitignore 的 `artifacts/` 且来自源提交记录（本轮未复跑），不得写 device proven。
+**R113 批次（2 提交，均 IN-main `aa14473`）**：`f07d602` Q30 发布说明草案事实更新（仅本文档）→`aa14473`；`57c4170` P4 dev-verify GEMM→stock 1×1 conv（主机+单窗设备记录，证据在 ignored artifacts，本轮未复跑）→`600f71f`。
+
+**R114 批次（1 提交，均 IN-main `3ad1cb4`）**：`80297ee` Q25 e2e 安全 runner 参数透传（`--runner-*`）→`51ac5db`（集成提交 `3ad1cb4`）。
+
+**R115 批次（本批，基线 `3ad1cb4`）**：
+
+| 源提交 | 内容 | 集成提交 |
+|---|---|---|
+| `9772c3f` | Q29 v1.0 发布就绪检查清单（148 行，基线 6b243c9） | 已在 main（`9ad333f`，R112）——本批 skip，不重复 cherry-pick |
+| `f07d602` | Q30 发布说明草案事实更新 | 已在 main（`aa14473`，R113）——本批 skip，不重复 cherry-pick |
+| `d6b1901` | Q32 v1.0 性能 A/B 主机准备笔记（新增 `notes/xmnpu-v1-perf-ab-host-prep.md` 234 行 + 追加 `notes/xmnpu-v1-perf-ab-protocol.md` 6 行）；已含 Q31（9b95e5e，184 行 host-prep）内容，Q31 不单独 cherry-pick 以免重复/冲突 | `c894026` |
+| `25faa5b` | ds mnist R1c runner base-vs-base 真机单窗协议验证（`notes/xmnpu-v1-perf-ab-mnist.md`，257 行；仅协议验证，非验收 3；证据在 ignored artifacts） | `2e3c008` |
+| `87b7144` | ds googlenet f16 tileir off/on 真机单窗 A/B 协议验证（`notes/xmnpu-v1-perf-ab-googlenet.md`，182 行；8 runs 全 exit0、输出 sha 相同；timed n=3 中位 total off 4658.4ms vs on 4705.6ms，+1.01%，范围重叠、未控频；非验收 3 PASS；证据在 ignored artifacts） | `dd3f932` |
+| `a131d72` | Q33 发布包/SDK 干净检出 dry-run 与一致性审计（`notes/xmnpu-v1-release-bundle-dry-run.md`，95 行；主机/离线） | `8a10425` |
+
+R115 文档/SDK 同步提交：见 `notes/xmnpu-p3-sdk-sync-20261228-r115.md`（本批最终 commit/ff 后补最终 HEAD）。
+
+**待用户裁决与设备窗口事项**（见 §6）：受控同精度性能 A/B 真机窗口与口径（验收 3 仍 PARTIAL）、频点策略、AGENTS.md:14/:78 ULP 措辞统一授权、复跑/候选 A/性能证据归档、tinyyolov3 归属确认、SDK 6+3 镜像滞后已在 R115 补齐后的最终签收、`sdk/xmnpu/tools/README.md` 与 `CHANGELOG.md`（payload-dumper-go 无关文件）是否移除。候选 A / Q32-Q33 / mnist+googlenet 协议验证均为受限证据：不触设备复跑，不得写 device proven。
 
 ---
-_草案生成：2026-12-28，Q30（local-qwen4-release-notes-update），worktree `qwen/v1-release-notes-update`，基于 main `3305dde`（Round112）。_
+_草案生成：2026-12-28，Q30（local-qwen4-release-notes-update），worktree `qwen/v1-release-notes-update`，基于 main `3305dde`（Round112）。R115 事实同步：2026-12-28（ice-batch-r115，主机/离线，不改发布结论/验收判定）。_
 
 ## Q30 更新说明
 

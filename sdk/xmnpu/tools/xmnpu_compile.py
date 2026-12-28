@@ -421,6 +421,7 @@ def compile_model(
     bundle_dir: Optional[str] = None,
     bundle_preflight: bool = True,
     tile_backend: str = "off",
+    reduce_anyd: str = "off",
     optimize: bool = False,
     passes: Optional[Sequence[str]] = None,
     memplan: bool = False,
@@ -473,6 +474,12 @@ def compile_model(
     if tile_backend not in VALID_TILE_BACKENDS:
         raise XmnpuError("E_LOWERING", f"unsupported tile_backend {tile_backend!r}",
                          hint="valid: " + ", ".join(VALID_TILE_BACKENDS))
+
+    _reduce_anyd_norm = str(reduce_anyd).strip().lower()
+    if _reduce_anyd_norm not in ("", "off", "none", "0", "false", "disabled",
+                                  "on", "1", "true", "reduce_anyd", "reduce_anyd_v1"):
+        raise XmnpuError("E_LOWERING", f"unsupported reduce_anyd {reduce_anyd!r}",
+                         hint="valid: off (default), on/reduce_anyd_v1")
     use_p1 = (lowering == "p1") or (lowering == "auto" and precision == "f16")
     if tile_backend == "tileir" and not use_p1:
         raise XmnpuError("E_LOWERING",
@@ -573,7 +580,8 @@ def compile_model(
                 from xmnpu_lowering import probe_lowering  # late import
                 report["lowering"] = probe_lowering(
                     graph, precision=("f32" if quant_route else "f16"),
-                    tile_backend=("tileir" if tile_backend == "tileir" else None))
+                    tile_backend=("tileir" if tile_backend == "tileir" else None),
+                    reduce_anyd=reduce_anyd)
             except Exception as exc:  # pragma: no cover - defensive
                 report["lowering"] = {
                     "supported": False, "engine": "p1",
@@ -613,7 +621,8 @@ def compile_model(
         from xmnpu_lowering import lower_graph  # late import
         try:
             lres = lower_graph(graph, precision=("f32" if quant_route else "f16"),
-                               tile_backend=("tileir" if tile_backend == "tileir" else None))
+                               tile_backend=("tileir" if tile_backend == "tileir" else None),
+                               reduce_anyd=reduce_anyd)
         except XmnpuError as exc:
             if exc.code != "E_LOWERING":
                 raise
@@ -753,6 +762,7 @@ def compile_model(
             "stats": lowering_stats,
             "notes": lowering_notes,
             "tile_backend": tile_backend,
+            "reduce_anyd": _reduce_anyd_norm or "off",
             "quant_route": bool(quant_route),
         }
         report["io_layout"] = io_layout
@@ -1007,6 +1017,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="lowering 引擎：auto（precision=f16 用 P1，否则 P0）/ p0 / p1")
     ap.add_argument("--tile-backend", default="off", choices=VALID_TILE_BACKENDS,
                     help="P2 tile backend（默认 off=旧 P1 plan 不变；tileir=逐点/Relu/Clip/Exp 走 TileIR）")
+    ap.add_argument("--reduce-anyd", default="off", choices=["off", "on", "reduce_anyd_v1"],
+                    help="P2 reduce_anyd_v1 图级组合 reduce 显式 opt-in（默认 off=旧路径/plan 不变）")
     ap.add_argument("--out", metavar="DIR",
                     help="输出目录（ir_v2.json / plan.xkg / elfs/tile_*.elf / report.json）")
     ap.add_argument("--analyze-only", action="store_true", help="仅导入/校验/诊断，不 lowering")
@@ -1103,6 +1115,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             memplan_slack_reads=args.memplan_slack_reads,
             split_nodes=args.split_nodes,
             segment_report=args.segment_report,
+            reduce_anyd=args.reduce_anyd,
         )
     except XmnpuError as exc:
         if args.json:

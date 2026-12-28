@@ -1,5 +1,14 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 115：Q29/Q32/ds mnist+googlenet perf notes + Q33 发布包 dry-run 审计（docs/notes-only，host-only）
+
+- 基线：`3ad1cb4`（R114 后 main / `ice/batch-r115`）；cherry-pick `d6b1901`(Q32)→`c894026`、`25faa5b`(ds mnist)→`2e3c008`、`87b7144`(ds googlenet)→`dd3f932`、`a131d72`(Q33)→`8a10425`，无冲突。`9772c3f`(Q29)/`f07d602`(Q30) 已在 main（R112/R113）跳过；**Q31 `9b95e5e` 被 Q32 取代**，未单独 cherry-pick。
+- 纳入：`notes/xmnpu-v1-perf-ab-host-prep.md`、`notes/xmnpu-v1-perf-ab-mnist.md`（R1c base-vs-base 单窗协议验证；非验收 3）、`notes/xmnpu-v1-perf-ab-googlenet.md`（f16 tileir off/on 8 runs exit0、sha 相同、timed n=3 中位 +1.01% 重叠/未控频；非退化/提升/验收 3 PASS）、`notes/xmnpu-v1-release-bundle-dry-run.md`（P0 none；P1 6+3 镜像滞后已修；P2 payload-dumper-go 无关文件待决）；`notes/xmnpu-v1-perf-ab-protocol.md`/`notes/xmnpu-v1-release-readiness-checklist.md`（R115 注记）/`docs/xmnpu-v1.0-release-notes-draft.md` 事实刷新（不宣称验收 3 完成/验收通过/发布就绪）。
+- Q33 P1 修复：SDK 镜像补齐 6 diff（`xmnpu_compile.py`/`xmnpu_lowering.py`/`test_xmnpu_fsr402_scale.py`/`test_xmnpu_int8_qadd.py`/`test_xmnpu_onnx_argmaxmin.py`/`test_xmnpu_onnx_gather_k64.py`）+ 3 缺失笔记（`xmnpu-p2-reduce-anyd-optin.md`、`xmnpu-p2-tma-loop-decision.md`、`xmnpu-p4-device-rerun-20261228.md`）+ release draft 镜像。
+- 测试（主机/离线，mlvenv + 只读临时 symlink 后清理）：QA 26/26 PASS（34.75s）；`test_xmnpu_doc_counts.py` 18/18 PASS；`git diff --check` 通过。
+- 计数（commit 前实测）：tools 334、notes 444 / 顶层 447、sdk tracked 916/22742212 B、disk 924/22856211 B、du 22902359 B（disk/du 含本地未跟踪项；commit/ff 后以 main 实测为准）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push。未改 `AGENTS.md`；未删 `sdk/xmnpu/tools/README.md`/`CHANGELOG.md`（payload-dumper-go 无关，待决）。不得写 device proven；不得把验收 3/4 PARTIAL 改为 PASS；不得宣称 M2/M3/验收通过/发布就绪。
+
 ## 2026-12-28 Round 114：Q25 e2e 安全 runner 参数透传（--runner-*）（host-only）
 
 - 基线：`fd551b8`（R113 后 main / `ice/batch-r114`）；cherry-pick `80297ee`（Q25，分支 `qwen/v1-e2e-runner-flags`，基底 `532a825`）→ `51ac5db`，无冲突。
