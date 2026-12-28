@@ -1,6 +1,7 @@
 # P2-AB2b-W3 非线性无碰撞哨兵探针（复用 W2 128 词 ELF）— 离线实现与冻结记录
 
-状态：**离线实现完成并冻结；设备未运行（device_verified=false），等待 lead 批准后唯一单窗**。
+状态：**离线实现完成并冻结；设备唯一单窗已于 2026-12-29 02:00:24–02:00:25 执行 PASS
+（device_verified=true；H1 确认，`both_shift_plus1`）**。
 工作树：`.worktrees/ds_ab2b_w3` 分支 `ds/p2-ab2b-w3`。设计依据：
 `notes/xmnpu-p2-ab2b-w3-design.md`（W2 单窗 FAIL 后为解 W2 线性歧义而加）。
 
@@ -100,7 +101,7 @@ guard 增量（`tools/xmnpu_guard.py`，+149/-3）：
 - `notes/xmnpu-p2-ab2b-w3-design.md`（前置设计，已在基线提交中）。
 - `notes/xmnpu-p2-ab2b-w3.md`（本记录）。
 
-## 5. runner 安全控制（与 W2/Q45 对齐；本阶段未执行 `--run`）
+## 5. runner 安全控制（与 W2/Q45 对齐；单窗执行见 §9）
 
 - `--run` 必须同时给 `--confirm-window`，否则 rc=3 且不触 adb；`--check`/`--dry-run`
   不调 adb/su、不创建 evidence 目录；默认 `--run` 也会先跑同一 preflight
@@ -127,7 +128,7 @@ guard 增量（`tools/xmnpu_guard.py`，+149/-3）：
   失败分类（含 timeout/hang 的 `oob_hang`、`garbage_or_nan`、`zero_row` 等）写入
   result/row_diagnostic；失败即冻结、离线分析，不自动重试。
 
-## 6. 测试与验证实数（全部主机离线，未触设备）
+## 6. 测试与验证实数（离线项均主机执行；设备单窗见 §9）
 
 | 项 | 命令 | 结果 |
 | --- | --- | --- |
@@ -138,6 +139,7 @@ guard 增量（`tools/xmnpu_guard.py`，+149/-3）：
 | W3 生成器 emit/check | `tools/xmnpu_p2_tma_probe_w3.py --emit` / `--check` | PASS，strict `errors=0 waived=11`，`--no-waiver` `FAIL errors=11` |
 | W3 runner 预检 | `tools/xmnpu_p2_tma_probe_w3_run.py --check` | PASS（strict guard PASS；no-waiver FAIL 11） |
 | W3 runner dry-run | `--dry-run --timestamp 20260101_000000` | PASS（无 adb/su、无 evidence 目录） |
+| W3 设备单窗 | `--run --confirm-window --timestamp 20261229_020500` | **PASS**（仅执行一次；详见 §9） |
 
 说明：工作树缺 ignored fixtures 时临时以只读 symlink 指向主仓
 `artifacts`/`models`/`tools/fsr4`/`tools/npu` 等（QA 的 `qa/logs` 与
@@ -168,11 +170,10 @@ runner pins/check/dry-run/拒绝 `--run` 无确认、脚本/flock/timeout 结构
 3. **`oob_hang`**：由 runner 超时/无输出（timeout 30、adb 失败、runner 非 0）
    在 evidence 中体现；`_classify_row1` 仅对已有 out 做数据分类，不把超时伪装成
    行分类。`short_output` 是额外的数据缺失标记。
-4. **设备风险/未做**：本阶段未运行任何设备命令，未验证远端 runner、设备
-   boot_id/root/health 或真实输出；需 lead 批准后按单窗命令执行：
-   `tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_w3_run.py --run --confirm-window`。
-   远端 runner sha 仅记录、未作为门禁（与既有纪律一致）；若设备重启/root 变化，
-   health_after/transition 会 fail-stop。
+4. **设备单窗（已执行）**：经 lead 批准于 2026-12-29 02:00 执行一次
+   `--run --confirm-window --timestamp 20261229_020500`，结果 PASS（§9）。
+   远端 runner sha 仅记录、未作为门禁（与既有纪律一致）；health_before/after
+   与 transition 均正常，无重试、无变体切换。
 5. **rows 2..7 未比较**：全量 16384 B out 只校验大小并保存 `out.bin`；
    rows 2..7 的未定义内容不参与 PASS/FAIL，但会保留 byte 数/整包 sha 供离线复核。
 
@@ -188,11 +189,47 @@ tools/mlvenv/bin/python tools/test_xmnpu_p2_tma_probe_w3.py -v
 tools/mlvenv/bin/python tools/test_xmnpu_p2_tma_probe_w2.py
 tools/mlvenv/bin/python tools/test_xmnpu_guard.py
 artifacts/xmnpu/qa/run_local_tests.py
-# 仅获批后（本阶段未执行）：
-# tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_w3_run.py --run --confirm-window
+# 唯一单窗已执行（2026-12-29 02:00，timestamp 20261229_020500；禁止重跑）：
+# tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_w3_run.py --run --confirm-window --timestamp 20261229_020500
 ```
 
 设备单窗批准后的判读（供 lead）：H1 PASS（row0 `(2,4)`、row1 `(4,12)`，L=4,R=3）
 → 确认 A/B/C 均 +1 行偏移；row1 `(2,3)`/`(2,4)`/`(4,2)`/`(4,5)` 分别按设计表
 落入 `A_no_shift_B_plus1`/`A_no_shift_B_plus2`/`A_plus1_B_no_shift`/
 `A_plus1_B_plus2`；NaN/垃圾、零行或挂死则 fail-stop 保留证据并离线分析。
+
+## 9. 设备唯一单窗结果（2026-12-29 02:00:24–02:00:25，attempts=1）
+
+执行命令（预检 `--check` 先 PASS，strict `errors=0 warnings=0 infos=0 waived=11`）：
+
+```bash
+tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_w3_run.py \
+  --run --confirm-window --timestamp 20261229_020500
+```
+
+- 结果：**PASS**，runner exit **0**，`failed_at=null`，无 `FROZEN.json`，未重试/未切换变体。
+- 远端目录：`/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_w3_20261229_020500`
+  （cleanup `ok=true`、rc=0，已删除）。
+- 远端 runner：`../xmnpu_kgraph_run`，记录 sha
+  `6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986`
+  （`remote_runner_sha256`，仅记录）；`LaunchGraphAsync=0 StreamSync=0 DeviceSync=0`，
+  运行 1.037 ms，`RUNNER_RC=0`；ELF 加载 2656 B、plan nodes=1、dispatch=2。
+- 输出：`out.bin` **16384 B**，full sha256
+  `a4d6b2c1e237e7554a511c99818bb8f3efc8834557f769f345efd4b41f696d56`；
+  `out[0:4096]` 与 expected 逐字节比较 **match=true**（前缀 sha
+  `8d77a91b9d90a46700b2a465ce277d100a96a93b91f710abdf6bdbb0d7ef3a8b`）；
+  `output_size_ok=true`，rows 2..7 未比较。
+- row 判读：
+  - row0 lane0=**2.0**、lane1=**4.0**（= H1 row0，`row0_match_expected=true`）；
+  - row1 lane0=**4.0**、lane1=**12.0**，`R = lane1/lane0 = 3.0`(`L,R)=(4,3)`）；
+  - **classification = `both_shift_plus1`**（H1 确认：A/B/C 均 +1 行偏移）。
+- 健康：`health_before`/`health_after` 均 `ok=true`；boot_id before=after=
+  `26dedf3e-08ea-45fa-84f7-a615a0c1101a`；uid=0(root)；`transition_problems=[]`；
+  M367FC / CP2A.260605.016 由 lead 单窗批准前锁定。
+- 证据目录（本地 gitignored）：
+  `artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_w3_20261229_020500/`，
+  含 `result.json`、`out.bin`、`runner.txt`、`run_tma_probe_ab2b_w3.sh`、
+  `health_before.json`、`health_after.json`、`guard_summary.txt`、`sha256sums.txt`。
+
+供后续 W4：H1 确认，下一步按设计表为
+`W4a：dispatch=8 K=1 非线性验证 d=0..7`。本次未执行任何额外设备试探。
