@@ -30,8 +30,11 @@ Negatives (structured fail-closed, no silent truncation / attribute ignored):
   * f64 graph input                  -> E_LOWERING (unsupported dtype)
   * dynamic (unresolved) shape       -> E_DYNAMIC_SHAPE (importer)
   * wrong declared output shape      -> E_SHAPE_INFER (import shape inference)
-  * rank-3 channel-swap view (Transpose [0,2,1]) -> E_LOWERING (transpose gate)
   * const NLC rank-3 buffer -> GMP   -> E_LOWERING (needs the NCL lifted buffer)
+
+Positive swap view (since Q15/R108): rank-3 NLC -> Transpose [0,2,1] -> NCL
+is a zero-copy logical re-label, so GlobalMaxPool over the resulting NCL L axis
+(= the original NLC C axis) lowers and matches the exact f16 max reference.
 
 Run:  tools/mlvenv/bin/python tools/test_xmnpu_onnx_gmp1d.py
 """
@@ -333,6 +336,34 @@ def main():
             err = _max_err(got, ref)
             check("%s numeric (rank-4 unchanged)" % tag, err == 0.0, "max_abs=%.6g" % err)
 
+        # rank-3 channel-swap view (NLC -> Transpose [0,2,1] -> NCL) is supported
+        # since Q15/R108 (zero-copy logical re-label): GlobalMaxPool reduces the
+        # resulting NCL L axis = the original NLC C axis; max is exact in f16.
+        x_sw = rng.standard_normal((1, 4, 8)).astype(np.float16)
+        x_sw[0, 0, 0] = np.float16(-3.0e4)
+        x_sw[0, 3, 7] = np.float16(3.0e4)
+        path_sw = _save_model(os.path.join(tmp, "swap_view.onnx"),
+                              [helper.make_node("Transpose", ["x"], ["xt"], perm=[0, 2, 1]),
+                               helper.make_node("GlobalMaxPool", ["xt"], ["y"])],
+                              [("x", TensorProto.FLOAT16, [1, 4, 8])],
+                              [("y", TensorProto.FLOAT16, [1, 8, 1])])
+        g_sw = import_onnx(path_sw, fold_constants=True, verify=True)
+        res_sw = L.lower_graph(g_sw, precision="f16")
+        inp_sw = res_sw.io_layout["inputs"]["x"]
+        out_sw = res_sw.io_layout["outputs"]["y"]
+        phys_sw = L.pack_input(inp_sw, x_sw)
+        ir_sw = copy.deepcopy(res_sw.legacy_ir)
+        for it in ir_sw["inputs"]:
+            if it["name"] == inp_sw["buffer"]:
+                it["init"] = "hex:" + np.asarray(phys_sw, dtype=np.uint8).tobytes().hex()
+        env_sw = GC.interpret(ir_sw, GC.compile_graph(ir_sw))
+        got_sw = L.unpack_output(out_sw, env_sw[out_sw["buffer"]])
+        ref_sw = x_sw.astype(np.float32).max(axis=1).reshape(1, 8, 1)
+        err_sw = _max_err(got_sw, ref_sw)
+        check("swap view (NLC->Transpose->NCL) supported exact",
+              got_sw.shape == (1, 8, 1) and err_sw == 0.0,
+              "shape=%r max_abs=%.6g" % (got_sw.shape, err_sw))
+
         # ---------------------------------------------------------------- negatives
         def _rank5():
             _gmp1d_model(os.path.join(tmp, "neg_rank5.onnx"),
@@ -370,17 +401,6 @@ def main():
             g = import_onnx(os.path.join(tmp, "neg_badout2.onnx"), fold_constants=True, verify=True)
             L.lower_graph(g, precision="f16")
 
-        def _swap_view():
-            # rank-3 channel-swap view (NCL -> Transpose [0,2,1]): the transpose
-            # gate only lowers p[2]==2, so this logical view fails closed.
-            _save_model(os.path.join(tmp, "neg_swapview.onnx"),
-                        [helper.make_node("Transpose", ["x"], ["xt"], perm=[0, 2, 1]),
-                         helper.make_node("GlobalMaxPool", ["xt"], ["y"])],
-                        [("x", TensorProto.FLOAT16, [1, 4, 8])],
-                        [("y", TensorProto.FLOAT16, [1, 8, 1])])
-            g = import_onnx(os.path.join(tmp, "neg_swapview.onnx"), fold_constants=True, verify=True)
-            L.lower_graph(g, precision="f16")
-
         def _const_nlc():
             # A constant rank-3 buffer is materialized as plain NLC (rank-3
             # default, no ncl1d); GlobalMaxPool requires the NCL lifted buffer
@@ -402,7 +422,6 @@ def main():
         expect_err("neg dynamic", _dynamic, ("E_DYNAMIC_SHAPE",))
         expect_err("neg badout dim", _badout_dim, ("E_SHAPE_INFER",))
         expect_err("neg badout rank2", _badout_rank2, ("E_SHAPE_INFER",))
-        expect_err("neg rank3 swap view", _swap_view, ("E_LOWERING",))
         expect_err("neg const NLC buffer", _const_nlc, ("E_LOWERING",))
 
         # ---------------------------------------------------------------- lowering table
