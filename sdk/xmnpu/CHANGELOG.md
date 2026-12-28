@@ -1,5 +1,14 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 112：P2-TMA-Probe-A 候选A + QA 复现预检工具 + Q29 发布就绪清单（host-only）
+
+- 基线：`6b243c9`（R111 后 main）；分支 `ice/batch-r112`，无冲突 cherry-pick 6 提交（作者保留）。
+- 纳入（ds `p2-tma-probe-a`，`a09b808/a3cb557/ed1b6a5` → `8a6fbfc/7c22673/b47ac07`）：P2-TMA-Probe-A 候选 A 离线探针/静态合同（`tools/xmnpu_p2_tma_probe_a.py`、`tools/test_xmnpu_p2_tma_probe_a.py`、`notes/xmnpu-p2-tma-probe-a.md`）、单窗 runner+离线测试（`tools/xmnpu_p2_tma_probe_a_run.py`、`tools/test_xmnpu_p2_tma_probe_a_run.py`）、`tools/xmnpu_guard.py`/`tools/test_xmnpu_guard.py` 登记与测试；note 中真机单窗 PASS 为源提交既有记录，本轮未复跑。
+- 纳入（Qwen `v1-qa-repro`，`467217b/82c5ce5` → `70de2fb/e9eaeb8`）：`tools/xmnpu_qa_repro.py`（只读 11 项夹具依赖预检，`--print-setup` 仅打印建议）、`tools/test_xmnpu_qa_repro.py`（44 项）、`notes/xmnpu-qa-reproducibility.md` §9。
+- 纳入（Qwen `v1-release-readiness`，`9772c3f` → `9ad333f`）：`notes/xmnpu-v1-release-readiness-checklist.md`（只读审计，不改验收口径/发布结论）。
+- 测试（主机/离线，mlvenv + TMPDIR on /vol1；临时只读 symlink/补丁副本跑后清理）：probe_a 17/17、probe_a_run 12/12、guard 214/214（failures=0 errors=0）、gemm_ab2 269/269、qa_repro `--smoke-main-repo --fixtures-root <主仓>` 44/44、`artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS 35.6s。
+- 限制：未触设备/adb/su/NPU/重启；不 push；不得写 device proven；未改 `AGENTS.md`、`docs/xmnpu-v1.0-release-notes-draft.md`、验收 PASS/PARTIAL 判定/阈值/waiver。
+
 ## 2026-12-28 Round 111：P2 GEMM/MatMul 扩形+预算工具 + P2 TMA 设备证据 + v1.0 发布说明草案 + Q26 文档审计（host-only）
 
 - 集成（`ice/batch-r111`，基线 `c648143`=R110）：按顺序 cherry-pick 4 提交无冲突 → `b4c18f0`←`23c6441`←`a83bdf8`←`55f2e3a`（源 6ca16ad/61ad03d/bc06e24/7d76bf3）。
