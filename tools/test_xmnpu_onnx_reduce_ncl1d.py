@@ -24,9 +24,14 @@ behavior is unchanged.
 Independent references: explicit NumPy fp32 loops (no reshape/axis tricks).
 ONNX ReferenceEvaluator is used as a second reference where available.
 
+ReduceProd on the NCL length axis {2} IS supported (task Q12); its positive
+coverage lives in tools/test_xmnpu_onnx_reduceprod_ncl1d.py.  This file's
+ReduceProd negative pins that ReduceProd still fail-closes on a non-length NCL
+axis (C-axis {1}).
+
 Negatives (structured fail-closed, no silent miscompute):
   * length-axis OK but C-axis {1} / N-axis {0} / multi-axis / all-axis -> E_LOWERING
-  * ReduceProd on NCL length axis            -> E_LOWERING (padding zeros pollute)
+  * ReduceProd on NCL C-axis {1}            -> E_LOWERING (length axis {2} supported)
   * f64 graph input                          -> E_LOWERING
   * dynamic (unresolved) shape               -> E_DYNAMIC_SHAPE
   * out-of-range axes                        -> E_ATTR_VALUE
@@ -528,14 +533,18 @@ def main():
             L.lower_graph(g, precision="f16")
 
         def _prod():
+            # ReduceProd on the NCL length axis {2} IS supported (Q12); this
+            # negative pins that ReduceProd still fail-closes on a non-length
+            # NCL axis (C-axis {1}).  Length-axis ReduceProd positives live in
+            # tools/test_xmnpu_onnx_reduceprod_ncl1d.py.
             shape = (2, 5, 12)
             params = _identity_params(5)
             _save_model(os.path.join(tmp, "neg_prod.onnx"),
                         [helper.make_node("BatchNormalization", ["x", "scale", "bias", "mean", "var"],
                                           ["bn"], epsilon=1e-5),
-                         helper.make_node("ReduceProd", ["bn"], ["y"], axes=[2], keepdims=1)],
+                         helper.make_node("ReduceProd", ["bn"], ["y"], axes=[1], keepdims=1)],
                         [("x", TensorProto.FLOAT16, list(shape))],
-                        [("y", TensorProto.FLOAT16, [2, 5, 1])],
+                        [("y", TensorProto.FLOAT16, [2, 1, 12])],
                         {"scale": params[0], "bias": params[1], "mean": params[2], "var": params[3]})
             g = import_onnx(os.path.join(tmp, "neg_prod.onnx"), fold_constants=True, verify=True)
             L.lower_graph(g, precision="f16")

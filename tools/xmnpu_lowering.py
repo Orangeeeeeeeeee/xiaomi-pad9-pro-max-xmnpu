@@ -173,7 +173,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "ReduceSum": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 sum over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 NCL length axis {2} (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 accumulation"},
     "ReduceMax": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 max over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 NCL length axis {2} (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f16 max"},
     "ReduceMin": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 min over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 NCL length axis {2} (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f16 min"},
-    "ReduceProd": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 product over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 multiplication"},
+    "ReduceProd": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 product over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 NCL length axis {2} (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 multiplication"},
     "InstanceNormalization": {"category": "normalization", "strategy": "xmnpu_ops.instance_norm_f16 (f32 mean/var over H*W, constant f16 scale/bias, f16 out; epsilon>0; rank-4 NCHW and rank-3 NCL [N,C,L] H=1/W=L on the lifted NHWC buffer)"},
     "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
     "Split": {"category": "layout", "strategy": "copy2d split: rank4 axes 0..3 (channel/row/batch), rank3 axes 0..2, rank2 axes 0/1"},
@@ -3321,11 +3321,15 @@ class Lowerer:
             {0,1} keepdims=1; channel axis {2} keepdims 0/1.
           * rank-2 NC: batch axis {0} keepdims=1; channel axis {1} keepdims=1.
           * rank-3 NCL (ncl1d lifted [N,C,L], physical NHWC [N,1,L,Cp]): length
-            axis {2} (axes=[2] or [-1]) keepdims 0/1 for mean/sum/max/min.
+            axis {2} (axes=[2] or [-1]) keepdims 0/1 for mean/sum/max/min/prod.
             keepdims=1 -> logical [N,C,1] (ncl1d, physical [N,1,1,Cp]);
             keepdims=0 -> logical [N,C] rank-2 NC (physical [N,Cp]; padding
             columns C..Cp-1 hold reduction-of-padding and are never exposed by
-            IO since unpack reads only :C).  ReduceProd / axes {0}/{1} /
+            IO since unpack reads only :C).  For prod the reduce is per-column
+            independent (output[o,c] = product over the D rows of column c), so
+            the padding columns C..Cp-1 only produce padding output columns
+            (product of the zero padding); valid channels :C read only valid
+            input columns and are unaffected by padding.  axes {0}/{1} /
             multi-axis / all-axis on NCL fail closed.
 
         Unsupported (explicit E_LOWERING): channel-axis cases that would produce a
@@ -3495,13 +3499,8 @@ class Lowerer:
                 raise _err("E_LOWERING",
                            "%s %r: unsupported rank-3 NCL axes %r keepdims=%d; P1 supports "
                            "only the length axis {2} (axes=[2] or [-1]) with keepdims 0/1 "
-                           "for mean/sum/max/min" % (op, label, axes, keep),
+                           "for mean/sum/max/min/prod" % (op, label, axes, keep),
                            node=label, op=op)
-            if mode == "prod":
-                raise _err("E_LOWERING",
-                           "%s %r: ReduceProd on the rank-3 NCL length axis is not supported "
-                           "(channel-padding zeros would pollute the product)"
-                           % (op, label), node=label, op=op)
             if keep == 1:
                 exp_shape = (N, C, 1)
                 outer, D, inner = N, L, Cp
