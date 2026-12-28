@@ -111,3 +111,9 @@ export TMPDIR="/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_qwen_transpose
 tools/mlvenv/bin/python tools/test_xmnpu_onnx_transpose_ncl1d.py   # 78/78
 tools/mlvenv/bin/python tools/test_xmnpu_lowering.py               # 311/311
 ```
+## 9. R108 集成记录（flash/integrate-r108，2026-12-28；仅主机/离线）
+
+- 源提交 `414f3f7`（分支 `qwen/transpose-ncl1d`，基于 `e2df43f` = Round 106 同步提交，未含 R107 同步）cherry-pick 到 `0ffa1d7`（Round 107 同步）之上为 `840a0fb`，4 files +616/-3，无冲突；保留 R107 rank-4 NCHW Pad edge/nonzero、R106 rank-3 NCL Pad 等全部行为；`LOWERING_OPS` 49、IR registry 87 不变；无新 ELF/kernel/runtime/plan ABI 或 guard/preflight/阈值/默认行为改动。
+- `tools/test_xmnpu_lowering.py` 的 `transpose_nlc_nonlast_rejected` 已随源提交改为 `perm=[2,1,0]`（原 `[0,2,1]` 现合法），无需额外改动；`lowering` 311/311。
+- Round108 测试适配 `480ae98`：`tools/test_xmnpu_onnx_gmp1d.py` 旧负例 `neg rank3 swap view`（x `[1,4,8]` NLC → Transpose `[0,2,1]` → GlobalMaxPool，原断言 `E_LOWERING`）随本功能的零拷贝 NCL 视图失效，改为正例数值校验（与 `x.astype(np.float32).max(axis=1).reshape(1,8,1)` 逐位一致，含 ±3.0e4 极值），仍 76/76。
+- 回归：38 测试脚本 + `py_compile` + QA 26/26 全 RC=0（TMPDIR `.tmp_flash_r108`，日志 `.tmp_flash_r108/logs`）；`transpose_ncl1d` 78/78（最大误差 0.017662）、`gmp1d` 76/76；仅主机/离线，未真机验证，不得写 device proven；SDK 镜像见 `notes/xmnpu-p3-sdk-sync-20261228-r108.md`。

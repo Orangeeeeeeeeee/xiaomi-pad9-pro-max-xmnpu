@@ -1443,6 +1443,67 @@ class Lowerer:
             % (out_name, list(perm), [int(a) for a in q]))
         return nr
 
+    def _transpose_ncl_to_nlc(self, inp: str, out_name: str, r: Dict[str, Any],
+                              out_shape: Tuple[int, ...],
+                              node_label: Optional[str] = None) -> None:
+        """NCL [N,C,L] (ncl1d) -> NLC [N,L,C], perm=[0,2,1]: zero-copy re-label.
+
+        NCL physical NHWC [N,1,L,Cp] and NLC physical [N,L,Cp] hold the same
+        bytes (N*L rows of Cp f16; channel c at offset c; padding channels
+        zero), so this perm only re-labels the logical layout — no copy2d /
+        layout op / new buffer.  Geometry is validated fail-closed via
+        _ncl1d_geom (rank-4 lifted [N,C,1,L] or rank-3 GAP [N,C,1]).
+        """
+        in_shape = self._shape_of(inp)
+        N, C, L, Cp, _L_phys = self._ncl1d_geom(r, in_shape, node_label or out_name, "Transpose")
+        if tuple(out_shape) != (N, L, C):
+            raise _err("E_LOWERING",
+                       "rank-3 Transpose %r output shape %r does not match NCL->NLC "
+                       "perm=[0,2,1] of %r" % (out_name, tuple(out_shape), in_shape),
+                       node=node_label or out_name, op="Transpose")
+        self.ready[out_name] = {"buf": r["buf"], "rank": 3, "N": N, "L": L, "C": C,
+                                "Cp": Cp, "logical_shape": (N, L, C)}
+        self.stats["transpose_ncl_nlc"] = self.stats.get("transpose_ncl_nlc", 0) + 1
+        self.notes.append("Transpose %r: NCL [N,C,L] -> NLC [N,L,C] perm=[0,2,1] "
+                          "(zero-copy physical [N,L,%d], channel padding zero)"
+                          % (out_name, Cp))
+
+    def _transpose_nlc_to_ncl(self, inp: str, out_name: str, r: Dict[str, Any],
+                              out_shape: Tuple[int, ...],
+                              node_label: Optional[str] = None) -> None:
+        """NLC [N,L,C] -> NCL [N,C,L], perm=[0,2,1]: zero-copy re-label.
+
+        The NLC physical buffer [N,L,Cp] is byte-identical to the NCL lifted
+        physical NHWC [N,1,L,Cp], so the output re-uses the same buffer and is
+        registered with the ncl1d lifted-ready contract (rank-4 [N,C,1,L],
+        ncl_logical_shape=(N,C,L)) that Conv1d / BN1d / 1-D pool / Softmax(axis=1)
+        NCL consumers expect.  No copy2d / layout op / new buffer.
+        """
+        in_shape = self._shape_of(inp)
+        if len(in_shape) != 3 or tuple(in_shape) != (int(r["N"]), int(r["L"]), int(r["C"])):
+            raise _err("E_LOWERING",
+                       "rank-3 Transpose %r input metadata mismatch: logical_shape=%r "
+                       "but NLC=(%d,%d,%d)" % (out_name, in_shape, r["N"], r["L"], r["C"]),
+                       node=node_label or out_name, op="Transpose")
+        N, L, C = (int(d) for d in in_shape)
+        Cp = int(r["Cp"])
+        if Cp != _align(C):
+            raise _err("E_LOWERING",
+                       "rank-3 Transpose %r channel layout mismatch (Cp=%d != align(%d))"
+                       % (out_name, Cp, C), node=node_label or out_name, op="Transpose")
+        if tuple(out_shape) != (N, C, L):
+            raise _err("E_LOWERING",
+                       "rank-3 Transpose %r output shape %r does not match NLC->NCL "
+                       "perm=[0,2,1] of %r" % (out_name, tuple(out_shape), in_shape),
+                       node=node_label or out_name, op="Transpose")
+        self.ready[out_name] = {"buf": r["buf"], "rank": 4, "N": N, "H": 1, "W": L,
+                                "C": C, "Cp": Cp, "logical_shape": (N, C, 1, L),
+                                "ncl1d": True, "ncl_logical_shape": (N, C, L)}
+        self.stats["transpose_ncl_nlc"] = self.stats.get("transpose_ncl_nlc", 0) + 1
+        self.notes.append("Transpose %r: NLC [N,L,C] -> NCL [N,C,L] perm=[0,2,1] "
+                          "(zero-copy lifted NHWC [N,1,L,%d], channel padding zero)"
+                          % (out_name, Cp))
+
     def _lower_transpose(self, inp_name: str, out_name: str, perm: Sequence[int],
                          out_shape: Tuple[int, ...],
                          node_label: Optional[str] = None) -> None:
@@ -1461,6 +1522,11 @@ class Lowerer:
             return
         if inp in self.ready and self.ready[inp]["rank"] == 4:
             r = self.ready[inp]
+            if r.get("ncl1d") and list(perm) == [0, 2, 1]:
+                # NCL [N,C,L] lifted NHWC [N,1,L,Cp] -> NLC [N,L,C] physical
+                # [N,L,Cp]: identical bytes, zero-copy logical re-label.
+                self._transpose_ncl_to_nlc(inp, out_name, r, out_shape, node_label)
+                return
             if r.get("nhwc") and list(perm) == [0, 3, 1, 2] and \
                     tuple(out_shape) == (r["N"], r["C"], r["H"], r["W"]):
                 # NHWC logical view -> NCHW logical view (same NHWC physical buffer)
@@ -1582,6 +1648,11 @@ class Lowerer:
             return
         if inp in self.ready and self.ready[inp]["rank"] == 3:
             r = self.ready[inp]
+            if r.get("ncl1d") and list(perm) == [0, 2, 1]:
+                # rank-3 NCL GAP [N,C,1] (physical [N,1,1,Cp]) -> NLC [N,1,C]
+                # physical [N,1,Cp]: identical bytes, zero-copy re-label.
+                self._transpose_ncl_to_nlc(inp, out_name, r, out_shape, node_label)
+                return
             if not r.get("nhwc") and len(perm) == 3:
                 p = [int(a) for a in perm]
                 if sorted(p) == [0, 1, 2] and p[2] == 2:
@@ -1603,6 +1674,12 @@ class Lowerer:
                     self.ready[out_name] = self._transpose_via_layout(
                         out_name, r, [r["N"], r["L"], r["Cp"]], p, p,
                         tuple(out_shape), False, node_label)
+                    return
+                if p == [0, 2, 1] and not r.get("ncl1d"):
+                    # NLC [N,L,C] physical [N,L,Cp] -> NCL [N,C,L] lifted NHWC
+                    # [N,1,L,Cp]: identical bytes, zero-copy re-label to the
+                    # ncl1d lifted-ready contract for downstream NCL consumers.
+                    self._transpose_nlc_to_ncl(inp, out_name, r, out_shape, node_label)
                     return
         if inp in self.ready and self.ready[inp]["rank"] == 5:
             r = self.ready[inp]
