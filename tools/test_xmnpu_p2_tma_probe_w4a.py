@@ -10,10 +10,12 @@ device failure paths are covered with monkeypatched ``SD.adb`` /
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import math
 import os
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -439,9 +441,11 @@ class TestW4ARunner(W4ABase):
         remote = "/data/local/tmp/fsr4_npu/xmnpu/" \
                  "p2gemm_tma_probe_ab2b_w4a_20260101_000000"
         script = R4._run_script(remote)
-        self.assertIn("exec 0< /data/local/tmp/fsr4_npu/.devlock || exit 91",
+        self.assertIn("command exec 0< /data/local/tmp/fsr4_npu/.devlock || "
+                      "{ echo RUNNER_RC=91; exit 91; }", script)
+        self.assertIn("flock -x 0 || { echo RUNNER_RC=92; exit 92; }",
                       script)
-        self.assertIn("flock -x 0 || exit 92", script)
+        self.assertIn("|| { echo RUNNER_RC=93; exit 93; }", script)
         self.assertIn("RUNNER_SHA256=MISSING", script)
         self.assertIn(R4.REMOTE_RUNNER_SHA256, script)
         self.assertIn("RUNNER_SHA_MISMATCH=1", script)
@@ -528,6 +532,17 @@ class TestW4ARunner(W4ABase):
         with mock.patch.object(R4.SD, "adb", side_effect=adb_impl), \
                 mock.patch.object(R4.SD, "device_health",
                                   side_effect=lambda: self._fake_health()):
+            res = R4.run_once(timestamp=timestamp,
+                              evidence_parent=ev_parent, guard_out="",
+                              art_dir=self.art)
+        return res, ev_parent
+
+    def _run_mocked_with_health(self, adb_impl, health_seq,
+                                timestamp="20260101_000000"):
+        ev_parent = self._tmpdir("ev_")
+        with mock.patch.object(R4.SD, "adb", side_effect=adb_impl), \
+                mock.patch.object(R4.SD, "device_health",
+                                  side_effect=health_seq):
             res = R4.run_once(timestamp=timestamp,
                               evidence_parent=ev_parent, guard_out="",
                               art_dir=self.art)
@@ -670,6 +685,205 @@ class TestW4ARunner(W4ABase):
         with self.assertRaises(RuntimeError):
             R4.run_once(timestamp=ts, evidence_parent=ev_parent,
                         guard_out="", art_dir=self.art)
+
+    # ---- Q53 P2 fixes: precondition labels, health negatives, dead code ---
+    def _assert_frozen_failure(self, res, failed_at, classification=None):
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["failed_at"], failed_at)
+        if classification is None:
+            self.assertIsNone(res["classification"])
+        else:
+            self.assertEqual(res["classification"], classification)
+        self.assertFalse(res["match"])
+        self.assertEqual(res["attempts"], 1)
+        self.assertIs(res["retry"], False)
+        ev = Path(res["evidence_dir"])
+        self.assertTrue((ev / "FROZEN.json").is_file())
+        self.assertFalse((ev / "out.bin").exists())
+
+    def test_run_script_precondition_rc_echoes(self):
+        remote = R4.remote_dir_for("20260101_000000")
+        script = R4._run_script(remote)
+        lock = shlex.quote(R4.SD.DEV_LOCK)
+        self.assertIn(
+            "command exec 0< %s || { echo RUNNER_RC=91; exit 91; }" % lock,
+            script)
+        self.assertIn(
+            "flock -x 0 || { echo RUNNER_RC=92; exit 92; }", script)
+        self.assertIn(
+            "cd %s || { echo RUNNER_RC=93; exit 93; }"
+            % shlex.quote(remote), script)
+        self.assertIn("echo RUNNER_RC=94", script)
+        self.assertIn("RUNNER_RC=95", script)
+        self.assertIn("RUNNER_RC=$rc", script)
+        self.assertLess(script.index("echo RUNNER_RC=91"),
+                        script.index("flock -x 0"))
+        self.assertLess(script.index("echo RUNNER_RC=92"),
+                        script.index("echo LOCK_ACQUIRED=1"))
+        self.assertLess(script.index("echo RUNNER_RC=93"),
+                        script.index("sha256sum"))
+        # The generated script must still parse as POSIX sh.
+        d = self._tmpdir("script_")
+        path = os.path.join(d, "run.sh")
+        Path(path).write_text(script)
+        cp = subprocess.run(["sh", "-n", path], capture_output=True,
+                            text=True, timeout=10)
+        self.assertEqual(cp.returncode, 0, cp.stderr)
+
+    def test_fail_closed_on_health_before_failure(self):
+        bad = {"ok": False, "boot_id": R4.SD.EXPECTED_BOOT_ID,
+               "uptime": "100.00 0.00", "id": "uid=0(root)",
+               "problems": ["adb devices did not list device"]}
+        adb_mock = mock.Mock(return_value=(0, ""))
+        ev_parent = self._tmpdir("ev_")
+        with mock.patch.object(R4.SD, "adb", adb_mock), \
+                mock.patch.object(R4.SD, "device_health", return_value=bad):
+            res = R4.run_once(timestamp="20260101_000000",
+                              evidence_parent=ev_parent, guard_out="",
+                              art_dir=self.art)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["failed_at"], "health_before")
+        self.assertIsNone(res["classification"])
+        self.assertEqual(res["attempts"], 0)
+        self.assertTrue(res["cleanup"]["skipped"])
+        self.assertIn("adb devices did not list", res["error"])
+        # Zero device calls/writes: health_before failed before any adb use.
+        self.assertEqual(adb_mock.call_count, 0)
+        ev = Path(res["evidence_dir"])
+        self.assertTrue((ev / "FROZEN.json").is_file())
+        self.assertFalse((ev / "out.bin").exists())
+
+    def test_fail_closed_on_boot_id_mismatch(self):
+        bad = self._fake_health()
+        bad["boot_id"] = "00000000-0000-0000-0000-000000000000"
+        adb_mock = mock.Mock(return_value=(0, ""))
+        ev_parent = self._tmpdir("ev_")
+        with mock.patch.object(R4.SD, "adb", adb_mock), \
+                mock.patch.object(R4.SD, "device_health", return_value=bad):
+            res = R4.run_once(timestamp="20260101_000000",
+                              evidence_parent=ev_parent, guard_out="",
+                              art_dir=self.art)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["failed_at"], "health_before")
+        self.assertIsNone(res["classification"])
+        self.assertIn("boot_id", res["error"])
+        self.assertEqual(adb_mock.call_count, 0)
+        self.assertTrue((Path(res["evidence_dir"]) / "FROZEN.json").is_file())
+
+    def test_fail_closed_on_health_after_failure(self):
+        adb, calls = self._ok_adb(self._verified_runner_out(0),
+                                  pulled=self._expected())
+        bad_after = {"ok": False, "boot_id": R4.SD.EXPECTED_BOOT_ID,
+                     "uptime": "101.00 0.00", "id": "uid=0(root)",
+                     "problems": ["root uid=0 missing: ''"]}
+        res, _ = self._run_mocked_with_health(
+            adb, [self._fake_health(), bad_after])
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["failed_at"], "health_after")
+        self.assertIn("root uid=0 missing", res["error"])
+        self.assertTrue(res["cleanup"]["ok"])
+        ev = Path(res["evidence_dir"])
+        self.assertTrue((ev / "FROZEN.json").is_file())
+        self.assertTrue((ev / "health_after.json").is_file())
+
+    def test_fail_closed_on_transition_anomaly(self):
+        good = self._fake_health()
+        cases = {
+            "boot_id_changed": dict(
+                good, boot_id="00000000-0000-0000-0000-000000000000",
+                uptime="101.00 0.00"),
+            "uptime_regressed": dict(good, uptime="50.00 0.00"),
+            "root_lost": dict(good, id="uid=2000(shell)",
+                              uptime="101.00 0.00"),
+        }
+        for kind, after in cases.items():
+            with self.subTest(kind=kind):
+                adb, calls = self._ok_adb(
+                    self._verified_runner_out(0), pulled=self._expected())
+                res, _ = self._run_mocked_with_health(
+                    adb, [self._fake_health(), after])
+                self.assertFalse(res["ok"])
+                self.assertEqual(res["failed_at"], "health_after")
+                self.assertTrue(res["transition_problems"])
+                self.assertIn(kind.split("_")[0],
+                              " ".join(res["transition_problems"]).lower())
+                self.assertTrue(res["cleanup"]["ok"])
+                ev = Path(res["evidence_dir"])
+                self.assertTrue((ev / "FROZEN.json").is_file())
+
+    def test_fail_closed_on_runner_sha_mismatch_95(self):
+        out = ("LOCK_ACQUIRED=1\n"
+               "RUNNER_SHA256=%s\n"
+               "RUNNER_SHA_MISMATCH=1\n"
+               "RUNNER_RC=95\n" % ("0" * 64))
+        adb, calls = self._ok_adb(out)
+        res, _ = self._run_mocked(adb)
+        self._assert_frozen_failure(res, "remote_runner_sha")
+        self.assertIn("RUNNER_RC=95", res["error"])
+        self.assertIn("mismatch=True", res["error"])
+        self.assertFalse(res["remote_runner_sha_verified"])
+        self.assertEqual([c for c in calls if c[0] == "pull"], [])
+        self.assertTrue(res["cleanup"]["ok"])
+
+    def test_fail_closed_on_missing_runner_sha_94(self):
+        out = "LOCK_ACQUIRED=1\nRUNNER_SHA256=MISSING\nRUNNER_RC=94\n"
+        adb, calls = self._ok_adb(out)
+        res, _ = self._run_mocked(adb)
+        self._assert_frozen_failure(res, "remote_runner_sha")
+        self.assertIn("RUNNER_RC=94", res["error"])
+        self.assertIn("missing=True", res["error"])
+        self.assertFalse(res["remote_runner_sha_verified"])
+        self.assertEqual([c for c in calls if c[0] == "pull"], [])
+        self.assertTrue(res["cleanup"]["ok"])
+
+    def test_fail_closed_on_lock_open_failure_91(self):
+        adb, calls = self._ok_adb("RUNNER_RC=91\n")
+        res, _ = self._run_mocked(adb)
+        self._assert_frozen_failure(res, "lock")
+        self.assertIn("RUNNER_RC=91", res["error"])
+        self.assertIn(".devlock", res["error"])
+        self.assertFalse(res["runner"]["lock_acquired"])
+        self.assertEqual([c for c in calls if c[0] == "pull"], [])
+        self.assertTrue(res["cleanup"]["ok"])
+
+    def test_fail_closed_on_flock_failure_92(self):
+        adb, calls = self._ok_adb("RUNNER_RC=92\n")
+        res, _ = self._run_mocked(adb)
+        self._assert_frozen_failure(res, "lock")
+        self.assertIn("RUNNER_RC=92", res["error"])
+        self.assertIn("flock", res["error"])
+        self.assertEqual([c for c in calls if c[0] == "pull"], [])
+        self.assertTrue(res["cleanup"]["ok"])
+
+    def test_fail_closed_on_cd_failure_93(self):
+        adb, calls = self._ok_adb("LOCK_ACQUIRED=1\nRUNNER_RC=93\n")
+        res, _ = self._run_mocked(adb)
+        self._assert_frozen_failure(res, "precheck")
+        self.assertIn("RUNNER_RC=93", res["error"])
+        self.assertIn("cd", res["error"])
+        self.assertTrue(res["runner"]["lock_acquired"])
+        self.assertEqual([c for c in calls if c[0] == "pull"], [])
+        self.assertTrue(res["cleanup"]["ok"])
+
+    def test_fail_closed_on_no_runner_rc_without_lock(self):
+        adb, calls = self._ok_adb("")
+        res, _ = self._run_mocked(adb)
+        self._assert_frozen_failure(res, "lock")
+        self.assertIn("LOCK_ACQUIRED absent", res["error"])
+        self.assertIsNone(res["runner"]["rc"])
+        self.assertFalse(res["runner"]["lock_acquired"])
+        self.assertEqual([c for c in calls if c[0] == "pull"], [])
+        self.assertTrue(res["cleanup"]["ok"])
+
+    def test_dead_code_cleanup(self):
+        params = list(inspect.signature(R4.classify_output).parameters)
+        self.assertEqual(params, ["got", "expected"])
+        self.assertFalse(hasattr(R4, "VALID_OUTPUT_BYTES"))
+        exp = self._expected()
+        self.assertEqual(R4.classify_output(exp, exp)["classification"],
+                         "h1_exact")
+        # The generator's frozen meta constant is a contract field, kept.
+        self.assertEqual(W4A.W4A_VALID_OUTPUT_BYTES, 16384)
 
 
 if __name__ == "__main__":
