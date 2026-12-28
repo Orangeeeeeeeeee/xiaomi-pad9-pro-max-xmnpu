@@ -1,6 +1,8 @@
 # 小米平板 9 Pro Max（玄戒 O3 / yingtian）系统逆向与 FSR4 工具链 — 阶段报告
 
 > **历史标注（2026-12-28 追加，Q27 文档一致性修正）：** 本报告为 **2026-12-16 阶段快照**（§13–§17 追加截至 2026-12-22），属历史记录，已被 v1.0 当前验收取代。当前能力与验收口径以 `notes/xmnpu-v1-acceptance.md` §0 与 `README.md`（Round 110 节）为准；本文件 §16/§17 的计数与状态陈述为当时快照（见各节「已过时」标注），不应作为当前状态引用。
+>
+> **2026-12-28 R116（worktree 本地集成，未 ff main）事实补注**：集成 AB2b-B8（ds `e5df020+d199798`，受控单窗探针 PASS 证据记录见 `notes/xmnpu-p2-ab2b-b8-implementation.md`；证据 `artifacts/xmnpu/qa/ab2b_b8_evidence_20261228_225426/` 由 lead 复制于主仓，本轮未复跑；**M2 仍未达成**）+ Q34 golden 复现审计（`notes/xmnpu-v1-golden-repro-audit.md`）+ Q35 MiMo 资产清单（`notes/xmnpu-mimo-xiaoai-assets-inventory.md`，独立研究记录，不纳入编译器验收）。仅主机/离线验证；不改 §1–§17 历史结论。
 
 > **更正（2026-12-17 00:38）：** `NPU_OUT_BASE=16684928` 为错误偏移（K1 读取基址应为 **16687104**，差 2176B=136px）；本文中的旧 golden `e3a34a50…` 与 `1a10067d…` 分别是错位输出，新 golden 为 `ed6a2ac6…` 与 `81cca8ab…`。详见 `notes/o3-npu-k1-offset-fix.md`。
 

@@ -161,4 +161,6 @@ tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_ab2b_run.py --run --confirm-win
 - 执行耗时：`runner.elapsed_s=0.13`（adb shell 单次执行，含 `timeout 30` 内）；`result.started=2026-12-28 22:54:26`，`finished=2026-12-28 22:54:27`；kernel 日志 `LaunchGraphAsync=0 StreamSync=0 DeviceSync=0`，`graph-launch ... avg=1.058 ms`，`RUNNER_RC=0`。
 - 健康前后：boot_id 均为 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`；uid=0；`health_before.ok=true`、`health_after.ok=true`；`transition_problems=[]`；uptime `932643.35` → `932643.78`（无重启）。
 - 清理：`cleanup={skipped:false, ok:true, rc:0}`；外部复查远端窗口目录不存在。无 FROZEN 文件，无异常。设备保持可用，未重启/未改系统分区/未自行恢复。
-- 结论：AB2b-B8（B 窗口 `[0x8000,0xC000)`、B TMA `512,8,1` box 0x4000 B、K=8 静态展开无 FMA、192 words/1536 B）单窗真机行为与预期 oracle 的 `C[0,:]` 前 2048 B 完全一致；其余 C 行（1..7）仍为 undefined，不作结论。
+- 证据落盘：`artifacts/xmnpu/qa/ab2b_b8_evidence_20261228_225426/`（manifest/result/expected/raw compare bytes；artifact 内含 `notes/xmnpu-p2-ab2b-b8-implementation.md`）。
+- 证据落盘：`artifacts/xmnpu/qa/ab2b_b8_evidence_20261228_225426/`（manifest/result/expected/raw compare bytes；artifact 内含 `notes/xmnpu-p2-ab2b-b8-implementation.md`）。
+- 结论（受控单窗探针）：AB2b-B8（B 窗口 `[0x8000,0xC000)`、B TMA `512,8,1` box 0x4000 B、K=8 静态展开无 FMA、192 words/1536 B）单窗真机行为与预期 oracle 的 `C[0,:]` 前 2048 B 完全一致；其余 C 行 `C[1..7,:]` 仍为 undefined 不作结论；`f00/f10` 语义仍未解码；**M2 仍未达成**（不扩大为通用 GEMM/生成覆盖/M2 闭环结论）。

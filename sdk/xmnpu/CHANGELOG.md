@@ -1,5 +1,14 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 116：AB2b-B8 探针 + Q34 golden 复现审计 + Q35 MiMo 资产清单（worktree 本地，host-only）
+
+- 基线：`52bde77`（R115 后 main / `ice/batch-r116` worktree）。按序 cherry-pick：`e5df020`+`d199798`（ds `p2-ab2b-b8`）→`7631903`/`311429e`；`2a5f1bc`（qwen `v1-golden-repro-audit`）→`b19e952`；`ce0d60a`（qwen `mimo-assets-inventory`）→`3106f99`。无冲突；未 ff main/未 push。
+- AB2b-B8（受控单窗探针，**M2 仍未达成**）：新增/同步 `tools/xmnpu_p2_tma_probe_ab2b.py`、`tools/xmnpu_p2_tma_probe_ab2b_run.py`、`tools/test_xmnpu_p2_tma_probe_ab2b.py`、`tools/xmnpu_guard.py`（合同登记）与 `notes/xmnpu-p2-ab2b-b8-implementation.md`（根+SDK）。记录事实：B 窗口 `[0x8000,0xC000)`、B TMA `512,8,1` box 0x4000 B、K=8、192 words/1536 B、`dispatch=1`；`C[0,:]` 前 2048 B 与 oracle 逐字节匹配；`C[1..7,:]` undefined；`f00/f10` 未解码。证据由 lead 复制在主仓 `artifacts/xmnpu/qa/ab2b_b8_evidence_20261228_225426/`（gitignored，本轮未复跑）。
+- Q34：`notes/xmnpu-v1-golden-repro-audit.md`（根+SDK）——27 个 `models/golden/*.npz` gitignored 但生成脚本已跟踪，`mnist`/`densenet121` 逐位复现（整文件 SHA-256 一致）；缺口为版本钉住/文档。
+- Q35：`notes/xmnpu-mimo-xiaoai-assets-inventory.md`（根+SDK）——MiMo/超级小爱 APK 本地资产清单；**独立研究记录，不纳入编译器验收结论**。
+- 测试（主机/离线，mlvenv + 只读临时 symlink 后清理）：`xmnpu_p2_tma_probe_ab2b.py --check` PASS；`test_xmnpu_p2_tma_probe_ab2b.py` 17/17；`--emit` 两次确定性一致；`xmnpu_guard.py plan --no-waiver .../tma_ab2b_b8_m8k8n512.xkg` FAIL(exit=1, 18 ISA_CTRL/ISA_SYNC_UNVERIFIED)；`test_xmnpu_guard.py` 214/214；`test_xmnpu_p2_gemm_ab2.py` 269/269；`test_xmnpu_p2_tma_probe_a.py` 17/17；`test_xmnpu_p2_tma_probe_a_run.py` 12/12；`test_xmnpu_guard_gemm_v5_registry.py` 7/7；`test_xmnpu_guard_v5safe_registry.py` 6/6；`artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS（37.7s，FAILS:[]）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不 ff main。未改 `AGENTS.md`；未删 `sdk/xmnpu/tools/README.md`/`CHANGELOG.md`。不得写 device proven（AB2b-B8 为既有单窗证据）；不改变验收 PASS/PARTIAL 判定/门禁/阈值/waiver/ULP 口径；不把验收 3/4 PARTIAL 改为 PASS；不宣称 M2/M3/验收通过/发布就绪。
+
 ## 2026-12-28 Round 115：Q29/Q32/ds mnist+googlenet perf notes + Q33 发布包 dry-run 审计（docs/notes-only，host-only）
 
 - 基线：`3ad1cb4`（R114 后 main / `ice/batch-r115`）；cherry-pick `d6b1901`(Q32)→`c894026`、`25faa5b`(ds mnist)→`2e3c008`、`87b7144`(ds googlenet)→`dd3f932`、`a131d72`(Q33)→`8a10425`，无冲突。`9772c3f`(Q29)/`f07d602`(Q30) 已在 main（R112/R113）跳过；**Q31 `9b95e5e` 被 Q32 取代**，未单独 cherry-pick。

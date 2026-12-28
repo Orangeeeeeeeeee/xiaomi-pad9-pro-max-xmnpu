@@ -2,6 +2,18 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-28 Round 116 AB2b-B8 单窗探针 + Q34 golden 审计 + Q35 MiMo 资产盘点 批次集成（host-only）
+
+> 最新状态：Round 116（`ice/batch-r116`，基线 `52bde77` = R115 后 main；保留 Round80–R115 全部内容）：按序 cherry-pick 4 提交（无冲突）→ `7631903`←`e5df020`（AB2b-B8 探针合同/生成器/runner/测试/笔记）+ `311429e`←`d199798`（`tools/test_xmnpu_guard.py` AB2b-B8 waivable 合同断言）+ `b19e952`←`2a5f1bc`（Q34 `notes/xmnpu-v1-golden-repro-audit.md`）+ `3106f99`←`ce0d60a`（Q35 `notes/xmnpu-mimo-xiaoai-assets-inventory.md`）。**仅主机/离线集成，未触设备/adb/su/NPU/重启；不 push；不 ff main。**
+>
+> **AB2b-B8（受控单窗探针，M2 仍未达成）**：证据由 lead 复制到主仓 ignored `artifacts/xmnpu/qa/ab2b_b8_evidence_20261228_225426/`（本轮未复跑/不入库）。事实：B 组 `BBOX8`，`OC/8=64`，`K=8` 八个输出行均参与；C row0 首 2048B 对 `ref_c0` byte-match（4KB 中后 2048B 与首块重复，属合同内未定义现象）；`C[1..7,:]` 未定义（非预期对照失败，已记录）；`f00/f10` 描述符语义仍未解码。**仅单窗受控探针证据，不构成通用 K-slice / 通用 GEMM 能力证据。**
+> **Q34**：27 个 `models/golden/*.npz` 均有已跟踪逐位生成脚本（抽查 `mnist`、`densenet121` SHA-256 等于现有 golden）；缺口为版本/环境钉住与文档补齐，不是“无来源”。
+> **Q35**：MiMo/Xiaomi NPU 资产盘点为独立研究记录，**不纳入 xmnpu 编译器验收结论**。
+>
+> **测试（worktree 只读临时 symlink/副本，跑后清理）**：`xmnpu_p2_tma_probe_ab2b.py --check` PASS；`test_xmnpu_p2_tma_probe_ab2b.py` 17/17；`--emit` 两次 SHA256 一致；`xmnpu_guard.py plan --no-waiver ...ab2b_b8...` FAIL exit=1（18 条 ISA_CTRL/ISA_SYNC_UNVERIFIED 预期）；`test_xmnpu_guard.py` 214/214；`test_xmnpu_p2_gemm_ab2.py` 269/269；`test_xmnpu_p2_tma_probe_a.py` 17/17；`test_xmnpu_p2_tma_probe_a_run.py` 12/12；`test_xmnpu_guard_gemm_v5_registry.py` 7/7；`test_xmnpu_guard_v5safe_registry.py` 6/6；`run_local_tests.py` 26/26 PASS, FAILS:[]。
+>
+> **文档/计数（commit 前实测）**：`tools/xmnpu_doc_counts.py --json` → `tools_top_level_py=337`、`notes_md=448`、`notes_top_level_files=451`；`sdk_xmnpu.tracked count=925 file_bytes=22868750`、disk 同、`du_bytes=22914966`。详见 `notes/xmnpu-p3-sdk-sync-20261228-r116.md`、`notes/xmnpu-toolchain-status.md` §170。
+
 ## 2026-12-28 Round 115 Q29/Q32/ds mnist+googlenet/Q33 发布包 dry-run 文档证据批次集成 + SDK/文档同步（host-only）
 
 > 最新状态：Round 115（`ice/batch-r115`，基线 `3ad1cb4` = R114 后 main；保留 Round80–R114 全部内容）：cherry-pick/整合 docs-notes 来源 `d6b1901`（Q32 host-prep，含 Q31 `9b95e5e` 内容；**Q31 不单独 cherry-pick**）→`c894026`、`25faa5b`（ds mnist R1c runner base-vs-base 单窗协议验证）→`2e3c008`、`87b7144`（ds googlenet f16 tileir off/on 单窗协议验证）→`dd3f932`、`a131d72`（Q33 发布包/SDK 干净检出 dry-run 审计）→`8a10425`；Q29 `9772c3f` / Q30 `f07d602` 已在 main（R112 `9ad333f` / R113 `aa14473`）本批 skip。
