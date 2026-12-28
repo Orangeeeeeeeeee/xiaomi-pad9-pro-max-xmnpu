@@ -1,8 +1,9 @@
 # xmnpu 通用 NPU 编译器 v1.0 发布说明（草案）
 
-> **状态：草案，未获最终发布批准。** 本文档由只读审计生成（Q30 事实更新，2026-12-28），经 R115 主机/离线事实同步，并于 R116（worktree 本地集成，未 ff main）补充事实同步；供 lead/用户裁决。
-> 基于 main R115 基线 `52bde77` + R116 worktree 本地集成（见 §7/R116 记录）与截至 2026-12-28 的仓库证据；未触设备、未改代码/阈值/guard、未 push。
+> **状态：草案，未获最终发布批准。** 本文档由只读审计生成（Q30 事实更新，2026-12-28），经 R115 主机/离线事实同步，并于 R116（worktree 本地集成，未 ff main）/R117（worktree 本地集成，未 ff main）补充事实同步；供 lead/用户裁决。
+> 基于 main R115 基线 `52bde77` + R116 worktree 本地集成 + R117 worktree 本地集成（见 §7）与截至 2026-12-28 的仓库证据；未触设备、未改代码/阈值/guard、未 push。
 > R116 同步仅做事实更新：纳入 AB2b-B8 受控单窗探针证据记录（B box8 下 K=8 八行参与、C row0 逐字节匹配、C row1..7 未定义、f00/f10 语义仍未解码、**M2 仍未达成**）、Q34 golden 复现审计事实（27 npz 均由已跟踪脚本逐位复现；缺口为版本钉住/文档）、Q35 MiMo 资产清单（独立研究记录，**不纳入编译器验收结论**）。
+> R117 同步仅做事实更新：按序纳入 7 篇笔记（Q36 VoiceAssist 触发链、beam MiMo/Taiyi 运行时、beam loader/下载/mimoVlm 深挖、ds MiMo 设备状态只读核查、Q37 P2 TMA 生产化差距、Q38 验收 3 性能 A/B 证据审计、Q39 MiMo 综合报告）；**MiMo 分析（Q35/Q36/beam/ds/Q39）为独立研究，不纳入 xmnpu 编译器验收**。Q37 为审计缺口清单（不改变 M2 未达成/验收 3 PARTIAL）。Q38 审计确认 mnist/googlenet 两窗为协议验证（非受控 A/B，googlenet off/on 差异在噪声内、未控频），**验收 3 仍 PARTIAL**；并指出 e2e timing/iters 透传陈旧表述（本批已在 docs/tools/notes 同步修正：e2e 已于 Q25/main 3ad1cb4 支持 `--runner-*` 透传，`p4_queue` 仍不透传）。
 > R115 性能状态保持不变（仅协议验证，非验收 3 PASS）：mnist R1c runner base-vs-base 单窗协议验证（`notes/xmnpu-v1-perf-ab-mnist.md`）；googlenet f16 tileir off/on 单窗（8 runs 全 exit0、输出 sha 相同；timed n=3 中位 total off 4658.4ms vs on 4705.6ms，+1.01%，范围重叠、未控频，不构成退化/提升或验收 3 PASS，`notes/xmnpu-v1-perf-ab-googlenet.md`）。**不宣称验收 3 完成、不宣称验收通过/发布就绪**。
 > **发布批准状态与待用户裁决事项未变**（仍为草案，未获最终发布批准；裁决项见 §6）。
 
@@ -83,7 +84,7 @@
 1. **性能 A/B 未达成验收 3**：Q22 同精度设备 A/B 协议（`git show 83c9905:notes/xmnpu-v1-perf-ab-protocol.md`）为设计稿；R115 仅补齐主机准备/协议验证记录（mnist R1c runner base-vs-base 单窗；googlenet f16 tileir off/on 单窗 8 runs 全 exit0、输出 sha 相同、timed n=3 中位 total off 4658.4ms vs on 4705.6ms +1.01%、范围重叠、未控频）。这些**不构成回归/提升结论，也不构成验收 3 PASS**；受控 before/after 同精度 A/B 仍未执行，验收 3 仍 PARTIAL。
 2. **手写 FSR4 链无同图同精度基线**：方案 B 仅诊断（XFG4 540x960 31 ops 8.801 GMAC/帧等历史数据，NBG/TIM-VX 在 O3 不可执行）。
 3. **ORT GPU / xnnl 基线缺失**：ORT CPU f32 与设备 f16 不可直接相除算加速比；缺 ORT GPU/xnnl 基线。
-4. **e2e 不透传 timing/iters**：`tools/xmnpu_e2e_model.py:2525–2646` 内部构建 runner_args，A/B 计时需手动设备命令或未来工具扩展（Q23 `tools/xmnpu_perf_ab.py` 为 host-only 报告工具，未接入 e2e）。
+4. **e2e timing/iters 透传状态**：Q25（main `3ad1cb4` / `51ac5db`）已为 `tools/xmnpu_e2e_model.py` 增加安全 `--runner-*` 透传（含 `--runner-timing/--runner-iters` 等 6 个 flag，校验与追加见 `tools/xmnpu_e2e_model.py:2457-2517`/`:3768-3782`）；A/B 计时可经 e2e device 模式透传。`xmnpu_p4_queue.py` 仍不透传 `--timing/--iters`（仅记录 `runner_args_tail`）；Q23 `tools/xmnpu_perf_ab.py` 仍为 host-only 报告工具（不接入 e2e/p4_queue 执行）。
 5. **host-only 分支未真机验证**：Q21 盘点（`git show ab50f39:notes/xmnpu-host-only-device-verify-audit.md`）9 个分支中仅部分有设备路径；12-28 复跑基线 `260e716` 不含这些分支的设备语义。
 6. **TMA B box8 阻塞 / 候选 A 仅最小组合**：`ab2b_blocked=true`——无 3 描述符样本证据、f00/f10 未解码、AINR 样本不可审计（R111 `23c6441` 真机调研维持阻塞）。候选 A（P2-TMA-Probe-A）真机单窗 PASS（2026-12-28 20:21:52，`notes/xmnpu-p2-tma-probe-a.md`）**仅证明「3 描述符 B box rows=2 + dispatch=1」最小组合**；其真机证据在 gitignore 的 `artifacts/` 且来自源提交 `ed1b6a5` 记录（本轮未复跑），**不得写 M2 达成或泛化 device proven**。
 7. **设备安全红线**（AGENTS.md §2）：仅软件 root（KernelSU）、BL 锁定；**重启即丢 root**；真机操作必须持 `.devlock` 锁 + `timeout` + 最小规模单次执行；禁止动系统分区。
@@ -205,10 +206,24 @@ R115 文档/SDK 同步提交：见 `notes/xmnpu-p3-sdk-sync-20261228-r115.md`（
 
 R116 事实边界（本批）：AB2b-B8 仅记录单窗受控探针证据（B box8 下 K=8 八行参与；C row0 逐字节匹配；C row1..7 未定义；f00/f10 语义仍未解码；**M2 仍未达成**，不得扩大为通用 GEMM/生成覆盖/M2 闭环）。Q34 仅审计事实，不改变模型验收结论。Q35 为独立 MiMo 研究记录，**不纳入编译器验收结论**。
 
+**R117 批次（worktree 本地集成，基线 `b107fd2`，未 ff main / 未 push）**：
+
+| 源提交 | 内容 | 集成提交 |
+|---|---|---|
+| `416b47f` | Q36 端侧小爱（osbot.taiyi）VoiceAssist 入口与触发链静态分析笔记 | `16d9a09` |
+| `81fc62c` | beam MiMo/Taiyi 运行时链路离线静态分析笔记 | `0d0a70b` |
+| `3de9b61` | beam MiMo loader/下载/mimoVlm 深挖笔记 | `5f289b9` |
+| `2c50d7a` | ds MiMo 设备状态只读核查笔记（不触发模型下载） | `a1a27be` |
+| `dbbf272` | Q37 P2 TMA 生产化差距审计笔记（只读；列缺口，不改 M2/验收状态） | `9ccfb17` |
+| `d3511c3` | Q38 验收 3 性能 A/B 证据审计笔记（源提交消息误标 Q34，内容为 Q38；保留原样） | `c4aaac3` |
+| `302b9fe` | Q39 超级小爱/MiMo 端侧模型综合报告（整合 Q35/Q36/beam/ds） | `0132423` |
+
+R117 事实边界（本批）：7 篇笔记均为离线研究/审计记录。MiMo 分析（Q35/Q36/beam runtime/beam loader/ds device/Q39）为独立研究，**不纳入 xmnpu 编译器验收结论**。Q37 为 P2 TMA 生产化缺口审计，**不改变 Gate M2 未达成/验收 3 PARTIAL**。Q38 确认 mnist/googlenet 两窗为协议验证（非受控 A/B；googlenet tileir off/on 差异在噪声内、未控频），**验收 3 仍 PARTIAL**；本批同步修正 e2e `--runner-*` 透传陈旧表述（docs/tools/notes）。
+
 **待用户裁决与设备窗口事项**（见 §6）：受控同精度性能 A/B 真机窗口与口径（验收 3 仍 PARTIAL）、频点策略、AGENTS.md:14/:78 ULP 措辞统一授权、复跑/候选 A/AB2b-B8/性能证据归档、tinyyolov3 归属确认、SDK 6+3 镜像滞后已在 R115 补齐后的最终签收、`sdk/xmnpu/tools/README.md` 与 `CHANGELOG.md`（payload-dumper-go 无关文件）是否移除。候选 A / AB2b-B8 / Q32-Q33 / mnist+googlenet 协议验证均为受限证据：不触设备复跑，不得写 device proven。
 
 ---
-_草案生成：2026-12-28，Q30（local-qwen4-release-notes-update），worktree `qwen/v1-release-notes-update`，基于 main `3305dde`（Round112）。R115 事实同步：2026-12-28（ice-batch-r115，主机/离线，不改发布结论/验收判定）。R116 事实同步：2026-12-28（ice-batch-r116，worktree 本地/主机离线，未 ff main；不改发布结论/验收判定/M2 状态）。_
+_草案生成：2026-12-28，Q30（local-qwen4-release-notes-update），worktree `qwen/v1-release-notes-update`，基于 main `3305dde`（Round112）。R115 事实同步：2026-12-28（ice-batch-r115，主机/离线，不改发布结论/验收判定）。R116 事实同步：2026-12-28（ice-batch-r116，worktree 本地/主机离线，未 ff main；不改发布结论/验收判定/M2 状态）。R117 事实同步：2026-12-28（ice-batch-r117，worktree 本地/主机离线，未 ff main；纳入 Q36-Q39/Q37-Q38 笔记；修正 e2e --runner-* 透传陈旧表述；不改发布结论/验收判定/M2 状态）。_
 
 ## Q30 更新说明
 

@@ -16,7 +16,7 @@
 - **runner 前置条件（新增，lead 补充 + 本轮主机核验）**：默认 `tools/npu/out/xmnpu_kgraph_run`（sha256 `6cccfb7a793bb131…`，179896B，2026-12-22 构建）是**旧构建，不支持 `--timing/--quiet`**（strings 0 命中；ds 首次 mnist 真机单窗报 `error: unknown option --timing`，Q25 e2e 参数透传本身正确）。`--runner-timing` 必须配 timing-capable runner：显式 `--runner artifacts/xmnpu/p3fusion/xmnpu_kgraph_run_r1c_flush`（sha256 `e3fd69a295fd3315…`，246888B，2026-12-24；strings 含 `--timing/--quiet/--reuse-stream` 与 TIMING/REUSE_TIMING schema；`notes/xmnpu-p3-runner-r1.md` §4.16 记录 2026-12-24 1080p 全图 62 段 14/14 逐位验证）。**不得覆盖旧基线二进制，不得宣称默认 runner 支持 timing**（§5.0）。
 - **轮1（mnist 确定性）复验通过**：`3ad1cb4` 上 base 默认配置两臂编译 plan 逐字节一致，sha256 `5c650c47…`/26354B 与 Q31 记录一致，EXIT=0/0、status=pass。
 - **轮2（densenet121 tileir vs off）复验通过**：两臂 plan sha 与 Q31 记录一致；完整 kernels 夹具下 tileir 真正生效（`tileir_fallback=0`、`tile_861b64d7bd92.elf` 235800B）。googlenet 本轮未重跑（Q31 数据保留，§3.2）。
-- **perf_ab 工具（Q23）主机可用**：17/17 自测通过（Q31 实测；工具本轮未变、未重跑）。注意：perf_ab LIMITATIONS 第3条「e2e 不透传 --timing/--iters」对 e2e 已过期（`tools/xmnpu_perf_ab.py:53`；p4_queue 仍不透传，仅记录 `runner_args_tail`，`tools/xmnpu_p4_queue.py:889/947`）；工具源码本轮未改，仅在此注明。
+- **perf_ab 工具（Q23）主机可用**：17/17 自测通过（Q31 实测；工具本轮未变、未重跑）。注意：perf_ab LIMITATIONS 第3条旧文曾称 e2e 不透传 `--timing/--iters`；对 e2e 已过期（Q25 后 e2e 支持 `--runner-*` 透传），p4_queue 仍不透传（仅记录 `runner_args_tail`，`tools/xmnpu_p4_queue.py:889/947`）；R117 集成已同步修正 `tools/xmnpu_perf_ab.py:53` 表述。
 - **未验证/阻塞**：任何设备计时、设备输出、TIMING/reuse/frames 设备端行为——本轮未触设备，全部留待设备窗口。
 
 ## 1. CLI / flag 核对（协议旧说法 → 当前事实 @ 3ad1cb4 → 建议）
@@ -142,7 +142,7 @@ PY="/vol1/1000/DeepSeek 工作区/小米Pad项目/tools/mlvenv/bin/python"
 | `verdict{pass/fail,gate}` | `verdict{status:pass/fail/not_evaluated, gate_evaluated, reason, thresholds}` | 一致 ✓（status 覆盖 pass/fail，gate_evaluated 覆盖 gate） |
 | `executed` / `device_access` | `executed:false` / `device_access:false` | 一致 ✓ |
 
-**Q32 附注（工具源码未改，仅记录）**：perf_ab LIMITATIONS 第3条「未接入 xmnpu_e2e_model.py / xmnpu_p4_queue.py（二者不透传 --timing/--iters）」（`tools/xmnpu_perf_ab.py:53`）对 e2e **已过期**——Q25 合入后 e2e 透传 6 个 `--runner-*` flag；p4_queue 仍不透传（仅记录 `runner_args_tail`，`tools/xmnpu_p4_queue.py:889/947`）。LIMITATIONS 文本本身未更新（本轮不改代码）。
+**Q32 附注**：perf_ab LIMITATIONS 第3条旧文曾称「e2e 不透传 --timing/--iters」；对 e2e **已过期**——Q25 合入后 e2e 透传 6 个 `--runner-*` flag；p4_queue 仍不透传（仅记录 `runner_args_tail`，`tools/xmnpu_p4_queue.py:889/947`）。R117 集成已同步修正 `tools/xmnpu_perf_ab.py:53`（工具仍 host-only，不驱动 e2e/p4_queue）。
 
 ## 5. 设备窗口执行清单（命令模板；本轮未执行）
 

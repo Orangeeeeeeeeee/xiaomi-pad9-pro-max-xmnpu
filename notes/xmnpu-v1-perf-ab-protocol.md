@@ -87,7 +87,7 @@ sha256sum <work_dir>/outputs/out_0.bin   # 对比 golden / baseline 臂；逐位
 ```
 
 - 输出 JSON 路径与字段：runner `--timing` 输出 `TIMING {json}`（schema `xmnpu.runner.timing.v1`，阶段 plan_parse/alloc/alloc_init/input_load/module_load/build/inspect/instantiate/launch/stream_sync/device_sync/post_fnv/dump/write/graph_destroy/buffer_free/mod_unload + counters nodes/edges/bufs/segments/inst_calls/launch_calls/alloc_bytes/fnv_buffers/out_bytes）；device.log 用 `tools/xmnpu_bench.py` 的 `_RE_INST`/`_RE_SYNC`/`_RE_GL` 正则解析（`midaGraphInstantiate -> N exec=… (X ms)`、`LaunchGraphAsync=… StreamSync=… DeviceSync=… (X ms)`、`graph-launch nodes=N iters=N avg=X ms`）。
-- 注意：`tools/xmnpu_e2e_model.py` **不透传 `--timing`/`--iters`/`--reuse`**（runner_args 内部构建，tools/xmnpu_e2e_model.py:2525–2646）；A/B 计时需上述手动设备命令或未来工具扩展。
+- 注意（历史，Q25 前）：`tools/xmnpu_e2e_model.py` 当时**不透传 `--timing`/`--iters`/`--reuse`**（runner_args 内部构建，tools/xmnpu_e2e_model.py:2525–2646 旧口径）；Q25（main `3ad1cb4` / `51ac5db`）后已支持 6 个 `--runner-*` 透传（见本文末附注与 `notes/xmnpu-e2e-runner-flags.md`），A/B 计时可经 e2e device 模式透传；本节手动命令仍保留为后备/复核模板。
 
 ## 5. 最小可行首轮（推荐，未执行）
 
@@ -119,7 +119,7 @@ sha256sum <work_dir>/outputs/out_0.bin   # 对比 golden / baseline 臂；逐位
 - xnnl 基线：无报告；xnnl 路径性能未入矩阵。
 - R2M frame 计时：1080p frame total ~93s，per-frame device core vs wall 分离需 TIMING 解析。
 - tileir A/B 差异是否可测（高于噪声）——未验证。
-- e2e 工具不透传 `--timing`/`--iters`——需手动命令或工具扩展。
+- e2e 工具不透传 `--timing`/`--iters`——历史限制（Q25 前）；Q25 后 e2e 已支持 `--runner-*` 透传（见文末附注），手动命令保留为后备模板。
 - 本文件所有命令模板与首轮计划**均未执行**；无新真机数据。
 
 ---

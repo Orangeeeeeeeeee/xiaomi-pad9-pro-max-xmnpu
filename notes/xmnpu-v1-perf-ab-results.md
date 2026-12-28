@@ -133,7 +133,7 @@ phase 中位（off vs tileir，`r1c_stats.json` phase_* 字段）：plan_parse 6
 - **p4_queue 仍不透传**：`tools/xmnpu_p4_queue.py`:889/:947 仅记录 `runner_args_tail`（末 12 项），无 `--runner-*` 透传——与协议附注、host-prep 一致。
 - **2 处陈旧表述（不改，留集成批次）**：
   1. `docs/xmnpu-v1.0-release-notes-draft.md`:86 限制 4 仍称"e2e 不透传 timing/iters…A/B 计时需手动设备命令或未来工具扩展"——与其自身 :6（头部已记 ds 两窗完成）、:182（R114 Q25 合入）矛盾，也与 ds googlenet 实际用 `--runner-timing` 的事实矛盾。
-  2. `tools/xmnpu_perf_ab.py`:53 LIMITATIONS 第 3 条仍称"未接入 xmnpu_e2e_model.py / xmnpu_p4_queue.py（二者不透传 --timing/--iters）"——对 e2e 已过期（Q25 已透传），对 p4_queue 仍正确；源码未改（host-prep 已记录此点）。
+  2. `tools/xmnpu_perf_ab.py`:53 LIMITATIONS 第 3 条旧文称“二者不透传 --timing/--iters”；对 e2e 已过期（Q25 已透传），对 p4_queue 仍正确。R117 集成已修正文案为“p4_queue 仍不透传；e2e 已支持 --runner-* 透传；工具仍 host-only 不驱动执行”。
 - **Q31 vs ds googlenet 主机数据**：plan sha/bytes/nodes/tileir 计数/tile_elf/model/golden/input sha/guard missing=[] warnings=1 一致（googlenet 笔记 §6 :166-171）；差异：Q31 off guard elfs resolved=16 vs ds 轮 15（未追查）；compile/interpret ms 不同（主机负载差异，仅参考）。Q31 当时 e2e 未透传 `--runner-timing`（该轮用手动命令），本轮用 Q25 能力。
 - **mnist 笔记 vs Q31 主机复验**：plan sha `5c650c473905…`/26354B 与 local max_abs `0.005829215049743652`/max_ulp 10/fail 0 一致（host-prep mnist 复验节；mnist 笔记 §4 :198-207）。
 - **perf_ab 工具边界**：Q23 `tools/xmnpu_perf_ab.py`（main `dd544fa`）host-only（executed=false/device_access=false）、schema `xmnpu.perf_ab.v1`、8 指标 comparison、verdict 默认 not_evaluated（仅显式阈值才 pass/fail）；Q22 §6 提案字段（plan_sha/tile_backend/precision/input_sha/health/cold-warm/runner sha）须调用方经 metadata 填入——两 ds 窗均经 metadata 填入（mnist 报告 20B payload sha `0c602f48…`；googlenet `reports/perf_ab/pair{1,2,3}.json`）。

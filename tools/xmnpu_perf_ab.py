@@ -50,7 +50,7 @@ DEFAULT_GATE_METRICS: Tuple[str, ...] = (
 LIMITATIONS = [
     "本工具仅解析既有日志，不产生任何设备数据（executed=false, device_access=false）。",
     "门禁口径需用户/lead 裁决；未显式传阈值时 verdict 为 not_evaluated，不自创默认阈值。",
-    "未接入 xmnpu_e2e_model.py / xmnpu_p4_queue.py（二者不透传 --timing/--iters），"
+    "未接入 xmnpu_p4_queue.py（p4_queue 仍不透传 --timing/--iters；e2e 已于 Q25/main 3ad1cb4 支持 --runner-* 透传，见 notes/xmnpu-e2e-runner-flags.md），"
     "计时日志需由手动设备命令或未来工具扩展产生。",
     "多 TIMING 行时 runner 阶段指标取首条记录，total_ms 取全部记录 median；"
     "cold/warm 分离需调用方在 metadata 中声明。",

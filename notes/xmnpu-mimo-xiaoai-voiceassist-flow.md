@@ -1,4 +1,5 @@
 # 端侧小爱（osbot.taiyi）在 VoiceAssist APK 中的入口与触发链 — 静态分析
+> 性质：独立研究记录（MiMo/小爱侧），不纳入 xmnpu 编译器验收结论。
 
 > Q36 · 主机离线只读分析 · 不触设备/adb/su/NPU · 不 push · 仅新增本文件
 > 基线 `3ad1cb4`，分支 `qwen/mimo-voiceassist-flow`。所有结论来自静态反汇编，未连设备。

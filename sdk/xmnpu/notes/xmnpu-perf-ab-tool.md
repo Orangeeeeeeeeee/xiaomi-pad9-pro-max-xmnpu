@@ -73,7 +73,7 @@ schema 字段、缺文件/空输入非零退出。全部合成 fixture，不触�
 - 工具**不产生任何设备数据**（`executed:false`、`device_access:false`）；计时日志须由
   手动设备命令（协议 §4 模板）或未来工具扩展产生。
 - **门禁口径需用户/lead 裁决**：默认不评估；阈值必须调用方显式传入。
-- 未接入 `xmnpu_e2e_model.py` / `xmnpu_p4_queue.py`（二者不透传 `--timing`/`--iters`）。
+- 未接入 `xmnpu_e2e_model.py` / `xmnpu_p4_queue.py` 的自动计时执行：`p4_queue` 仍不透传 `--timing`/`--iters`；e2e 已于 Q25（main `3ad1cb4`）支持 `--runner-*` 透传，但本工具仍只解析既有日志、不驱动 e2e/p4_queue。
 - 多 TIMING 行时 runner 阶段指标取首条记录、`total_ms` 取全部记录 median；
   cold/warm 分离需调用方在 metadata 中声明。
 - 精度/哈希一致性不在本工具内校验：须先由 compare 步骤（逐位/容差）通过后再生成计时报告。

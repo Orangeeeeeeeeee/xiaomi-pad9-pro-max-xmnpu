@@ -2,6 +2,13 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-28 Round 117 MiMo/TMA/perf 研究笔记集成 + e2e 透传表述同步（host-only）
+
+> 最新状态：Round 117（`ice/batch-r117`，基线 `b107fd2` = R116 本地集成；保留 Round80–R116 全部内容）：按序 cherry-pick 7 笔记提交（无冲突）→ `16d9a09`←`416b47f`（Q36 VoiceAssist 触发链）、`0d0a70b`←`81fc62c`（beam MiMo/Taiyi 运行时）、`5f289b9`←`3de9b61`（beam loader/下载/mimoVlm 深挖）、`a1a27be`←`2c50d7a`（ds MiMo 设备状态只读核查）、`9ccfb17`←`dbbf272`（Q37 P2 TMA 生产化差距审计）、`c4aaac3`←`d3511c3`（Q38 验收 3 性能 A/B 证据审计，源提交消息误标 Q34/内容为 Q38）、`0132423`←`302b9fe`（Q39 MiMo 综合报告）。
+> **事实边界**：MiMo 分析（Q35/Q36/beam runtime/beam loader/ds device/Q39）为独立研究，**不纳入 xmnpu 编译器验收结论**。Q37 为 P2 TMA 缺口清单（不改变 Gate M2 未达成/验收 3 PARTIAL）。Q38 审计确认 mnist/googlenet 两窗为协议验证（非受控 A/B；googlenet tileir off/on 差异在噪声内、未控频），**验收 3 仍 PARTIAL**。
+> **陈旧表述修正**：发布草案/`tools/xmnpu_perf_ab.py`/相关 perf-ab 笔记同步 e2e `--runner-*` 透传事实（Q25/main `3ad1cb4`）；`xmnpu_p4_queue.py` 仍不透传。`test_xmnpu_perf_ab.py` 17/17 PASS。
+> **不改判定**：不改验收 PASS/PARTIAL/门禁/阈值/waiver/ULP 口径；不宣称 M2/M3/验收 3 PASS/发布就绪；未触设备/未 ff main/未 push。详见 `notes/xmnpu-p3-sdk-sync-20261228-r117.md`。
+
 ## 2026-12-28 Round 116 AB2b-B8 单窗探针 + Q34 golden 审计 + Q35 MiMo 资产盘点 批次集成（host-only）
 
 > 最新状态：Round 116（`ice/batch-r116`，基线 `52bde77` = R115 后 main；保留 Round80–R115 全部内容）：按序 cherry-pick 4 提交（无冲突）→ `7631903`←`e5df020`（AB2b-B8 探针合同/生成器/runner/测试/笔记）+ `311429e`←`d199798`（`tools/test_xmnpu_guard.py` AB2b-B8 waivable 合同断言）+ `b19e952`←`2a5f1bc`（Q34 `notes/xmnpu-v1-golden-repro-audit.md`）+ `3106f99`←`ce0d60a`（Q35 `notes/xmnpu-mimo-xiaoai-assets-inventory.md`）。**仅主机/离线集成，未触设备/adb/su/NPU/重启；不 push；不 ff main。**

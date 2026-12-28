@@ -179,8 +179,8 @@ cmd: su -c "{ flock -x 0; cd /data/local/tmp/fsr4_npu/xmnpu/m1_e2e_perf_ab_mnist
   device.graph_launch_avg_ms 1.969→1.757（-10.77%）、device.instantiate_ms_sum 6.371→6.684（+4.91%）、
   runner.launch_ms 0.115→0.275（+139.13%）。**这些是 n=1 的协议样本，不是性能结论**；
   base 与 opt 实际为同配置，差异只反映单次运行噪声。
-- 注：`tools/xmnpu_perf_ab.py` 的 `limitations` 文案仍称 e2e 不透传 `--timing`，但当前 Q25 e2e
-  已透传并落到 device.log（本窗实测）；该文案为旧快照，未改代码。
+- 注：`tools/xmnpu_perf_ab.py` 的 `limitations` 旧文案曾称 e2e 不透传 `--timing`；当前 Q25 e2e
+  已透传并落到 device.log（本窗实测）。R117 集成已修正文案（p4_queue 仍不透传；工具仍 host-only）。
 
 ### 3.7 健康、持锁与清理
 

@@ -1,5 +1,15 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 117：MiMo/TMA/perf 研究笔记集成 + e2e 透传表述同步（worktree 本地，host-only）
+
+- 基线：`b107fd2`（R116 本地集成 / `ice/batch-r117` worktree）。按序 cherry-pick 7 笔记提交（无冲突）：`416b47f`→`16d9a09`（Q36 VoiceAssist 触发链）、`81fc62c`→`0d0a70b`（beam MiMo/Taiyi 运行时）、`3de9b61`→`5f289b9`（beam loader/下载/mimoVlm 深挖）、`2c50d7a`→`a1a27be`（ds MiMo 设备状态只读核查）、`dbbf272`→`9ccfb17`（Q37 P2 TMA 生产化差距审计）、`d3511c3`→`c4aaac3`（Q38 验收 3 性能 A/B 证据审计，源提交消息误标 Q34/内容为 Q38，保留原样）、`302b9fe`→`0132423`（Q39 MiMo 综合报告）。
+- 事实边界：MiMo 分析（Q35/Q36/beam runtime/beam loader/ds device/Q39）为独立研究，**不纳入 xmnpu 编译器验收结论**。Q37 为 P2 TMA 缺口清单，不改变 Gate M2 未达成/验收 3 PARTIAL。Q38 审计确认 mnist/googlenet 两窗为协议验证（非受控 A/B；googlenet tileir off/on 差异在噪声内、未控频），验收 3 仍 PARTIAL。
+- 陈旧表述修正：`docs/xmnpu-v1.0-release-notes-draft.md` §4 限制 4 与 `tools/xmnpu_perf_ab.py` LIMITATIONS 同步为事实（Q25/main `3ad1cb4` 后 e2e 支持 6 个 `--runner-*` 透传；`xmnpu_p4_queue.py` 仍不透传；perf_ab 仍 host-only）。相关 perf-ab 笔记补充历史/修正说明；根/SDK 镜像同步。
+- SDK/文档：新增 `notes/xmnpu-p3-sdk-sync-20261228-r117.md`（根+SDK）；镜像 7 篇新笔记到 `sdk/xmnpu/notes/`；同步 release notes/README/CHANGELOG/perf_ab.py/相关 perf-ab 笔记。
+- 测试（主机/离线，mlvenv；worktree 缺 gitignored artifacts 时用主仓只读临时 symlink/副本，跑后清理）：`test_xmnpu_perf_ab.py` 17/17 PASS（0.230s）；`run_local_tests.py` 26/26 PASS（37.08s）；`test_xmnpu_guard.py` 214/214 PASS（11.533s）；`test_xmnpu_p2_gemm_ab2.py` 269/269 PASS（2.111s）；`test_xmnpu_p2_tma_probe_ab2b.py` 17/17 PASS（1.467s）；`test_xmnpu_p2_tma_probe_a_run.py` 12/12 PASS（1.294s）；`xmnpu_p2_tma_probe_ab2b.py --check` PASS；`git diff --check` 通过。
+- 计数（commit 前实测，`xmnpu_doc_counts.py --json`）：tools 337、notes 456 / 顶层 459、sdk tracked 930 / 23,006,744 B、disk 930 / 23,006,744 B、du 23,053,260 B（本 worktree 无 ignored artifacts 膨胀）。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不 ff main。未改 `AGENTS.md`；未改验收 PASS/PARTIAL 判定/门禁/阈值/waiver/ULP 口径；不宣称 M2/M3/验收通过/发布就绪。
+
 ## 2026-12-28 Round 116：AB2b-B8 探针 + Q34 golden 复现审计 + Q35 MiMo 资产清单（worktree 本地，host-only）
 
 - 基线：`52bde77`（R115 后 main / `ice/batch-r116` worktree）。按序 cherry-pick：`e5df020`+`d199798`（ds `p2-ab2b-b8`）→`7631903`/`311429e`；`2a5f1bc`（qwen `v1-golden-repro-audit`）→`b19e952`；`ce0d60a`（qwen `mimo-assets-inventory`）→`3106f99`。无冲突；未 ff main/未 push。
