@@ -62,11 +62,12 @@
 ## 5. 计数（worktree 实测；main ff 后由 lead 校准磁盘口径）
 
 - root：tools **300** py（顶层；R94 基线 298 + 2 新测试）；notes **387** md / **390** files（R94 基线 385 md / 388 files + 新增 p1 note + 本记录）。
-- sdk/xmnpu（worktree 实测，本同步记录镜像后）：`git ls-files sdk/xmnpu` **833** files / **20,909,914** B；`find sdk/xmnpu -type f` **833** files / **20,909,914** B（worktree 内 sdk/xmnpu 无未跟踪产物，find==tracked）；`du -sb sdk/xmnpu` **20,950,594** B（含目录元数据）。
+- sdk/xmnpu（worktree 实测，本同步记录镜像后）：`git ls-files sdk/xmnpu` **833** files / **20,910,481** B；`find sdk/xmnpu -type f` **833** files / **20,910,481** B（worktree 内 sdk/xmnpu 无未跟踪产物，find==tracked）；`du -sb sdk/xmnpu` **20,951,161** B（含目录元数据）。
 - 基线（main `52b9ddb`，Round 94 同步后）：root tools 298 py；notes 385 md / 388 files；sdk/xmnpu tracked 829 files / 20,832,780 B（`du -sb` 20,873,232 B）。
 - SDK 增量：tracked **+4**（`notes/xmnpu-p1-ncl1d-slice-split.md`、`notes/xmnpu-p3-sdk-sync-20261228-r95.md`、`tools/test_xmnpu_onnx_slice1d.py`、`tools/test_xmnpu_onnx_split1d.py`）；镜像更新 6 文件（`tools/xmnpu_lowering.py`、`notes/xmnpu-p1-ncl1d-slice-split.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`sdk/xmnpu/README.md`、`sdk/xmnpu/CHANGELOG.md`）。
 - 同步范围：root `README.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-p3-sdk-sync-20261228-r95.md`、2 个新 tools/2 个新 notes（含本记录）；SDK `README.md`、`CHANGELOG.md` 与上述 notes/tools 镜像；`diff -q` 校验镜像字节一致。
-- **校准说明**：本记录写入并镜像后，sdk/xmnpu tracked bytes 与 `du` 以 `git add` 实测终值为准（本记录自身字节已计入）；main ff 后由 lead 以主仓磁盘实测校准磁盘口径。
+- **main ff 后口径（main `dff6b0a` 及本校准提交，主仓实测）**：root tools 300 py；notes 387 md / 390 files；sdk/xmnpu tracked 833 files / 20,910,481 B（与 worktree 实测一致）；主仓磁盘 `find sdk/xmnpu -type f` 1565 files / 299,323,844 B、`du -sb sdk/xmnpu` 299,389,646 B——额外 732 文件 / ~278.4MB 为 main 既有 ignored 未跟踪产物（`sdk/xmnpu/artifacts/`、`sdk/xmnpu/tools/npu/out/`），不进入提交、不计入 tracked 口径；worktree 内 `find==tracked`。
+- **校准说明**：本记录写入并镜像后，sdk/xmnpu tracked bytes 与 `du` 以 `git add` 实测终值为准（本记录自身字节已计入）；main ff 后按主仓实测校准并补充上文口径（校准提交仅更新本记录及镜像，不改代码）。
 
 ## 6. 限制与未做
 
