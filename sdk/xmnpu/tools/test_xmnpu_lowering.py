@@ -1851,27 +1851,28 @@ def main():
     check("pad_reflect_accuracy", err <= 1e-3, f"max_abs={err:.6g}")
     check("pad_reflect_stats", res.stats.get("pad_ops") == 1, str(res.stats))
 
-    # Pad mode diagnostics: edge / nonzero constant unsupported
+    # Pad mode diagnostics: edge / nonzero constant now supported for spatial-only
+    # pads; N/C pads with these modes remain fail-closed (rank-4 NCHW, Q14).
     mp = save_model(tmp, "pad_edge", [
         helper.make_node("Pad", ["x", "pads"], ["y"], mode="edge"),
-    ], [("x", TensorProto.FLOAT, [1, 2, 4, 4])], [("y", TensorProto.FLOAT, [1, 2, 6, 6])],
-        {"pads": np.array([0, 0, 1, 1, 0, 0, 1, 1], dtype=np.int64)})
+    ], [("x", TensorProto.FLOAT, [1, 2, 4, 4])], [("y", TensorProto.FLOAT, [2, 2, 6, 6])],
+        {"pads": np.array([1, 0, 1, 1, 0, 0, 1, 1], dtype=np.int64)})
     pb = L.probe_lowering(import_onnx(mp))
     check("pad_edge_diag", pb["supported"] is False
           and pb["unsupported_ops"] == ["Pad"]
           and pb["error"]["code"] == "E_LOWERING"
-          and "mode" in pb["error"]["message"],
+          and "N/C pads must be 0" in pb["error"]["message"],
           str(pb.get("error")))
     mp = save_model(tmp, "pad_cval", [
         helper.make_node("Pad", ["x", "pads", "cv"], ["y"], mode="constant"),
-    ], [("x", TensorProto.FLOAT, [1, 2, 4, 4])], [("y", TensorProto.FLOAT, [1, 2, 6, 6])],
-        {"pads": np.array([0, 0, 1, 1, 0, 0, 1, 1], dtype=np.int64),
+    ], [("x", TensorProto.FLOAT, [1, 2, 4, 4])], [("y", TensorProto.FLOAT, [2, 2, 6, 6])],
+        {"pads": np.array([1, 0, 1, 1, 0, 0, 1, 1], dtype=np.int64),
          "cv": np.array(2.5, dtype=np.float32)})
     pb = L.probe_lowering(import_onnx(mp))
     check("pad_cval_diag", pb["supported"] is False
           and pb["unsupported_ops"] == ["Pad"]
           and pb["error"]["code"] == "E_LOWERING"
-          and "constant_value" in pb["error"]["message"],
+          and "N/C pads must be 0" in pb["error"]["message"],
           str(pb.get("error")))
 
     # Resize nearest (asymmetric + floor), scales 2x

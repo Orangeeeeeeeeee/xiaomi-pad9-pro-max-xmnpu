@@ -4626,6 +4626,20 @@ class Lowerer:
                     except SystemExit as exc:
                         raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
                                    node=node.name or out, op=node.op)
+                elif mode == "edge":
+                    if pn0 or pc0 or pn1 or pc1:
+                        raise _err("E_LOWERING", "Pad %r: edge mode supports spatial H/W pads only (N/C pads must be 0, pads=%r)"
+                                   % (node.name or out, all_pads), node=node.name or out, op=node.op,
+                                   hint="edge pad replicates the spatial border; pad N/C to 0")
+                    if XOPS is None or not hasattr(XOPS, "pad_edge"):
+                        raise _err("E_LOWERING", "Pad %r: edge requires xmnpu_ops.pad_edge (unavailable)"
+                                   % (node.name or out,), node=node.name or out, op=node.op)
+                    try:
+                        XOPS.pad_edge(self, r["buf"], out_buf, int(N), int(H), int(W), Cp,
+                                      pt=pt, pl=pl, pb=pb, pr=pr, dtype="f16")
+                    except SystemExit as exc:
+                        raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
+                                   node=node.name or out, op=node.op)
                 elif mode == "constant":
                     cv = node.attrs.get("constant_value", 0.0)
                     try:
@@ -4634,9 +4648,41 @@ class Lowerer:
                         raise _err("E_LOWERING", "Pad %r: constant_value %r is not numeric"
                                    % (node.name or out, cv), node=node.name or out, op=node.op)
                     if cvf != 0.0:
-                        raise _err("E_LOWERING", "Pad %r: constant_value=%r != 0 unsupported"
-                                   % (node.name or out, cv), node=node.name or out, op=node.op,
-                                   hint="only zero/reflect pad are lowered in P1")
+                        if pn0 or pc0 or pn1 or pc1:
+                            raise _err("E_LOWERING", "Pad %r: constant_value=%r != 0 supports spatial H/W pads only (N/C pads must be 0, pads=%r)"
+                                       % (node.name or out, cv, all_pads), node=node.name or out, op=node.op,
+                                       hint="nonzero constant pad fills the spatial border only; pad N/C to 0")
+                        if not math.isfinite(cvf):
+                            raise _err("E_LOWERING", "Pad %r: constant_value=%r must be finite"
+                                       % (node.name or out, cv), node=node.name or out, op=node.op)
+                        # Fill the four spatial border regions with cv, then the
+                        # interior copy below fills the valid region.  The output
+                        # buffer is zero-initialized by GC; border+interior cover
+                        # the whole output.  N/C pads are 0 here, so pc0/pc1=0 and
+                        # the interior copy below runs for this case too.
+                        const_buf = self._materialize_scalar(cvf, int(OH) * int(OW) * Cp)
+                        ow_cp = int(OW) * Cp
+                        for n in range(int(N)):
+                            dst_base = n * int(OH) * ow_cp
+                            if pt:
+                                self._copy2d(const_buf, out_buf, rows=int(pt), copy=ow_cp,
+                                             src_row=ow_cp, dst_row=ow_cp,
+                                             src_off=0, dst_off=dst_base)
+                            if pb:
+                                self._copy2d(const_buf, out_buf, rows=int(pb), copy=ow_cp,
+                                             src_row=ow_cp, dst_row=ow_cp,
+                                             src_off=(int(pt) + int(H)) * ow_cp,
+                                             dst_off=dst_base + (int(pt) + int(H)) * ow_cp)
+                            if pl:
+                                self._copy2d(const_buf, out_buf, rows=int(H), copy=int(pl) * Cp,
+                                             src_row=ow_cp, dst_row=ow_cp,
+                                             src_off=int(pt) * ow_cp,
+                                             dst_off=dst_base + int(pt) * ow_cp)
+                            if pr:
+                                self._copy2d(const_buf, out_buf, rows=int(H), copy=int(pr) * Cp,
+                                             src_row=ow_cp, dst_row=ow_cp,
+                                             src_off=int(pt) * ow_cp + (int(pl) + int(W)) * Cp,
+                                             dst_off=dst_base + int(pt) * ow_cp + (int(pl) + int(W)) * Cp)
                     # output buffer is zero-initialized by GC; copy the valid region
                     if not (pc0 or pc1):
                         for n in range(int(N)):
@@ -4663,9 +4709,9 @@ class Lowerer:
                             raise _err("E_LOWERING", "Pad %r: %s" % (node.name or out, exc),
                                        node=node.name or out, op=node.op)
                 else:
-                    raise _err("E_LOWERING", "Pad %r: mode %r unsupported (constant 0/reflect only)"
+                    raise _err("E_LOWERING", "Pad %r: mode %r unsupported (constant/reflect/edge only)"
                                % (node.name or out, mode), node=node.name or out, op=node.op,
-                               hint="edge pad has no P1 kernel yet")
+                               hint="rank-4 NCHW Pad lowers constant (incl. nonzero)/reflect/edge")
             else:
                 self._copy2d(r["buf"], out_buf, rows=int(N) * int(H), copy=int(W) * Cp,
                              src_row=int(W) * Cp, dst_row=int(W) * Cp)

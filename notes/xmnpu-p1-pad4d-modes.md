@@ -83,3 +83,9 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_pad1d.py
 - **rank-3 NCL edge/nonzero**：本分支未实现（属 R106，独立合入），rank-3 路径保持 74ab676 基线行为。
 - **N/C pad≠0 的 edge/非零 constant**：按任务要求 fail-closed，未扩展。
 - 无新 kernel/ELF/ABI；`pad_edge_f16` 为主机 interpret 原语（`tools/xmnpu_ops.py`），不进入设备 ELF。
+## 5. R107 集成记录（flash/integrate-r107，2026-12-28；仅主机/离线）
+
+- 源提交 `5cf5bbb`（分支 `qwen/pad-rank4`，基于 `74ab676` = Round 105 校准提交，未含 R106 同步）cherry-pick 到 `e2df43f`（Round 106 同步）之上为 `0574cfc`，无冲突；保留 R106 rank-3 NCL edge/nonzero 全部行为；`LOWERING_OPS` 49、IR registry 87 不变；无新 ELF/kernel/runtime/plan ABI 或 guard/preflight/阈值/默认行为改动。
+- Round107 测试适配 `216e5f3`：`tools/test_xmnpu_onnx_pad1d_modes.py` 旧 rank-4 edge/nonzero 整体拒绝负例改为 rank-4 N pad（edge）与 C pad（nonzero）两类 fail-closed `E_LOWERING` 负例并修正输出 shape；`pad1d_modes` 120/120、`pad_rank4_modes` 49/49 保持全绿。
+- 说明：本笔记 §1 中「rank-3 NCL 现有路径（R106 将合入 edge/nonzero）未在本分支重复实现/改动」为 Q14 分支当时状态；R107 集成基线 `e2df43f` 已含 R106 rank-3 NCL edge/nonzero，二者在 R107 并存。
+- 回归：36 测试脚本 + `py_compile` + QA 26/26 全 RC=0（TMPDIR `.tmp_flash_r107`，日志 `.tmp_flash_r107/logs`）；仅主机/离线，未真机验证，不得写 device proven；SDK 镜像见 `notes/xmnpu-p3-sdk-sync-20261228-r107.md`。
