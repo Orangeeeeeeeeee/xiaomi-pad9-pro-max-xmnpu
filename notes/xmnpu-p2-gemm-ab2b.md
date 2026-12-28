@@ -172,3 +172,18 @@ print(len(files), n3, n3_args, sorted(rows3))
 
 - 本 blocker 结论基于现有离线语料；若后续出现新的 stock/workspace 3 描述符 B box8 参考，需要先复现本扫描并排除该新证据后再解除 blocker。
 - 当前仓库有其它代理并行改动（`git status` 可见 guard/静态笔记等变更）；本轮未触碰这些文件，亦未用它们的未提交状态作为结论依据。本结论只依赖 §7 中列出的冻结编号文件和本笔记。
+
+---
+
+## 11. 设备证据追加（2026-12-28，beam-tma-evidence）
+
+本轮在真机 `M367FC/yingtian`（adb `192.168.233.158:5555`，KernelSU root，boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`）做了受限只读设备调查，详细记录见 `notes/xmnpu-p2-tma-device-evidence.md`。
+
+结果：
+- 设备 vendor 库 `libxnumd.so` sha256 `135a5fe6...` 与 `/vendor/lib64` 相同；`MIBoxTmaLsArgsInit/Update` 与 `libxnnl.so` `xnnlSetTensorDescriptorBoxInfo` 仅是 TMA descriptor/box-info API，未提供 3-desc B box>1 的 `f00/f10/cfg/窗口` 语义。
+- `/vendor/etc/npu/models/ainr/model_id_9/AINR_WIDE_BINNING_MODEL_1.bell` sha256 `1914eedc...` 与 host 样本一致；无 3-desc B box>1 证据。
+- `/odm/etc/camera/aidrc_vela_{tele,ultra,wide}.bell` 为 OMDL，无 ELF magic，无 TMA 几何证据（tele/wide hash `b591b3f0...`，ultra `fefbc234...`）。
+- `/data/local/tmp/npu/elfs` 65 个 ELF 为 stock NPU family，非 xmnpu DemoAdd 3-desc family。
+- `/data/local/tmp/onnx_demo/demo.plan` 所有 3-desc TMA 几何仍为 box1。
+
+结论：**AB2b blocker 维持**；未生成候选 ELF/plan，未登记 guard SHA，未触设备执行。下一步仍需 `f00/f10` 字段语义或可审计 3-desc B box>1 参考 ELF/plan。
