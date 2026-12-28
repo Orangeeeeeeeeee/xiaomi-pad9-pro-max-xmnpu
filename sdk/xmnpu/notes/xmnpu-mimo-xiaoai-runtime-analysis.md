@@ -1,8 +1,8 @@
 # MiMo / Taiyi 运行时链路静态分析（“超级小爱”）
 > 性质：独立研究记录（MiMo/小爱侧），不纳入 xmnpu 编译器验收结论。
 
-> 仅主机离线静态分析，不触设备/adb/su，不下载网络模型，不改代码，不 push。  
-> 工作树：`.worktrees/beam_mimo_runtime`，分支 `beam/mimo-runtime-analysis`，基线 `3ad1cb4`。  
+> 仅主机离线静态分析，不触设备/adb/su，不下载网络模型，不改代码，不 push。
+> 工作树：`.worktrees/beam_mimo_runtime`，分支 `beam/mimo-runtime-analysis`，基线 `3ad1cb4`。
 > 输入：`/tmp/xmnpu_mimo_xiaoai/`（APK + 已提取 assets）。
 
 ## 1. 方法与环境

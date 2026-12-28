@@ -1,8 +1,8 @@
 # MiMo / Taiyi 运行时链路深挖（loader / 下载 / mimoVlm）
 > 性质：独立研究记录（MiMo/小爱侧），不纳入 xmnpu 编译器验收结论。
 
-> 仅主机离线静态分析，不触设备/adb/su，不下载网络模型，不改代码，不 push。  
-> 工作树：`.worktrees/beam_mimo_runtime`，分支 `beam/mimo-runtime-analysis`，基线 `81fc62c`。  
+> 仅主机离线静态分析，不触设备/adb/su，不下载网络模型，不改代码，不 push。
+> 工作树：`.worktrees/beam_mimo_runtime`，分支 `beam/mimo-runtime-analysis`，基线 `81fc62c`。
 > 前置笔记：`notes/xmnpu-mimo-xiaoai-runtime-analysis.md`。
 
 ## 1. 方法与环境
