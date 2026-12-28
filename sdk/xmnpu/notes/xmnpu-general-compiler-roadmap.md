@@ -14,7 +14,7 @@
 - 交付：`xmnpu_compile model.onnx --shape NxHxWxC --precision ... [--verify]` CLI + Python API；生成 mida plan/ELF + 真机 runner；错误诊断与形状/类型校验；文档与 SDK。
 - 验收（v1.0）：
   1. 真实模型库 ≥ 15 个（常见 CNN、轻量检测/分割/超分/MLP/ViT 级小模型）编译成功并真机运行；
-  2. 正确性：浮点路线与 ONNX Runtime/NumPy 参考在约定容差内（f16 ≤1–2 ULP 级）；量化路线逐位一致或按参考约定（含累加顺序声明）；
+  2. 正确性：浮点路线在声明的 atol/rtol 容差内（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 为已声明特例）；严格 ≤2 ULP 作为诊断指标保留（当前全量 strict Fail；Path A 通用 f32 累加 conv 列为 v1.x，不阻断 v1.0——2026-12-28 Path C 裁定，见 notes/xmnpu-p4-ulp-fix.md §0）；量化路线逐位一致或按参考约定（含累加顺序声明）；
   3. 性能：相对当前手写 FSR4 链无系统性退化（图级目标：节点/plan/arena 显著下降，单图端到端延迟目标见 P3/P4）；
   4. 通用性：新模型只写 ONNX，不写算子配方；缺算子/形状时给出明确诊断而非崩溃。
 - 非目标（v1.0 以外）：训练、任意动态 shape、自动并行多 NPU、复杂控制流、4K 实时性能。

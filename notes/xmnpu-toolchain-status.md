@@ -4,6 +4,7 @@
 > 顶部状态块与最新增补为准。§1 表中的“未实现/gather/scatter”等过期行已被 §10–§16 覆盖（§4 历史遗留清单见
 > `notes/xmnpu-integration-qa.md` §4，已完成项不再跟踪）。
 >
+> **最新口径（2026-12-28，ULP Path C）**：用户 m27439 授权 lead 抉择；v1.0 模型级 f16 验收采用声明 atol/rtol（默认 0.02/0.02，mobilenetv2 0.05、candy/mosaic 0.6 特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`，当前全量 strict Fail），Path A 列为 v1.x；验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 > **最新增补（Round 62，2026-12-25）**：主机/离线集成 ScatterND 常量索引 host MVP + ULP 审计 probe（`ice/integrate-scatternd-ulp @ 06359ba` 基线）。
 > cherry-pick `ice/scatternd-const-mvp @ 26f60cb`：`tools/xmnpu_onnx_importer.py` `_op_ScatterND`、`tools/xmnpu_ir.py` ScatterND 注册+`Graph.interpret` 最小 helper、`tools/xmnpu_lowering.py` 显式 fail-closed `E_LOWERING`（host importer/interpret MVP only, no device/runtime lowering）、`tools/test_xmnpu_onnx_scatter.py` 12/12、`notes/xmnpu-p1-scatternd-mvp.md`。
 > 语义（已测）：ScatterND reduction=none、indices 常量 int64 initializer、全静态 shape、K==rank(data)、负索引归一化、越界 `E_INDEX_OOB`、重复索引 `E_SCATTER_DUPLICATE_INDEX`；动态 indices/reduction!=none/K!=rank/非静态等清晰诊断。**无 plan lowering/设备/新 ELF/runtime/kernel/guard/preflight/waiver 改动**。

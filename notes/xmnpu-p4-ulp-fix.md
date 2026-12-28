@@ -2,7 +2,7 @@
 
 > **状态与口径（Round 59 集成审核，2026-12-25）**：本 note 仅为 **host 仿真 / 设计 / 可行性调查**记录，
 > **不是设备验证**（未触设备/ADB/NPU，不得写 device proven）；文中的 `fused_bias`/Phase 1 设计**未落地生产代码**，
-> 默认行为、guard、阈值与 device 路径均未修改。**ULP 严格口径决策（Path A/C）仍待用户确认，尚未定案**；
+> 默认行为、guard、阈值与 device 路径均未修改。**ULP 严格口径已于 2026-12-28 由用户 m27439 授权 lead 裁定为 Path C（见 §0；原“待用户确认”表述为历史）**；
 > 下文“建议 / 验收口径建议”均为待确认的调查建议，不构成已定政策。背景 ULP 审计一分支（`free-beam/ulp-audit`）
 > 与 Phase 2 报告未在 Round 59 集成。
 >
@@ -10,6 +10,15 @@
 > 基线：`1ce40c8`；调查提交：`666dfd5`  
 > 背景审计：`/tmp/free_eval/ulp_audit/report.md`  
 > 本 note 是把 `/tmp` 报告落盘到仓库，便于后续追踪；不修改 guard、阈值或默认 device 路径。
+
+## 0. 2026-12-28 裁定（Path C；用户 m27439 授权）
+
+- 用户 m27439（2026-12-28）回复“批准，ulp口径由你抉择”；AB2b 探针 D 单窗同时获批准（另案离线设计/guard 审查）。
+- **v1.0 浮点模型级门禁**：声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 为已声明特例）。15 个真实 f16 模型 fail_count=0；P4 5 个合成非 CNN 独立门禁 5/5（atol=rtol=0.02）。
+- **严格 ≤2 ULP 保留为诊断指标**：`tools/xmnpu_ulp_report.py`（host-only 只读），当前全量 strict Fail、atol 门禁 Pass；不隐藏、不宣告严格达标。单 kernel/新增算子以 ≤2 ULP 诊断与误差归因跟踪。
+- **Path A**（通用 f32 累加/单次舍入 conv，预计 8–15 轮，TMA recipe 未解）列为 v1.x 工作，不阻断 v1.0；**Path B** 不可行。
+- 影响：验收 2 由 PARTIAL 调整为 **PASS（Path C 口径）**；验收 3/4 仍 PARTIAL；Gate M2/M3/M4 不变；严格 ULP 覆盖缺口继续在 P4 证据矩阵中如实标记；不修改阈值、编译器、guard、设备证据。
+- 证据：本文件 §1–§3、`notes/xmnpu-p4-ulp-audit.md`、`notes/xmnpu-p4-ulp-diag.md`、`tools/xmnpu_ulp_report.py`；既有设备数据仍为 15 f16 + 2 int8 + 5 synthetic。
 
 ## 1. 结论先行
 
