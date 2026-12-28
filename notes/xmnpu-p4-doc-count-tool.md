@@ -30,7 +30,7 @@
   disk ≈ 1584 文件 / 约 300MB——差的约 732 文件 / 约 278MB 就是被 gitignore 的构建产物。
   **worktree 检出只含 tracked 文件**，故 worktree 里 tracked == disk（均 852）。
 - **du_bytes ≥ disk.file_bytes**：`du -sb` 额外计入每个目录 inode 的表观大小（通常每目录数 KB），
-  所以 `du_bytes` 比纯文件字节和大一点。主仓实测 disk.file_bytes ≈ 299,725,238、du_bytes ≈ 299,791,980，
+  所以 `du_bytes` 比纯文件字节和大一点。主仓实测 disk.file_bytes ≈ 299,725,238、du_bytes ≈ 299,792,186，
   差约 67KB 即目录 inode 开销。**`du_bytes` 字段名固定，不复用 `file_bytes`。**
 - **文件字节 = st_size（表观大小）**：符号链接解析到目标大小；`sdk/xmnpu` 实测无符号链接，
   此时 `os.walk` 文件数与 `find -type f` 一致。若存在符号链接，`os.walk` 会把链接计入文件、
