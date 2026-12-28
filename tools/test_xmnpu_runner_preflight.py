@@ -161,6 +161,48 @@ def test_cli_budget_exit_12():
     assert proc.returncode == 12
 
 
+def test_reuse_fd_budget_zero_means_unset():
+    # C++ runner semantics: explicit 0 == unset -> rlimit/default fallback.
+    assert RP._compute_reuse_fd_budget(reuse_fd_budget=0) == 32704
+    assert RP._compute_reuse_fd_budget(rlimit_nofile=1000, reuse_fd_budget=0) == 936
+    assert RP._compute_reuse_fd_budget(rlimit_nofile=128, reuse_fd_budget=0) == 64
+    assert RP._compute_reuse_fd_budget(rlimit_nofile=129, reuse_fd_budget=0) == 65
+    # None and positive overrides keep their previous behavior.
+    assert RP._compute_reuse_fd_budget() == 32704
+    assert RP._compute_reuse_fd_budget(rlimit_nofile=1000, reuse_fd_budget=512) == 512
+
+
+def test_reuse_fd_budget_invalid_values():
+    for bad in (-1, -32, 1.5, "5", True):
+        try:
+            RP._compute_reuse_fd_budget(reuse_fd_budget=bad)
+        except RP.RunnerPreflightError:
+            pass
+        else:
+            raise AssertionError("expected RunnerPreflightError for %r" % (bad,))
+
+
+def test_preflight_reuse_fd_budget_zero_ok():
+    rep = RP.preflight(_plan(4), reuse_fd_budget=0, open_fds=0)
+    assert rep["ok"] is True and rep["rc"] == 0
+    hb = rep["handle_budget"]
+    assert hb["budget"] == 32704 and hb["status"] == "ok"
+    rep2 = RP.preflight(_plan(4), reuse_fd_budget=0, rlimit_nofile=1000, open_fds=0)
+    assert rep2["ok"] is True and rep2["rc"] == 0
+    assert rep2["handle_budget"]["budget"] == 936
+
+
+def test_preflight_reuse_fd_budget_negative_rejected():
+    # preflight() propagates RunnerPreflightError for invalid budgets
+    # (check_handle_budget re-validates; existing behavior preserved).
+    try:
+        RP.preflight(_plan(2), reuse_fd_budget=-1)
+    except RP.RunnerPreflightError as exc:
+        assert "reuse_fd_budget" in str(exc)
+    else:
+        raise AssertionError("expected RunnerPreflightError for reuse_fd_budget=-1")
+
+
 if __name__ == "__main__":
     # Minimal local runner for direct execution.
     import types

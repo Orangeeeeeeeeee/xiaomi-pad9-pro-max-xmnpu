@@ -106,11 +106,22 @@ def _default_out_template(out_dir: str, name: str) -> str:
 
 def _compute_reuse_fd_budget(rlimit_nofile: Optional[int] = None,
                     reuse_fd_budget: Optional[int] = None) -> int:
-    """Mirror runner reuse_fd_budget() (host-side estimate)."""
+    """Mirror runner reuse_fd_budget() (host-side estimate).
+
+    The C++ runner (``tools/npu/src/xmnpu_kgraph_run.cpp``) treats an explicit
+    ``reuse_fd_budget`` of 0 as unset: ``if (o.reuse_fd_budget > 0) return ...;``
+    otherwise it falls back to ``min(RLIMIT_NOFILE, 32768)`` minus a 64-fd
+    reserve (``cap / 2`` when ``cap <= 128``).  An explicit 0 here therefore
+    means "unset" and follows the rlimit/default path; negative or non-integer
+    values are rejected as invalid input.
+    """
     if reuse_fd_budget is not None:
         if not _is_int(reuse_fd_budget) or reuse_fd_budget < 0:
-            raise RunnerPreflightError("reuse_fd_budget must be a non-negative integer")
-        return int(reuse_fd_budget)
+            raise RunnerPreflightError(
+                "reuse_fd_budget must be 0 (unset) or a positive integer")
+        if reuse_fd_budget > 0:
+            return int(reuse_fd_budget)
+        # reuse_fd_budget == 0: C++ semantics treat it as unset -> rlimit/default fallback
     cap = DEFAULT_HANDLE_CAP
     if rlimit_nofile is not None:
         if not _is_int(rlimit_nofile) or rlimit_nofile <= 0:
@@ -407,7 +418,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--reuse-stream", dest="reuse_stream", action="store_true", default=True)
     parser.add_argument("--no-reuse-stream", dest="reuse_stream", action="store_false")
     parser.add_argument("--reuse-subgraph", action="store_true", default=False)
-    parser.add_argument("--reuse-fd-budget", type=int, default=None)
+    parser.add_argument("--reuse-fd-budget", type=int, default=None,
+                        help="override reuse fd budget; 0 means unset (rlimit/default fallback)")
     parser.add_argument("--rlimit-nofile", type=int, default=None)
     parser.add_argument("--open-fds", type=int, default=None)
     parser.add_argument("--elf-dir", default="elfs")
