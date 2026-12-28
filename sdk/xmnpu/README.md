@@ -2,6 +2,14 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-28 Round 114 Q25 e2e 安全 runner 参数透传（--runner-*）批次集成 + 文档/SDK 同步（host-only）
+
+> 最新状态：Round 114（`ice/batch-r114`，基线 `fd551b8` = R113 后 main；保留 Round80–R113 全部内容）：cherry-pick `80297ee`（Q25，分支 `qwen/v1-e2e-runner-flags`，基底 `532a825`）→ `51ac5db`，无冲突。纳入 `tools/xmnpu_e2e_model.py`/`tools/test_xmnpu_e2e_model.py`/`notes/xmnpu-e2e-runner-flags.md`：`xmnpu_e2e_model.py` 新增安全 `--runner-*` 子集（`--runner-timing/--runner-iters/--runner-reuse/--runner-frames/--runner-reuse-stream/--runner-quiet`，固定顺序、校验非法组合，默认参数/默认 runner_args 不变；风险 flag 未放开）。
+>
+> **测试（主机/离线，mlvenv + TMPDIR=$PWD/.tmp on /vol1；只读临时 symlink/补丁副本跑后清理）**：`tools/test_xmnpu_e2e_model.py` **34/34 PASS**（含 Q25 新增 5 项）；`artifacts/xmnpu/qa/run_local_tests.py` **26/26 PASS, total 88.55s, FAILS: []**。`--help` 已显示 `--runner-*`，默认行为核验通过。**未触设备/adb/su/NPU/重启；不 push**；不得写 device proven。
+>
+> **文档/计数**：同步 `sdk/xmnpu/`（e2e 工具/测试/笔记 + R114 同步记录 + README/CHANGELOG/status/acceptance）；更新根/SDK `README.md`、`sdk/xmnpu/CHANGELOG.md`、`notes/xmnpu-toolchain-status.md` §168、`notes/xmnpu-v1-acceptance.md` 顶部 Round114 事实注（不改验收判定/阈值/waiver）。doc_counts（同步后、commit 前实测，mlvenv）见 `notes/xmnpu-p3-sdk-sync-20261228-r114.md`。**仅主机/离线**；未改 `AGENTS.md`；未改 `docs/xmnpu-v1.0-release-notes-draft.md`；不改验收 PASS/PARTIAL 判定/门禁/阈值/AGENTS ULP 口径。详见 `notes/xmnpu-p3-sdk-sync-20261228-r114.md`、`notes/xmnpu-toolchain-status.md` §168。
+
 ## 2026-12-28 Round 113 P4 dev-verify GEMM→stock 1×1 conv + Q30 发布说明草案事实更新 批次集成 + 文档/SDK 同步（host-only）
 
 > 最新状态：Round 113（`ice/batch-r113`，基线 `3305dde` = R112 后 main；保留 Round80–R112 全部内容）：按序 cherry-pick 2 提交（无冲突）→ `aa14473`←`f07d602`（Q30 发布说明草案事实更新，仅 `docs/xmnpu-v1.0-release-notes-draft.md`，本轮不额外改写）+ `600f71f`←`57c4170`（P4 GEMM→stock 1×1 conv 主机+单窗真机验证工具与记录：`tools/xmnpu_dev_verify_gemm_conv.py`、`tools/test_xmnpu_dev_verify_gemm_conv.py`、`notes/xmnpu-dev-verify-gemm-conv.md`）。

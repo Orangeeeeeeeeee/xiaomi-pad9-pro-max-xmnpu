@@ -15,6 +15,9 @@
     local 失败时门禁跳过设备（既不 probe 也不 adb）；
   * 安全校验：remote root/PATH 注入/计划缓冲区名/敏感路径拒绝、golden sha 不匹配；
   * CLI：--dry-run/--local-only/--no-report 与 JSON 报告；真实模型 mnist 若已可编译则本地通过。
+  * runner 参数透传：--runner-timing/iters/reuse/frames/reuse-stream/quiet 默认不改变
+    设备命令；显式传入时按固定顺序追加到 runner_args（含 --in-list 重写分支仍保留），
+    非法组合在主机侧 E_RUNNER_ARGS 拒绝（CLI 退出码 2），不触设备。
 """
 import contextlib
 import io
@@ -1545,6 +1548,197 @@ def test_cli_models_all_and_default_selection_with_23(tmp):
         check([x[0] for x in seen] == E.TARGET_MODELS, seen)
     finally:
         E.run_case = orig_run_case
+
+
+# ------------------------------------------------- runner flag pass-through
+@test
+def test_runner_flag_defaults_unchanged(tmp):
+    """Default staging runner_args stay byte-identical to the historical device
+    command: no pass-through flag appears unless explicitly requested."""
+    check(E._runner_extra_args() == [], E._runner_extra_args())
+    rng = np.random.default_rng(11)
+    x = rng.uniform(-1, 1, (1, 1, 2, 2)).astype(np.float16)
+    y = rng.uniform(-1, 1, (1, 1, 2, 2)).astype(np.float16)
+    contract = E.build_io_contract(None, {"x": x}, {"y": y}, precision="f16")
+    binding = {"inputs": {"x": {"buffer": "in_x"}},
+               "outputs": {"y": {"buffer": "v_y"}}}
+    plan = "buf in_x 128 in\nbuf v_y 512 out\n"
+    work = os.path.join(tmp, "work_runner_default")
+    os.makedirs(work, exist_ok=True)
+    plan_path = os.path.join(work, "plan.xkg")
+    with open(plan_path, "w", encoding="utf-8") as fh:
+        fh.write(plan)
+    st = E.stage_device_artifacts("runner_default", work, plan_path, plan, {}, contract,
+                                  binding, {"x": x})
+    check(st["runner_args"] == ["--in-file", "in_x:inputs/in_0.bin",
+                                "--out-file", "v_y:outputs/out_0.bin"], st["runner_args"])
+    for tok in ("--timing", "--iters", "--reuse", "--frames", "--reuse-stream", "--quiet"):
+        check(tok not in st["runner_args"], (tok, st["runner_args"]))
+    manifest = json.load(open(os.path.join(work, "device", "manifest.json"), encoding="utf-8"))
+    check(manifest["runner_args"] == st["runner_args"], manifest["runner_args"])
+
+
+@test
+def test_runner_flags_reach_device_command(tmp):
+    """Every new pass-through flag reaches the final FakeDevice runner command,
+    appended as one consecutive block after the out-file arg (fixed order)."""
+    rng = np.random.default_rng(13)
+    x = rng.uniform(-1, 1, (1, 1, 2, 2)).astype(np.float16)
+    y = rng.uniform(-1, 1, (1, 1, 2, 2)).astype(np.float16)
+    contract = E.build_io_contract(None, {"x": x}, {"y": y}, precision="f16")
+    binding = {"inputs": {"x": {"buffer": "in_x"}},
+               "outputs": {"y": {"buffer": "v_y"}}}
+    plan = "buf in_x 128 in\nbuf v_y 512 out\n"
+    combos = [
+        ("timing_iters_quiet", dict(runner_timing=True, runner_iters=3, runner_quiet=True),
+         ["--timing", "--iters", "3", "--quiet"]),
+        ("frames_stream", dict(runner_frames=5, runner_reuse_stream=True),
+         ["--frames", "5", "--reuse-stream"]),
+        ("reuse_only", dict(runner_reuse=2),
+         ["--reuse", "2"]),
+        ("all_flags", dict(runner_timing=True, runner_iters=1, runner_frames=4,
+                           runner_reuse_stream=True, runner_quiet=True),
+         ["--timing", "--iters", "1", "--frames", "4", "--reuse-stream", "--quiet"]),
+    ]
+    for tag, kw, expected_tail in combos:
+        work = os.path.join(tmp, "work_runner_" + tag)
+        os.makedirs(work, exist_ok=True)
+        plan_path = os.path.join(work, "plan.xkg")
+        with open(plan_path, "w", encoding="utf-8") as fh:
+            fh.write(plan)
+        st = E.stage_device_artifacts("runner_" + tag, work, plan_path, plan, {}, contract,
+                                      binding, {"x": x}, **kw)
+        check(st["runner_args"][-len(expected_tail):] == expected_tail,
+              (tag, st["runner_args"]))
+        fake = FakeDevice()
+        fake.outputs_physical = [_physical_output_bytes(contract["outputs"][0], y)]
+        res = E.run_device("runner_" + tag, work, st, {"elf_dir_abs": work}, contract,
+                           {"y": y}, precision="f16", runner=os.path.abspath(__file__),
+                           probe_fn=lambda adb, serial: {"ok": True}, adb_run_fn=fake)
+        check(res["ok"] is True and res["compare"]["pass"] is True,
+              (tag, res.get("error")))
+        cmd = fake.run_cmd or ""
+        check(" ".join(expected_tail) in cmd, (tag, cmd))
+        # flags come after the out-file arg (deterministic append order)
+        check(cmd.index("--out-file") < cmd.index(expected_tail[0]), (tag, cmd))
+        check(fake.run_calls == 1, (tag, fake.run_calls))
+
+
+@test
+def test_runner_flags_survive_in_list_rewrite(tmp):
+    """The --in-list rewrite (large in-arg sets) keeps the non-in-file runner
+    pass-through flags in other_args and in the final device command."""
+    rng = np.random.default_rng(17)
+    x = rng.uniform(-1, 1, (1, 1, 2, 2)).astype(np.float16)
+    y = rng.uniform(-1, 1, (1, 1, 2, 2)).astype(np.float16)
+    contract = E.build_io_contract(None, {"x": x}, {"y": y}, precision="f16")
+    binding = {"inputs": {"x": {"buffer": "in_x"}},
+               "outputs": {"y": {"buffer": "v_y"}}}
+    n_const = 1000
+    lines = ["buf in_x 128 in", "buf v_y 512 out"]
+    compiled_bufs = {"in_x": {"size": 128, "init": "in"},
+                     "v_y": {"size": 512, "init": "out"}}
+    for i in range(n_const):
+        nm = "c_%04d_const" % i
+        lines.append("buf %s 16 in" % nm)
+        compiled_bufs[nm] = {"size": 16, "init": "hex:" + ("%02x" % (i & 0xff)) * 8}
+    plan = "\n".join(lines) + "\n"
+    work = os.path.join(tmp, "work_runner_inlist")
+    os.makedirs(work, exist_ok=True)
+    plan_path = os.path.join(work, "plan.xkg")
+    with open(plan_path, "w", encoding="utf-8") as fh:
+        fh.write(plan)
+    st = E.stage_device_artifacts("runner_inlist", work, plan_path, plan, {}, contract,
+                                  binding, {"x": x}, compiled={"bufs": compiled_bufs},
+                                  runner_timing=True, runner_iters=1, runner_frames=3,
+                                  runner_reuse_stream=True, runner_quiet=True)
+    check(st["in_list"] is not None, st.get("in_arg_bytes"))
+    check(st["runner_args"][:2] == ["--in-list", "inlist.txt"], st["runner_args"][:2])
+    check(all(tok not in ("--in-file",) for tok in st["runner_args"]), st["runner_args"])
+    check(st["runner_args"][-7:] == ["--timing", "--iters", "1", "--frames", "3",
+                                     "--reuse-stream", "--quiet"], st["runner_args"][-7:])
+    cmd = E.build_device_command("/data/local/tmp/fsr4_npu/m/x",
+                                 "/data/local/tmp/fsr4_npu/m/xmnpu_kgraph_run",
+                                 st["runner_args"], 150)
+    for tok in ("--in-list inlist.txt", "--timing --iters 1 --frames 3 --reuse-stream --quiet"):
+        check(tok in cmd, (tok, cmd))
+
+
+@test
+def test_runner_flag_validation_rejects_bad_combos(tmp):
+    """Invalid runner pass-through values/combinations are rejected on the host
+    (E_RUNNER_ARGS) before any staging write, and as CLI usage errors (exit 2)."""
+    bad_kwargs = [
+        dict(runner_iters=0), dict(runner_iters=-1), dict(runner_iters=True),
+        dict(runner_reuse=0), dict(runner_frames=0), dict(runner_frames=1000001),
+        dict(runner_reuse=2, runner_frames=3),
+        dict(runner_reuse_stream=True),
+        dict(runner_reuse=2, runner_iters=5),
+        dict(runner_frames=4, runner_iters=2),
+    ]
+    for kw in bad_kwargs:
+        _expect_error("E_RUNNER_ARGS", E._runner_extra_args, **kw)
+    # Staging validates before touching work_dir/device (fail-closed, no partial dir).
+    rng = np.random.default_rng(19)
+    x = rng.uniform(-1, 1, (1, 1, 2, 2)).astype(np.float16)
+    contract = E.build_io_contract(None, {"x": x}, {"y": x}, precision="f16")
+    binding = {"inputs": {"x": {"buffer": "in_x"}},
+               "outputs": {"y": {"buffer": "v_y"}}}
+    plan = "buf in_x 128 in\nbuf v_y 512 out\n"
+    work = os.path.join(tmp, "work_runner_bad")
+    os.makedirs(work, exist_ok=True)
+    plan_path = os.path.join(work, "plan.xkg")
+    with open(plan_path, "w", encoding="utf-8") as fh:
+        fh.write(plan)
+    _expect_error("E_RUNNER_ARGS", E.stage_device_artifacts, "runner_bad", work,
+                  plan_path, plan, {}, contract, binding, {"x": x},
+                  runner_reuse=2, runner_frames=3)
+    check(not os.path.exists(os.path.join(work, "device")), "bad flags left partial staging")
+    # CLI usage errors exit 2 with the reason on stderr.
+    for bad_argv in (["--models", "mnist", "--dry-run", "--runner-iters", "0"],
+                     ["--models", "mnist", "--dry-run", "--runner-reuse", "2",
+                      "--runner-frames", "3"],
+                     ["--models", "mnist", "--dry-run", "--runner-reuse-stream"],
+                     ["--models", "mnist", "--dry-run", "--runner-frames", "1000001"],
+                     ["--models", "mnist", "--dry-run", "--runner-reuse", "2",
+                      "--runner-iters", "5"]):
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                E.main(bad_argv)
+        except SystemExit as exc:
+            check(exc.code == 2, (bad_argv, exc.code))
+            check("E_RUNNER_ARGS" in err.getvalue(), err.getvalue())
+        else:
+            raise AssertionError("CLI accepted bad argv %r" % (bad_argv,))
+    # Valid CLI parse keeps the values (validation lives in main, not parse_args).
+    ap = E._build_parser()
+    args = ap.parse_args(["--models", "mnist", "--dry-run", "--runner-timing",
+                          "--runner-iters", "7", "--runner-frames", "10",
+                          "--runner-reuse-stream", "--runner-quiet"])
+    check(args.runner_timing and args.runner_iters == 7 and args.runner_frames == 10
+          and args.runner_reuse_stream and args.runner_quiet, vars(args))
+
+
+@test
+def test_run_case_runner_flags_device_passthrough(tmp):
+    """run_case forwards the runner flags through staging into the final guarded
+    device command (FakeDevice); the device pass still compares bit-exact."""
+    case, feeds, outs = make_add_case(tmp, model_id="test_runner_flags")
+    fake = FakeDevice()
+    kw = _device_kwargs_for(case, feeds, outs, fake)
+    rep = E.run_case(case, mode="device", work_dir=os.path.join(tmp, "work_runner_e2e"),
+                     report_dir=None, write_report=False,
+                     runner_timing=True, runner_iters=1, runner_frames=2,
+                     runner_reuse_stream=True, runner_quiet=True, **kw)
+    check(rep["status"] == "pass" and rep["ok"] is True, rep.get("blockers"))
+    cmd = fake.run_cmd or ""
+    check("--timing --iters 1 --frames 2 --reuse-stream --quiet" in cmd, cmd)
+    check(fake.run_calls == 1, fake.run_calls)
+    st = rep["checks"]["staging"]
+    check(st["ok"] and st["runner_args"][-7:] == ["--timing", "--iters", "1", "--frames", "2",
+                                                  "--reuse-stream", "--quiet"],
+          st.get("runner_args"))
 
 
 # ---------------------------------------------------------------- runner

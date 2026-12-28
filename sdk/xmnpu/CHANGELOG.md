@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 114：Q25 e2e 安全 runner 参数透传（--runner-*）（host-only）
+
+- 基线：`fd551b8`（R113 后 main / `ice/batch-r114`）；cherry-pick `80297ee`（Q25，分支 `qwen/v1-e2e-runner-flags`，基底 `532a825`）→ `51ac5db`，无冲突。
+- 纳入：`tools/xmnpu_e2e_model.py` 新增安全 `--runner-*` 子集（`--runner-timing/--runner-iters/--runner-reuse/--runner-frames/--runner-reuse-stream/--runner-quiet`，固定顺序、`_runner_extra_args` 校验非法组合，`--in-list` 重写保留，默认 runner_args/默认参数不变；风险 flag 未放开）；`tools/test_xmnpu_e2e_model.py` +5 项；`notes/xmnpu-e2e-runner-flags.md`。
+- 测试（主机/离线，mlvenv + TMPDIR=$PWD/.tmp on /vol1；只读临时 symlink/补丁副本跑后清理）：`test_xmnpu_e2e_model.py` 34/34 PASS；QA 26/26 PASS（88.55s）；`--help` 显示 runner flags 且默认行为核验通过；`git diff --check` 通过。
+- 文档/SDK：新增 `notes/xmnpu-p3-sdk-sync-20261228-r114.md`（根+SDK 镜像）；同步更新根/SDK `README.md`、`CHANGELOG.md`、`notes/xmnpu-toolchain-status.md` §168、`notes/xmnpu-v1-acceptance.md` 顶部 Round114 事实注（不改验收判定/阈值/waiver/ULP 口径）；e2e 工具/测试/笔记根↔SDK 字节一致。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不 rebase 源分支。未改 `AGENTS.md`；未改 `docs/xmnpu-v1.0-release-notes-draft.md`。不得写 device proven；不得把验收 3/4 PARTIAL 改为 PASS；不得宣称 M2/M3 达成。
+
 ## 2026-12-28 Round 113：P4 dev-verify GEMM→stock 1×1 conv + Q30 发布说明草案事实更新（host-only）
 
 - 基线：`3305dde`（R112 后 main / `ice/batch-r113`）。按序 cherry-pick 2 提交（无冲突，内容不改）：`f07d602` → `aa14473`（Q30 发布说明草案事实更新，仅 `docs/xmnpu-v1.0-release-notes-draft.md`，本轮不额外改写）；`57c4170` → `600f71f`（P4 dev-verify，分支 `ds/p4-dev-verify-gemm-conv`）。
