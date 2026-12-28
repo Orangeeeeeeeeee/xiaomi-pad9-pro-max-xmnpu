@@ -50,9 +50,10 @@
 
 ## 6. 计数（tracked 与主仓磁盘含 ignored artifacts 口径）
 
-- 本轮 worktree 实测：根 `tools/*.py` **348**（基线 `c626990` 347 + 新增 `test_xmnpu_onnx_gemm_transa.py` 1）；根 `notes/*.md` **395**（基线 394 + 本记录 1），`notes/` 共 **398** 文件（基线 397 + 1）；`git ls-files sdk/xmnpu` **845** files（基线 843 + 新增 `tools/test_xmnpu_onnx_gemm_transa.py`、`notes/xmnpu-p3-sdk-sync-20261228-r99.md` 2）；SDK tracked 字节合计 **21,182,197** B；`du -sb sdk/xmnpu` **21,223,623** B；worktree `find sdk/xmnpu -type f` 845（tracked == 磁盘，无 ignored 残留）。
-- 基线 main `c626990`：`git ls-files sdk/xmnpu` 843 files / 21,122,176 B；根 tools 347 py、notes 394 md / 397 files；根目录 `git diff --stat` 3 files +656/-20（本轮集成后）。
-- 主仓 main ff 后实测（`/vol1/1000/DeepSeek 工作区/小米Pad项目`）：`git ls-files sdk/xmnpu` **845** files；主仓磁盘 `find sdk/xmnpu -type f` **1,577** files（tracked + ignored/untracked **732**）；`du -sb sdk/xmnpu` = **299,662,108** B（含 ignored 产物/工具链，与 R98 同口径）；根 tools **348** py、notes **395** md / **398** files。
+- 本轮 worktree 实测：根 `tools/*.py` **305**（基线 `c626990` 304 + 新增 `test_xmnpu_onnx_gemm_transa.py` 1）；根 `notes/*.md` **395**（基线 394 + 本记录 1），`notes/` 共 **398** 文件（基线 397 + 1）；`git ls-files sdk/xmnpu` **845** files（基线 843 + 新增 `tools/test_xmnpu_onnx_gemm_transa.py`、`notes/xmnpu-p3-sdk-sync-20261228-r99.md` 2）；SDK tracked 字节合计 **21,182,197** B；`du -sb sdk/xmnpu` **21,223,623** B；worktree `find sdk/xmnpu -type f` 845（tracked == 磁盘，无 ignored 残留）。
+- 基线 main `c626990`：`git ls-files sdk/xmnpu` 843 files / 21,122,176 B；根 tools 304 py、notes 394 md / 397 files；根目录 `git diff --stat` 3 files +656/-20（本轮集成后）。
+- 主仓 main ff 后实测（`/vol1/1000/DeepSeek 工作区/小米Pad项目`）：`git ls-files sdk/xmnpu` **845** files；主仓磁盘 `find sdk/xmnpu -type f` **1,577** files（tracked + ignored/untracked **732**）；`du -sb sdk/xmnpu` = **299,662,108** B（含 ignored 产物/工具链，与 R98 同口径）；根 tools **305** py、notes **395** md / **398** files。
+- **R99 计数笔误更正（Round100，非验收结论变化）**：本记录原写根 `tools/*.py` 348（基线 347），实测 main 顶层 `tools/*.py` = **305**（基线 `c626990` = **304**，新增 `test_xmnpu_onnx_gemm_transa.py`）；已按实测改为 305/304。notes 计数（395 md / 398 files）与 `git ls-files sdk/xmnpu`（845 / 21,182,197 B）实测不变；验收口径/证据结论不变。
 - 提交链：`c626990 → 9a5803e`（cherry-pick `2a0ee21`）`→ 6509f04`（cherry-pick `064c664`）`→ 423c89b`（文档/SDK 同步）`→ 校准提交（本节计数，HEAD）。
 
 ## 7. 限制与未做

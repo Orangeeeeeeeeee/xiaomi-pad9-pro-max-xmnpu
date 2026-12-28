@@ -2,6 +2,18 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-28 Round 100 Q7 设备队列证据整理集成（只读校验脚本 + 12-26 复跑记录；非新设备实验）、R99 计数笔误更正与文档/SDK 同步（host-only）
+
+> 最新状态：Round 100（`flash/integrate-r100`，基线 `cacf090` = Round 99 校准提交；保留 Round80–R99 全部内容）：源分支 `qwen/device-evidence@30dd68d`（父 `ab95628`，再父 `c626990` = R98 校准），仅 cherry-pick `ab95628`（新增只读校验脚本 `tools/check_device_queue_evidence.py` 245 行，提交 `1e43bba`）与 `30dd68d`（新增 `notes/xmnpu-p4-device-rerun-20261226.md` 160 行，提交 `0172002`）；无冲突、**未带源分支基线历史**；Q7 diff 恰 2 files +405/-0；无其它源码/测试/配置改动；未改 IR/importer/registry/内核库/ELF/guard/preflight/阈值/默认行为/模型注册表结论。
+>
+> **性质（重要）：Q7 是既有 2026-12-26 设备队列复跑证据的整理记录，不是新的设备实验。** 证据源 `.tmp_device_queue/` 全程只读未改；本轮未重跑设备、未触设备/adb/su/NPU/重启、未写新设备结论；**不得写 device proven**。脚本只读、仅标准库，核对 15 模型 plan sha256/bytes/tile 与 `tools/xmnpu_p4_queue.py::PLAN_REGISTRY`、device_compare 与 12-22 旧队列报告、健康/退出码/bench；RC=0 实测 **15/15 PASS**（健康 47 条 ok/root_uid_0、boot_id 唯一、QUEUE_EXIT=0）。
+>
+> 限制全部保留：int8 2 模型不在队列且存在 `dry_run` 口径冲突（主报告 `mode=dry_run`/`status=fail`/`precision=f32` vs `models.json` e2e 标 `status=pass`/`mode=device` 引 12-23 证据，如实并存不裁决）；5 个 synthetic 非 CNN 模型单列不在本队列；编译 HEAD/commit 未记录；`preflight_summary.json` `plan_sha256` 为 null/`sha_match=false`（实际 sha 断言在 preflight log/设备报告 15/15 一致）；未做快照门禁；新报告未入库 `models/reports/`。
+>
+> **R99 计数笔误更正（非验收结论变化）**：R99 同步记录（及 SDK 镜像）原写根 `tools/*.py` 348（基线 `c626990` 347），实测 main 顶层 = **305**（基线 304，R99 新增 `test_xmnpu_onnx_gemm_transa.py`），已改 305/304 并加更正说明；R99 notes 395 md / 398 files 与 sdk tracked 845 / 21,182,197 B 不变；仅计数笔误更正，不改验收口径/证据结论。主机回归 **47 条目（46 测试脚本 + py_compile）全 RC=0** + QA 26/26（36.8s，FAILS []；含 checker 15/15、gemm_transa 63、lowering 311、IR 36、passes 35、guard 209、preflight 65、e2e_registry 5、e2e_model 29、p4_evidence 8、ulp_report 23 等）；`test_xmnpu_p4_evidence_matrix.py` 仓库不存在，对应 8 项回归为 `test_xmnpu_p4_evidence.py` 8/8。**验收结论不变**：验收 2 PASS（Path C 口径）、验收 3/4 PARTIAL，Gate M1 PASS、Gate M4 项1 PASS 项2/3/4 PARTIAL；真实模型真机 17 = 15 f16 + 2 int8、5 合成非 CNN 单列、tinyyolov3 非目标。
+>
+> 文档/SDK：`notes/xmnpu-p3-sdk-sync-20261228-r100.md`（Round 100 同步记录）、`notes/xmnpu-toolchain-status.md` §154、`notes/xmnpu-v1-acceptance.md` 顶部 Round100 注（口径不变）；SDK 镜像新增 `tools/check_device_queue_evidence.py`、`notes/xmnpu-p4-device-rerun-20261226.md`、`notes/xmnpu-p3-sdk-sync-20261228-r100.md`，更新 `notes/xmnpu-p3-sdk-sync-20261228-r99.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、本 README、`CHANGELOG.md`；计数校准见同步记录 §6。
+
 ## 2026-12-28 Round 99 P1 Gemm transA=1 常量 A 主机 lowering 集成（host-only）
 
 > 最新状态：Round 99（`flash/integrate-r99`，基线 `c626990` = Round 98 校准提交；保留 Round80–R98 全部内容，含 Q5 Pool1d 与 R98 Pool1d dilation/ceil）：源分支 `qwen/gemm-transa@064c664`，仅 cherry-pick `2a0ee21`（lowering：`_attr_bool01` + Gemm 常量 A transA=1 物化 A^T）与 `064c664`（新 `tools/test_xmnpu_onnx_gemm_transa.py` 63 项 + `notes/xmnpu-p1-matmul-batch.md` 追加），提交 `9a5803e`/`6509f04`；**未带源分支基线历史**；无冲突；diff vs `c626990` 3 files +656/-20（`tools/xmnpu_lowering.py` +79/-20、`tools/test_xmnpu_onnx_gemm_transa.py` 477 行新建、`notes/xmnpu-p1-matmul-batch.md` +100/-0）；IR registry 87 / `LOWERING_OPS` 49 不变；`xmnpu_ir.py`/importer/registry/内核库/ELF/guard/preflight 未改。
