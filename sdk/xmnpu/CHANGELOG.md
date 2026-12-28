@@ -1,5 +1,16 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 102：Q9 P1 Gemm `transA=1` 动态 A 主机 lowering 集成与文档/SDK 同步（host-only）
+
+- 源分支 `qwen/gemm-transa-dyn@7f05794`（父 `cacf090` = R99 校准，已在 main），仅 cherry-pick `7f05794` → 提交 `e84533a`；无冲突、未带源分支基线历史；diff vs `2b59136` 恰 3 files +589/-22（`tools/xmnpu_lowering.py` +86/-22、新增 `tools/test_xmnpu_onnx_gemm_transa_dynamic.py` 402 行/23 项、`notes/xmnpu-p1-matmul-batch.md` +101）。
+- `tools/xmnpu_lowering.py`：Gemm `transA=1` 支持**动态 A**（图输入/上游 op 输出，f16 静态 rank-2 `[K,M]`）→ 每输出行 1 个 copy2d、共 M 个，物化物理 `[M,_align(K)]` f16 后复用 rank-2 Gemm/1x1-conv GEMM 路径；常量 A 路径、transA=0、MatMul、legacy IR 不变；无新 kernel/ELF/ABI。
+- fail-closed：动态 A 非 rank-2、f32/f64、view 操作数、ready buffer 布局不符 → `E_LOWERING`；形状不符 → `E_SHAPE_INFER`；rank-3/4 动态 A 在导入期 `E_SHAPE_INFER`；动态 B、`transA∉{0,1}`、非法 C → 既有结构化诊断；不静默把 `transA=1` 当 0。
+- 限制：仅 rank-2 Gemm；动态 A 仅 f16 rank-2 物化 buffer；物化引入 O(M) 个 copy2d 节点；**仅主机 `interpret` 对拍，未真机验证，不得写 device proven**。
+- 测试：`tools/test_xmnpu_onnx_gemm_transa_dynamic.py` 23/23（最坏正例 `max_err=0.006886`）；全量主机回归 **50 条目（49 测试脚本 + py_compile）全 RC=0 + QA 26/26**；ULP smoke 在 main 真实环境（含 artifacts 多 key npz）23/23（R101 修复保持）。
+- 文档/SDK：`notes/xmnpu-p3-sdk-sync-20261228-r102.md`、`notes/xmnpu-toolchain-status.md` §156、`notes/xmnpu-v1-acceptance.md` 顶部 Round102 注（口径不变）、根 `README.md` Round 102 节、`notes/xmnpu-p4-doc-count-tool.md` 快照；SDK 镜像新增 `tools/test_xmnpu_onnx_gemm_transa_dynamic.py` 与同步记录，更新 lowering、p1-matmul 笔记、toolchain/acceptance/p4-doc 笔记、SDK README/CHANGELOG。
+- 计数（最终 main 实测）：根 `tools/*.py` 309、根 `notes/*.md` 400 / `notes/` 顶层 403 文件、`git ls-files sdk/xmnpu` 854 files（基线 852 + 2 新文件）；字节见同步记录 §6。
+- **验收口径/结论不变**：验收 2 PASS（Path C 口径）、验收 3/4 PARTIAL；Gate M1 PASS；Gate M4 项1 PASS 项2/3/4 PARTIAL；真实模型真机 17 = 15 f16 + 2 int8、5 合成非 CNN 单列、tinyyolov3 非目标。**仅主机/离线；未触设备/adb/su/NPU/重启；不 push。**
+
 ## 2026-12-28 Round 101：Q8 文档计数校验工具集成（只读计数工具 + 15 项测试）、ULP smoke 测试环境缺陷修复与文档/SDK 同步（host-only）
 
 - 源分支 `qwen/doc-count-tool@754768c`，仅 cherry-pick `4776ac4`（新增 `tools/xmnpu_doc_counts.py` 488 行 + `tools/test_xmnpu_doc_counts.py` 401 行（15 项），提交 `34d04aa`）与 `754768c`（新增 `notes/xmnpu-p4-doc-count-tool.md` 172 行，提交 `55b4f3e`）；无冲突、未带源分支基线历史；Q8 diff 恰 3 files +1061/-0；未改 IR/importer/registry/内核库/ELF/guard/preflight/阈值/默认行为/模型注册表结论。

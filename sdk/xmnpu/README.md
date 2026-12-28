@@ -2,6 +2,22 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-28 Round 102 Q9 P1 Gemm `transA=1` 动态 A 主机 lowering 集成 + 文档/SDK 同步（host-only）
+
+> 最新状态：Round 102（`flash/integrate-r102`，基线 `2b59136` = Round 101 校准提交；保留 Round80–R101 全部内容）：源分支 `qwen/gemm-transa-dyn@7f05794`（父 `cacf090` = R99 校准，已在 main；不含 R100/R101），仅 cherry-pick `7f05794` → 提交 `e84533a`，无冲突、未带源分支基线历史；diff vs `2b59136` 恰 3 files +589/-22（`tools/xmnpu_lowering.py` +86/-22、新建 `tools/test_xmnpu_onnx_gemm_transa_dynamic.py` 402 行/23 项、`notes/xmnpu-p1-matmul-batch.md` +101）。未改 `xmnpu_ir.py`/importer/registry/内核库/ELF/ABI/guard/preflight/阈值/默认行为/模型注册表结论；IR registry 87、`LOWERING_OPS` 49 不变。
+>
+> **能力（动态 A transA=1，仅主机 lowering/interpret）**：Gemm `transA=1` 在原有「A 为常量」基础上新增「A 为动态值」（图输入或上游 op 如 Add/Mul 输出，**f16、静态、rank-2**，逻辑 shape `[K,M]`）× 常量 B `[K,N]`（transB=0）或 `[N,K]`（transB=1）→ 输出 `[M,N]` f16；alpha/beta/C（omit/标量/向量/行/全广播）语义与 transA=0、常量 transA=1 一致。动态 A 先 `_ensure_ready` 取 ready rank-2 buffer（N=K、C=M、Cp=`_align(M)`），lowering 生成**每输出行 1 个 copy2d、共 M 个**，把 A^T 物化为物理 `[M,_align(K)]` f16（零初始化 scratch 保证通道 padding 为 0，并补全 `out_bytes`），随后复用既有 rank-2 Gemm/1x1-conv GEMM 路径；无新 kernel/ELF/runtime/ABI。常量 A 路径、transA=0 Gemm、MatMul、legacy IR 不变。
+>
+> **fail-closed**：动态 A 非 rank-2 → `E_LOWERING`（常量 A 非 rank-2 仍 `E_SHAPE_INFER`）；动态 A 为 f32/f64 → `E_LOWERING`（提示常量 A 或 f16 动态 A）；动态 A 为 view 操作数 → `E_LOWERING`；ready buffer 布局不符 → `E_LOWERING`；形状与输出所需 `[K,M]` 不符 → `E_SHAPE_INFER`；动态 B、`transA∉{0,1}`、非法 C → 既有结构化诊断；rank-3/4 动态 A 在导入期 `E_SHAPE_INFER`；不静默把 `transA=1` 当 0。
+>
+> **限制**：仅 rank-2 Gemm；动态 A 仅 f16 rank-2 物化 buffer（图输入/上游 op 输出，不支持 view/转置链）；物化引入 **O(M) 个 copy2d 节点**（M 大时节点数线性增长）；**仅主机 `interpret` 对拍，未真机验证，不得写 device proven**。
+>
+> **测试（主机）**：`tools/test_xmnpu_onnx_gemm_transa_dynamic.py` **23/23 PASS**（最坏正例 `max_err=0.006886`，atol/rtol 2e-2；1 项参考自校验 + 14 项正例（M=1/2/3/5、K=1/3/16、N=1/4/16、transB=0/1、alpha/beta、C omit/向量/标量/全图/单行/单列、A 来源图输入与上游 Add/Mul）+ 8 项负例 fail-closed）。全量主机回归 **50 条目（49 测试脚本 + py_compile）+ QA 26/26 全 RC=0**（详见 `notes/xmnpu-p3-sdk-sync-20261228-r102.md` §5）；ULP smoke 在 main 真实环境（含 artifacts 多 key npz）**23/23 PASS**，保持 R101 修复有效。
+>
+> **验收口径/结论不变**：验收 2 PASS（Path C 口径）、验收 3/4 PARTIAL；Gate M1 PASS；Gate M4 项1 PASS 项2/3/4 PARTIAL；真实模型真机 17 = 15 f16 + 2 int8、5 合成非 CNN 单列、tinyyolov3 非目标。**仅主机/离线，未触设备/adb/su/NPU/重启；不 push；不得写 device proven。**
+>
+> 文档/SDK：`notes/xmnpu-p3-sdk-sync-20261228-r102.md`（Round 102 同步记录）、`notes/xmnpu-toolchain-status.md` §156、`notes/xmnpu-v1-acceptance.md` 顶部 Round102 注（口径不变）、根 `README.md` Round 102 节、`notes/xmnpu-p4-doc-count-tool.md` 快照；SDK 镜像新增 `tools/test_xmnpu_onnx_gemm_transa_dynamic.py`、`notes/xmnpu-p3-sdk-sync-20261228-r102.md`，更新 `tools/xmnpu_lowering.py`、`notes/xmnpu-p1-matmul-batch.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-p4-doc-count-tool.md`、本 README 与 CHANGELOG。
+
 ## 2026-12-28 Round 101 Q8 文档计数校验工具集成 + ULP smoke 测试环境缺陷修复 + 文档/SDK 同步（host-only）
 
 > 最新状态：Round 101（`flash/integrate-r101`，基线 `a9fd0a8` = Round 100 校准提交；保留 Round80–R100 全部内容）：源分支 `qwen/doc-count-tool@754768c`，仅 cherry-pick `4776ac4`（新增只读计数工具 `tools/xmnpu_doc_counts.py` 488 行 + 自包含测试 `tools/test_xmnpu_doc_counts.py` 401 行（15 项），提交 `34d04aa`）与 `754768c`（新增 `notes/xmnpu-p4-doc-count-tool.md` 172 行，提交 `55b4f3e`）；无冲突、**未带源分支基线历史**；Q8 diff 恰 3 files +1061/-0；未改 IR/importer/registry/内核库/ELF/guard/preflight/阈值/默认行为/模型注册表结论/sync 口径。
