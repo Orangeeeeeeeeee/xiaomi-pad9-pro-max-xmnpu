@@ -12,6 +12,11 @@ scale_f32 / bcast), so no new ELF is required for these ops:
       NHWC f16, 4-side reflect pad (ONNX mode="reflect", edge not repeated);
       output [N,H+pt+pb,W+pl+pr,C]; requires 0<=pad<dim and row bytes 16B
       aligned (C%8==0).  Expanded to gather(column chunks K<=32) + copy2d.
+  pad_edge_f16         {op,in:[x],out,N,H,W,C,pt,pl,pb,pr[,dtype]}
+      NHWC f16, 4-side edge pad (ONNX mode="edge", border replicated);
+      output [N,H+pt+pb,W+pl+pr,C]; requires row bytes 16B aligned (C%8==0).
+      Unlike reflect, any non-negative pad is allowed (no pad<dim limit).
+      Expanded to gather(column chunks K<=32) + copy2d (same machinery).
   resize_nearest_f16  {op,in:[x],out,N,H,W,C,OH,OW,scale_h,scale_w[,dtype]}
       NHWC f16 nearest-neighbour, coordinate_transformation_mode=asymmetric,
       nearest_mode=floor: sy=min(H-1,floor(oy/scale_h)),
@@ -68,6 +73,7 @@ import numpy as np
 OPS = (
     "tile_div_bcast_f16",
     "pad_reflect_f16",
+    "pad_edge_f16",
     "resize_nearest_f16",
     "reduce_f16",
     "tile_exp_f16",
@@ -232,6 +238,24 @@ def _reflect_map(nd, out_len, dim, left):
     return res
 
 
+def _edge_map(nd, out_len, dim, left):
+    """ONNX mode="edge": source index = clamp(o - left, 0, dim-1).
+
+    Border rows/columns are replicated (no reflection), so any non-negative
+    pad is valid (no pad < dim requirement).  Indices are always in [0, dim),
+    safe for gather.
+    """
+    res = []
+    for o in range(out_len):
+        s = o - left
+        if s < 0:
+            s = 0
+        elif s >= dim:
+            s = dim - 1
+        res.append(s)
+    return res
+
+
 def _nearest_map(nd, out_len, dim, scale, axis):
     if not (scale > 0 and math.isfinite(scale)):
         _err(nd, "scale_%s must be finite and > 0, got %r" % (axis, scale))
@@ -339,6 +363,52 @@ def _expand_pad_reflect(nd, nodes, used):
     OH, OW = H + pt + pb, W + pl + pr
     cmap = _reflect_map(nd, OW, W, pl)
     ymap = _reflect_map(nd, OH, H, pt)
+    total_out = N * OH * OW * C * 2
+    vertical_identity = (OH == H and ymap == list(range(H)))
+    htarget = out if vertical_identity else used.fresh(out + "__href")
+    htarget_bytes = N * H * OW * C * 2
+    src = _horizontal_copy_chunks(nodes, used, x, htarget, N * H, W, OW, C,
+                                  cmap, target_bytes=htarget_bytes)
+    if src is not None:
+        # identity horizontal: htarget is conceptually src (x)
+        hsrc = src
+    else:
+        hsrc = htarget
+    if not vertical_identity:
+        _vertical_copy_chunks(nodes, used, hsrc, out, N, H, OH, OW * C,
+                              ymap, total_out)
+    elif src is not None:
+        # horizontal identity AND vertical identity: no nodes emitted yet.
+        _copy2d(nodes, x, out, "f16", N * H, OW * C, W * C, OW * C,
+                0, 0, out_bytes=total_out)
+    # if target is out and nodes were emitted, out_bytes already total when
+    # vertical identity (htarget_bytes == total_out).
+
+
+def _expand_pad_edge(nd, nodes, used):
+    x = _in1(nd)
+    out = _out(nd)
+    _dtype(nd)
+    N = _int(nd, "N", 1, lo=1)
+    H = _pos(nd, "H")
+    W = _pos(nd, "W")
+    C = _pos(nd, "C")
+    _row_align_f16(nd, C)
+    if "pads" in nd and nd["pads"] is not None:
+        pads = list(nd["pads"])
+        if len(pads) != 4:
+            _err(nd, "pads must be [top,left,bottom,right]")
+        pt, pl, pb, pr = [int(v) for v in pads]
+        if min(pt, pl, pb, pr) < 0:
+            _err(nd, "pads must be >= 0 (negative/crop pads unsupported)")
+    else:
+        pt = _int(nd, "pt", 0, lo=0)
+        pl = _int(nd, "pl", 0, lo=0)
+        pb = _int(nd, "pb", 0, lo=0)
+        pr = _int(nd, "pr", 0, lo=0)
+    OH, OW = H + pt + pb, W + pl + pr
+    cmap = _edge_map(nd, OW, W, pl)
+    ymap = _edge_map(nd, OH, H, pt)
     total_out = N * OH * OW * C * 2
     vertical_identity = (OH == H and ymap == list(range(H)))
     htarget = out if vertical_identity else used.fresh(out + "__href")
@@ -1338,6 +1408,8 @@ def expand_ir(ir):
         before = len(out_nodes)
         if op == "pad_reflect_f16":
             _expand_pad_reflect(nd, out_nodes, names)
+        elif op == "pad_edge_f16":
+            _expand_pad_edge(nd, out_nodes, names)
         elif op == "resize_nearest_f16":
             _expand_resize_nearest(nd, out_nodes, names)
         elif op == "reduce_f16":
@@ -1367,6 +1439,18 @@ def expand_ir(ir):
 def pad_reflect(ctx, src, dst, n, h, w, c, pads=None, pt=0, pl=0, pb=0, pr=0,
                 dtype="f16"):
     nd = {"op": "pad_reflect_f16", "in": [src], "out": dst, "N": n,
+          "H": h, "W": w, "C": c, "dtype": dtype}
+    if pads is not None:
+        nd["pads"] = list(pads)
+    else:
+        nd.update(pt=pt, pl=pl, pb=pb, pr=pr)
+    ctx.nodes.append(nd)
+    return dst
+
+
+def pad_edge(ctx, src, dst, n, h, w, c, pads=None, pt=0, pl=0, pb=0, pr=0,
+             dtype="f16"):
+    nd = {"op": "pad_edge_f16", "in": [src], "out": dst, "N": n,
           "H": h, "W": w, "C": c, "dtype": dtype}
     if pads is not None:
         nd["pads"] = list(pads)
