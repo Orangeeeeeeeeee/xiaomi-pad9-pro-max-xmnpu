@@ -33,7 +33,7 @@ rank-3 NCL 图上的 Conv1d / Pool1d / GAP1d / BN1d 输出 ready 是 `ncl1d` lif
 
 ## 3. 实现
 
-### 3.1 `tools/xmnpu_lowering.py`（+121/−7）
+### 3.1 `tools/xmnpu_lowering.py`（+115/−6）
 
 - **Softmax rank-3 NCL 分支**：rank-3 且输入 ready 带 `ncl1d` → 按 NCL 分解 `N,C,L`，`axis` 归一化后
   仅 `axis=1` 走 `softmax_f16(rows=N*L, cols=C, cp=Cp)`；`axis=0/2` 抛 `E_LOWERING`
@@ -55,7 +55,7 @@ rank-3 NCL 图上的 Conv1d / Pool1d / GAP1d / BN1d 输出 ready 是 `ncl1d` lif
 - sizes 输入：`out_len` 给定，坐标 scale = `out_len/L`。
 - 实现侧 `_nearest_map`：`s = floor(o/scale + 1e-12)`，clamp `[0, dim-1]`，与参考一致。
 
-### 3.3 `tools/xmnpu_ops.py`（+11/−1）：`_expand_resize_nearest` 的 `hsrc == x` 修正
+### 3.3 `tools/xmnpu_ops.py`（+10/−1）：`_expand_resize_nearest` 的 `hsrc == x` 修正
 
 - 旧代码 `elif hsrc is not None:` 在 vertical identity（`OH==H`）且 horizontal 非 identity（`OW!=W`）
   时，会用 `_copy2d(x, out, ...)` 连续 strided 截断**覆盖**已由 gather/copy2d 写入 `htarget(==out)` 的
@@ -144,3 +144,45 @@ tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py    # 26/26（需�
 不改基线之外已有提交或主仓。`xmnpu_ir.py`/`xmnpu_onnx_importer.py`/registry/LOWERING_OPS/guard/
 preflight/阈值/默认行为/ELF/内核库/runtime/plan ABI/QA/waiver 未改。rank-2/rank-3 NLC/rank-4 既有
 行为保留；`_expand_resize_nearest` 修正仅修复 vertical-identity+horizontal-非-identity 的损坏用例。
+## 9. Round 97 集成记录（`flash/integrate-r97`，2026-12-28，仅主机/离线）
+
+- **集成**：仅 cherry-pick `qwen/resize-softmax@54a220f`（lowering+ops）→ `8a70636` 与 `1875b9d`
+  （tests+note）→ `85aed8c` 到 main `6c571b5` 之上的 `flash/integrate-r97`；**未带源分支基线历史**。
+  两提交均**无冲突**自动应用；diff vs `6c571b5` 为 **5 files +1096/-7**（`tools/xmnpu_lowering.py`
+  +115/-6、`tools/xmnpu_ops.py` +10/-1、`tools/test_xmnpu_onnx_ncl1d_resize.py` 452 行新建、
+  `tools/test_xmnpu_onnx_ncl1d_softmax.py` 373 行新建、本笔记 146 行新建）。基线 `7d280de` 与 main
+  `6c571b5` 之间仅多 ULP Path C 文档（`5c66a2b`）与 AB2b 备注（`6c571b5`），与本改动无重叠；main
+  既有 Round 94/95/96、ULP Path C 口径与 AB2b 备注**全部保留**。
+- **笔记校准**：§3.1/§3.3 原写「+121/−7」「+11/−1」为变更行数合计，按仓库 `git diff --numstat`
+  确认口径修正为 **+115/−6** 与 **+10/−1**（文件增删行数不变，无代码语义改动）。
+- **`_expand_resize_nearest` 修正复审确认**：`tools/xmnpu_ops.py` 中 `_horizontal_copy_chunks`
+  仅在 `OW==W and cmap==range(W)` 时返回 `x`，否则写 `target` 并返回 `None`；调用处
+  `hsrc = _horizontal_copy_chunks(...)`，`if hsrc is None: hsrc = htarget`。旧 `elif hsrc is not None:`
+  在 vertical-identity（`OH==H`/`ymap==range(H)`）且 horizontal 非 identity 时恒真，会再用
+  `_copy2d(x, out, "f16", N*H, OW*C, W*C, OW*C, 0,0, out_bytes=...)` 覆盖已写入 `out` 的列
+  （`OW<W` 静默截断、`OW>W` TMA box-width 错）。修正为 `elif hsrc == x:`（仅水平真 identity 才直拷
+  x→out）；vertical 非 identity 的 `_vertical_copy_chunks(hsrc, out, ...)` 不变，`_expand_pad_reflect`
+  自带 `src is not None` 逻辑不受影响。结论：**只修复既有损坏用例（vertical identity + horizontal
+  非 identity），正确旧行为逐字节不变**；rank-4 回归 6 例（双 identity、vertical-identity+horizontal
+  upscale 2x、vertical-identity+horizontal downscale 0.5x、vertical-upscale+horizontal-identity、
+  双 2x、双 mixed 2x/1.5x）在 `tools/test_xmnpu_onnx_ncl1d_resize.py:381 rank4_regression` 全部通过
+  （`vs_np`/`vs_ref` 一致，FIX 上采样/下采样误差 ≤9.76e-04、formula 一致性 ≤2.86e-06）。
+- **Round 97 主机回归（全部 RC=0，37 条目 + QA）**：py_compile；softmax **25/25**；resize **36/36**；
+  lowering **311/311**；ncl1d_act 23/23；conv1d 13/13；conv1d_batch 19/19；conv_batch 15/15；
+  convtranspose 33/33；convtranspose_batch 24/24；convtranspose1d 30/30；convtranspose1d_batch 35/35；
+  concat1d 32/32；pad1d 65/65；pool1d 144/144；gap1d 111/111（max_abs 0.000464）；gmp1d 76/76；
+  globalmaxpool 86/86；bn1d 41/41；io_ncl1d 52/52；ops_kernels 8/8 operator groups（21 诊断负例）；
+  IR 36/36；passes 35/35；guard 209/209；preflight 65/65；runner_preflight 14/14；frame_manifest 13/13；
+  p4_evidence 8/8；ulp_report 23/23（1 条件 SKIP：无 npz，先在无夹具状态下运行）；e2e_registry 5/5；
+  e2e_model 29/29；slice1d 38/38；split1d 33/33；slice 8/8；bcast 35/35；bcast_pos 40/40；
+  layout_ops 30/30；compile 32/32；robustness 40/40；本地 QA **26/26 PASS**（36.0s，FAILS []）。
+  fixtures（`models/prepared` 23 onnx、`models/golden` 27 npz、`tools/fsr4/tests` 4 npz）仅临时只读
+  逐文件 symlink，跑后删除；未提交 symlink/tmp/`__pycache__`。
+- **限制（准确口径）**：Softmax 仅 **rank-3 NCL `axis=1 (C)`**（NLC 仅 `axis=2`；NCL `axis=0/2` 与
+  NLC `axis=0/1` fail-closed）；Resize 仅 **nearest/asymmetric/floor**、**N/C 必须不变**、输入必须是
+  **lifted ncl1d**（普通 rank-3 NLC 被拒），linear/cubic/half_pixel/align_corners/pytorch_half_pixel/
+  round_prefer_floor/round_prefer_ceil/ceil 等 fail-closed；rank-2/rank-4 路径不变（仅
+  `_expand_resize_nearest` 修正损坏的 rank-4 vertical-identity+horizontal-非-identity 用例）；无新
+  ELF/kernel/runtime/plan ABI；不改 guard/preflight/阈值/默认行为/验收口径；未改 `xmnpu_ir.py`/
+  importer/registry。**仅主机/离线，未触设备/adb/su/NPU/重启；不 push；不得写 device proven**。
+- 文档/SDK 同步见 `notes/xmnpu-p3-sdk-sync-20261228-r97.md`。

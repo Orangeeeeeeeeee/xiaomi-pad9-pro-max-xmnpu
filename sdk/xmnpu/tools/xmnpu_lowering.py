@@ -3123,6 +3123,7 @@ class Lowerer:
             axis += rank
         xops = self._require_xops(node, "Softmax")
         nhwc_in = None
+        ncl1d_in = None
         if rank == 2:
             N, C = out_shape
             if axis != 1:
@@ -3130,11 +3131,32 @@ class Lowerer:
                            % (node.name or out, axis), node=node.name or out, op=node.op)
             rows, cols = int(N), int(C)
         elif rank == 3:
-            N, L, C = out_shape
-            if axis != 2:
-                raise _err("E_LOWERING", "Softmax %r: rank-3 (NLC) supports last axis=2 only, got axis=%d"
-                           % (node.name or out, axis), node=node.name or out, op=node.op)
-            rows, cols = int(N * L), int(C)
+            r0 = self._ensure_ready(node.inputs[0])
+            if r0.get("ncl1d"):
+                # NCL [N,C,L] on a lifted NCL operand (Conv1d/Pool1d/BN1d
+                # Stage A contract): physical NHWC [N,1,L,Cp].  Only axis=1
+                # (C) is supported: channels are contiguous within each
+                # (n,l) row, so softmax_f16(rows=N*L, cols=C, cp=Cp) is exact.
+                # axis=0 (N) / axis=2 (L) reduce across rows strided by Cp --
+                # no strided-reduce/transpose primitive exists, so they fail
+                # closed instead of silently mis-interpreting the layout.
+                N, C, L = out_shape
+                if axis != 1:
+                    raise _err("E_LOWERING",
+                               "Softmax %r: NCL rank-3 supports axis=1 (C) only, got axis=%d"
+                               % (node.name or out, axis), node=node.name or out, op=node.op,
+                               hint="axis=2 (L) elements are strided by Cp in the physical "
+                                    "NHWC [N,1,L,Cp] layout and no strided-reduce/transpose "
+                                    "primitive exists; use axis=1 (C) or restructure the graph")
+                N, C, L, Cp, L_phys = self._ncl1d_geom(r0, out_shape, node.name or out, node.op)
+                rows, cols = int(N * L_phys), int(C)
+                ncl1d_in = r0
+            else:
+                N, L, C = out_shape
+                if axis != 2:
+                    raise _err("E_LOWERING", "Softmax %r: rank-3 (NLC) supports last axis=2 only, got axis=%d"
+                               % (node.name or out, axis), node=node.name or out, op=node.op)
+                rows, cols = int(N * L), int(C)
         elif rank == 4:
             r0 = self._ensure_ready(node.inputs[0])
             if r0.get("nhwc"):
@@ -3182,6 +3204,8 @@ class Lowerer:
         cp = _align(cols)
         if nhwc_in is not None:
             r = nhwc_in
+        elif ncl1d_in is not None:
+            r = ncl1d_in
         else:
             r = self._operand_ready_same(node, node.inputs[0], out_shape, cp)
             if r.get("nhwc"):
@@ -3197,6 +3221,14 @@ class Lowerer:
                   "H": int(out_shape[1]), "W": int(out_shape[2]),
                   "C": int(out_shape[3]), "Cp": cp, "logical_shape": out_shape,
                   "nhwc": True}
+        elif ncl1d_in is not None:
+            # rank-3 NCL [N,C,L] output: lifted rank-4 NHWC physical [N,1,L,Cp]
+            # (same contract as _ready_after_f32_activation ncl1d) so downstream
+            # 1-D ops and boundary IO see logical NCL.
+            N, C, L = out_shape
+            rr = {"buf": out_buf, "rank": 4, "N": int(N), "H": 1, "W": int(L),
+                  "C": int(C), "Cp": cp, "logical_shape": (int(N), int(C), 1, int(L)),
+                  "ncl1d": True, "ncl_logical_shape": tuple(out_shape)}
         else:
             rr = {"buf": out_buf, "rank": rank, "N": int(out_shape[0]), "H": 1, "W": 1,
                   "C": cols, "Cp": cp, "logical_shape": out_shape}
@@ -4607,8 +4639,13 @@ class Lowerer:
         out_shape = self._shape_of(out)
         xin = node.inputs[0]
         in_shape = self._shape_of(xin)
+        if len(in_shape) == 3 and len(out_shape) == 3:
+            # rank-3 NCL [N,C,L] -> [N,C,OL]: Stage A NCL1d contract, handled
+            # by the dedicated NCL path below (physical NHWC [N,1,L,Cp]).
+            self._lower_resize_ncl1d(node, in_shape, out_shape)
+            return
         if len(in_shape) != 4 or len(out_shape) != 4:
-            raise _err("E_LOWERING", "Resize %r: rank-%d->%d unsupported (rank-4 NCHW only)"
+            raise _err("E_LOWERING", "Resize %r: rank-%d->%d unsupported (rank-4 NCHW / rank-3 NCL only)"
                        % (node.name or out, len(in_shape), len(out_shape)),
                        node=node.name or out, op=node.op)
         mode = str(node.attrs.get("mode", "nearest")).lower()
@@ -4651,6 +4688,78 @@ class Lowerer:
         self.stats["resize_ops"] = self.stats.get("resize_ops", 0) + 1
         self.notes.append("Resize %r nearest asymmetric/floor %dx%d->%dx%d (scale %.3f,%.3f)"
                           % (out, W, H, OW, OH, sw, sh))
+
+    def _lower_resize_ncl1d(self, node: Node, in_shape, out_shape) -> None:
+        """Resize on rank-3 NCL [N,C,L] (Stage A NCL1d contract).
+
+        The operand must already be a lifted NCL buffer (Conv1d/Pool1d/BN1d/
+        GlobalAveragePool Stage A): physical NHWC [N,1,L,Cp] (or GAP
+        [N,1,1,Cp]).  Only mode=nearest + coordinate_transformation_mode=
+        asymmetric + nearest_mode=floor/nearest are supported (same subset as
+        the rank-4 path); N and C must be unchanged, and the L axis is
+        resized via the existing resize_nearest expansion with H=1, OH=1.
+        scales input (if present) must be [1,1,sl] with sl finite > 0 and is
+        used as the declared coordinate scale (matches ONNX ReferenceEvaluator
+        for the scales input); sizes input derives scale = OL/L (matches the
+        reference for the sizes input).  linear/cubic/half_pixel/align_corners
+        fail closed -- no dedicated kernel exists.
+        """
+        out = node.outputs[0]
+        mode = str(node.attrs.get("mode", "nearest")).lower()
+        ctm = str(node.attrs.get("coordinate_transformation_mode", "half_pixel")).lower()
+        nm = str(node.attrs.get("nearest_mode", "round_prefer_floor")).lower()
+        if mode != "nearest" or ctm != "asymmetric" or nm not in ("floor", "nearest"):
+            raise _err("E_LOWERING",
+                       "Resize %r: only mode=nearest, coordinate_transformation_mode=asymmetric, "
+                       "nearest_mode=floor are supported (got mode=%s ctm=%s nearest_mode=%s)"
+                       % (node.name or out, mode, ctm, nm), node=node.name or out, op=node.op,
+                       hint="half_pixel/linear/cubic resize needs a dedicated kernel")
+        N, C, L = in_shape
+        ON, OC, OL = out_shape
+        if (ON, OC) != (N, C):
+            raise _err("E_SHAPE_INFER", "Resize %r: N/C changed (%r -> %r)"
+                       % (node.name or out, list(in_shape), list(out_shape)),
+                       node=node.name or out, op=node.op)
+        r = self._ensure_ready(node.inputs[0])
+        if not r.get("ncl1d"):
+            raise _err("E_LOWERING",
+                       "Resize %r: rank-3 NCL input %r is not a lifted NCL buffer (ncl1d)"
+                       % (node.name or out, node.inputs[0]), node=node.name or out, op=node.op,
+                       hint="NCL resize requires a Conv1d/Pool1d/BN1d/GlobalAveragePool Stage A "
+                            "operand; a plain rank-3 input is interpreted as NLC linear")
+        N, C, L, Cp, L_phys = self._ncl1d_geom(r, in_shape, node.name or out, node.op)
+        if XOPS is None or not hasattr(XOPS, "resize_nearest"):
+            raise _err("E_LOWERING", "Resize %r: requires xmnpu_ops.resize_nearest (unavailable)"
+                       % (node.name or out,), node=node.name or out, op=node.op)
+        scales = node.attrs.get("scales")
+        if scales is not None:
+            if len(scales) != 3:
+                raise _err("E_LOWERING", "Resize %r: rank-3 NCL scales must have 3 entries, got %d"
+                           % (node.name or out, len(scales)), node=node.name or out, op=node.op)
+            if float(scales[0]) != 1.0 or float(scales[1]) != 1.0:
+                raise _err("E_LOWERING",
+                           "Resize %r: rank-3 NCL scales[0]/scales[1] must be 1.0 (N/C unchanged), got %r"
+                           % (node.name or out, list(scales)), node=node.name or out, op=node.op)
+            sw = float(scales[2])
+            if not (sw > 0.0) or sw == float("inf"):
+                raise _err("E_LOWERING", "Resize %r: scales[2]=%r must be finite > 0"
+                           % (node.name or out, scales[2]), node=node.name or out, op=node.op)
+        else:
+            sw = float(OL) / float(L)
+        out_buf = self._out_buf(out)
+        try:
+            XOPS.resize_nearest(self, r["buf"], out_buf, int(N), 1, int(L_phys), Cp,
+                                1, int(OL), scale_h=1.0, scale_w=sw, dtype="f16")
+        except SystemExit as exc:
+            raise _err("E_LOWERING", "Resize %r: %s" % (node.name or out, exc),
+                       node=node.name or out, op=node.op)
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": int(N), "H": 1,
+                           "W": int(OL), "C": int(C), "Cp": Cp,
+                           "logical_shape": (int(N), int(C), 1, int(OL)),
+                           "ncl1d": True, "ncl_logical_shape": tuple(out_shape)}
+        self.stats["resize_ops"] = self.stats.get("resize_ops", 0) + 1
+        self.notes.append("Resize %r nearest asymmetric/floor NCL %dx%d->%dx%d (scale_w %.3f)"
+                          % (out, L_phys, 1, int(OL), 1, sw))
 
     def _lower_concat(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
