@@ -28,6 +28,13 @@ Lowering strategies (all deterministic):
   and add ``sum(W*shift)`` to the conv bias).  A standalone BN is lowered with
   tile_mul/tile_add broadcasts (rank-4 NCHW) or the same f32 affine on the
   lifted NHWC buffer for rank-3 NCL [N,C,L] (1-D, H=1).
+* ``InstanceNormalization`` is lowered with ``xmnpu_ops.instance_norm_f16``
+  (f32 per-(n,c) mean/var over the spatial dims, piecewise rsqrt, constant f16
+  scale/B zero-padded to Cp, single f16 output conversion; epsilon must be
+  finite and > 0): rank-4 NCHW [N,C,H,W] and rank-3 NCL [N,C,L] (1-D: H=1,
+  W=L on the lifted NHWC buffer, so the per-(n,c) reduction over H*W=L is the
+  1-D reduction over L).  scale/B are constant rank-1 [C]; runtime 1-D
+  scale/bias inputs are not staged by P1 lowering.
 * Constant operands are broadcast with small hex constants + ``copy2d`` row
   replication (never full-size hex for bias/scalar broadcasts).
 * ``Add/Sub/Mul/Relu/Clip/LeakyRelu`` map to ``tile_*_f16`` ops, length =
@@ -167,7 +174,7 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "ReduceMax": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 max over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f16 max"},
     "ReduceMin": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 min over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f16 min"},
     "ReduceProd": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 product over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 multiplication"},
-    "InstanceNormalization": {"category": "normalization", "strategy": "xmnpu_ops.instance_norm_f16 (f32 mean/var over H*W, constant f16 scale/bias, f16 out; epsilon>0)"},
+    "InstanceNormalization": {"category": "normalization", "strategy": "xmnpu_ops.instance_norm_f16 (f32 mean/var over H*W, constant f16 scale/bias, f16 out; epsilon>0; rank-4 NCHW and rank-3 NCL [N,C,L] H=1/W=L on the lifted NHWC buffer)"},
     "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
     "Split": {"category": "layout", "strategy": "copy2d split: rank4 axes 0..3 (channel/row/batch), rank3 axes 0..2, rank2 axes 0/1"},
     "Slice": {"category": "layout", "strategy": "single-axis copy2d slice (rank-4 N/H/W and rank-3 N/L/rank-2 N support positive step via strided copy2d; channel axis step must be 1; W step=1 copy=length*Cp; explicit strided copy2d calls capped at 4096)"},
@@ -494,18 +501,21 @@ class Lowerer:
                 # A rank-3 BatchNormalization graph input is NCL [N,C,L] too
                 # (ONNX BN channel dim is axis 1); it lifts to the same buffer so
                 # the standalone BN f32 affine runs on the lifted NHWC [N,1,L,Cp].
+                # A rank-3 InstanceNormalization graph input is NCL [N,C,L] too
+                # (ONNX IN channel dim is axis 1); it lifts to the same buffer so
+                # instance_norm_f16 runs on the lifted NHWC [N,1,L,Cp] with H=1, W=L.
                 N, D1, D2 = shape
                 ncl_lift = False
                 for nd in g.nodes:
                     if nd.op in ("Conv", "ConvTranspose", "MaxPool", "AveragePool",
                                  "GlobalAveragePool", "GlobalMaxPool",
-                                 "BatchNormalization") \
-                            and nd.inputs and nd.inputs[0] == name:
+                                 "BatchNormalization", "InstanceNormalization") \
+                        and nd.inputs and nd.inputs[0] == name:
                         ncl_lift = True
                         break
                 if ncl_lift:
-                    # Conv1d / 1-D pool / 1-D GAP / 1-D GMP / 1-D BN NCL [N,C,L] lifted to
-                    # NCHW [N,C,1,L]; physical NHWC [N,1,L,Cp].
+                    # Conv1d / 1-D pool / 1-D GAP / 1-D GMP / 1-D BN / 1-D IN NCL [N,C,L]
+                    # lifted to NCHW [N,C,1,L]; physical NHWC [N,1,L,Cp].
                     C, L = D1, D2
                     Cp = _align(C)
                     self.ir_inputs.append({"name": buf, "bytes": int(N * 1 * L * Cp * 2), "init": "in"})
@@ -3615,11 +3625,165 @@ class Lowerer:
         ready["logical_shape"] = tuple(logical_override) if logical_override is not None else out_shape
         self.ready[out] = ready
 
+    def _instance_norm_channel_const(self, node: Node, out: str, role: str,
+                                     slot: int, C: int, Cp: int) -> str:
+        """Constant f16 [C] scale/B operand for instance_norm_f16, zero-padded to Cp.
+
+        Shared by the rank-4 NCHW and rank-3 NCL [N,C,L] InstanceNormalization
+        paths; error codes and messages are identical to the original inline
+        closure (rank-4 behaviour unchanged).
+        """
+        nm = node.inputs[slot] if len(node.inputs) > slot else ""
+        if not nm:
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: missing %s input" % (node.name or out, role),
+                       node=node.name or out, op=node.op)
+        if not self._is_const(nm):
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: %s %r must be a constant initializer "
+                       "(runtime 1-D scale/bias inputs are not staged by P1 lowering)"
+                       % (node.name or out, role, nm), node=node.name or out, op=node.op)
+        arr = self._const_array(nm)
+        if tuple(int(d) for d in arr.shape) != (C,):
+            raise _err("E_SHAPE_INFER",
+                       "InstanceNormalization %r: %s shape %r != [%d]"
+                       % (node.name or out, role, list(arr.shape), C),
+                       node=node.name or out, op=node.op)
+        full = np.zeros(Cp, dtype=np.float16)
+        full[:C] = np.asarray(arr, dtype=np.float32).astype(np.float16)
+        return self._hex_buf(full.tobytes(), "in_" + role)
+
+    def _ncl_operand_ready_for_in(self, node: Node, operand: str,
+                                  N: int, C: int, L: int, Cp: int) -> Dict[str, Any]:
+        """Validate that a rank-3 NCL InstanceNormalization operand is a lifted NCL buffer.
+
+        Accepts the two ncl1d ready-entry conventions (same as the 1-D BN path):
+        - rank-4 lifted [N,C,1,L] (graph-input lift / Conv1d / Pool1d / BN1d /
+          activation-chain output), H==1, physical NHWC [N,1,L,Cp];
+        - rank-3 GAP output [N,C,1] (physical [N,1,1,Cp]), H==W==L==1.
+        NLC rank-3 inputs and geometry mismatches fail closed (E_LOWERING /
+        E_SHAPE_INFER); no silent reinterpretation.
+        """
+        x_val = self._resolve(operand)
+        xr = self._ensure_ready(operand)
+        xin = self._shape_of(x_val)
+        label = node.name or node.outputs[0]
+        if len(xin) != 3:
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: rank-3 NCL output requires a rank-3 [N,C,L] input, got %r"
+                       % (label, list(xin)), node=label, op=node.op,
+                       hint="1-D InstanceNormalization expects NCL [N,C,L]; NLC [N,L,C] rank-3 tensors "
+                            "have no 1-D IN lowering (rewrite the graph to NCL)")
+        if not xr.get("ncl1d"):
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: input %r must be an NCL [N,C,L] tensor (lifted NCL "
+                       "buffer, physical NHWC [N,1,L,Cp]); NLC rank-3 input is not supported"
+                       % (label, operand), node=label, op=node.op,
+                       hint="1-D InstanceNormalization expects NCL [N,C,L]; NLC [N,L,C] rank-3 tensors "
+                            "have no 1-D IN lowering (rewrite the graph to NCL)")
+        if xr["rank"] == 4:
+            if int(xr["H"]) != 1:
+                raise _err("E_LOWERING",
+                           "InstanceNormalization %r: input %r is not a lifted NCL buffer "
+                           "(rank-4 [N,C,1,L], physical NHWC [N,1,L,Cp])" % (label, operand),
+                           node=label, op=node.op)
+            Ni, Ci, Li = int(xr["N"]), int(xr["C"]), int(xr["W"])
+        elif xr["rank"] == 3:
+            # rank-3 NCL GAP output convention: [N,C,1], physical [N,1,1,Cp]
+            if int(xr["H"]) != 1 or int(xr["W"]) != 1 or int(xr.get("L", 1)) != 1:
+                raise _err("E_LOWERING",
+                           "InstanceNormalization %r: input %r rank-3 NCL buffer must be [N,C,1] "
+                           "(physical [N,1,1,Cp])" % (label, operand), node=label, op=node.op)
+            Ni, Ci, Li = int(xr["N"]), int(xr["C"]), 1
+        else:
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: input %r is not a lifted NCL buffer "
+                       "(rank-4 [N,C,1,L] or rank-3 [N,C,1], physical NHWC)" % (label, operand),
+                       node=label, op=node.op)
+        if (Ni, Ci, Li) != (N, C, L) or int(xr["Cp"]) != Cp:
+            raise _err("E_SHAPE_INFER",
+                       "InstanceNormalization %r: input %r NCL geometry [N=%d,C=%d,L=%d,Cp=%d] != "
+                       "output [N=%d,C=%d,L=%d,Cp=%d]"
+                       % (label, operand, Ni, Ci, Li, int(xr["Cp"]), N, C, L, Cp),
+                       node=label, op=node.op)
+        return xr
+
+    def _lower_instance_norm_ncl1d(self, node: Node, out: str,
+                                   out_shape: Tuple[int, ...],
+                                   in_shape: Tuple[int, ...]) -> None:
+        """rank-3 NCL [N,C,L] InstanceNormalization (1-D, H=1) host lowering.
+
+        The input must be a lifted NCL buffer (ncl1d marker, physical NHWC
+        [N,1,L,Cp]): a graph input registered as NCL (InstanceNormalization
+        consumer), a Conv1d/Pool1d/BN1d/activation-chain output, or a rank-3
+        GAP output [N,C,1].  Reuses xmnpu_ops.instance_norm_f16 with H=1, W=L
+        on the lifted buffer: its per-(n,c) f32 mean/var over H*W=L is exactly
+        the 1-D reduction over L, and the affine is the same constant f16
+        scale/B pass as the rank-4 path.  No new ELF/kernel/plan ABI; the
+        rank-4 NCHW behaviour is unchanged.  Output is logically [N,C,L],
+        physically NHWC [N,1,L,Cp], registered with the ncl1d marker so
+        downstream 1-D ops and boundary IO use the NCL convention.
+        rank-2/rank-5, NLC rank-3, dynamic shapes, non-float dtypes, invalid
+        scale/B, epsilon<=0/non-finite and oversized tensors fail closed with
+        structured codes (E_LOWERING / E_SHAPE_INFER / E_DTYPE / E_ATTR_VALUE).
+        """
+        label = node.name or out
+        if len(out_shape) != 3 or tuple(out_shape) != tuple(in_shape):
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: rank-3 NCL input requires an unchanged "
+                       "rank-3 [N,C,L] output shape (got %r -> %r)"
+                       % (label, list(in_shape), list(out_shape)),
+                       node=label, op=node.op)
+        N, C, L = (int(d) for d in in_shape)
+        if N < 1 or C < 1 or L < 1:
+            raise _err("E_SHAPE_INFER",
+                       "InstanceNormalization %r: rank-3 NCL dims must be >= 1 (got %r)"
+                       % (label, list(in_shape)), node=label, op=node.op)
+        eps = float(node.attrs.get("epsilon", 1e-5))
+        if not np.isfinite(eps) or eps <= 0.0:
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: epsilon=%r must be finite and > 0 for xmnpu_ops.instance_norm_f16"
+                       % (label, eps), node=label, op=node.op)
+        Cp = _align(C)
+        # Mirror the xmnpu_ops instance_norm_f16 dense-cvt dispatch limit
+        # (expand-time guard: N*H*W*Cp > 512*65535 -> SystemExit) so an
+        # oversized tensor fails closed here with a structured E_LOWERING
+        # instead of surfacing as an uncaught SystemExit during IR expansion.
+        if N * L * Cp > 512 * 65535:
+            raise _err("E_LOWERING",
+                       "InstanceNormalization %r: tensor size N*L*Cp=%d exceeds the instance_norm "
+                       "dense-cvt dispatch limit (512*65535=%d)"
+                       % (label, N * L * Cp, 512 * 65535), node=label, op=node.op)
+        r = self._ncl_operand_ready_for_in(node, node.inputs[0], N, C, L, Cp)
+        scale_buf = self._instance_norm_channel_const(node, out, "scale", 1, C, Cp)
+        bias_buf = self._instance_norm_channel_const(node, out, "B", 2, C, Cp)
+        xops = self._require_xops(node, "InstanceNormalization")
+        out_buf = self._out_buf(out)
+        try:
+            xops.instance_norm_f16(self, r["buf"], out_buf, N, C, 1, L, epsilon=eps,
+                                   scale=scale_buf, bias=bias_buf, cp=Cp, dtype="f16")
+        except SystemExit as exc:
+            raise _err("E_LOWERING", "InstanceNormalization %r: %s" % (label, exc),
+                       node=label, op=node.op)
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": L,
+                           "C": C, "Cp": Cp, "logical_shape": (N, C, 1, L),
+                           "ncl1d": True, "ncl_logical_shape": (N, C, L)}
+        self.stats["instance_norm_ops"] = self.stats.get("instance_norm_ops", 0) + 1
+        self.notes.append("InstanceNormalization %r xmnpu_ops.instance_norm_f16 N=%d C=%d "
+                          "L=%d eps=%g Cp=%d (rank-3 NCL, H=1)" % (out, N, C, L, eps, Cp))
+
     def _lower_instance_norm(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
         out_shape = self._shape_of(out)
         xin = node.inputs[0]
         in_shape = self._shape_of(xin)
+        if len(in_shape) == 3:
+            # rank-3 NCL [N,C,L] (1-D): the input must be a lifted NCL buffer;
+            # instance_norm_f16 runs with H=1, W=L so its per-(n,c) mean/var
+            # over H*W=L is exactly the 1-D reduction over L.  rank-4 NCHW
+            # behaviour below is unchanged.
+            self._lower_instance_norm_ncl1d(node, out, out_shape, in_shape)
+            return
         if len(in_shape) != 4 or len(out_shape) != 4 or tuple(out_shape) != tuple(in_shape):
             raise _err("E_LOWERING",
                        "InstanceNormalization %r: rank-4 NCHW input with unchanged output shape required "
@@ -3637,30 +3801,8 @@ class Lowerer:
             raise _err("E_LOWERING",
                        "InstanceNormalization %r: epsilon=%r must be finite and > 0 for xmnpu_ops.instance_norm_f16"
                        % (node.name or out, eps), node=node.name or out, op=node.op)
-
-        def channel_const(role: str, slot: int) -> str:
-            nm = node.inputs[slot] if len(node.inputs) > slot else ""
-            if not nm:
-                raise _err("E_LOWERING",
-                           "InstanceNormalization %r: missing %s input" % (node.name or out, role),
-                           node=node.name or out, op=node.op)
-            if not self._is_const(nm):
-                raise _err("E_LOWERING",
-                           "InstanceNormalization %r: %s %r must be a constant initializer "
-                           "(runtime 1-D scale/bias inputs are not staged by P1 lowering)"
-                           % (node.name or out, role, nm), node=node.name or out, op=node.op)
-            arr = self._const_array(nm)
-            if tuple(int(d) for d in arr.shape) != (C,):
-                raise _err("E_SHAPE_INFER",
-                           "InstanceNormalization %r: %s shape %r != [%d]"
-                           % (node.name or out, role, list(arr.shape), C),
-                           node=node.name or out, op=node.op)
-            full = np.zeros(Cp, dtype=np.float16)
-            full[:C] = np.asarray(arr, dtype=np.float32).astype(np.float16)
-            return self._hex_buf(full.tobytes(), "in_" + role)
-
-        scale_buf = channel_const("scale", 1)
-        bias_buf = channel_const("B", 2)
+        scale_buf = self._instance_norm_channel_const(node, out, "scale", 1, C, Cp)
+        bias_buf = self._instance_norm_channel_const(node, out, "B", 2, C, Cp)
         xops = self._require_xops(node, "InstanceNormalization")
         out_buf = self._out_buf(out)
         try:
@@ -7453,7 +7595,7 @@ class Lowerer:
                            node=label, op=op,
                            hint="P1 lowering covers Conv/ConvTranspose(stride>=1,dilation>=1,output_padding,auto_pad=NOTSET; rank-4 NCHW N>=1, rank-3 NCL N>=1), "
                                  "BatchNormalization(fused; standalone rank-4 NCHW and rank-3 NCL [N,C,L]), Relu/Clip/LeakyRelu/HardSigmoid/HardSwish, "
-                                 "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization/LRN, MatMul/Gemm, "
+                                 "Add/Sub/Mul/Max/Min/Neg/Abs/Div/Exp/Softmax, InstanceNormalization(rank-4 NCHW + rank-3 NCL [N,C,L])/LRN, MatMul/Gemm, "
                                  "MaxPool/AveragePool/GlobalAveragePool/GlobalMaxPool, "
                                  "ReduceMean/Sum/Max/Min/Prod(spatial {2,3}, single-axis H/W keepdims=1, rank-4 batch {0}/{0,2}/{0,2,3} keepdims=1, rank-3 NLC axis 1 keepdims 0/1, rank-3 batch {0} keepdims 0/1/{0,1} keepdims=1, rank-2 NC axis 0 keepdims=1), "
                                  "Concat/Split/Slice, Gather(axis=0), Softmax, "

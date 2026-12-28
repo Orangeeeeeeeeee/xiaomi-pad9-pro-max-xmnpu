@@ -102,3 +102,9 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_bn1d.py                # 41/41
 - **epsilon 必须 > 0**：`epsilon==0` 被 lowering 拒绝（`E_LOWERING`），与 rank-4 及 `instance_norm_f16` expand 门禁一致（importer 仅拒 `epsilon<0`）。
 - **未做训练/反向**、未做动态 shape、未做多输出；与现有 IN rank-4 支持范围一致。
 - 未改主仓/文档同步文件/SDK/guard/preflight/阈值/默认行为/ELF/内核库；未 push。
+## Round 103 集成记录（2026-12-28）
+
+- 集成分支/工作树：`flash/integrate-r103`（`/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/flash_integration_r103`），基线 main `6e0a8f5`（Round 102 同步提交，含 Round80–R102）。源分支 `qwen/instancenorm1d @ f9d91de`（基线 `2b59136` = Round 101 校准提交，已在 main；源分支未含 R102）。**仅 cherry-pick 两个源提交** `ca1d7e2`（lowering）与 `f9d91de`（tests+notes）→ worktree 提交 `5d8b0b2`、`c7e027b`；**未带 `2b59136` 基线历史**；自动合并与 R102 动态 Gemm `transA=1` 改动无冲突（R102 lowering 全部内容与行为保留：gemm_transa 63/63、gemm_transa_dynamic 23/23 worst 0.006886）。
+- 集成后 diff vs `6e0a8f5` 恰 3 files **+970/-30**（`tools/xmnpu_lowering.py` +172/-30、新建 `tools/test_xmnpu_onnx_instancenorm1d.py` 694 行/45 项、本笔记 104 行新建）；IR registry 87、`LOWERING_OPS` 49 不变；未改 `xmnpu_ir.py`/importer/registry/内核库/ELF/ABI、guard/preflight、阈值、默认行为、模型注册表。上文「不做 README/SDK/docs 同步」为**源提交当时范围**；Round 103 集成轮按项目惯例补齐 README/工具链状态/验收注/同步记录与 SDK 镜像（见 `notes/xmnpu-p3-sdk-sync-20261228-r103.md`）。
+- 复用验证（主机/离线，TMPDIR `.tmp_flash_r103`，日志 `.tmp_flash_r103/logs`）：`tools/test_xmnpu_onnx_instancenorm1d.py` **45/45 PASS**（总体最大误差 `3.906e-3`，atol/rtol 2e-2；rank-3 vs rank-4 `[N,C,1,L]` 物理输出逐位一致 0.0；负例全 fail-closed）；全量主机回归 **51 条目（50 测试脚本 + py_compile）+ QA 26/26 全 RC=0**（含 in1d 45、lowering 311、IR 36、passes 35、guard 209、preflight 65、gemm_transa 63、gemm_transa_dynamic 23、compile 32、robustness 40、ops_kernels 8、ULP spawn（ulp_accum/ulp_phase1/ulp_report）等；详见同步记录 §5）。fixtures `models/prepared` 23、`models/golden` 27、`tools/fsr4/tests` 4 仅临时只读 symlink、跑后删除。
+- 状态：**P1 主机 lowering 能力，仅主机/离线、未真机验证，不得写 device proven**；验收口径/阈值/guard/模型注册表结论不变。复现命令见上文「复现」节（将工作树路径换为 `flash_integration_r103` 或最终 main 即可）。

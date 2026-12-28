@@ -1,5 +1,16 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 103：Q10 P1 InstanceNormalization rank-3 NCL（1-D）主机 lowering 集成与文档/SDK 同步（host-only）
+
+- 源分支 `qwen/instancenorm1d@f9d91de`（基线 `2b59136` = Round 101 校准提交，已在 main；源分支未含 R102），仅 cherry-pick `ca1d7e2`（lowering）与 `f9d91de`（tests+notes）→ 提交 `5d8b0b2`、`c7e027b`；无冲突、未带源分支基线历史；diff vs `6e0a8f5` 恰 3 files +970/-30（`tools/xmnpu_lowering.py` +172/-30、新增 `tools/test_xmnpu_onnx_instancenorm1d.py` 694 行/45 项、新增 `notes/xmnpu-p1-ncl1d-instancenorm.md` 104 行）。
+- `tools/xmnpu_lowering.py`：新增 ONNX `InstanceNormalization` rank-3 **NCL** `[N,C,L]`（1-D，H=1）f16 静态 Stage A 主机 lowering：`_init_state` ncl_lift 消费者元组追加 `InstanceNormalization`（8 者），lift 到 rank-4 `[N,C,1,L]` 后以 `H=1, W=L` 复用既有 `xmnpu_ops.instance_norm_f16`（rank-3 与 rank-4 物理输出逐位一致 0.0）；提取共享 `_instance_norm_channel_const`；新增 `_ncl_operand_ready_for_in` 与 `_lower_instance_norm_ncl1d`（epsilon 校验、`N*L*Cp > 512*65535` 超限守卫、ready 注册、`stats["instance_norm_ops"]+=1`）；`_lower_instance_norm` 开头 rank-3 分发，rank-4 路径逐字节不变；无新 kernel/ELF/ABI/guard/preflight/阈值/默认行为。
+- fail-closed：rank-2 `E_SHAPE_INFER`；rank-5、NLC rank-3、非 float、非常量 scale/B、epsilon<=0 或非有限、超限 `E_LOWERING`；动态 shape `E_DYNAMIC_SHAPE`/`E_GRAPH`；scale/B 长度 `E_SHAPE_INFER`/dtype `E_DTYPE`；epsilon<0 `E_ATTR_VALUE`；输出 shape 不符 `E_SHAPE_INFER`。
+- 限制：仅 Stage A 主机 lowering（`interpret` 对拍），**未真机验证，不得写 device proven**；scale/B 必须常量；NLC rank-3 不支持；C 受 dense-cvt 总量守卫约束；未做训练/反向/动态 shape/多输出。
+- 测试：`tools/test_xmnpu_onnx_instancenorm1d.py` 45/45（总体最大误差 `3.906e-3`，atol/rtol 2e-2；rank-3 vs rank-4 0.0）；全量主机回归 **51 条目（50 测试脚本 + py_compile）全 RC=0 + QA 26/26**（含 R102 gemm_transa 63、gemm_transa_dynamic 23、lowering 311、IR 36、passes 35、guard 209、preflight 65、compile 32、robustness 40、ops_kernels 8、ULP worktree 23/23（1 条件 SKIP）/main 真实环境 23/23、ulp_accum/ulp_phase1 PASS）；fixtures 临时只读 symlink、跑后删除，`p4_robustness.json` 已还原。
+- 文档/SDK：`notes/xmnpu-p3-sdk-sync-20261228-r103.md`、`notes/xmnpu-toolchain-status.md` §157、`notes/xmnpu-v1-acceptance.md` 顶部 Round103 注（口径不变）、`notes/xmnpu-p1-ncl1d-instancenorm.md` 集成记录、根 `README.md` Round 103 节、`notes/xmnpu-p4-doc-count-tool.md` 快照；SDK 镜像新增新测试、p1 笔记与同步记录，更新 lowering、toolchain/acceptance/p4-doc 笔记、SDK README/CHANGELOG。
+- 计数（最终 main 实测）：根 `tools/*.py` 310、根 `notes/*.md` 402 / `notes/` 顶层 405 文件、`git ls-files sdk/xmnpu` 857 files（基线 854 + 3 新文件）；字节见同步记录 §6。
+- **验收口径/结论不变**：验收 2 PASS（Path C 口径）、验收 3/4 PARTIAL；Gate M1 PASS；Gate M4 项1 PASS 项2/3/4 PARTIAL；真实模型真机 17 = 15 f16 + 2 int8、5 合成非 CNN 单列、tinyyolov3 非目标。**仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不得写 device proven。**
+
 ## 2026-12-28 Round 102：Q9 P1 Gemm `transA=1` 动态 A 主机 lowering 集成与文档/SDK 同步（host-only）
 
 - 源分支 `qwen/gemm-transa-dyn@7f05794`（父 `cacf090` = R99 校准，已在 main），仅 cherry-pick `7f05794` → 提交 `e84533a`；无冲突、未带源分支基线历史；diff vs `2b59136` 恰 3 files +589/-22（`tools/xmnpu_lowering.py` +86/-22、新增 `tools/test_xmnpu_onnx_gemm_transa_dynamic.py` 402 行/23 项、`notes/xmnpu-p1-matmul-batch.md` +101）。
