@@ -51,12 +51,12 @@
 ## 5. 计数（worktree 实测；main ff 后实测）
 
 - root（基线 7d280de → 本轮）：tools **300 → 301** py（+1 新测试）；notes **388 md / 391 files → 390 md / 393 files**（+p1 note + 本记录；基线已含 R95 后的 P2 TMA-in-loop/loop8 决策 note）。
-- sdk/xmnpu（worktree 实测，本记录与镜像计入）：`git ls-files sdk/xmnpu` **836** files / **20,967,497** B；`find sdk/xmnpu -type f` **836** files / **20,967,497** B（worktree 内无未跟踪产物，find==tracked）；`du -sb sdk/xmnpu` **21,008,365** B（含目录元数据）。
+- sdk/xmnpu（worktree 实测，本记录与镜像计入）：`git ls-files sdk/xmnpu` **836** files / **20,967,818** B；`find sdk/xmnpu -type f` **836** files / **20,967,818** B（worktree 内无未跟踪产物，find==tracked）；`du -sb sdk/xmnpu` **21,008,686** B（含目录元数据）。
 - 基线（main `7d280de`，主仓实测）：sdk/xmnpu tracked **833** files / **20,910,481** B；主仓磁盘 `find sdk/xmnpu -type f` **1565** files / **299,323,844** B、`du -sb sdk/xmnpu` **299,389,646** B——额外 **732** files / **278,413,363** B 为 main 既有 ignored 未跟踪产物（`sdk/xmnpu/artifacts/`、`sdk/xmnpu/tools/npu/out/`），不进入提交、不计入 tracked 口径。
 - SDK 增量：tracked **+3**（`tools/test_xmnpu_onnx_ncl1d_bcast_pos.py`、`notes/xmnpu-p1-ncl1d-bcast-pos.md`、`notes/xmnpu-p3-sdk-sync-20261228-r96.md`）；镜像更新 6 文件（`tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_ncl1d_bcast.py`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`sdk/xmnpu/README.md`、`sdk/xmnpu/CHANGELOG.md`）。
 - 同步范围：root `README.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-p1-ncl1d-bcast-pos.md`、`notes/xmnpu-p3-sdk-sync-20261228-r96.md`、2 个 tools 文件；SDK `README.md`、`CHANGELOG.md` 与上述 notes/tools 镜像；`diff -q` 校验镜像字节一致。
-- **main ff 后口径**：待 main ff 后按主仓 `git ls-files sdk/xmnpu`、`find sdk/xmnpu -type f`、`du -sb sdk/xmnpu` 实测补入（校准提交仅更新本记录及镜像，不改代码）；工作树 tracked/find 口径见上。
-- **校准说明**：本记录写入并镜像后，sdk/xmnpu tracked bytes 与 `du` 以 `git ls-files`/`find`/`du -sb` 实测终值为准（本记录自身字节已计入）；main ff 后由校准提交补入主仓实测口径（校准提交仅更新本记录及镜像，不改代码）。
+- **main ff 后口径（main `0f5808e` 及本校准提交，主仓实测）**：root tools **301** py；notes **390** md / **393** files；sdk/xmnpu tracked **836** files / **20,967,818** B（与 worktree 实测一致）；主仓磁盘 `find sdk/xmnpu -type f` **1,568** files / **299,381,181** B、`du -sb sdk/xmnpu` **299,447,171** B——额外 **732** files / **278,413,363** B 为 main 既有 ignored 未跟踪产物（`sdk/xmnpu/artifacts/`、`sdk/xmnpu/tools/npu/out/`），不进入提交、不计入 tracked 口径；worktree 内 find==tracked。
+- **校准说明**：本记录写入并镜像后，sdk/xmnpu tracked bytes 与 `du` 以 `git ls-files`/`find`/`du -sb` 实测终值为准（本记录自身字节已计入）；main ff 后按主仓实测校准并补充上文口径（校准提交仅更新本记录及镜像，不改代码）。
 
 ## 6. 限制与未做
 
