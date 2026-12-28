@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 123：Q58/Q59 int8 QLinearMatMul 审计 + per-row a_scale/a_zp fail-closed 集成（worktree 本地，host-only）
+
+- **基线/分支**：main `d09e8f1`（R122）；worktree `.worktrees/ice_batch_r123` / `ice/batch-r123`；不 push / 未触设备 / 未改验收判定。
+- **cherry-pick（无冲突）**：`658aa4e`→`69f0b28`（Q58 `notes/xmnpu-p2-qlinearmatmul-int8-audit.md`）；`2f70170`→`c3f2085`（Q59：`tools/xmnpu_int8_ops.py` `_build_qmm` per-row/non-scalar `a_scale/a_zp` fail-closed `E_INT8_OP_UNSUPPORTED`；`tools/test_xmnpu_int8_qmm.py` +4 共 9/9；`notes/xmnpu-int8-qmm-ascale-failclosed.md`）。
+- **事实/边界**：Q58 P1（per-row a_scale 编译静默近似）同批由 Q59 fail-closed 收口（非实现 per-row 编译）；标量 `[]`/`[1]`/`[1,1]`/等价标量放行；`b_scale` per-channel、importer 语义路由、数值语义未变；仓内 prepared 两条 int8 模型均标量 a_scale，验收 1 不受影响；per-row a_scale/a_zp 编译路径仍未实现，不得宣称已支持。
+- **验证（主机/离线）**：`test_xmnpu_int8_qmm.py` 9/9；`test_xmnpu_int8_graph_compile.py` 16/16；`test_xmnpu_onnx_int8.py` 3/3；`test_xmnpu_int8_qdq.py` 6/6；`run_local_tests.py` 26/26 PASS（35.4s，FAILS: []）；`git diff --check` 通过。
+
 ## 2026-12-29 Round 122：Q56/Q57 审计笔记集成 + Route A 文档说明同步（worktree 本地，host-only）
 
 - 基线：`f0ad84a`（R121 本地集成 / `ice/batch-r122` worktree）。按序 cherry-pick 2 个 Qwen 只读审计笔记提交（无冲突）：`f6cbe45`→`36f2815`（Q56 `notes/xmnpu-p2-ab2b-production-gap-refresh.md`，AB2b 生产化差距刷新）+ `c0ef6a0`→`4ba0cfe`（Q57 `notes/xmnpu-p2-gemm-route-a-host-audit.md`，Route A f16 conv GEMM 主机覆盖/差距审计）；两篇笔记同步镜像至 `sdk/xmnpu/notes/`。

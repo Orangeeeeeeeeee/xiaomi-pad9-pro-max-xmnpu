@@ -2,6 +2,12 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-29 Round 123 Q58/Q59 int8 QLinearMatMul 审计 + per-row a_scale/a_zp fail-closed 集成（host-only）
+
+- **R123（worktree `.worktrees/ice_batch_r123` / `ice/batch-r123`，基线 main `d09e8f1` = R122；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 2 提交（无冲突）→ `69f0b28`←`658aa4e`（Q58 审计笔记 `notes/xmnpu-p2-qlinearmatmul-int8-audit.md`）+ `c3f2085`←`2f70170`（Q59：`tools/xmnpu_int8_ops.py` `_build_qmm` per-row/non-scalar `a_scale/a_zp` fail-closed（`E_INT8_OP_UNSUPPORTED`）+ `tools/test_xmnpu_int8_qmm.py` 4 新增共 9/9 + `notes/xmnpu-int8-qmm-ascale-failclosed.md`）。
+- **事实/边界**：Q58 识别的 P1（per-row a_scale 在 plan 生成阶段被静默按标量近似）已在同批由 Q59 以 fail-closed 方式收口（**非实现 per-row 编译**）；标量 `[]`/`[1]`/`[1,1]`/等价标量继续放行；`b_scale` per-channel、importer 语义路由、数值语义未变。仓内已 prepared 的两条 int8 模型均为标量 a_scale，验收 1 不受影响。per-row a_scale/a_zp 编译路径仍未实现，如需支持需后续单独立项；**不得宣称已支持 per-row a_scale**。
+- **验证（主机/离线）**：`test_xmnpu_int8_qmm.py` 9/9；`test_xmnpu_int8_graph_compile.py` 16/16；`test_xmnpu_onnx_int8.py` 3/3；`test_xmnpu_int8_qdq.py` 6/6；`artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS（35.4s，FAILS: []）；`git diff --check` 通过。未触设备/未 push/未改验收判定。
+
 ## 2026-12-29 Round 122 Q56/Q57 审计笔记集成 + Route A 文档说明同步（host-only）
 
 - **R122（worktree `ice/batch-r122`，基线 main `f0ad84a` = R121；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 2 个 Qwen 只读审计笔记提交（无冲突）→ `36f2815`←`f6cbe45`（Q56 AB2b 生产化差距刷新，`notes/xmnpu-p2-ab2b-production-gap-refresh.md`）+ `4ba0cfe`←`c0ef6a0`（Q57 Route A f16 conv GEMM 主机覆盖/差距审计，`notes/xmnpu-p2-gemm-route-a-host-audit.md`）；两篇笔记同步镜像至 `sdk/xmnpu/notes/`。
