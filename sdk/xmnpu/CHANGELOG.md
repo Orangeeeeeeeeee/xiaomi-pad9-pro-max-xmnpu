@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 113：P4 dev-verify GEMM→stock 1×1 conv + Q30 发布说明草案事实更新（host-only）
+
+- 基线：`3305dde`（R112 后 main / `ice/batch-r113`）。按序 cherry-pick 2 提交（无冲突，内容不改）：`f07d602` → `aa14473`（Q30 发布说明草案事实更新，仅 `docs/xmnpu-v1.0-release-notes-draft.md`，本轮不额外改写）；`57c4170` → `600f71f`（P4 dev-verify，分支 `ds/p4-dev-verify-gemm-conv`）。
+- 纳入（P4 dev-verify）：`tools/xmnpu_dev_verify_gemm_conv.py`、`tools/test_xmnpu_dev_verify_gemm_conv.py`、`notes/xmnpu-dev-verify-gemm-conv.md`。证据性质（不升级）：**单窗本地证据**（M=4,K=64,N=32 f16、1 节点 stock conv、1 次真机执行；f16-operand 参考 127/128 逐位、max 1 ULP；对 f32-logical 参考 16/128 >2 ULP；§5 atol/rtol gate 通过，非 ULP-bound；不代表全模型/其他形状/convgen 分块/性能）；证据在 worktree ignored `artifacts/xmnpu/dev_verify_gemm_conv/`（不入库）；本轮未复跑/未触设备，**不得写 device proven**。
+- 测试（主机/离线，mlvenv + TMPDIR on /vol1；只读临时 symlink/补丁副本跑后清理）：`test_xmnpu_dev_verify_gemm_conv.py` 15/15 PASS（4.238s）；`artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS（92.79s）；`git diff --check` 通过。
+- 文档/SDK：新增 `notes/xmnpu-p3-sdk-sync-20261228-r113.md`（根+SDK 镜像）；同步更新根/SDK `README.md`、`sdk/xmnpu/CHANGELOG.md`、`notes/xmnpu-toolchain-status.md` §167、`notes/xmnpu-v1-acceptance.md` 顶部 Round113 事实注（不改验收判定/阈值/waiver/ULP 口径）；dev-verify 工具/测试/笔记根↔SDK 字节一致。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不 rebase 源分支。未改 `AGENTS.md`；`docs/xmnpu-v1.0-release-notes-draft.md` 仅随 Q30 带入，无额外改写。不得把验收 3/4 PARTIAL 改为 PASS；不得宣称 M2/M3 达成。
+
 ## 2026-12-28 Round 112：P2-TMA-Probe-A 候选A + QA 复现预检工具 + Q29 发布就绪清单（host-only）
 
 - 基线：`6b243c9`（R111 后 main）；分支 `ice/batch-r112`，无冲突 cherry-pick 6 提交（作者保留）。

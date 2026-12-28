@@ -2,6 +2,16 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-28 Round 113 P4 dev-verify GEMM→stock 1×1 conv + Q30 发布说明草案事实更新 批次集成 + 文档/SDK 同步（host-only）
+
+> 最新状态：Round 113（`ice/batch-r113`，基线 `3305dde` = R112 后 main；保留 Round80–R112 全部内容）：按序 cherry-pick 2 提交（无冲突）→ `aa14473`←`f07d602`（Q30 发布说明草案事实更新，仅 `docs/xmnpu-v1.0-release-notes-draft.md`，本轮不额外改写）+ `600f71f`←`57c4170`（P4 GEMM→stock 1×1 conv 主机+单窗真机验证工具与记录：`tools/xmnpu_dev_verify_gemm_conv.py`、`tools/test_xmnpu_dev_verify_gemm_conv.py`、`notes/xmnpu-dev-verify-gemm-conv.md`）。
+>
+> **证据性质（不升级）**：dev-verify 为**单窗本地证据**（M=4,K=64,N=32 f16、1 节点 stock conv、1 次真机执行；f16-operand 参考 127/128 逐位、max 1 ULP；对 f32-logical 参考 16/128 >2 ULP；§5 atol/rtol gate 通过，非 ULP-bound；**不代表全模型/其他形状/convgen 分块/性能**）。证据在 worktree ignored `artifacts/xmnpu/dev_verify_gemm_conv/`（不入库），源提交 `57c4170`；本轮未复跑/未触设备，**不得写 device proven**。
+>
+> **测试（主机/离线，mlvenv + TMPDIR=$PWD/.tmp on /vol1；只读临时 symlink/补丁副本跑后清理）**：`test_xmnpu_dev_verify_gemm_conv.py` **15/15 PASS**（4.238s）；`artifacts/xmnpu/qa/run_local_tests.py` **26/26 PASS, total 92.79s, FAILS: []**。`git diff --check` 通过。
+>
+> **计数（同步后、commit 前实测）**：`tools/xmnpu_doc_counts.py --json`（mlvenv，TMPDIR on /vol1）→ `tools_top_level_py=334`、`notes_md=438`、`notes_top_level_files=441`；`sdk_xmnpu.tracked count=910 file_bytes=22576748`（commit 前 tracked 基线；本批新增 sdk 文件 commit 后将增加）、`sdk_xmnpu.disk count=914 file_bytes=22692239`、`sdk_xmnpu.du du_bytes=22737779`（disk/du 含本地未跟踪项，仅 tracked 为 git 口径；commit/ff 后以 main 实测为准）。**仅主机/离线，未触设备/adb/su/NPU/重启；不 push**；不改验收判定/门禁/阈值/AGENTS ULP 口径；不得把验收 3/4 PARTIAL 改为 PASS；不得宣称 M2/M3 达成。`docs/xmnpu-v1.0-release-notes-draft.md` 仅随 Q30 带入，无额外改写。详见 `notes/xmnpu-p3-sdk-sync-20261228-r113.md`、`notes/xmnpu-toolchain-status.md` §167。
+
 ## 2026-12-28 Round 112 P2-TMA-Probe-A 候选A + QA 复现预检工具 + Q29 发布就绪清单 批次集成 + 文档/SDK 同步（host-only）
 
 > 最新状态：Round 112（`ice/batch-r112`，基线 `6b243c9` = R111 后 main；保留 Round80–R111 全部内容）：按序 cherry-pick 6 提交（无冲突，作者保留）→ `8a6fbfc`←`7c22673`←`b47ac07`（ds `p2-tma-probe-a` @ed1b6a5：P2-TMA-Probe-A 候选 A 离线探针/静态合同、单窗 runner+离线测试、guard 登记+测试、note 含真机单窗 PASS 记录——本轮仅离线集成未复跑）+ `70de2fb`←`e9eaeb8`（Qwen `v1-qa-repro` @82c5ce5：`tools/xmnpu_qa_repro.py` + `tools/test_xmnpu_qa_repro.py` + `notes/xmnpu-qa-reproducibility.md` §9）+ `9ad333f`（Qwen `v1-release-readiness` @9772c3f：`notes/xmnpu-v1-release-readiness-checklist.md`，只读审计）。
