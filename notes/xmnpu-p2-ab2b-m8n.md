@@ -1,7 +1,7 @@
 # P2-AB2b-M8N：8 个 dispatch=1 节点共享同一 B box8（离线实现）
 
 日期：2026-12-29（主仓外 worktree `ds_ab2b_m8n`，分支 `ds/p2-ab2b-m8n`，基线 `cf7dcee`）
-状态：**离线实现与静态验证完成；未上设备**（单窗仍需 lead+用户批准）。设计依据：beam
+状态：**离线实现、静态验证与唯一真机单窗通过（1× PASS，16384/16384 bit-exact）**。设计依据：beam
 `3e98a02` 的 8 节点共享 B 稳妥方案（`.worktrees/beam_ab2b_m8k8_design/notes/xmnpu-p2-ab2b-m8k8-design.md`）。
 
 ## 1. 目标与方案
@@ -121,8 +121,31 @@ worktree 默认缺 ignored fixtures（`artifacts/` 未入库）；本次以“�
 5. guard 新错误码均非豁免；`--no-waiver` 失败是设计预期（18 条政策 findings），不是缺陷。
 6. 本阶段未上设备，无真机输出/误差数据；真机单窗需 lead+用户批准，后续按 AGENTS.md 持锁/超时/单次最小执行。
 
-## 7. 进入单窗的条件
+## 7. 真机唯一单窗结果（2026-12-29 00:39:25–00:39:26）
 
-离线实现、静态验证、单测与旧合同回归全部通过，**可进入单窗**（等待 lead 批准）。单窗应使用
-`artifacts/xmnpu/p2gemm_static/ab2b_m8n/` 中的固定产物，比较 16384 B 全输出；若设备行为与 oracle 不符，
-停止并按 D2000F01/B box8/K-offset 假设逐项做最小诊断，不猜测 f00/f10/新增 waiver。
+- 命令（工作树 HEAD `283e60f`，lead 批准）：
+  `tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_m8n_run.py --run --confirm-window --timestamp 20261229_004200`
+- 结果：`SINGLE-WINDOW TMA PROBE-AB2b-M8N: PASS`，exit 0，attempts=1，retry=false，variant_switch=false。
+- 输出：`out.bin` 16384 B，sha256 `6a421aa867a253e59a2b82d7ad8e97a5f8501a5304f6d1ab547049703e382b19`，与
+  expected 完全一致；`out[0:16384]` 全范围 **16384/16384 bit-exact**（`undefined_rows=[]`）。
+- 耗时：runner `rc=0 elapsed_s=0.124`；graph instantiate 1.324 ms；`LaunchGraphAsync/StreamSync/DeviceSync`
+  全部 0，graph launch avg 1.144 ms（8 节点 1 iter）。
+- 健康：health_before/after 均 `ok=true`；boot_id 前后均为
+  `26dedf3e-08ea-45fa-84f7-a615a0c1101a`（未变）；root `uid=0(root) context=u:r:ksu:s0`；`problems=[]`，
+  `transition_problems=[]`。设备 runner 二进制 sha256 经 lead 锁内核对为
+  `6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986`。
+- 远端：`/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_m8n_20261229_004200`；cleanup
+  `rm -rf` 执行 `ok=true rc=0`（`cleanup.skipped=false`）。
+- 证据目录（ignored，保留供 lead 复制入 main）：
+  `artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_m8n_20261229_004200/`，含 `result.json`、
+  `out.bin`、`runner.txt`、`health_before.json`、`health_after.json`、`guard_summary.txt`、
+  `run_tma_probe_ab2b_m8n.sh`、`sha256sums.txt`（成功路径不写 `FROZEN.json`；该文件仅失败时生成）。
+  注意 `guard_summary.txt` 的 reviewed 文案仍含旧 “device NOT RUN”，但 ELF/plan 合同 SHA 未变；
+  结果以 `result.json` 为准。
+- 结论：8 节点共享 B box8（`ab+16384`）、A/C `ab+d*2048`/`c+d*2048`、B 窗口 `0x8000..0xC000`、
+  K=8 静态展开在本次几何下全部按 oracle 逐位出结果；D2000F01/B box8/标量偏移假设得到一次性验证。
+
+## 8. 后续
+
+单窗已用完，**未重试、未切换变体**。evidence 与 artifacts 保留在 worktree 的 ignored 目录，
+等待 lead 复制/整合入 main；旧合同与 guard 规则未变，不新增 waiver。
