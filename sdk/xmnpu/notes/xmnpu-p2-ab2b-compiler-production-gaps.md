@@ -82,5 +82,12 @@
 | 偏移施加位置 | TMA 源 vs VMEM 读地址不可区分 | K≥2 或多行读取探针 |
 | 性能 | 无受控 A/B | 受控频率、多次运行、同精度 A/B（K=8 静态展开 vs dispatch=8×box1 vs conv 路径） |
 
+## §6 R120 补记（2026-12-29）：AB2b-W4a 单窗 PASS 后的生产化阻塞
+
+- W4a（dispatch=8、K=1、B box8，复用 W2 ELF）于 `20261229_031000` 单窗 PASS：`h1_exact` 全 8 行 16384B 逐字节一致（`out_full_sha256=66878cb4…`），attempts=1、cleanup ok、无 FROZEN。Q53 安全审计有条件批准、无 P0（P1 残余：d=7 14336B OOB 读、health 无型号/版本；P2 三项非阻断待修）；Q54 独立复核无 P0/P1（低-1 归档路径已在 W4a 笔记 §10 补注；低-2 静态产物为跑前态非矛盾）。
+- 语义收敛（有界）：W2 FAIL → W3 PASS（H1）→ W4a PASS（dispatch=8/K=1 全 8 行，行偏移=d 单位步长，d=0..7 不 fault），但**不外推** K=8、其它几何/dispatch、f00/f10 真语义或通用 GEMM；W4b（dispatch=8、K=8）未做。
+- 生产化阻塞未变：M8N 仍安全默认；C8 仍阻塞（`c8_blocked=true`，无 3-desc C box8 合同/实例）；B box8 描述符/窗口 0x8000 无生产 lowerer（`tools/xmnpu_tileir.py` 硬限 box_rows=1/box1）、8 节点共享 B 布局无 lowerer、oracle/interpret 不覆盖 AB2b 3-desc f32、测试未入 QA、文档/SDK 入册本批推进；Gate M2 未达成，v1.0 验收 3/4 PARTIAL。
+- 后续：Q53 P2 三项（runner 91/92/93 回显 RUNNER_RC、`classify_output` 死参数、健康/boot_id 负例落测试）建议 W4b 前一并修；W4b/性能/生产路径需另行批准与设计；C box>1/C_SETUP、型号/版本断言、单一 runner pin 为残余风险。
+
 ---
-_最后更新：2026-12-29（Q47 只读离线审计；基线 cf7dcee；未触设备、未改代码、未 push）。_
+_最后更新：2026-12-29（Q47 只读离线审计 + R120 W4a 单窗 PASS/Q54 补记；基线 b280dff）。_

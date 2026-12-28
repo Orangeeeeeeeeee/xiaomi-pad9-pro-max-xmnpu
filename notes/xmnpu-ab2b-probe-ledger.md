@@ -69,6 +69,18 @@
 - 证据落盘：主仓 `artifacts/xmnpu/qa/ab2b_w3_evidence_20261229_020500/`（8 文件）；产物 `artifacts/xmnpu/p2gemm_static/ab2b_w3/`（6 文件）。result.json 的 `evidence_dir` 为执行时 worktree 路径（历史字段，不改写）；主仓副本路径以本目录为准。
 - 低危备注（不阻塞本次 PASS 事实记录）：(4,5) 标签差一（不影响 H1/H2 判别）；health 未含型号/版本；plan 删 marker 后可被 W2 合同放行（SHA 门仍在）；`oob_hang` 仅 dry-run 分类；G1 仍在。
 
+### 1.8 AB2b-W4a（B box8 + dispatch=8，K=1，H1 全 8 行）[已验证=单窗 PASS（受控探针）]
+
+- 目的/内容：复用 W2 128 词 ELF（`1b34824c…`，不新增 kernel 词），几何与 W2/W3 相同、仅 `dispatch=8`；input 与 W3 相同（32768B），expected 由 W3 的 4096B（2 行前缀）扩展为 16384B（全 8 行）；H1 期望 d=0..7：L=2^(d+1)、1 lane=L*(d+2)，undefined_rows=[]。
+- 日期/来源：2026-12-29；分支 `ds/p2-ab2b-w4a` 提交 `5965ffb`（实现）、`e8d6391`（设备结果 §10）、`8cfcbb0`（Q53 审计）、`fe37512`（Q54 复核）；本批 R120 集成。
+- 已验证字段：单窗 PASS（exit 0，attempts=1、无重试/无变体切换）；`classification=h1_exact`，H1 全 8 行 16384B 逐字节 == expected，`out_full_sha256=66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2`；boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a` 前后一致；cleanup ok、无 FROZEN。
+- 未验证字段：K=8（W4b）；性能/吞吐；多 window 重复性统计；f00/f10 真语义；C box>1；其它几何/dispatch；生产路径/通用 GEMM；独立 AINR 复现。
+- 设备单窗：PASS 2026-12-29 03:10:00（ts `20261229_031000`）；attempts=1；runner rc=0；out 16384B；compare 全 8 行逐字节一致。runner sha `6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986`（179896B）锁内 `sha256sum` 比对（`remote_runner_sha_ok=true`/`recorded_only=false`；单一 pin，升级须同步更新；旧探针 runner 的 G1 缺口另论）；runner SHA 门在 `.devlock` 锁内 fail-closed（缺失 exit 94/不符 exit 95）。
+- Guard/合同：合同 `tma_probe_ab2b_w4a_f32` / `tma_probe_ab2b_w4a_f32_plan`；W4a plan SHA `c1a9897517c63a294377ad9fcf6ebb851a519d9256f87840a5c61a425f46dfb9` + marker `P2-AB2b-W4a` 唯一绑定；ELF 复用 W2（ELF→W2 模板映射唯一）；`PLAN_AB2B_W4A_*` 8 个错误码全不可豁免；strict PASS waived=11，`--no-waiver` FAIL 11；旧合同 waived 数不变（AB2a 11、B8 18、M8N 18、W2 11、W3 11）。
+- 证据落盘：主仓 `artifacts/xmnpu/qa/ab2b_w4a_evidence_20261229_031000/`（8 文件）；产物 `artifacts/xmnpu/p2gemm_static/ab2b_w4a/`（6 文件：ELF `1b34824c…` 2656B、plan `c1a98975…` 961B、input `379fd698…` 32768B、expected `66878cb4…` 16384B、meta `3d7a8973…` 19287B、SHA256SUMS `f462add7…` 477B）。gitignored，不提交/不修改。
+- Q54 复核（主机离线只读）：无 P0/P1，证据 8 文件+静态产物 6 文件 SHA/大小全对、`out.bin` 独立主机复算逐位一致；低-1 归档路径（W4a 笔记 §10 已补注主仓 `artifacts/xmnpu/qa/ab2b_w4a_evidence_20261229_031000/`，两处 8 文件逐字节一致）；低-2 静态产物 `device_verified=false`/plan "device NOT RUN" 为跑前态（非矛盾）；Q53 P2 沿用。
+- 低危备注（Q53 审计，非阻断）：d=7 14336B OOB 读（timeout 30s + flock + FROZEN + 无重试 + boot_id 钉扎下可接受）；`device_health` 无型号/版本检查；P2 三项待修：① runner exit 91/92/93 未回显 `RUNNER_RC` → `runner_rc=None` 分类标 `oob_hang`/`failed_at=remote_runner_sha`（fail-closed 但标签误导）；② `classify_output` 的 `short_ok` 死参数、`VALID_OUTPUT_BYTES` 未用；③ W4a 单测仅 mock 健康路径，健康/boot_id/transition/SHA 负例未落测试（审计独立探针 41/41 已证 fail-closed）。
+
 ## 2. 关键 SHA256（只读核对）
 
 | 探针 | 产物 | SHA256（完整） |
@@ -94,10 +106,18 @@
 | AB2b-W3 | expected prefix(out[0:4096]) `tma_ab2b_w3_d2k1n512.expected.bin` 4096B | `8d77a91b9d90a46700b2a465ce277d100a96a93b91f710abdf6bdbb0d7ef3a8b` |
 | AB2b-W3 | out full（设备实测）16384B | `a4d6b2c1e237e7554a511c99818bb8f3efc8834557f769f345efd4b41f696d56` |
 
+| AB2b-W4a | ELF（复用 W2）`probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf` 2656B | `1b34824c652308daf280cb72bca5183ac94d4768bf518ed68ccb3b79dd2aa91b` |
+| AB2b-W4a | plan `tma_ab2b_w4a_d8k1n512.xkg` 961B | `c1a9897517c63a294377ad9fcf6ebb851a519d9256f87840a5c61a425f46dfb9` |
+| AB2b-W4a | input `tma_ab2b_w4a_d8k1n512.input.bin` 32768B | `379fd6984b1cd456082b03f483d5bb79c3cc880b9c11b74d3187ccb4de8db27c` |
+| AB2b-W4a | expected `tma_ab2b_w4a_d8k1n512.expected.bin` 16384B | `66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2` |
+| AB2b-W4a | meta `meta.json` 19287B | `3d7a8973ae4db770159d9dc0d382c22459e5b6c6d9116835bf76e1ce82835d43` |
+| AB2b-W4a | `SHA256SUMS` 477B | `f462add70b102c1dfb7b7513fe9106500ed0d6f4294fb83202d41971e677d0be` |
+| AB2b-W4a | out full（设备实测）16384B | `66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2` |
+
 - Probe-A 复用 AB2a ELF（同 `7cca64e1…` SHA）[已验证，guard :7798 复用同一 ELF token]。
 - AB2a 6 文件与 `evidence_ab2a_*` out.bin/result.json、B8 qa 证据 8 文件：本次只读 sha256 核对一致 [已验证]。
 - Probe-A/B8 的产物目录主仓缺失（gitignored），SHA 仅来自笔记与 qa manifest，**未对文件本体复测** [待核对]。
-- W2/W3 产物与 W3 QA 证据在主仓存在；上表 W2/W3 SHA 由主仓产物文件 sha256sum + result.json 本地复核一致 [已验证]。M8N 产物目录主仓缺失（gitignored），SHA 仅来自 guard 常量/笔记记录 [待核对]。
+- W2/W3 产物与 W3 QA 证据在主仓存在；上表 W2/W3 SHA 由主仓产物文件 sha256sum + result.json 本地复核一致 [已验证]。R120 补：W4a 产物 6 文件与 QA 证据 8 文件在主仓存在，上表 W4a SHA 由主仓产物文件 sha256sum 复核一致 [已验证；result.json 的 out_full_sha256 与 out.bin 一致]。M8N 产物目录主仓缺失（gitignored），SHA 仅来自 guard 常量/笔记记录 [待核对]。
 
 ## 3. 已验证事实与禁止外推点
 

@@ -2,6 +2,16 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-29 Round 120 AB2b-W4a（dispatch=8、K=1、B box8）实现 + 设备唯一单窗 PASS + Q53 审计 批次集成（host-only）
+
+> 最新状态：Round 120（`ice/batch-r120`，基线 main `b280dff` = R119；保留 R117–R120 及以前全部内容）：按序 cherry-pick 4 提交（无冲突）：`5965ffb`（W4a 主机实现/测试/guard 与 `notes/xmnpu-p2-ab2b-w4a.md`）→`8cfcbb0`（Q53 单窗前独立安全审计笔记 `notes/xmnpu-p2-ab2b-w4a-safety-audit.md`）→`e8d6391`（W4a §10 设备结果）→`fe37512`（Q54 设备结果与证据独立复核 `notes/xmnpu-p2-ab2b-w4a-result-audit.md`）。
+> **AB2b-W4a 设备唯一单窗 PASS**（`20261229_031000`，exit 0，attempts=1、无重试/无变体切换）：`classification=h1_exact`，H1 全 8 行 16384B 逐字节 == expected（`out_full_sha256=66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2`），cleanup ok、无 FROZEN；runner SHA 门在 `.devlock` 锁内 fail-closed（缺失 exit 94/不符 exit 95），runner sha `6cccfb7a…`/179896B 锁内 `sha256sum` 比对（`remote_runner_sha_ok=true`/`recorded_only=false`；缺失 exit 94/不符 exit 95；单一 pin，升级须同步更新）。**W4a PASS ≠ 生产可用 ≠ Gate M2**：M8N 仍安全默认；W3 PASS（受控探针）/W2 FAIL（负语义）/C8 仍阻塞；f00-f10 真语义、C box>1、K=8（W4b）未解；P2 生产化阻塞未变；验收 3/4 仍 PARTIAL。
+> **Q53 审计**：有条件批准、无 P0 阻断；P1 残余（d=7 14336B OOB 读可接受、`device_health` 无型号/版本检查）；P2 三项非阻断待修（runner exit 91/92/93 未回显 RUNNER_RC 致分类标签误导、`classify_output` 死参数、健康/boot_id 负例未落测试）。
+> **Q54 复核**：无 P0/P1，证据 8 文件+静态产物 6 文件全对、out.bin 独立主机复算逐位一致；低-1 归档路径已在 W4a 笔记 §10 补注，低-2 静态产物 `device_verified=false`/plan "device NOT RUN" 为跑前态（非矛盾），Q53 P2 沿用。
+> **验证（主机/离线）**：`test_xmnpu_p2_tma_probe_w4a.py` 34/34；`test_xmnpu_p2_tma_probe_w2.py` 18/18；`test_xmnpu_p2_tma_probe_w3.py` 30/30；`test_xmnpu_guard.py` 214/214；`test_xmnpu_p2_gemm_ab2.py` 269/269；`run_local_tests.py` 26/26 PASS（49.1s，FAILS: []）。W4a 生成器/runner `--check` PASS（strict waived=11 / `--no-waiver` FAIL 11）；旧合同 waived 未回归（AB2a 11、B8 18、M8N 18、W2 11、W3 11）。
+> **文档/计数（commit 前实测）**：`tools/xmnpu_doc_counts.py --json` → `tools_top_level_py=350`、`notes_md=479`、`notes_top_level_files=482`；`sdk_xmnpu.tracked count=976 file_bytes=24053942`、disk 同、`du_bytes=24103118`。详见 `notes/xmnpu-p3-sdk-sync-20261229-r120.md`、`notes/xmnpu-toolchain-status.md` §174。
+> **本轮集成未触设备/未 push/未改验收判定**；不得宣称 M2/M3 达成或发布就绪。详见 `notes/xmnpu-toolchain-status.md` §174、`notes/xmnpu-p2-ab2b-w4a.md` §10、`notes/xmnpu-p2-ab2b-w4a-safety-audit.md`、`notes/xmnpu-p2-ab2b-w4a-result-audit.md`、`notes/xmnpu-p3-sdk-sync-20261229-r120.md`。
+
 ## 2026-12-29 Round 119 AB2b-W3 单窗与 Q46/Q47/Q48/Q49/Q50/Q51 批次集成（host-only）
 
 > 最新状态：Round 119（`ice/batch-r119`，基线 `7d0ac58` = R118；保留 R117–R119 及以前全部内容）：按序 cherry-pick 11 提交（Q46/Q47/Q48/W3 设计+实现+结果/Q49/Q50/Q51 与文档/SDK 同步），`tools/xmnpu_guard.py` 冲突保留 AB2a/Probe-A/B8/M8N/W2/W3 全部合同与旧 waived 数（AB2a 11、B8 18、M8N 18、W2 11、W3 11；W3 `--no-waiver` FAIL 11）。

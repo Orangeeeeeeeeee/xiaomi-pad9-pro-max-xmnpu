@@ -1,5 +1,15 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 120：AB2b-W4a（dispatch=8、K=1、B box8）实现 + 设备唯一单窗 PASS + Q53 审计 批次集成（worktree 本地，host-only）
+
+- 基线：`b280dff`（R119 本地集成 / `ice/batch-r120` worktree）。按序 cherry-pick 4 提交（无冲突）：`5965ffb`（W4a 实现 5 文件 +3047/-3 与 `notes/xmnpu-p2-ab2b-w4a.md`）、`8cfcbb0`（Q53 安全审计笔记 `notes/xmnpu-p2-ab2b-w4a-safety-audit.md`）、`e8d6391`（W4a §10 设备结果）、`fe37512`（Q54 设备结果与证据独立复核 `notes/xmnpu-p2-ab2b-w4a-result-audit.md`）。
+- 设备结果（既有单窗记录，本轮集成未触设备）：AB2b-W4a 单窗 PASS（`20261229_031000`，exit 0，attempts=1、无重试/无变体切换）：`h1_exact`，H1 全 8 行 16384B 逐字节 == expected（`out_full_sha256=66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2`），cleanup ok、无 FROZEN；runner SHA 门锁内 fail-closed（缺失 exit 94/不符 exit 95），runner `6cccfb7a…`/179896B 锁内 `sha256sum` 比对（`remote_runner_sha_ok=true`/`recorded_only=false`；缺失 exit 94/不符 exit 95；单一 pin，升级须同步更新）。
+- Q53 审计：有条件批准、无 P0；P1 残余（d=7 14336B OOB 读可接受、`device_health` 无型号/版本）；P2 三项非阻断待修（runner exit 91/92/93 未回显 RUNNER_RC 标签误导、`classify_output` 死参数、健康/boot_id 负例未落测试）。
+- Q54 复核：无 P0/P1，证据 8 文件+静态产物 6 文件全对、out.bin 独立主机复算逐位一致；低-1 归档路径已在 W4a 笔记 §10 补注，低-2 静态产物为跑前态（非矛盾），Q53 P2 沿用。
+- 验证（主机/离线）：W4a 34/34、W2 18/18、W3 30/30、guard 214/214、AB2a 269/269、本地 QA 26/26（49.1s，FAILS: []）；生成器/runner `--check` PASS；旧合同 waiver 未回归（AB2a 11/B8 18/M8N 18/W2 11/W3 11）。
+- SDK/文档：新增 `notes/xmnpu-p2-ab2b-w4a.md`（§10 补注归档路径）、`notes/xmnpu-p2-ab2b-w4a-safety-audit.md`、`notes/xmnpu-p2-ab2b-w4a-result-audit.md`、`notes/xmnpu-p3-sdk-sync-20261229-r120.md`，同步 `tools/xmnpu_p2_tma_probe_w4a.py`、`tools/xmnpu_p2_tma_probe_w4a_run.py`、`tools/test_xmnpu_p2_tma_probe_w4a.py`、`tools/xmnpu_guard.py`，并镜像更新 `README.md`、`CHANGELOG.md`（本条）、`docs/final-report.md`、`docs/xmnpu-v1.0-release-notes-draft.md`、`notes/xmnpu-toolchain-status.md`（§174）、`notes/xmnpu-ab2b-probe-ledger.md`（§1.8）、`notes/xmnpu-p2-ab2b-compiler-production-gaps.md`（§6 补记）；计数（commit 前实测）：`tools_top_level_py=350`、`notes_md=479`、`notes_top_level_files=482`；`sdk_xmnpu.tracked count=976 file_bytes=24053942`、`du_bytes=24103118`。
+- 边界：**W4a PASS ≠ 生产可用 ≠ Gate M2**；M8N 仍安全默认；W3 PASS/W2 FAIL/C8 仍阻塞；f00-f10/C box>1/K=8（W4b）未解；验收 3/4 仍 PARTIAL；未 push/未改验收判定。详见 `notes/xmnpu-toolchain-status.md` §174。
+
 ## 2026-12-28 Round 117：MiMo/TMA/perf 研究笔记集成 + e2e 透传表述同步（worktree 本地，host-only）
 
 - 基线：`b107fd2`（R116 本地集成 / `ice/batch-r117` worktree）。按序 cherry-pick 7 笔记提交（无冲突）：`416b47f`→`16d9a09`（Q36 VoiceAssist 触发链）、`81fc62c`→`0d0a70b`（beam MiMo/Taiyi 运行时）、`3de9b61`→`5f289b9`（beam loader/下载/mimoVlm 深挖）、`2c50d7a`→`a1a27be`（ds MiMo 设备状态只读核查）、`dbbf272`→`9ccfb17`（Q37 P2 TMA 生产化差距审计）、`d3511c3`→`c4aaac3`（Q38 验收 3 性能 A/B 证据审计，源提交消息误标 Q34/内容为 Q38，保留原样）、`302b9fe`→`0132423`（Q39 MiMo 综合报告）。

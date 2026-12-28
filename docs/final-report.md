@@ -8,6 +8,8 @@
 
 > **2026-12-29 R119（worktree 本地集成，待 ff main）事实补注**：集成 W3 非线性哨兵 + Q46/Q47/Q48/Q49/Q50/Q51（9 提交；`tools/xmnpu_guard.py` M8N+W2+W3 合同冲突已保留全部旧合同与旧 waived 数）。AB2b-W3 单窗 PASS（2026-12-29 02:05:00 ts 20261229_020500，exit 0 attempts=1；`both_shift_plus1` H1 确认，row0=(2,4) row1=(4,12) (L,R)=(4,3)；out[0:4096] sha `8d77a91b…`==expected，full 16384B sha `a4d6b2c1…`；rows2..7 未判定；boot_id/清理正常；证据 `artifacts/xmnpu/qa/ab2b_w3_evidence_20261229_020500/`）。runner sha `6cccfb7a…` 仅记录，G1 代码级缺口仍在。**W3 PASS ≠ 生产可用 ≠ Gate M2；M8N 仍安全默认；C8/f00-f10/C box>1 仍阻塞；验收 3 仍 PARTIAL。** 仅主机/离线集成，不触设备。
 
+> **2026-12-29 R120（worktree 本地集成，待 ff main）事实补注**：按序 cherry-pick 4 提交（无冲突）：`5965ffb`（W4a 主机实现）→`8cfcbb0`（Q53 审计）→`e8d6391`（W4a §10）→`fe37512`（Q54 复核）。AB2b-W4a（dispatch=8、K=1、B box8，复用 W2 ELF `1b34824c…`）设备唯一单窗 PASS（ts `20261229_031000`，exit 0、attempts=1、无重试/无变体切换；`h1_exact`，H1 全 8 行 16384B 逐字节 == expected，`out_full_sha256=66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2`，cleanup ok、无 FROZEN；runner `6cccfb7a…` 锁内 `sha256sum` 比对（`remote_runner_sha_ok=true`/`recorded_only=false`；单一 pin，升级须同步更新））。Q53 有条件批准、无 P0；P1 残余（d=7 14336B OOB 读、health 无型号/版本）、P2 三项非阻断待修。Q54 复核无 P0/P1（证据+静态产物全对、out.bin 独立复算逐位一致；低-1 归档路径已在 W4a 笔记 §10 补注；低-2 静态产物为跑前态非矛盾）。**W4a PASS ≠ 生产可用 ≠ Gate M2；M8N 仍安全默认；W3 PASS/W2 FAIL/C8 仍阻塞；f00-f10/C box>1/K=8（W4b）未解；验收 3/4 仍 PARTIAL。** 仅主机/离线集成，未触设备。
+
 > **更正（2026-12-17 00:38）：** `NPU_OUT_BASE=16684928` 为错误偏移（K1 读取基址应为 **16687104**，差 2176B=136px）；本文中的旧 golden `e3a34a50…` 与 `1a10067d…` 分别是错位输出，新 golden 为 `ed6a2ac6…` 与 `81cca8ab…`。详见 `notes/o3-npu-k1-offset-fix.md`。
 
 

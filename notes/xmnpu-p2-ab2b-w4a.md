@@ -299,6 +299,8 @@ uid=0（ksu context），无并发 xmnpu/kgraph/fsr4 进程。
 证据目录：
 `artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_w4a_20261229_031000/`
 
+> **归档路径补注（2026-12-29，Q54 低-1 / lead 补充）**：上句为 runner 原始生成路径（仅存于 `.worktrees/ds_ab2b_w4a` 工作树）；主仓归档目录为 `artifacts/xmnpu/qa/ab2b_w4a_evidence_20261229_031000/`，两处 8 文件逐字节一致（Q54 已核对，`sha256sums.txt` sha `ac1f0a5b…`）。静态产物 `meta.json` 的 `device_verified=false` 与 plan 头 "device NOT RUN" 为跑前静态生成态（低-2），设备 PASS 以 result.json/本节为准。
+
 | 文件 | 大小 | SHA256 |
 |---|---|---|
 | `result.json` | 9958 B | `0ff698547fe712a0dbc5723686be691420791451f1ac330645c0a3b1c1fc6929` |
