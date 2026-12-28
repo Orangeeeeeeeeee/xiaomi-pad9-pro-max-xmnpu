@@ -3635,6 +3635,10 @@ class Lowerer:
         if len(split) != len(outs):
             raise _err("E_LOWERING", "Split %r: %d split sizes for %d outputs"
                        % (node.name or outs[0], len(split), len(outs)), node=node.name or outs[0], op=node.op)
+        if r.get("ncl1d") and rank == 3:
+            self._lower_split_ncl1d(node, outs, in_shape, axis, split, r)
+            self.stats["split_ops"] = self.stats.get("split_ops", 0) + 1
+            return
         chunks = []  # (out_name, out_buf, out_shape, out_cp)
         if rank == 4 and axis == 1:
             N, C, H, W = in_shape
@@ -3837,8 +3841,9 @@ class Lowerer:
                        "Slice %r: axis=%d out of range for rank %d"
                        % (node.name or out, axes[0], rank),
                        node=node.name or out, op=node.op)
+        r = self._ensure_ready(xin)
         if step > 1 and ((rank == 4 and axis == 1)
-                         or (rank == 3 and axis == 2)
+                         or (rank == 3 and axis == 2 and not r.get("ncl1d"))
                          or (rank == 2 and axis == 1)):
             raise _err("E_LOWERING",
                        "Slice %r: step=%d on channel axis is unsupported (only positive steps on batch/spatial/L axes)"
@@ -3866,7 +3871,10 @@ class Lowerer:
                        "Slice %r: output axis %d length %d != expected %d"
                        % (node.name or out, axis, int(out_shape[axis]), length),
                        node=node.name or out, op=node.op)
-        r = self._ensure_ready(xin)
+        if r.get("ncl1d") and rank == 3:
+            self._lower_slice_ncl1d(node, out, out_shape, in_shape, axis, st, en, step, length, r)
+            self.stats["slice_ops"] = self.stats.get("slice_ops", 0) + 1
+            return
         if r.get("nhwc") or r["rank"] != rank:
             raise _err("E_LOWERING", "Slice %r: NHWC view or rank mismatch unsupported" % (node.name or out,),
                        node=node.name or out, op=node.op)
@@ -4039,6 +4047,162 @@ class Lowerer:
             raise _err("E_LOWERING", "Slice %r: rank-%d unsupported" % (node.name or out, rank),
                        node=node.name or out, op=node.op)
         self.stats["slice_ops"] = self.stats.get("slice_ops", 0) + 1
+
+    # ------------------------------------------------- rank-3 NCL Slice/Split
+    def _ncl1d_geom(self, r: Dict[str, Any], in_shape: Tuple[int, ...],
+                    label: str, op: str) -> Tuple[int, int, int, int, int]:
+        """Validate an ncl1d ready against the graph logical NCL shape.
+
+        Returns (N, C, L, Cp, L_phys):
+        - rank-4 lifted [N,C,1,L] physical NHWC [N,1,L,Cp]: L_phys = L;
+        - rank-3 GAP [N,C,1] physical [N,1,1,Cp]: L_phys = 1.
+        Raises E_LOWERING on any geometry mismatch (never silently mis-copies).
+        """
+        N, C, L = (int(d) for d in in_shape)
+        ncl_logical = tuple(int(d) for d in r.get("ncl_logical_shape", ()))
+        if ncl_logical != (N, C, L):
+            raise _err("E_LOWERING",
+                       "%s: ncl1d operand logical NCL %r does not match graph shape %r"
+                       % (label, list(ncl_logical), list(in_shape)), node=label, op=op)
+        rk = int(r["rank"])
+        if rk == 4:
+            if int(r["H"]) != 1 or int(r["N"]) != N or int(r["C"]) != C or int(r["W"]) != L:
+                raise _err("E_LOWERING",
+                           "%s: ncl1d operand is not a lifted NCL buffer (expect rank-4 "
+                           "[N,C,1,L] physical [N,1,L,Cp]); got N=%d H=%d W=%d C=%d"
+                           % (label, int(r["N"]), int(r["H"]), int(r["W"]), int(r["C"])),
+                           node=label, op=op)
+        elif rk == 3:
+            if int(r["H"]) != 1 or int(r["W"]) != 1 or int(r.get("L", 1)) != 1 \
+                    or int(r["N"]) != N or int(r["C"]) != C:
+                raise _err("E_LOWERING",
+                           "%s: rank-3 ncl1d operand must be GAP [N,C,1] (physical [N,1,1,Cp])"
+                           % (label,), node=label, op=op)
+        else:
+            raise _err("E_LOWERING",
+                       "%s: ncl1d operand ready rank %d unsupported (expect rank-4 lifted "
+                       "[N,C,1,L] or rank-3 GAP [N,C,1])" % (label, rk), node=label, op=op)
+        Cp = int(r["Cp"])
+        if Cp != _align(C):
+            raise _err("E_LOWERING",
+                       "%s: ncl1d operand channel layout mismatch (Cp=%d != align(%d))"
+                       % (label, Cp, C), node=label, op=op)
+        L_phys = int(r["W"])
+        return N, C, L, Cp, L_phys
+
+    def _lower_slice_ncl1d(self, node: Node, out: str, out_shape: Tuple[int, ...],
+                           in_shape: Tuple[int, ...], axis: int, st: int, en: int,
+                           step: int, length: int, r: Dict[str, Any]) -> None:
+        """Lower a rank-3 NCL [N,C,L] Slice on an ncl1d operand.
+
+        Axes are NCL (0=N, 1=C, 2=L).  Positive steps on N/L; C step>1 fails
+        closed (no channel-step copy2d expansion in the current architecture).
+        Output keeps the ncl1d lifted-ready contract (rank-4 logical [N',C',1,L'],
+        physical NHWC [N',1,L',Cp']) so downstream 1-D ops and boundary IO see
+        logical NCL.  Pure copy2d — no new ELF/kernel/runtime/plan ABI.
+        """
+        label = node.name or out
+        N, C, L, Cp, L_phys = self._ncl1d_geom(r, in_shape, label, node.op)
+        batch_stride = L_phys * Cp
+        out_buf = self._out_buf(out)
+        N_o, C_o, L_o = (int(d) for d in out_shape)
+        Cp_o = _align(C_o)
+        if axis == 0:
+            if step == 1:
+                rows = length * L_phys
+                if rows > 65535:
+                    raise _err("E_LOWERING", "Slice %r: NCL batch slice rows=%d > 65535"
+                               % (label, rows), node=label, op=node.op)
+                self._copy2d(r["buf"], out_buf, rows=rows, copy=Cp, src_row=Cp, dst_row=Cp,
+                             src_off=st * batch_stride, dst_off=0)
+            else:
+                if length > _MAX_STRIDED_SLICE_COPIES:
+                    raise _err("E_LOWERING",
+                               "Slice %r: strided NCL N slice needs %d copy2d nodes (> %d cap)"
+                               % (label, length, _MAX_STRIDED_SLICE_COPIES),
+                               node=label, op=node.op)
+                for i in range(length):
+                    src_n = st + i * step
+                    self._copy2d(r["buf"], out_buf, rows=L_phys, copy=Cp, src_row=Cp, dst_row=Cp,
+                                 src_off=src_n * batch_stride, dst_off=i * batch_stride)
+        elif axis == 1:
+            if step > 1:
+                raise _err("E_LOWERING",
+                           "Slice %r: step=%d on NCL channel axis (C) is unsupported "
+                           "(only positive steps on N/L axes; channel step has no copy2d "
+                           "expansion in the current architecture)"
+                           % (label, step), node=label, op=node.op,
+                           hint="rewrite as Gather over the channel axis or a per-channel slice chain")
+            self._copy2d(r["buf"], out_buf, rows=N * L_phys, copy=length, src_row=Cp,
+                         dst_row=Cp_o, src_off=st, dst_off=0)
+        else:
+            if step == 1:
+                for n in range(N):
+                    self._copy2d(r["buf"], out_buf, rows=length, copy=Cp, src_row=Cp, dst_row=Cp,
+                                 src_off=(n * L_phys + st) * Cp, dst_off=n * length * Cp)
+            else:
+                if N * length > _MAX_STRIDED_SLICE_COPIES:
+                    raise _err("E_LOWERING",
+                               "Slice %r: strided NCL L slice needs %d copy2d nodes (> %d cap)"
+                               % (label, N * length, _MAX_STRIDED_SLICE_COPIES),
+                               node=label, op=node.op)
+                for n in range(N):
+                    for i in range(length):
+                        src_l = st + i * step
+                        self._copy2d(r["buf"], out_buf, rows=1, copy=Cp, src_row=Cp, dst_row=Cp,
+                                     src_off=(n * L_phys + src_l) * Cp,
+                                     dst_off=(n * length + i) * Cp)
+        self.ready[out] = {"buf": out_buf, "rank": 4, "N": N_o, "H": 1, "W": L_o,
+                           "C": C_o, "Cp": Cp_o, "logical_shape": (N_o, C_o, 1, L_o),
+                           "ncl1d": True, "ncl_logical_shape": (N_o, C_o, L_o)}
+
+    def _lower_split_ncl1d(self, node: Node, outs: List[str], in_shape: Tuple[int, ...],
+                           axis: int, split: List[int], r: Dict[str, Any]) -> None:
+        """Lower a rank-3 NCL [N,C,L] Split on an ncl1d operand.
+
+        Axes are NCL (0=N, 1=C, 2=L); each output keeps the ncl1d lifted-ready
+        contract (rank-4 logical [N',C',1,L'], physical NHWC [N',1,L',Cp']).
+        Channel splits copy only the logical channel segment per part (Cp_out
+        aligned row stride), so pad regions never overwrite neighbours.  Pure
+        copy2d — no new ELF/kernel/runtime/plan ABI.
+        """
+        label = node.name or outs[0]
+        N, C, L, Cp, L_phys = self._ncl1d_geom(r, in_shape, label, node.op)
+        batch_stride = L_phys * Cp
+        dim = (N, C, L)[axis]
+        if sum(split) != dim:
+            raise _err("E_SHAPE_INFER",
+                       "Split %r: split sum %d != axis %d dim=%d"
+                       % (label, sum(split), axis, dim), node=label, op=node.op)
+        off = 0
+        for oname, part in zip(outs, split):
+            if part <= 0:
+                raise _err("E_LOWERING", "Split %r: zero-size split parts unsupported"
+                           % (label,), node=label, op=node.op)
+            ob = self._out_buf(oname)
+            if axis == 0:
+                rows = part * L_phys
+                if rows > 65535:
+                    raise _err("E_LOWERING", "Split %r: NCL batch split rows=%d > 65535"
+                               % (label, rows), node=label, op=node.op)
+                self._copy2d(r["buf"], ob, rows=rows, copy=Cp, src_row=Cp, dst_row=Cp,
+                             src_off=off * batch_stride, dst_off=0)
+                oshp = (part, C, L)
+            elif axis == 1:
+                Cp_o = _align(part)
+                self._copy2d(r["buf"], ob, rows=N * L_phys, copy=part, src_row=Cp,
+                             dst_row=Cp_o, src_off=off, dst_off=0)
+                oshp = (N, part, L)
+            else:
+                for n in range(N):
+                    self._copy2d(r["buf"], ob, rows=part, copy=Cp, src_row=Cp, dst_row=Cp,
+                                 src_off=(n * L_phys + off) * Cp, dst_off=n * part * Cp)
+                oshp = (N, C, part)
+            self.ready[oname] = {"buf": ob, "rank": 4, "N": oshp[0], "H": 1, "W": oshp[2],
+                                 "C": oshp[1], "Cp": _align(oshp[1]),
+                                 "logical_shape": (oshp[0], oshp[1], 1, oshp[2]),
+                                 "ncl1d": True, "ncl_logical_shape": oshp}
+            off += part
 
     def _lower_pad(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
