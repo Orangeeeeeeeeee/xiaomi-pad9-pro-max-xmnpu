@@ -161,3 +161,45 @@ guard_summary.txt / health_*.json / out.bin / sha256sums.txt / run script）；�
 - 输入 sentinel 皆为简单精确值，oracle 对“两步 f32 舍入 vs FMA”不具区分力（K=1 单轮、
   仅一次加法）；它验证的是无偏移、B 形状与 dispatch 语义。
 - 若单窗 row1 非 `3*B0`，按 §4 矩阵记录后停止，不做二次真机试错。
+
+## 7. 唯一单窗结果（2026-12-29 01:06:53–01:06:54，lead 批准，仅一次，无重试）
+
+命令（在 `.worktrees/ds_ab2b_w2`，lead 批准后唯一一次执行）：
+
+```bash
+tools/mlvenv/bin/python tools/xmnpu_p2_tma_probe_w2_run.py --run --confirm-window --timestamp 20261229_011000
+```
+
+- **结果：compare FAIL；runner exit code=2（非零即停，无重试、无 variant 切换、attempts=1）**。
+  runner 进程 rc=0/adb rc=0、`LaunchGraphAsync=0 StreamSync=0 DeviceSync=0`、运行 1.054 ms、
+  整体 `elapsed_s=0.126`（01:06:53→01:06:54）；`FROZEN.json` 已写入（failed_at=compare）。
+- 证据目录：`artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_w2_20261229_011000/`
+  （result.json 260f7758…、FROZEN.json 24ce19b0…、out.bin 61b974a5…、runner.txt cf8c6363…、
+  guard_summary.txt 2bad8979…、health_before/after.json、run_tma_probe_ab2b_w2.sh、
+  sha256sums.txt）；`result.json` 校验和清账见该目录 `sha256sums.txt`。
+- 设备健康：before/after `boot_id` 均 `26dedf3e-08ea-45fa-84f7-a615a0c1101a`（未重启），
+  `id` 均 `uid=0(root)`，health ok / problems=[]，`transition_problems=[]`；
+  远端目录 `/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_w2_20261229_011000`
+  已 `rm -rf` 清理（cleanup `ok=true rc=0 skipped=false`），证据保留在本地。
+- 输出：out 16384 B（`output_size_ok=true`），full sha256 `61b974a5fa714f8e5441be6758d797eba2f84a53f1ea9d94af37aeb026bcfd4e`；
+  比较区间 `out[0:4096]` sha256 `be5f395d8725659ec703ff8e98978d46e99b375d65a77cdd2541d8d72dc0f197`
+  ≠ expected `ecb216656c6900406b1058fa566f8970e836d2cc0546586450cc8c5d9f53033e`。
+- 逐行分析（host 离线事后分析）：
+  - **C row0 精确等于 expected row0**（`2.0*B0`；sha256 `589d7245f001e02c90fbe74e68a3b3c9d5c21fba7da657c6cdd7b6c64a048472`）。
+  - **C row1 = `6*B0` = `3*B1` 逐字节精确**（前 8 值 `0,12,-12,3,-3,6,18,-6`；
+    sha256 `43e7765b7a96f7532548f92a8a95e6c1ebee96e95873799ac2c5159276bfd6ea`），
+    不是 expected row1（`3*B0 = 0,6,-6,1.5,-1.5,3,9,-3`）。即 row1 = `3.0*B_row1`；
+    也可等价写成 `2.0*B_row2`（B 行 canary 为线性倍数 `(r+1)*B0`，二者数值相同，仅凭本输入
+    无法区分「A、B 均按 block 偏移 1 行」与「A 不偏移、B 偏移 2 行」）。
+  - C rows 2..7 全零（未写入，不入 oracle）；无 NaN、无截断、无异常/挂死。
+  - 按 §4 矩阵：属于 **`row1=3*B_r, r=1`（dispatch 偏移 B 源行/步长/行选择）** 分支，
+    而非 `expected_no_offset`；runner 内置诊断只检查 `3*B7`，故 `classification` 记为
+    `garbage_or_other`（见下方限制），人工分析按矩阵应归 r=1 行。
+- 含义/影响：**"dispatch=2 且 B box8 时两 block 复用同一 B row0、row1=3*B0" 的预期被否证**。
+  dispatch 在该几何下对源行/输出行施加了行偏移（C row1 被 block1 写入；B 至少偏移 1 行，
+  与 A 同时偏移 1 行最自然，但线性 canary 留下 A0·B2 的歧义）。B 读取仍在 B 缓冲 8 行内
+  （0x8000..0xC000），未观察到 OOB/健康异常。因此 dispatch×B box8 不能在未补偿行偏移时
+  用于“同一 B 被多 block 复用”的 tile 语义；若要用，需要 stride/row-select 或逐行 node 方案。
+- 限制：单窗仅一次、无重试；B sentinel 为线性倍数导致偏移归属歧义；runner 的
+  `row1_match_canary_b7` 只覆盖 B7，未单列 r=1..6（本次证据 `result.json` 保持原样未改写，
+  事后分析见本节）。如需区分行偏移归属，需重新设计非线性的 B 行 sentinel 探针（新设计/新单窗）。
