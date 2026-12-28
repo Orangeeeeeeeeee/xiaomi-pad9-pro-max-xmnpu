@@ -293,7 +293,8 @@ class _NeedConvGen(Exception):
 
 
 class Lowerer:
-    def __init__(self, graph: Graph, precision: str = "f16", tile_backend: Any = None):
+    def __init__(self, graph: Graph, precision: str = "f16", tile_backend: Any = None,
+                 reduce_anyd: Any = "off"):
         if not isinstance(graph, Graph):
             raise _err("E_LOWERING", "lower_graph expects a Graph IR v2 instance")
         p = (precision or "f16").lower()
@@ -305,6 +306,7 @@ class Lowerer:
         self.graph = graph
         self.precision = p
         self.tile_backend = self._make_tile_backend(tile_backend)
+        self.reduce_anyd = self._resolve_reduce_anyd(reduce_anyd)
         self.nodes: List[Dict[str, Any]] = []
         self.ir_inputs: List[Dict[str, Any]] = []
         self.outputs_order: List[str] = []
@@ -331,6 +333,7 @@ class Lowerer:
             "slice_ops": 0, "resize_ops": 0, "pad_ops": 0, "nhwc_inputs": 0,
             "channel_shuffle": 0, "instance_norm_ops": 0, "lrn_ops": 0,
             "tileir_ops": 0, "tileir_nodes": 0, "tileir_fallback": 0,
+            "reduce_anyd_ops": 0, "reduce_anyd_nodes": 0, "reduce_anyd_fallback": 0,
         }
         self.notes: List[str] = []
         # Runtime int64 Gather index inputs and the host-side range contract
@@ -344,6 +347,29 @@ class Lowerer:
         self._init_state()
 
     # ------------------------------------------------------------ tile backend
+    def _resolve_reduce_anyd(self, spec: Any) -> bool:
+        """Resolve ``reduce_anyd`` explicit opt-in (default off).
+
+        Default False keeps the legacy reduce lowering path byte-identical.
+        When enabled, a narrow supported ReduceMean/Sum/Max/Min subset may be
+        lowered via the P2 ``xmnpu_reduce_anyd`` graph-level composition
+        (see notes/xmnpu-p2-codegen-audit.md §3.2). Unsupported shapes/opts
+        fall back to the legacy reduce path with a recorded note; an invalid
+        option value raises E_LOWERING.
+        """
+        if spec is None or spec is False:
+            return False
+        if spec is True:
+            return True
+        if isinstance(spec, str):
+            key = spec.strip().lower()
+            if key in ("", "off", "none", "0", "false", "disabled"):
+                return False
+            if key in ("on", "1", "true", "reduce_anyd", "reduce_anyd_v1"):
+                return True
+        raise _err("E_LOWERING", "unsupported reduce_anyd option %r" % (spec,),
+                   hint="use 'off' (default) or 'on'/'reduce_anyd_v1'")
+
     def _make_tile_backend(self, spec: Any) -> Any:
         """Resolve ``tile_backend``: None/off (legacy default) or TileIR backend.
 
@@ -370,6 +396,71 @@ class Lowerer:
             return spec
         raise _err("E_LOWERING", "tile_backend must be None/'tileir'/backend object, got %r"
                    % (type(spec).__name__,))
+
+    def _reduce_anyd_nodes(self, *, node: Node, src_buf: str, mode: str,
+                            R: int, D: int, stride_a: int) -> Optional[Dict[str, Any]]:
+        """Try P2 reduce_anyd_v1 graph-level composition for a supported reduce.
+
+        Default-off explicit opt-in (self.reduce_anyd). Returns
+        {"tmp_out": buf, "out_bytes": n, "info": info} on success, else None.
+        Caller falls back to legacy reduce when None. Only the narrow safe
+        subset is attempted (f16 rank-2 axis=1 keepdims=1 reduce handled by
+        caller).
+        """
+        if not self.reduce_anyd:
+            return None
+        kind = {"mean": "mean", "sum": "sum", "max": "max", "min": "min"}.get(mode)
+        if kind is None:
+            self.stats["reduce_anyd_fallback"] += 1
+            self.notes.append("reduce_anyd skip %s: unsupported mode %s" % (node.name or mode, mode))
+            return None
+        try:
+            import xmnpu_reduce_anyd as _RA
+        except Exception as exc:
+            self.stats["reduce_anyd_fallback"] += 1
+            self.notes.append("reduce_anyd unavailable: %s" % exc)
+            return None
+        pfx = self._unique("ra_" + _sanitize(node.name or "reduce")) + "__"
+        in_name = pfx + "x"
+        out_name = pfx + "y"
+        try:
+            # Build against a synthetic compact input (stride_a==D). We copy the
+            # actual source into it so we never re-declare/alias a real buffer.
+            ir, info = _RA.make_ir(R, D, dtype="f16", kind=kind, out_dtype="f16",
+                                   stride_a=D, input_name=in_name,
+                                   output_name=out_name, check_finite=False)
+        except Exception as exc:
+            # 显式 opt-in 但该 shape/约束不适配 reduce_anyd_v1：回退旧 reduce 路径并记录原因。
+            # 不抛错，避免 opt-in 破坏旧路径可处理的 case；默认 off 时不会进入本分支。
+            self.stats["reduce_anyd_fallback"] += 1
+            self.notes.append("reduce_anyd_v1 skip %s: %s (fallback to legacy reduce)"
+                              % (node.name or mode, exc))
+            return None
+        need_in = int(info["nbytes_in"])
+        src_phys = int(R) * int(stride_a) * 2
+        if src_phys < need_in:
+            self.stats["reduce_anyd_fallback"] += 1
+            self.notes.append("reduce_anyd skip %s: src buffer too small" % (node.name or mode,))
+            return None
+        # Synthetic input buffer + explicit copy from real source (default path untouched).
+        # Do not declare as graph input; compile_graph infers buffers from nodes.
+        self.nodes.append({
+            "op": "copy2d", "in": [src_buf], "out": in_name, "dtype": "f16",
+            "src_off": 0, "dst_off": 0, "rows": int(R), "copy": int(D),
+            "src_row": int(stride_a), "dst_row": int(D), "out_bytes": int(need_in),
+        })
+        self.stats["emitted_nodes"] += 1
+
+        out_bytes = int(info["nbytes_out"])
+        # Drop the synthetic input declaration from make_ir; we declared it above.
+        for nd in ir.get("nodes", []):
+            self.nodes.append(dict(nd))
+            self.stats["emitted_nodes"] += 1
+            self.stats["reduce_anyd_nodes"] += 1
+        self.stats["reduce_anyd_ops"] += 1
+        self.notes.append("reduce_anyd[%s] %s R=%d D=%d stride_a=%d nodes=%d"
+                          % (kind, node.name or out_name, R, D, stride_a, len(ir.get("nodes", []))))
+        return {"tmp_out": out_name, "out_bytes": out_bytes, "info": info}
 
     def _tile_nodes(self, kind: str, *args: Any, **kwargs: Any) -> Optional[List[Dict[str, Any]]]:
         """Ask the tile backend for nodes; any failure falls back cleanly to legacy."""
@@ -4083,9 +4174,20 @@ class Lowerer:
                 self._copy2d(src_buf, compact, rows=red_outer, copy=red_D,
                              src_row=src_Cp, dst_row=red_D)
                 src_buf = compact
-            tmp_scalar = self._unique("redc_%s" % _sanitize(out))
-            xops.reduce(self, src_buf, tmp_scalar, mode, red_outer, red_D, red_inner, dtype="f16")
-            self.stats["reduce_ops"] = self.stats.get("reduce_ops", 0) + 1
+            # Explicit opt-in (default off): P2 reduce_anyd_v1 graph-level
+            # composition for narrow supported rank-2 axis=1 keepdims=1 case.
+            # Unsupported/disabled -> legacy reduce_f16 path (default unchanged).
+            ra = None
+            if (self.reduce_anyd and red_inner == 1 and not repack_rank2_nl
+                    and ready.get("rank") == 2):
+                ra = self._reduce_anyd_nodes(node=node, src_buf=src_buf, mode=mode,
+                                             R=red_outer, D=red_D, stride_a=red_D)
+            if ra is not None:
+                tmp_scalar = ra["tmp_out"]
+            else:
+                tmp_scalar = self._unique("redc_%s" % _sanitize(out))
+                xops.reduce(self, src_buf, tmp_scalar, mode, red_outer, red_D, red_inner, dtype="f16")
+                self.stats["reduce_ops"] = self.stats.get("reduce_ops", 0) + 1
             out_buf = self._out_buf(out)
             if repack_rank2_nl:
                 # [N*L] scalars -> rank-2 [N, L] with Cp=align(L).
@@ -8484,7 +8586,7 @@ def needs_int8_lowering(graph: Graph, precision: str = "f32") -> bool:
 
 
 def lower_graph(graph: Graph, *, precision: str = "f16", strict: bool = True,
-                tile_backend: Any = None) -> LoweringResult:
+                tile_backend: Any = None, reduce_anyd: Any = "off") -> LoweringResult:
     """Lower a Graph IR v2 graph into the legacy xkg IR (f16 / NHWC padded).
 
     Graphs with ``precision="f32"`` and u8/i8 quantized ops (QDQ/QLinear*)
@@ -8500,12 +8602,13 @@ def lower_graph(graph: Graph, *, precision: str = "f16", strict: bool = True,
                        "(int8/f32 lowering route); module unavailable",
                        hint=str(exc))
         return lower_int8_graph(graph, strict=strict)
-    lo = Lowerer(graph, precision=precision, tile_backend=tile_backend)
+    lo = Lowerer(graph, precision=precision, tile_backend=tile_backend,
+                 reduce_anyd=reduce_anyd)
     return lo.lower()
 
 
 def probe_lowering(graph: Graph, *, precision: str = "f16",
-                   tile_backend: Any = None) -> Dict[str, Any]:
+                   tile_backend: Any = None, reduce_anyd: Any = "off") -> Dict[str, Any]:
     """Dry-run P1 lowering and return a machine-readable feasibility report.
 
     Never raises for lowering failures: the result has ``supported: bool``,
@@ -8519,15 +8622,21 @@ def probe_lowering(graph: Graph, *, precision: str = "f16",
     ir_counts: Dict[str, int] = {}
     for nd in graph.nodes:
         ir_counts[nd.op] = ir_counts.get(nd.op, 0) + 1
+    try:
+        ra = "reduce_anyd_v1" if Lowerer._resolve_reduce_anyd(None, reduce_anyd) else "off"
+    except XmnpuError:
+        ra = str(reduce_anyd)
     base: Dict[str, Any] = {
         "engine": "p1",
         "precision": precision,
+        "reduce_anyd": ra,
         "ir_ops": sorted(ir_counts),
         "ir_op_counts": dict(sorted(ir_counts.items())),
         "supported_ops": sorted(LOWERING_OPS),
     }
     try:
-        res = lower_graph(graph, precision=precision, tile_backend=tile_backend)
+        res = lower_graph(graph, precision=precision, tile_backend=tile_backend,
+                          reduce_anyd=reduce_anyd)
     except XmnpuError as exc:
         docs = exc.to_dict()
         diags = docs.get("diagnostics", [])
