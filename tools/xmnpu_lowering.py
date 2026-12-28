@@ -169,10 +169,10 @@ LOWERING_OPS: Dict[str, Dict[str, str]] = {
     "Concat": {"category": "layout", "strategy": "copy2d segments: rank4 axes 0..3, rank3 axes 0..2, rank2 axes 0/1 (NCHW/non-NHWC; channel padding aligned)"},
     "Softmax": {"category": "elementwise", "strategy": "xmnpu_ops.softmax_f16 (rank2/rank3 last axis, rank4 NCHW axis=1 or NHWC logical last axis=3/-1; f32 max/exp/sum, f16 out)"},
     "Exp": {"category": "elementwise", "strategy": "xmnpu_ops.tile_exp_f16 (f32 range-reduced Taylor exp, f16 out)"},
-    "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 accumulation"},
-    "ReduceSum": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 sum over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 accumulation"},
-    "ReduceMax": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 max over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f16 max"},
-    "ReduceMin": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 min over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f16 min"},
+    "ReduceMean": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 mean over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 NCL length axis {2} (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 accumulation"},
+    "ReduceSum": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 sum over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 NCL length axis {2} (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 accumulation"},
+    "ReduceMax": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 max over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 NCL length axis {2} (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f16 max"},
+    "ReduceMin": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 min over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 NCL length axis {2} (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f16 min"},
     "ReduceProd": {"category": "reduce", "strategy": "xmnpu_ops.reduce_f16 product over spatial axes [2,3] (keepdims 0/1), single axis {2}/{3} (keepdims=1), batch sets rank-4 {0}/{0,2}/{0,2,3} (keepdims=1), rank-3 NLC axis 1 (keepdims 0/1), rank-3 {0} (keepdims 0/1)/{0,1} (keepdims=1), or rank-2 NC axis 0 (keepdims=1); f32 multiplication"},
     "InstanceNormalization": {"category": "normalization", "strategy": "xmnpu_ops.instance_norm_f16 (f32 mean/var over H*W, constant f16 scale/bias, f16 out; epsilon>0; rank-4 NCHW and rank-3 NCL [N,C,L] H=1/W=L on the lifted NHWC buffer)"},
     "LRN": {"category": "normalization", "strategy": "xmnpu_ops.lrn_f16 (channel window size/alpha/beta/bias, f32, f16 out)"},
@@ -3320,6 +3320,13 @@ class Lowerer:
           * rank-3 NLC: axis {1} keepdims 0/1; batch axis {0} keepdims 0/1;
             {0,1} keepdims=1; channel axis {2} keepdims 0/1.
           * rank-2 NC: batch axis {0} keepdims=1; channel axis {1} keepdims=1.
+          * rank-3 NCL (ncl1d lifted [N,C,L], physical NHWC [N,1,L,Cp]): length
+            axis {2} (axes=[2] or [-1]) keepdims 0/1 for mean/sum/max/min.
+            keepdims=1 -> logical [N,C,1] (ncl1d, physical [N,1,1,Cp]);
+            keepdims=0 -> logical [N,C] rank-2 NC (physical [N,Cp]; padding
+            columns C..Cp-1 hold reduction-of-padding and are never exposed by
+            IO since unpack reads only :C).  ReduceProd / axes {0}/{1} /
+            multi-axis / all-axis on NCL fail closed.
 
         Unsupported (explicit E_LOWERING): channel-axis cases that would produce a
         rank/order with no P1 carrier (rank-4 C keepdims=0 -> [N,H,W]; rank-2 C
@@ -3357,7 +3364,10 @@ class Lowerer:
             N, C, H, W = (int(d) for d in in_shape)
             L = 1
         elif rank == 3:
-            N, L, C = (int(d) for d in in_shape)
+            if r.get("ncl1d"):
+                N, C, L = (int(d) for d in in_shape)  # NCL [N,C,L]
+            else:
+                N, L, C = (int(d) for d in in_shape)  # NLC [N,L,C]
             H, W = 1, 1
         else:
             N, C = (int(d) for d in in_shape)
@@ -3381,6 +3391,11 @@ class Lowerer:
         keep = int(node.attrs.get("keepdims", 1))
         noop = int(node.attrs.get("noop_with_empty_axes", 0))
         if not na:
+            if r.get("ncl1d") and rank == 3:
+                raise _err("E_LOWERING",
+                           "%s %r: rank-3 NCL input requires an explicit length axis "
+                           "axes=[2] or [-1]; empty/all-axis reduction is not supported"
+                           % (op, label), node=label, op=op)
             if noop != 1:
                 na = set(range(rank))
             else:
@@ -3459,6 +3474,46 @@ class Lowerer:
                            "batch sets {0}/{0,2}/{0,2,3} (keepdims=1), "
                            "channel axis {1} (keepdims 0/1)"
                            % (op, label, axes, keep), node=label, op=op)
+        elif rank == 3 and r.get("ncl1d"):
+            # rank-3 NCL [N,C,L] (physical NHWC [N,1,L,Cp], Cp=align16(C)):
+            # reduce over the length axis (logical axis 2).  The lifted buffer is
+            # rank-4 [N,1,L,Cp]; xmnpu_ops.reduce_f16 with outer=N, D=L, inner=Cp
+            # reduces the L rows of each batch group over the Cp channel columns,
+            # producing [N,Cp] where column c is the reduction of logical channel c
+            # over L.  Columns C..Cp-1 reduce the zero padding (harmless; IO and
+            # unpack read only :C).  Same primitive/semantics as rank-3 NCL
+            # GlobalMaxPool (reduce_f16 max over L).
+            if r.get("rank") != 4 or r.get("H") != 1:
+                raise _err("E_LOWERING",
+                           "%s %r: rank-3 NCL input must be the lifted NHWC buffer "
+                           "[N,1,L,Cp] (ncl1d rank-4)" % (op, label),
+                           node=label, op=op)
+            if (r["N"], r["W"], r["C"], r["Cp"]) != (N, L, C, Cp):
+                raise _err("E_LOWERING", "%s %r: input buffer layout mismatch" % (op, label),
+                           node=label, op=op)
+            if na != {2}:
+                raise _err("E_LOWERING",
+                           "%s %r: unsupported rank-3 NCL axes %r keepdims=%d; P1 supports "
+                           "only the length axis {2} (axes=[2] or [-1]) with keepdims 0/1 "
+                           "for mean/sum/max/min" % (op, label, axes, keep),
+                           node=label, op=op)
+            if mode == "prod":
+                raise _err("E_LOWERING",
+                           "%s %r: ReduceProd on the rank-3 NCL length axis is not supported "
+                           "(channel-padding zeros would pollute the product)"
+                           % (op, label), node=label, op=op)
+            if keep == 1:
+                exp_shape = (N, C, 1)
+                outer, D, inner = N, L, Cp
+                ready = {"buf": None, "rank": 4, "N": N, "H": 1, "W": 1,
+                         "C": C, "Cp": Cp, "ncl1d": True,
+                         "ncl_logical_shape": (N, C, 1),
+                         "_logical_override": (N, C, 1, 1)}
+            else:
+                exp_shape = (N, C)
+                outer, D, inner = N, L, Cp
+                ready = {"buf": None, "rank": 2, "N": N, "H": 1, "W": 1,
+                         "C": C, "Cp": Cp}
         elif rank == 3:
             if (r.get("rank") != 3 or r.get("L") != L
                     or (r["N"], r["C"], r["Cp"]) != (N, C, Cp)):
