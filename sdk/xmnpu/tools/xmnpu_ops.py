@@ -498,7 +498,10 @@ def _reduce_flat_rows(nd, nodes, used, x, out, outer, D, mode, use_f32,
     t_op = ("tile_mul_f32" if mode == "prod" else "tile_add_f32") if use_f32 else (
         "tile_max_f16" if mode == "max" else "tile_min_f16")
     if D == 1:
-        _copy2d(nodes, x, out, "f16", outer, 1, 1, outer, 0, 0,
+        # inner=1: output scalars are contiguous out[o] = x[o].  A dst_row
+        # stride of `outer` here used to scatter them (only out[k*outer]
+        # landed correctly), corrupting any L=1 reduce.
+        _copy2d(nodes, x, out, "f16", outer, 1, 1, 1, 0, 0,
                 out_bytes=total_out_bytes)
         return
     for o in range(outer):

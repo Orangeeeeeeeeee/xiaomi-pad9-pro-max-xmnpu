@@ -1973,6 +1973,30 @@ class Lowerer:
             Cp = _align(C)
             src_Cp = int(src_r["Cp"])
             # Normalize to row view [N*L, Cp]
+            if sL == 1 and sC == 1 and sN in (1, N):
+                # [N,1,1] / [1,1,1] -> [N,L,C]: scalar-per-batch broadcast
+                # (LayerNorm axis=1 reduced mean/invstd over C,L).
+                out = self._zero_buf(N * L * Cp * 2)
+                dst = self._unique("bc_%s" % _sanitize(label))
+                self._copy2d(out, dst, rows=N * L, copy=Cp, src_row=Cp, dst_row=Cp)
+                for ni in range(N):
+                    sc = self._unique("bcsc_%s_%d" % (_sanitize(label), ni))
+                    src_row_off = (0 if sN == 1 else ni) * src_Cp
+                    self._copy2d(src_buf, sc, rows=1, copy=1, src_row=src_Cp, dst_row=1,
+                                 src_off=src_row_off, dst_off=0)
+                    base = ni * L * Cp
+                    for ci in range(C):
+                        self._copy2d(sc, dst, rows=1, copy=1, src_row=1, dst_row=Cp,
+                                     src_off=0, dst_off=base + ci)
+                cur = 1
+                while cur < L:
+                    take = min(cur, L - cur)
+                    for ni in range(N):
+                        base = ni * L * Cp
+                        self._copy2d(dst, dst, rows=take, copy=Cp, src_row=Cp, dst_row=Cp,
+                                     src_off=base, dst_off=base + cur * Cp)
+                    cur += take
+                return dst
             if sN == 1 and sL == 1 and sC == C:
                 # [1,1,C] -> [N,L,C]: repeat one row
                 out = self._unique("bc_%s" % _sanitize(label))
@@ -2095,6 +2119,99 @@ class Lowerer:
                    % (op, label, rank, list(src_shape), list(dst_shape)),
                    node=label, op=op)
 
+    def _ncl1d_broadcast(self, src_name: str, src_r: dict, out_shape: Tuple[int, ...],
+                         N: int, C: int, L: int, Cp: int, label: str, op: str) -> str:
+        """Materialize a non-const ncl1d operand to the rank-3 NCL output layout.
+
+        Minimal LayerNorm-style rank-3 NCL broadcast: operand logical NCL shape has
+        channel dim == C (same Cp) and broadcasts over batch and/or length, i.e.
+        [N,C,1] or [1,C,1] -> [N,C,L]. Physical layout is NHWC [N,1,L,Cp]; the
+        operand holds N (or 1) rows of Cp replicated across the L length rows of
+        each batch block via copy2d (no stride-0 TMA).
+        """
+        src_shape = tuple(int(d) for d in src_r["logical_shape"])
+        ncl_shape = tuple(int(d) for d in src_r.get("ncl_logical_shape", src_shape))
+        src_buf = src_r["buf"]
+        src_Cp = int(src_r["Cp"])
+        if len(ncl_shape) == 3 and ncl_shape[1] == 1 and ncl_shape[2] == 1:
+            # [N,1,1] / [1,1,1] -> [N,C,L]: a scalar per batch (the LayerNorm
+            # axis=1 mean/invstd case, reduced over the (C,L) axes).  The
+            # source physical buffer has Cp=align(1) and carries the scalar in
+            # column 0 of each batch row; replicate it over all C columns and
+            # L positions.  Column 0..Cp-1 are all filled (padding columns are
+            # harmless and keep the physical layout consistent).
+            out = self._unique("bc_%s" % _sanitize(label))
+            sN = ncl_shape[0]
+            if sN not in (1, N):
+                raise _err("E_SHAPE_INFER",
+                           "%s %r: ncl1d scalar-per-batch operand %r does not match output "
+                           "batch N=%d" % (op, label, list(ncl_shape), N),
+                           node=label, op=op)
+
+            def _fill_batch_row(ni: int, sc: str) -> None:
+                base = ni * L * Cp
+                for c in range(Cp):
+                    self._copy2d(sc, out, rows=1, copy=1, src_row=1, dst_row=Cp,
+                                 src_off=0, dst_off=base + c)
+                cur = 1
+                while cur < L:
+                    take = min(cur, L - cur)
+                    self._copy2d(out, out, rows=take, copy=Cp, src_row=Cp, dst_row=Cp,
+                                 src_off=base, dst_off=base + cur * Cp)
+                    cur += take
+
+            sc0 = self._unique("bcsc_%s" % _sanitize(label))
+            self._copy2d(src_buf, sc0, rows=1, copy=1, src_row=src_Cp, dst_row=1,
+                         src_off=0, dst_off=0)
+            for ni in range(1 if sN == 1 else sN):
+                sc = sc0 if ni == 0 else None
+                if sc is None:
+                    sc = self._unique("bcsc_%s_%d" % (_sanitize(label), ni))
+                    self._copy2d(src_buf, sc, rows=1, copy=1, src_row=src_Cp, dst_row=1,
+                                 src_off=ni * src_Cp, dst_off=0)
+                if sN == 1 and ni > 0:
+                    # whole batch block copied from batch 0 below
+                    break
+                _fill_batch_row(ni, sc)
+            if sN == 1:
+                for ni in range(1, N):
+                    self._copy2d(out, out, rows=L, copy=Cp, src_row=Cp, dst_row=Cp,
+                                 src_off=0, dst_off=ni * L * Cp)
+            return out
+        if src_Cp != Cp:
+            raise _err("E_LOWERING",
+                       "%s %r: ncl1d broadcast operand %r Cp=%d != output Cp=%d"
+                       % (op, label, src_name, src_Cp, Cp),
+                       node=label, op=op)
+        out = self._unique("bc_%s" % _sanitize(label))
+        sN = src_shape[0]
+        if sN == 1:
+            # [1,C,1] -> [N,C,L]: replicate the single row across every batch block,
+            # then fill each block's L length rows by doubling from its row 0.
+            self._copy2d(src_buf, out, rows=1, copy=Cp, src_row=src_Cp, dst_row=Cp)
+            for ni in range(1, N):
+                self._copy2d(out, out, rows=1, copy=Cp, src_row=Cp, dst_row=Cp,
+                             src_off=0, dst_off=ni * L * Cp)
+            cur_rows = 1
+            while cur_rows < L:
+                take = min(cur_rows, L - cur_rows)
+                for ni in range(N):
+                    self._copy2d(out, out, rows=take, copy=Cp, src_row=Cp, dst_row=Cp,
+                                 src_off=ni * L * Cp, dst_off=ni * L * Cp + cur_rows * Cp)
+                cur_rows += take
+            return out
+        # [N,C,1] -> [N,C,L]: per-batch row replicated over the L length rows.
+        for ni in range(N):
+            self._copy2d(src_buf, out, rows=1, copy=Cp, src_row=src_Cp, dst_row=Cp,
+                         src_off=ni * src_Cp, dst_off=ni * L * Cp)
+            cur_rows = 1
+            while cur_rows < L:
+                take = min(cur_rows, L - cur_rows)
+                self._copy2d(out, out, rows=take, copy=Cp, src_row=Cp, dst_row=Cp,
+                             src_off=ni * L * Cp, dst_off=ni * L * Cp + cur_rows * Cp)
+                cur_rows += take
+        return out
+
     def _ncl1d_const_bias_buf(self, node: Node, operand: str, arr: np.ndarray,
                               out_shape: Tuple[int, ...], N: int, C: int, L: int,
                               Cp: int) -> str:
@@ -2106,8 +2223,9 @@ class Lowerer:
 
         Stage C position/batch broadcast (constants only): ``[C,L]`` /
         ``[1,C,L]`` (per-channel position bias, broadcast along N), ``[1,1,L]``
-        (per-position bias, broadcast along N and C) and ``[N,C,1]`` with N>1
-        (per-batch per-channel bias, broadcast along L).  The physical buffer
+        and rank-1 ``[L]`` (per-position bias, broadcast along N and C — the
+        LayerNorm axis=-1 Scale/B case) and ``[N,C,1]`` with N>1 (per-batch
+        per-channel bias, broadcast along L).  The physical buffer
         is NHWC ``[N,1,L,Cp]`` (row-major: N*L rows of Cp f16); each row holds
         the C values for that (n,l) followed by (Cp-C) zero padding, matching
         the zero-pad convention of ``_full_from_const_array``.  Materialisation
@@ -2117,7 +2235,7 @@ class Lowerer:
 
         Fail-closed for everything else: scalar constants (size 1) keep the
         existing scalar path; any other non-scalar shape (e.g. ``[1,L]``,
-        rank-1 ``[C]``, ``[N,1,1]``, ``[C,L']`` with L'!=L, rank-4/5) raises
+        rank-1 ``[C]`` with C!=L, ``[N,1,1]``, ``[C,L']`` with L'!=L, rank-4/5) raises
         E_LOWERING/E_SHAPE_INFER with a structured diagnostic — never a silent
         wrong broadcast or truncation.  Dynamic (non-const) operands carrying
         these logical shapes are not implemented and fail closed upstream
@@ -2149,6 +2267,7 @@ class Lowerer:
         # --- position/batch bias (Stage C, constants only) ---
         block = None
         mode = None
+        times_override = None
         if len(shp) == 2 and shp == (C, L) and L > 1:
             # [C,L]: physical row l = bias[:, l], tiled over the N batches.
             block = np.zeros((L, Cp), dtype=np.float16)
@@ -2164,21 +2283,36 @@ class Lowerer:
             block = np.zeros((L, Cp), dtype=np.float16)
             block[:, :C] = np.broadcast_to(a.reshape(L, 1), (L, C)).astype(np.float16)
             mode = "tile"
+        elif len(shp) == 1 and shp[0] == L and L > 1:
+            # [L] (rank-1 position bias, LayerNorm axis=-1 Scale/B): ONNX right-aligns
+            # it to [1,1,L], i.e. one value per length position replicated over C and
+            # tiled over N. Same physical layout as [1,1,L].
+            block = np.zeros((L, Cp), dtype=np.float16)
+            block[:, :C] = np.broadcast_to(a.reshape(L, 1), (L, C)).astype(np.float16)
+            mode = "tile"
         elif len(shp) == 3 and shp == (N, C, 1) and N > 1:
             # [N,C,1]: physical row n = bias[n, :], each row repeated over L.
             block = np.zeros((N, Cp), dtype=np.float16)
             block[:, :C] = a.reshape(N, C).astype(np.float16)
             mode = "repeat"
+        elif len(shp) == 3 and shp == (N, C, L):
+            # [N,C,L] exact full-shape constant: physical row (n,l) = a[n,:,l]
+            # (NHWC).  This is the LayerNorm axis=1 Scale/B shape.
+            block = np.zeros((N * L, Cp), dtype=np.float16)
+            block[:, :C] = a.transpose(0, 2, 1).reshape(N * L, C).astype(np.float16)
+            mode = "tile"
+            times_override = 1
         if block is None:
             raise _err("E_LOWERING",
                        "elementwise %s %r: constant operand %r shape %r cannot be broadcast "
                        "on a rank-3 NCL output %r (supported constants: scalar, channel-bias "
-                       "[C,1]/[1,C,1], position-bias [C,L]/[1,C,L]/[1,1,L], batch-bias "
+                       "[C,1]/[1,C,1], position-bias [L]/[C,L]/[1,C,L]/[1,1,L], batch-bias "
                        "[N,C,1] with N matching the output batch; other shapes and dynamic "
                        "operands are not implemented)"
                        % (node.op, label, operand, list(shp), list(out_shape)),
                        node=label, op=node.op)
-        times = N if mode == "tile" else L
+        times = times_override if times_override is not None else (
+            N if mode == "tile" else L)
         return self._materialize_rows_block(block, times, mode, tag)
 
     def _lower_elementwise(self, idx: int, node: Node) -> None:
@@ -2261,13 +2395,29 @@ class Lowerer:
                                        % (node.op, node.name or out, operand, list(in_shape)),
                                        node=node.name or out, op=node.op)
                         ncl_logical = tuple(int(d) for d in r.get("ncl_logical_shape", ()))
+                        ncl_bcast_buf = None
                         if ncl_logical != tuple(out_shape):
-                            raise _err("E_SHAPE_INFER",
-                                       "elementwise %s %r: ncl1d operand %r logical NCL %r does "
-                                       "not match output %r"
-                                       % (node.op, node.name or out, operand, list(ncl_logical),
-                                          list(out_shape)),
-                                       node=node.name or out, op=node.op)
+                            # Minimal rank-3 NCL broadcast (LayerNorm axis=-1): the
+                            # operand channel dim must equal the output C (same Cp)
+                            # and broadcast over batch and/or length — i.e.
+                            # [N,C,1] or [1,C,1] -> [N,C,L]. Covers mean/invstd
+                            # reduction outputs. Everything else fails closed.
+                            if (len(ncl_logical) == 3 and ncl_logical[1] in (C, 1)
+                                    and ncl_logical[0] in (N, 1) and ncl_logical[2] == 1):
+                                ncl_bcast_buf = self._ncl1d_broadcast(
+                                    operand, r, out_shape, N, C, L, Cp,
+                                    node.name or out, node.op)
+                            else:
+                                raise _err("E_SHAPE_INFER",
+                                           "elementwise %s %r: ncl1d operand %r logical NCL %r does "
+                                           "not match output %r (rank-3 NCL elementwise supports only "
+                                           "[N,C,1]/[1,C,1]/[N,1,1]/[1,1,1] -> [N,C,L] broadcast)"
+                                           % (node.op, node.name or out, operand, list(ncl_logical),
+                                              list(out_shape)),
+                                           node=node.name or out, op=node.op)
+                        if ncl_bcast_buf is not None:
+                            bufs.append(ncl_bcast_buf)
+                            continue
                         if r["rank"] == 4:
                             if (int(r["N"]), int(r["H"]), int(r["W"]), int(r["C"]),
                                 int(r["Cp"])) != (N, 1, L, C, Cp):
@@ -2404,16 +2554,27 @@ class Lowerer:
         """
         out = node.outputs[0]
         out_shape = self._shape_of(out)
+        xin = node.inputs[0]
+        # Rank-3 NCL context: an ncl1d operand means logical [N,C,L] (physical NHWC
+        # [N,1,L,Cp]); the LN var+eps path feeds Sqrt a [N,C,1] ncl1d buffer.
+        ncl1d = False
+        if len(out_shape) == 3 and not (self._is_const(xin)
+                                        and self._resolve(xin) not in self.ready
+                                        and self._resolve(xin) not in self.views):
+            ncl1d = bool(self._ensure_ready(xin).get("ncl1d"))
         if len(out_shape) == 4:
             N, C, H, W = out_shape; L = 1; Cp = _align(C); n_el = N * H * W * Cp
         elif len(out_shape) == 3:
-            N, L, C = out_shape; H = W = 1; Cp = _align(C); n_el = N * L * Cp
+            if ncl1d:
+                N, C, L = out_shape
+            else:
+                N, L, C = out_shape
+            H = W = 1; Cp = _align(C); n_el = N * L * Cp
         elif len(out_shape) == 2:
             N, C = out_shape; L = 1; H = W = 1; Cp = _align(C); n_el = N * Cp
         else:
             raise _err("E_LOWERING", "Sqrt %r: rank-%d unsupported" % (node.name or out, len(out_shape)),
                        node=node.name or out, op=node.op)
-        xin = node.inputs[0]
         if not self._is_provably_positive(xin):
             raise _err("E_LOWERING",
                        "Sqrt %r: input %r is not provably positive; refusing to lower (ONNX negative sqrt is NaN, "
@@ -2421,7 +2582,20 @@ class Lowerer:
                        "(ReduceMean(square(x)) + positive const eps)." % (node.name or out, xin),
                        node=node.name or out, op=node.op,
                        hint="ensure the Sqrt input is provably >0 (e.g. add a positive eps const to a non-negative variance)")
-        r = self._operand_ready_same(node, xin, out_shape, Cp)
+        if ncl1d:
+            r = self._ensure_ready(xin)
+            ncl_logical = tuple(int(d) for d in r.get("ncl_logical_shape", ()))
+            if (not r.get("ncl1d") or r["rank"] != 4 or ncl_logical != tuple(out_shape)
+                    or (int(r["N"]), int(r["H"]), int(r["W"]), int(r["C"]), int(r["Cp"]))
+                    != (N, 1, L, C, Cp)):
+                raise _err("E_LOWERING",
+                           "Sqrt %r: ncl1d operand %r phys [N=%d,H=%d,W=%d,C=%d,Cp=%d] logical %r "
+                           "does not match output NCL %r"
+                           % (node.name or out, xin, int(r["N"]), int(r["H"]), int(r["W"]),
+                              int(r["C"]), int(r["Cp"]), list(ncl_logical), list(out_shape)),
+                           node=node.name or out, op=node.op)
+        else:
+            r = self._operand_ready_same(node, xin, out_shape, Cp)
         out_buf = self._out_buf(out)
         # f32 path: upcast, rsqrt on clamped [eps, max], sqrt=x*rsqrt, downcast.
         x32 = self._scratch("sqrtx32_%s" % _sanitize(out))
@@ -2439,10 +2613,15 @@ class Lowerer:
         self._emit("dense_f32_f16", [sqrtv], out_buf, len=int(n_el))
         self.stats["dense_cvt"] = self.stats.get("dense_cvt", 0) + 2
         self.stats["tile_ops"] = self.stats.get("tile_ops", 0) + 4
-        self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
-                           "C": C, "Cp": Cp, "logical_shape": out_shape}
-        if len(out_shape) == 3:
-            self.ready[out]["L"] = L
+        if ncl1d:
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": L,
+                               "C": C, "Cp": Cp, "logical_shape": (N, C, 1, L),
+                               "ncl1d": True, "ncl_logical_shape": out_shape}
+        else:
+            self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            if len(out_shape) == 3:
+                self.ready[out]["L"] = L
 
     def _f32_scalar_buf(self, val: float, n_el: int, tag: str) -> str:
         key = ("f32_scalar", float(np.float32(val)), int(n_el))
@@ -2619,13 +2798,28 @@ class Lowerer:
         """
         out = node.outputs[0]
         out_shape = self._shape_of(out)
+        a_name, b_name = node.inputs[0], node.inputs[1]
+        # Rank-3 NCL context (LN x/std path): an ncl1d operand means logical
+        # [N,C,L]; the denominator is typically a [N,C,1] ncl1d broadcast.
+        ncl1d = False
+        if len(out_shape) == 3:
+            for nm in (a_name, b_name):
+                if self._is_const(nm) and self._resolve(nm) not in self.ready \
+                        and self._resolve(nm) not in self.views:
+                    continue
+                if self._ensure_ready(nm).get("ncl1d"):
+                    ncl1d = True
+                    break
         if len(out_shape) == 4:
             N, C, H, W = out_shape
             L = 1
             Cp = _align(C)
             n_el = N * H * W * Cp
         elif len(out_shape) == 3:
-            N, L, C = out_shape
+            if ncl1d:
+                N, C, L = out_shape
+            else:
+                N, L, C = out_shape
             H = W = 1
             Cp = _align(C)
             n_el = N * L * Cp
@@ -2638,7 +2832,6 @@ class Lowerer:
         else:
             raise _err("E_LOWERING", "Div %r: rank-%d output unsupported (rank-4/rank-3/rank-2 only)"
                        % (node.name or out, len(out_shape)), node=node.name or out, op=node.op)
-        a_name, b_name = node.inputs[0], node.inputs[1]
 
         def _ready_or_broadcast(name: str) -> Dict[str, Any]:
             rname = self._resolve(name)
@@ -2655,6 +2848,30 @@ class Lowerer:
                         "C": C, "Cp": Cp, "L": L, "logical_shape": out_shape}
             rr = self._ensure_ready(name)
             in_shape = tuple(int(d) for d in self._shape_of(rname))
+            if ncl1d and rr.get("ncl1d"):
+                ncl_logical = tuple(int(d) for d in rr.get("ncl_logical_shape", ()))
+                if ncl_logical == tuple(out_shape):
+                    if rr["rank"] == 4 and (int(rr["N"]), int(rr["H"]), int(rr["W"]),
+                                            int(rr["C"]), int(rr["Cp"])) == (N, 1, L, C, Cp):
+                        return rr
+                    raise _err("E_LOWERING",
+                               "Div %r: ncl1d operand %r phys [N=%d,H=%d,W=%d,C=%d,Cp=%d] "
+                               "does not match output NCL %r"
+                               % (node.name or out, name, int(rr["N"]), int(rr["H"]), int(rr["W"]),
+                                  int(rr["C"]), int(rr["Cp"]), list(out_shape)),
+                               node=node.name or out, op=node.op)
+                if (len(ncl_logical) == 3 and ncl_logical[1] in (C, 1)
+                        and ncl_logical[0] in (N, 1) and ncl_logical[2] == 1):
+                    buf = self._ncl1d_broadcast(name, rr, out_shape, N, C, L, Cp,
+                                                node.name or out, node.op)
+                    return {"buf": buf, "rank": 4, "N": N, "H": 1, "W": L, "C": C, "Cp": Cp,
+                            "L": L, "logical_shape": (N, C, 1, L), "ncl1d": True,
+                            "ncl_logical_shape": out_shape}
+                raise _err("E_SHAPE_INFER",
+                           "Div %r: ncl1d operand %r logical NCL %r is not broadcastable to output %r "
+                           "(rank-3 NCL Div supports [N,C,L] and [N,C,1]/[1,C,1]/[N,1,1]/[1,1,1] operands)"
+                           % (node.name or out, name, list(ncl_logical), list(out_shape)),
+                           node=node.name or out, op=node.op)
             exact = False
             if len(out_shape) == 4:
                 exact = (rr.get("rank") == 4 and rr["N"] == N and rr["H"] == H and rr["W"] == W
@@ -2742,10 +2959,15 @@ class Lowerer:
         self._emit("dense_f32_f16", [m], out_buf, len=int(n_el))
         self.stats["dense_cvt"] = self.stats.get("dense_cvt", 0) + 3
         self.stats["tile_ops"] = self.stats.get("tile_ops", 0) + 5
-        self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
-                           "C": C, "Cp": Cp, "logical_shape": out_shape}
-        if len(out_shape) == 3:
-            self.ready[out]["L"] = L
+        if ncl1d:
+            self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": L,
+                               "C": C, "Cp": Cp, "logical_shape": (N, C, 1, L),
+                               "ncl1d": True, "ncl_logical_shape": out_shape}
+        else:
+            self.ready[out] = {"buf": out_buf, "rank": len(out_shape), "N": N, "H": H, "W": W,
+                               "C": C, "Cp": Cp, "logical_shape": out_shape}
+            if len(out_shape) == 3:
+                self.ready[out]["L"] = L
 
     def _lower_relu(self, idx: int, node: Node) -> None:
         (out, out_shape, r, N, H, W, C, Cp, _rows, n_el, rank, L, nhwc, ncl1d) = \
@@ -3578,6 +3800,69 @@ class Lowerer:
                 self.stats["reduce_noop"] = self.stats.get("reduce_noop", 0) + 1
                 return
         Cp = _align(C)
+        if rank == 3 and na == {1, 2} and keep == 1:
+            # LayerNorm axis=1 (or axis=1 on NCL/NLC rank-3): reduce the two
+            # trailing logical axes (C and L) together, keepdims=1 ->
+            # [N,1,1].  Two same-type reduce_f16 stages:
+            #   1) over L per channel buffer: outer=N, D=L, inner=Cp
+            #      (NCL physical [N,1,L,Cp]); for NLC the same outer/D/inner
+            #      applies because physical rows are [N*L, Cp] and each batch
+            #      block is L rows of Cp.  Stage-1 output is [N, Cp].
+            #   2) compact the valid C columns (skip padding) and reduce over
+            #      C per batch: outer=N, D=C, inner=1 -> [N] scalars, then
+            #      place each scalar in column 0 of an [N,1,1] buffer (Cp=16).
+            # No new kernel/ABI: reuses reduce_f16 + copy2d.
+            ncl = bool(r.get("ncl1d"))
+            if ncl:
+                if r.get("rank") != 4 or int(r.get("H", 0)) != 1:
+                    raise _err("E_LOWERING",
+                               "%s %r: rank-3 NCL input must be the lifted NHWC buffer "
+                               "[N,1,L,Cp] (ncl1d rank-4)" % (op, label),
+                               node=label, op=op)
+                if (int(r["N"]), int(r["W"]), int(r["C"]), int(r["Cp"])) != (N, L, C, Cp):
+                    raise _err("E_LOWERING", "%s %r: input buffer layout mismatch" % (op, label),
+                               node=label, op=op)
+            else:
+                if (r.get("rank") != 3 or int(r.get("L", -1)) != L
+                        or (int(r["N"]), int(r["C"]), int(r["Cp"])) != (N, C, Cp)):
+                    raise _err("E_LOWERING", "%s %r: input buffer layout mismatch" % (op, label),
+                               node=label, op=op)
+            if tuple(out_shape) != (N, 1, 1):
+                raise _err("E_SHAPE_INFER",
+                           "%s %r: keepdims=%d output shape %r != expected %r"
+                           % (op, label, keep, list(out_shape), [N, 1, 1]),
+                           node=label, op=op)
+            if Cp > int(xops.MAX_DIM):
+                raise _err("E_LOWERING",
+                           "%s %r: reduction row stride inner=%d exceeds MAX_DIM=%d "
+                           "(TMA row-stride limit); reduce over a smaller axis or "
+                           "split/transpose the reduction first"
+                           % (op, label, Cp, int(xops.MAX_DIM)), node=label, op=op)
+            tmp1 = self._unique("redlc_l_%s" % _sanitize(out))
+            xops.reduce(self, r["buf"], tmp1, mode, N, L, Cp, dtype="f16")
+            self.stats["reduce_ops"] = self.stats.get("reduce_ops", 0) + 1
+            src2 = tmp1
+            if C != Cp:
+                compact = self._unique("redlc_c_%s" % _sanitize(out))
+                self._copy2d(tmp1, compact, rows=N, copy=C, src_row=Cp, dst_row=C)
+                src2 = compact
+            tmp2 = self._unique("redlc_out_%s" % _sanitize(out))
+            xops.reduce(self, src2, tmp2, mode, N, C, 1, dtype="f16")
+            self.stats["reduce_ops"] = self.stats.get("reduce_ops", 0) + 1
+            out_buf = self._out_buf(out)
+            out_Cp = _align(1)
+            z = self._zero_buf(N * out_Cp * 2)
+            self._copy2d(z, out_buf, rows=N, copy=out_Cp, src_row=out_Cp, dst_row=out_Cp)
+            self._copy2d(tmp2, out_buf, rows=N, copy=1, src_row=1, dst_row=out_Cp)
+            if ncl:
+                self.ready[out] = {"buf": out_buf, "rank": 4, "N": N, "H": 1, "W": 1,
+                                   "C": 1, "Cp": out_Cp, "logical_shape": (N, 1, 1, 1),
+                                   "ncl1d": True, "ncl_logical_shape": (N, 1, 1)}
+            else:
+                self.ready[out] = {"buf": out_buf, "rank": 3, "N": N, "L": 1, "H": 1,
+                                   "W": 1, "C": 1, "Cp": out_Cp,
+                                   "logical_shape": (N, 1, 1)}
+            return
         if rank == 4:
             if r.get("rank") != 4 or (r["N"], r["H"], r["W"], r["C"], r["Cp"]) != (N, H, W, C, Cp):
                 raise _err("E_LOWERING", "%s %r: input buffer layout mismatch" % (op, label),
@@ -7717,7 +8002,17 @@ class Lowerer:
                     else:
                         try:
                             r = self._ensure_ready(node.inputs[0])
-                            self.ready[out] = self._canon_ready(r, self._shape_of(out))
+                            # rank-3 NCL: Identity preserves layout, so when the
+                            # operand is an ncl1d buffer and the output logical shape
+                            # equals its NCL logical shape, carry the ncl1d marker
+                            # through instead of re-expressing it as NLC.
+                            if (r.get("ncl1d")
+                                    and tuple(self._shape_of(out)) == tuple(r.get("ncl_logical_shape", ()))):
+                                nr = dict(r)
+                                nr["logical_shape"] = tuple(self._shape_of(out))
+                                self.ready[out] = nr
+                            else:
+                                self.ready[out] = self._canon_ready(r, self._shape_of(out))
                         except Exception:
                             self.views[out] = {"kind": "alias", "parent": node.inputs[0],
                                                "logical_shape": self._shape_of(out)}

@@ -355,9 +355,21 @@ def negative_cases(tmp):
     expect_err("Add ncl1d + [1,C] (C==L 可广播) fail-closed",
                conv_add(rng.standard_normal((1, Lseq)).astype(np.float32), "1c",
                         {"E_LOWERING"}), {"E_LOWERING"})
-    expect_err("Add ncl1d + rank-1 [C] (C==L 可广播) fail-closed",
-               conv_add(rng.standard_normal((Lseq,)).astype(np.float32), "r1",
-                        {"E_LOWERING"}), {"E_LOWERING"})
+    # Q18 (LayerNorm NCL1d) 使 rank-1 [L] 成为受支持的位置偏置广播；当 C_out!=L 时
+    # 长度==L 的 rank-1 不再是“歧义 C”，而是按 [L] 接受。保留 C!=L 的 fail-closed 用例。
+    try:
+        conv_n = helper.make_node("Conv", ["x", "w"], ["conv"], kernel_shape=[K],
+                                  strides=[1], pads=[pl, pl], group=1)
+        add_n = helper.make_node("Add", ["conv", "bias"], ["y"])
+        y = run(save_model(os.path.join(tmp, "ok_r1L.onnx"), [conv_n, add_n],
+                           [("x", TensorProto.FLOAT, [N, C, Lseq])],
+                           [("y", TensorProto.FLOAT, [N, OC, Lseq])],
+                           {"w": w, "bias": rng.standard_normal((Lseq,)).astype(np.float32)}), x)
+        _report("Add ncl1d + rank-1 [L] position bias accepted (Q18)", y.shape == (N, OC, Lseq),
+                "shape=%s" % (y.shape,))
+    except Exception as ex:
+        _report("Add ncl1d + rank-1 [L] position bias accepted (Q18)", False,
+                "%s: %s" % (type(ex).__name__, ex))
     expect_err("Add ncl1d + rank-1 [C] (C!=L) fail-closed",
                conv_add(rng.standard_normal((OC,)).astype(np.float32), "r1b",
                         {"E_SHAPE_INFER", "E_LOWERING"}), {"E_SHAPE_INFER", "E_LOWERING"})

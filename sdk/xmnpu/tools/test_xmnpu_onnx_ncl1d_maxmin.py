@@ -526,13 +526,20 @@ def negative_cases(tmp):
                conv_elem(helper.make_node("Max", ["conv", "bias"], ["y"]), "c1l",
                          {"bias": rng.standard_normal((1, L)).astype(np.float32)}),
                {"E_LOWERING", "E_SHAPE_INFER"})
-    # rank-1 [C]（取 C==L 使导入期可广播，触发 helper fail-closed）
-    expect_err("Max const rank-1 [C] (C==L) fail-closed",
-               conv_elem(helper.make_node("Max", ["conv", "bias"], ["y"]), "r1",
-                         {"bias": rng.standard_normal((C,)).astype(np.float32)},
-                         x_in=rng.standard_normal((N, C, C)).astype(np.float32),
-                         out_shape=[N, OC, C]),
-               {"E_LOWERING", "E_SHAPE_INFER"})
+    # Q18 (LayerNorm NCL1d) 使 rank-1 [L] 成为受支持的位置偏置广播；当 out C!=L 时
+    # 长度==L 的 rank-1 按 [L] 接受（不再视为歧义 C）。这里验证该新行为。
+    try:
+        x_rl = rng.standard_normal((N, C, C)).astype(np.float32)
+        got_rl, _, _ = run(save_model(os.path.join(tmp, "ok_r1L_max.onnx"),
+                           [conv, helper.make_node("Max", ["conv", "bias"], ["y"])],
+                           [("x", TensorProto.FLOAT, [N, C, C])],
+                           [("y", TensorProto.FLOAT, [N, OC, C])],
+                           {"w": w, "bias": rng.standard_normal((C,)).astype(np.float32)})[0], x_rl)
+        _report("Max const rank-1 [L] position bias accepted (Q18)", got_rl.shape == (N, OC, C),
+                "shape=%s" % (got_rl.shape,))
+    except Exception as ex:
+        _report("Max const rank-1 [L] position bias accepted (Q18)", False,
+                "%s: %s" % (type(ex).__name__, ex))
     # [N,1,1]（N>1）
     expect_err("Max const [N,1,1] (N>1) fail-closed",
                conv_elem(helper.make_node("Max", ["conv", "bias"], ["y"]), "n11",

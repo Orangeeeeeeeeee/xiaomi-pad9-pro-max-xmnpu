@@ -23,12 +23,12 @@
 | 磁盘全部 | `sdk_xmnpu.disk.count` / `.file_bytes` | 磁盘上**全部**文件（递归，含 gitignore 产物） | `os.walk(sdk/xmnpu)`，不含目录；st_size 求和 |
 | du 磁盘 | `sdk_xmnpu.du.du_bytes` | `du -sb` 表观字节（**含目录 inode 大小**） | `du -sb sdk/xmnpu` |
 
-**为什么数字会不同（实测示例，活仓库会变；2026-12-28 Round 109 集成后实测快照）：**
+**为什么数字会不同（实测示例，活仓库会变；2026-12-28 Round 110 集成后实测快照，worktree `ice/batch-r110`）：**
 
 - **tracked < disk**：`sdk/xmnpu/artifacts/`、`out/` 等被 `.gitignore` 排除（仓库根 `.gitignore` 的
   `artifacts/`、`out/` 规则在任意层级生效）。主仓实测（sdk/xmnpu，Round 108 快照）：tracked 870 文件 / 21,816,947 B，
   disk 1,602 文件 / 300,230,310 B——差的约 732 文件 / 约 278MB（278,413,363 B）就是被 gitignore 的构建产物。
-  **worktree 检出只含 tracked 文件**，故 worktree 里 tracked == disk（Round 109 worktree 提交后实测：均 881 文件 / 22,017,791 B，du 22,061,459 B）。
+  **worktree 检出只含 tracked 文件**，故 worktree 里 tracked 与 disk 通常接近（差异主要来自未跟踪本地文件）。Round 110 worktree（提交前 `--json` 实测）：`tools_top_level_py=323`、`notes_md=426`、`notes_top_level_files=429`；`sdk_xmnpu.tracked count=881 file_bytes=22060033`、`sdk_xmnpu.disk count=893 file_bytes=22206511`、`sdk_xmnpu.du du_bytes=22250851`（disk/du 含本地未跟踪项，仅 tracked 为 git 口径；commit/ff 后以 main 实测为准）。
 - **du_bytes ≥ disk.file_bytes**：`du -sb` 额外计入每个目录 inode 的表观大小（通常每目录数 KB），
   所以 `du_bytes` 比纯文件字节和大一点。主仓实测（R108）disk.file_bytes ≈ 300,230,310、du_bytes ≈ 300,298,412，
   差约 67KB 即目录 inode 开销。**`du_bytes` 字段名固定，不复用 `file_bytes`。**

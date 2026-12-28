@@ -1,5 +1,19 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 110：Q18 LayerNorm NCL1d + P3 preflight budget=0 + 契约测试 + P4 矩阵/设备审计/性能协议+工具 批次集成与文档/SDK 同步（host-only）
+
+- **Round 110（`ice/batch-r110`，基线 `532a825` = Round 109；保留 Round80–R109 全部内容）**：按顺序 cherry-pick 7 提交（1 处冲突）→ `adcc5a8`←`88e6f80`←`9697c0b`←`d77bbc3`←`35ae838`←`3cea7da`←`dd544fa`（源 aec83ec/bc4cbfc/2da7ef1/c9c55c7/ab50f39/83c9905/66018fa）。冲突仅 `tools/test_xmnpu_runner_preflight.py`（Q19 budget=0 语义测试 vs P3 源码契约/边界/split-segments 测试）——两侧全部保留，未改生产语义/阈值/默认行为。无新 kernel/ELF/runtime/plan ABI/guard/阈值/默认行为/模型注册表结论改动。
+- **Q18（P1，主机 lowering，Stage A）**：rank-3 NCL `[N,C,L]` LayerNormalization（f16 静态，axis=1/尾轴归约）+ rank-1 `[L]` 位置偏置广播支持（`tools/xmnpu_onnx_importer.py` 归约轴/校验、`tools/xmnpu_lowering.py` ncl1d 广播物化+上下文、`tools/xmnpu_ops.py` D==1 reduce dst_row 步长修复）；`tools/test_xmnpu_onnx_layernorm_ncl1d.py` **82/82 PASS**；回归 conv1d 13/0、bn1d 41/0、gap1d 111/0、conv1d_batch 19/0、ncl1d_act 23/0、ncl1d_bcast 35/0、ncl1d_bcast_pos 40/0、ncl1d_maxmin 80/0、ncl1d_resize 36/0、ncl1d_softmax 25/0、ncl1d_softmax_axis2 32/0。**仅主机 interpret 对拍，未真机验证。**
+- **Q19（P3）**：`tools/xmnpu_runner_preflight.py` 将 `reuse_fd_budget<=0` 视为“未设置”（对齐 runner，走 rlimit/默认回退）；负值→`fd_budget.invalid`。测试 `tools/test_xmnpu_runner_preflight.py` **21 PASS**（含 0 语义 + 源码契约/边界/split-segments）。
+- **P3 契约测试**：`tools/test_xmnpu_runner_preflight.py`/`test_xmnpu_kgraph_runner_lifecycle.py`(4/4)/`test_xmnpu_kgraph_bundle.py`(53 passed 0 failed)/`test_xmnpu_p3_split_contract.py`(16/16)+`test_xmnpu_p3_autosplit.py`(16/16)+guard advisory(4/4)；`notes/xmnpu-p3-split-contracts.md`。阈值语义不变。
+- **Q20/Q21/Q22（P4 离线审计/协议）**：`notes/xmnpu-v1-release-matrix.md`（基于 243a8f7/R109 前审计口径，集成时点 532a825+本批，不伪造更新）、`notes/xmnpu-host-only-device-verify-audit.md`、`notes/xmnpu-v1-perf-ab-protocol.md`（未执行）。无新设备证据。
+- **Q23（P4 工具）**：`tools/xmnpu_perf_ab.py` + `tools/test_xmnpu_perf_ab.py` **17/17 OK** + `notes/xmnpu-perf-ab-tool.md`（离线报告工具，未实测性能）。
+- **本地适配**：Q18 扩展 rank-1 `[L]` 位置偏置后，bcast/maxmin 各 1 条“`C==L` rank-1 fail-closed”负例改为正向接受断言（与 Q18 语义一致）；`C!=L` fail-closed 保留。
+- **测试（主机）**：QA **26/26 PASS 36.1s**；preflight 21；autosplit 16/16；P3 契约如上；LayerNorm 82/82 + NCL1d 回归全绿；perf_ab 17/17；lowering **311 passed 0 failed**；IR **36/36**。夹具主仓只读临时 symlink，跑后清理。
+- **文档/SDK**：新增 `notes/xmnpu-p3-sdk-sync-20261228-r110.md`（根+SDK 镜像）；更新根/SDK `README.md`、`CHANGELOG.md`、`notes/xmnpu-toolchain-status.md` §164、`notes/xmnpu-v1-acceptance.md` 顶部 Round110 注（事实性，不改验收口径）、`notes/xmnpu-p4-doc-count-tool.md`；Q18/Q19/P3/Q23 tools+tests+7 源笔记根↔SDK `cmp` 字节一致。
+- **计数（worktree 实测，`tools/xmnpu_doc_counts.py --json`）**：`tools_top_level_py=323`、`notes_md=426`、`notes_top_level_files=429`；`sdk_xmnpu.tracked count=881 file_bytes=22060033`、`sdk_xmnpu.disk count=893 file_bytes=22206511`、`sdk_xmnpu.du du_bytes=22250851`（disk/du 含本地未跟踪项，仅 tracked 为 git 口径；commit/ff 后以 main 实测为准）。
+- **限制**：仅主机/离线，未触设备/adb/su/NPU/重启；不 push；**不得写 device proven**；Q20/Q21/Q22 为审计/协议笔记（无新设备证据），Q23 未实测性能。验收口径/证据结论不变（Path C：验收 2 PASS、验收 3/4 PARTIAL；Gate M1 PASS、M4 项1 PASS 项2/3/4 PARTIAL；真实模型真机 17 = 15 f16 + 2 int8；5 合成非 CNN 单列；tinyyolov3 非目标）。
+
 ## 2026-12-28 Round 109：Q16/Q17 NCL1d maxmin+softmax(axis=2) + P2 codegen/row_fallback/TMA evidence + P3 runner audit 批次集成与文档/SDK 同步（host-only）
 
 - 源提交按序 cherry-pick（基线 `243a8f7`，分支 `ice/batch-r109`）：`25a3872`←`1913df8`←`3b5965b`←`7243d2a`←`da680a5`←`748711b`←`a0135b8`（源 86d3f3f/6d1d8e6/f77b802/bb0a55b/9e941e4/4ca4125/9b79ceb），无冲突；diff vs `243a8f7` 恰 12 files +2289/-26；IR registry 87、`LOWERING_OPS` 49 不变；无新 kernel/ELF/runtime/plan ABI/guard/preflight/阈值/默认行为/模型注册表结论改动。
