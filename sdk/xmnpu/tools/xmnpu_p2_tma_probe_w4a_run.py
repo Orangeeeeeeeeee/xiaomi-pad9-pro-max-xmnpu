@@ -61,7 +61,6 @@ TIMEOUT_S = 30
 IN_BUF = "ab"
 OUT_BUF = "c"
 EXPECTED_BYTES = 16384
-VALID_OUTPUT_BYTES = EXPECTED_BYTES
 ROW_BYTES = 2048
 OUTPUT_BYTES = 16384
 REMOTE_RUNNER_PATH = SD.DEV_ROOT + "/xmnpu/xmnpu_kgraph_run"
@@ -227,10 +226,14 @@ def _run_script(remote_dir: str) -> str:
         "#!/system/bin/sh\n"
         "# P2-AB2b-W4a single-window run script (dispatch=8, K=1)\n"
         "# Acquires the device lock BEFORE verifying the remote runner SHA.\n"
-        "exec 0< %s || exit 91\n"
-        "flock -x 0 || exit 92\n"
+        "# Precondition failures echo RUNNER_RC so they are never mislabeled\n"
+        "# as a kernel hang or remote runner SHA failure.\n"
+        # ``command exec`` prevents a POSIX special-builtin redirection
+        # error from exiting before we can echo RUNNER_RC=91.
+        "command exec 0< %s || { echo RUNNER_RC=91; exit 91; }\n"
+        "flock -x 0 || { echo RUNNER_RC=92; exit 92; }\n"
         "echo LOCK_ACQUIRED=1\n"
-        "cd %s || exit 93\n"
+        "cd %s || { echo RUNNER_RC=93; exit 93; }\n"
         "RUNNER=%s\n"
         "if [ ! -f \"$RUNNER\" ]; then\n"
         "  echo RUNNER_SHA256=MISSING\n"
@@ -339,8 +342,7 @@ def _missing_row(d: int) -> dict:
     }
 
 
-def classify_output(got: bytes | None, expected: bytes,
-                    short_ok: bool = False) -> dict:
+def classify_output(got: bytes | None, expected: bytes) -> dict:
     """Classify all 8 rows; fail-closed on any non-H1 output.
 
     Returns {"rows": [...8...], "classification": overall, "all_match": bool,
@@ -633,13 +635,45 @@ def run_once(timestamp: str | None = None, evidence_parent: str | None = None,
             result["failed_at"] = "health_after"
             result["error"] = ("health_after failed: "
                                + "; ".join(health_after["problems"] + transition))
+        elif not parsed["lock_acquired"] or runner_rc in (91, 92, 93):
+            # Device lock / cd precondition failed before any kernel run.
+            # Clear the output classification so this is not mislabeled as
+            # oob_hang (kernel hang) or remote_runner_sha.
+            result["classification"] = None
+            result["rows"] = None
+            if runner_rc == 91:
+                result["failed_at"] = "lock"
+                result["error"] = (
+                    "lock precondition failed: RUNNER_RC=91 (open .devlock "
+                    "failed); kernel not run; fail-closed, no retry")
+            elif runner_rc == 92:
+                result["failed_at"] = "lock"
+                result["error"] = (
+                    "lock precondition failed: RUNNER_RC=92 (flock .devlock "
+                    "failed); kernel not run; fail-closed, no retry")
+            elif runner_rc == 93:
+                result["failed_at"] = "precheck"
+                result["error"] = (
+                    "precheck failed: RUNNER_RC=93 (cd remote timestamp dir "
+                    "failed); kernel not run; fail-closed, no retry")
+            else:
+                result["failed_at"] = "lock"
+                result["error"] = (
+                    "lock precondition failed: RUNNER_RC=%r with "
+                    "LOCK_ACQUIRED absent (script stopped before/at lock "
+                    "acquisition); kernel not run; fail-closed, no retry"
+                    % (runner_rc,))
         elif not sha_gate_ok:
+            result["classification"] = None
+            result["rows"] = None
             result["failed_at"] = "remote_runner_sha"
             result["error"] = (
-                "remote runner SHA gate failed: sha256=%r (missing=%r "
-                "mismatch=%r) != pinned %s; fail-closed, no retry"
-                % (parsed["runner_sha256"], parsed["runner_sha_missing"],
-                   parsed["runner_sha_mismatch"], REMOTE_RUNNER_SHA256))
+                "remote runner SHA gate failed: RUNNER_RC=%r sha256=%r "
+                "(missing=%r mismatch=%r) != pinned %s; kernel not run; "
+                "fail-closed, no retry"
+                % (runner_rc, parsed["runner_sha256"],
+                   parsed["runner_sha_missing"], parsed["runner_sha_mismatch"],
+                   REMOTE_RUNNER_SHA256))
         elif not runner_ok:
             result["failed_at"] = "runner"
             result["error"] = ("runner failed: adb_rc=%r runner_rc=%r "

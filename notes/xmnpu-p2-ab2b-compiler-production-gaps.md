@@ -90,4 +90,11 @@
 - 后续：Q53 P2 三项（runner 91/92/93 回显 RUNNER_RC、`classify_output` 死参数、健康/boot_id 负例落测试）建议 W4b 前一并修；W4b/性能/生产路径需另行批准与设计；C box>1/C_SETUP、型号/版本断言、单一 runner pin 为残余风险。
 
 ---
-_最后更新：2026-12-29（Q47 只读离线审计 + R120 W4a 单窗 PASS/Q54 补记；基线 b280dff）。_
+## §7 R121 补记（2026-12-29）：W4b 决策与 Q55 字段结论
+
+- **Q55《TMA 字段假设》结论被采信**：B box8 f00=0x10 已被设备验证（与 box1 相同）；f00/f10 语义未解码；f00/f10 低字段不是 box 行数编码（行数由 plan P3[1] 承载）；C box>1/C_SETUP 零样本（2-desc C_SETUP 不可照搬）；dispatch 行偏移=box 起点行=blockIdx 单位步长（W3/W4a 支持，泛化未证）；H0 已否证、H1/H3 待证；生产默认 M8N。
+- **W4b 设计结论**：不建议 W4b-full（单节点 dispatch=8+K=8；H1 下 d≥1 越 8 行 B tensor，d=7 读 14336B 超，无安全 oracle）；推荐 M8N 生产化（K-loop+C box1）；W4b-lite（dispatch=2+K=2）仅可选机制探针，需新 K=2 ELF/合同与 lead 单独批准，不阻塞生产。
+- **W4a Q53-P2 三项修复已落地**（runner exit 91/92/93 标签与 RUNNER_RC 回显、删 VALID_OUTPUT_BYTES/classify_output 死参数、测试 34→46）；合同/SHA/waiver 不变；Q53 P1 残余（d=7 14336B OOB 读可接受、device_health 无型号/版本检查）仍在，未升格为验收 PASS。
+- **能力边界不变**：W4a 仅单窗受控探针（非生产），M8N 安全默认；W3 PASS、W2 FAIL（K=2）、C8 阻塞；f00/f10 真语义、C box>1、K=8、C 多行、AINR 几何仍缺；2-desc C_SETUP 不可照搬；验收 3/4 仍 PARTIAL、Gate M2 未达成。详见 `notes/xmnpu-toolchain-status.md` §175 与 `notes/xmnpu-p3-sdk-sync-20261229-r121.md`。
+
+_最后更新：2026-12-29（R121 补记 W4a Q53-P2 修复、W4b 决策与 Q55 字段结论；基线 c45838b）。_

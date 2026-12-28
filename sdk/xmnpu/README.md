@@ -2,6 +2,16 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-29 Round 121 AB2b-W4a Q53-P2 修复 + W4b 设计结论 + Q55 字段假设 批次集成（host-only）
+
+> 最新状态：Round 121（`ice/batch-r121`，基线 main `c45838b` = R120；保留 R117–R121 及以前全部内容）：按序 cherry-pick 3 提交（无冲突）：`ffb068f`→`444b187`（W4a Q53 P2 三项修复：`tools/xmnpu_p2_tma_probe_w4a_run.py`、`tools/test_xmnpu_p2_tma_probe_w4a.py` 与 `notes/xmnpu-p2-ab2b-w4a-p2fix.md`）、`117de46`→`f94d561`（W4b 离线设计结论 `notes/xmnpu-p2-ab2b-w4b-design.md`）、`4be3a1f`→`e85869f`（Q55 字段假设 `notes/xmnpu-p2-tma-field-hypotheses.md`）。
+> **W4a Q53-P2 修复**：runner exit 91/92/93 前置失败回显 `RUNNER_RC` 并区分标签（91→`failed_at=lock`、93→`precheck`、无 RUNNER_RC 且无 LOCK_ACQUIRED→lock；94/95 仍 `remote_runner_sha`；124 超时仍 `runner`/`oob_hang`）；删 `VALID_OUTPUT_BYTES` 与 `classify_output(short_ok)` 死参数；W4a 单测 34→46；不改冻结合同/SHA/waiver。
+> **W4b 设计结论**：不建议 W4b-full（单节点 dispatch=8+K=8；H1 下 block d 消费 B 行 d..d+7，d≥1 越 8 行 tensor，d=7 读 14336B 超出，无安全 oracle）；推荐 M8N 生产化；W4b-lite（dispatch=2+K=2）仅可选机制探针（需新 K=2 ELF/合同、lead 单独批准、不阻塞生产）。
+> **Q55 字段结论**：B box8 f00=0x10 已被设备验证（与 box1 相同），f00/f10 低字段非 box 行数编码（行数由 plan P3[1] 承载）；f00/f10 语义未解码；C box>1/C_SETUP 零样本（2-desc C_SETUP 不可照搬）；dispatch 行偏移=box 起点行=blockIdx（单位步长，c29 先验+W3+W4a 支持，泛化未证）；H0 已否证、H1/H3 待证；生产默认 M8N。
+> **验证（主机/离线）**：`test_xmnpu_p2_tma_probe_w4a.py` 46/46；W3 30/30；W2 18/18；M8N 16/16；`test_xmnpu_guard.py` 214/214；`test_xmnpu_p2_gemm_ab2.py` 269/269；`run_local_tests.py` 26/26 PASS；W4a 生成器 `--check` PASS strict waived=11 且内部 `--no-waiver` 负向 FAIL 11；runner `--check` PASS；旧合同 waiver 未回归（AB2a 11/B8 18/M8N 18/W2 11/W3 11/W4a 11）；W4a 冻结 6 SHA 未变；`git diff --check` 通过。
+> **文档/计数（commit 前实测）**：`tools/xmnpu_doc_counts.py --json` → `tools_top_level_py=350`、`notes_md=483`、`notes_top_level_files=486`；`sdk_xmnpu.tracked count=980 file_bytes=24108121`、`disk` count=980 file_bytes=24108121、`du_bytes=24157535`。
+> **本轮集成未触设备/未 push/未改验收判定**；不得宣称 M2/M3 达成或发布就绪；W4b-full 不建议，生产默认 M8N。详见 `notes/xmnpu-toolchain-status.md` §175、`notes/xmnpu-p3-sdk-sync-20261229-r121.md`、`notes/xmnpu-p2-ab2b-w4a-p2fix.md`、`notes/xmnpu-p2-ab2b-w4b-design.md`、`notes/xmnpu-p2-tma-field-hypotheses.md`。
+
 ## 2026-12-29 Round 120 AB2b-W4a（dispatch=8、K=1、B box8）实现 + 设备唯一单窗 PASS + Q53 审计 批次集成（host-only）
 
 > 最新状态：Round 120（`ice/batch-r120`，基线 main `b280dff` = R119；保留 R117–R120 及以前全部内容）：按序 cherry-pick 4 提交（无冲突）：`5965ffb`（W4a 主机实现/测试/guard 与 `notes/xmnpu-p2-ab2b-w4a.md`）→`8cfcbb0`（Q53 单窗前独立安全审计笔记 `notes/xmnpu-p2-ab2b-w4a-safety-audit.md`）→`e8d6391`（W4a §10 设备结果）→`fe37512`（Q54 设备结果与证据独立复核 `notes/xmnpu-p2-ab2b-w4a-result-audit.md`）。
