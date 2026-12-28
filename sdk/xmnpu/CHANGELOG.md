@@ -1,5 +1,15 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 111：P2 GEMM/MatMul 扩形+预算工具 + P2 TMA 设备证据 + v1.0 发布说明草案 + Q26 文档审计（host-only）
+
+- 集成（`ice/batch-r111`，基线 `c648143`=R110）：按顺序 cherry-pick 4 提交无冲突 → `b4c18f0`←`23c6441`←`a83bdf8`←`55f2e3a`（源 6ca16ad/61ad03d/bc06e24/7d76bf3）。
+- P2 GEMM/MatMul（主机/离线，无新 kernel/ELF/guard/preflight/阈值/默认行为）：`tools/xmnpu_convgen.py` 新增 `gemm_f16_limits()`、balanced OC 分块（默认 greedy 字节不变）、`_gemm_wrap_error`（GEMM 上下文+0x80000+限额）；`tools/xmnpu_lowering.py` rank-2 M>1 溢出与批量 MatMul per-batch 溢出落到既有 convgen row/OC 分块（`oc_chunk_policy="balanced"`），M==1 保持旧 flatten；K>=8177 清晰拒绝。新增 `tools/xmnpu_p2_gemm_budget.py`、`tools/test_xmnpu_gemm_chunking.py`、`notes/xmnpu-p2-gemm-shapes.md`、`notes/xmnpu-p2-gemm-budget-report.md`。
+- P2 TMA 证据（只读/笔记）：`notes/xmnpu-p2-tma-device-evidence.md`；`notes/xmnpu-p2-gemm-ab2b.md` 更新（AB2b 仍阻塞）。
+- Q24/Q26 文档（只读/草案）：`docs/xmnpu-v1.0-release-notes-draft.md`（草案，未获发布批准）；`notes/xmnpu-v1-docs-consistency-audit.md`（8 项问题）。
+- 测试（主机，TMPDIR=/vol1，worktree 夹具只读临时 symlink 后清理）：QA 26/26 PASS 40.0s；convgen 43/43；gemm_chunking 67/67；gemm_rank2_m 46/46；matmul_rank2_m 24/24；matmul_batch 19/19；gemm_transa 63/63；gemm_transa_dynamic 23/23（max_err=0.006886）；layernorm_ncl1d 82/82；lowering 311 passed 0 failed。
+- 文档/计数：Q26 P5 校准 acceptance Round109 计数 417/420/880→418/421/881（532a825 实测）；本轮同步后 worktree 实测：tools 325、notes 431 / 顶层 434、sdk tracked 893（commit 前 tracked 基线，本批新增 sdk 文件 commit 后将增加；disk/du 含本地未跟踪项）。根↔SDK 同步（字节一致）：convgen/lowering/预算工具+测试+4 笔记+R111 同步记录+README/CHANGELOG/acceptance/status；sdk README 保留历史头部。
+- 限制：仅主机/离线；未触设备/adb/su/NPU/重启；不 push；不得写 device proven。AB2b 仍阻塞；Q24 草案未获发布批准。验收口径/证据结论不变（Path C）。
+
 ## 2026-12-28 Round 110：Q18 LayerNorm NCL1d + P3 preflight budget=0 + 契约测试 + P4 矩阵/设备审计/性能协议+工具 批次集成与文档/SDK 同步（host-only）
 
 - **Round 110（`ice/batch-r110`，基线 `532a825` = Round 109；保留 Round80–R109 全部内容）**：按顺序 cherry-pick 7 提交（1 处冲突）→ `adcc5a8`←`88e6f80`←`9697c0b`←`d77bbc3`←`35ae838`←`3cea7da`←`dd544fa`（源 aec83ec/bc4cbfc/2da7ef1/c9c55c7/ab50f39/83c9905/66018fa）。冲突仅 `tools/test_xmnpu_runner_preflight.py`（Q19 budget=0 语义测试 vs P3 源码契约/边界/split-segments 测试）——两侧全部保留，未改生产语义/阈值/默认行为。无新 kernel/ELF/runtime/plan ABI/guard/阈值/默认行为/模型注册表结论改动。

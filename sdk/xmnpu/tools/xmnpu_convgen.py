@@ -188,6 +188,7 @@ import numpy as np
 __all__ = [
     "ConvGenError", "align", "align16", "oc_pad", "normalize_pads",
     "estimate_conv_f16", "estimate_gemm_f16", "conv_f16", "gemm_f16",
+    "gemm_f16_limits",
     "gap_classifier_params", "gap_classifier_weights", "gap_classifier_f16",
     "lower_conv", "lower_gemm", "lower_gap_classifier",
     "MAX_WEIGHT_BYTES", "MAX_EXEC_MACS", "MAX_SCRATCH_BYTES", "CONV_MEM_LIMIT",
@@ -468,7 +469,16 @@ def _plan_row_chunks(g: Dict[str, Any], oc_pad: Optional[int] = None) -> List[Di
     return chunks
 
 
-def _plan_oc_chunks(g: Dict[str, Any]) -> List[Dict[str, Any]]:
+_OC_CHUNK_POLICIES = ("greedy", "balanced")
+
+
+def _oc_plan_for_width(g: Dict[str, Any], ocp_full: int, c0: int,
+                       ocw: int) -> Dict[str, Any]:
+    rows = _plan_row_chunks(g, ocw)
+    return {"c0": c0, "oc_pad": ocw, "chunks": rows}
+
+
+def _plan_oc_chunks(g: Dict[str, Any], policy: str = "greedy") -> List[Dict[str, Any]]:
     """Plan output-channel (OC) chunks and their spatial-row bands.
 
     Fast path: the full OC fits one spatial row -> one OC chunk with the
@@ -480,9 +490,23 @@ def _plan_oc_chunks(g: Dict[str, Any]) -> List[Dict[str, Any]]:
     and row-split each chunk independently; chunk outputs are stitched into
     the full [Hf,Wf,OCpad] feature map by a per-pixel copy2d.
 
+    ``policy`` only affects the overflow path; the fast path (and the
+    default ``"greedy"``) is byte-identical to convgen v1.
+
+    * ``"greedy"``: largest single 16-aligned chunk width that fits one row
+      (all full-width chunks share it; the last chunk is the 16-aligned
+      remainder).  Historically the only behaviour.
+    * ``"balanced"``: enumerate 16-aligned chunk widths and pick the one
+      minimising total conv nodes (sum of row bands over all OC chunks),
+      then the number of OC chunks, then prefer the wider width.  Opt-in
+      only; callers such as the rank-2 GEMM path may request it.
+
     Returns a list of dicts {"c0", "oc_pad", "chunks": [row bands]}.
     Raises ConvGenError if even a 16-channel OC chunk cannot fit one row.
     """
+    if policy not in _OC_CHUNK_POLICIES:
+        raise ConvGenError("oc_chunk_policy must be one of %r, got %r"
+                           % (_OC_CHUNK_POLICIES, policy))
     ocp_full = g["OC_pad"]
     try:
         rows = _plan_row_chunks(g, ocp_full)
@@ -491,12 +515,7 @@ def _plan_oc_chunks(g: Dict[str, Any]) -> List[Dict[str, Any]]:
         if ocp_full % 16 != 0:
             raise
         Cpad, W2, Wf, K = g["C_pad"], g["W_canon"], g["W_full"], g["K"]
-        best = 0
-        for ocw in range(ocp_full, 15, -16):
-            if _conv_mem_ok(1, Cpad, W2, Wf, ocw, K):
-                best = ocw
-                break
-        if best <= 0:
+        if not _conv_mem_ok(1, Cpad, W2, Wf, 16, K):
             p5, p6, p7 = _conv_mem_stats(1, Cpad, W2, Wf, 16, K)
             raise ConvGenError(
                 "conv weight/OC chunking cannot satisfy p5+p6+p7<0x80000: even 1 output row "
@@ -504,12 +523,41 @@ def _plan_oc_chunks(g: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "for W_canon=%d C_pad=%d K=%d (OC_pad=%d full p7=%d); full-OC error: %s"
                 % (p5, p6, p7, p5 + p6 + p7, W2, Cpad, K, ocp_full,
                    ocp_full * K * K * Cpad * 2, str(full_err)))
+        if policy == "greedy":
+            best = 0
+            for ocw in range(ocp_full, 15, -16):
+                if _conv_mem_ok(1, Cpad, W2, Wf, ocw, K):
+                    best = ocw
+                    break
+            best_w = best
+        else:
+            # Balanced: cost every 16-aligned chunk width that can host one
+            # row.  Row counts depend only on the chunk width, so the search
+            # stays O(#widths * log(Fh)) without materialising full plans.
+            best_key = None
+            best_w = 0
+            for ocw in range(16, ocp_full, 16):
+                if not _conv_mem_ok(1, Cpad, W2, Wf, ocw, K):
+                    continue
+                n_full = ocp_full // ocw
+                tail = ocp_full % ocw
+                n_conv = n_full * len(_plan_row_chunks(g, ocw))
+                n_chunks = n_full
+                if tail:
+                    n_conv += len(_plan_row_chunks(g, tail))
+                    n_chunks += 1
+                key = (n_conv, n_chunks, -ocw)
+                if best_key is None or key < best_key:
+                    best_key, best_w = key, ocw
+            if best_w <= 0:  # pragma: no cover - 16-channel feasibility proved above
+                raise ConvGenError(
+                    "conv weight/OC chunking: no 16-aligned OC chunk width fits for "
+                    "OC_pad=%d (internal inconsistency)" % ocp_full)
         plan: List[Dict[str, Any]] = []
         c0 = 0
         while c0 < ocp_full:
-            ocw = min(best, ocp_full - c0)  # multiples of 16 on both sides
-            rows = _plan_row_chunks(g, ocw)
-            plan.append({"c0": c0, "oc_pad": ocw, "chunks": rows})
+            ocw = min(best_w, ocp_full - c0)  # multiples of 16 on both sides
+            plan.append(_oc_plan_for_width(g, ocp_full, c0, ocw))
             c0 += ocw
         return plan
 
@@ -659,8 +707,13 @@ def estimate_conv_f16(H, W, C, OC, KH, KW, *, stride=1, dilation=1, pads=0,
                       pad=None, group=1, bias=None, C_pad=None, OC_pad=None,
                       allow_large=False,
                       max_weight_bytes=None, max_exec_macs=None,
-                      max_scratch_bytes=None, max_plan_nodes=None, **extra) -> Dict[str, Any]:
-    """Geometry/cost estimate with guard check; no arrays are allocated."""
+                      max_scratch_bytes=None, max_plan_nodes=None,
+                      oc_chunk_policy="greedy", **extra) -> Dict[str, Any]:
+    """Geometry/cost estimate with guard check; no arrays are allocated.
+
+    ``oc_chunk_policy`` ("greedy" default | "balanced") selects the OC chunk
+    width on the overflow path only; see ``_plan_oc_chunks``.
+    """
     if pad is not None:
         pp = normalize_pads(pad)
         if pads not in (0, None) and normalize_pads(pads) != pp:
@@ -671,7 +724,8 @@ def estimate_conv_f16(H, W, C, OC, KH, KW, *, stride=1, dilation=1, pads=0,
     # C_pad is always a multiple of 16, so the physical packed weight size is
     # exactly OC_pad*K*K*C_pad*2 bytes (same as the logical padded weight).
     g["weight_pack_bytes"] = g["weight_bytes"]
-    oc_plan = _plan_oc_chunks(g)
+    oc_plan = _plan_oc_chunks(g, oc_chunk_policy)
+    g["oc_chunk_policy"] = oc_chunk_policy
     chunks = _flatten_chunks(oc_plan)
     bias_bytes = 0
     if bias is not None:
@@ -716,7 +770,8 @@ def conv_f16(x: str, out: str, H, W, C, OC, weight, *, KH=None, KW=None,
              C_pad=None, OC_pad=None,
              weight_layout="oihw", emit_bias=True, allow_large=False,
              max_weight_bytes=None, max_exec_macs=None,
-             max_scratch_bytes=None, max_plan_nodes=None, **extra) -> Dict[str, Any]:
+             max_scratch_bytes=None, max_plan_nodes=None,
+             oc_chunk_policy="greedy", **extra) -> Dict[str, Any]:
     """Build a legacy xkg IR fragment for a general f16 Conv.
 
     Parameters
@@ -780,7 +835,8 @@ def conv_f16(x: str, out: str, H, W, C, OC, weight, *, KH=None, KW=None,
         b_arr = b_arr.astype(np.float16)
     out_c = g["out_phys_c"]
     bias_bytes = g["OH"] * g["OW"] * out_c * 2 if b_arr is not None else 0
-    oc_plan = _plan_oc_chunks(g)
+    oc_plan = _plan_oc_chunks(g, oc_chunk_policy)
+    g["oc_chunk_policy"] = oc_chunk_policy
     chunks = _flatten_chunks(oc_plan)
     limits = _norm_limits(max_weight_bytes, max_exec_macs, max_scratch_bytes,
                           max_plan_nodes, allow_large, **extra)
@@ -993,22 +1049,120 @@ def conv_f16(x: str, out: str, H, W, C, OC, weight, *, KH=None, KW=None,
 # GEMM (MatMul/Gemm) as a 1x1 conv
 # ---------------------------------------------------------------------------
 
-def estimate_gemm_f16(M, K, N, *, bias=None, allow_large=False, **limits) -> Dict[str, Any]:
-    """Estimate a f16 GEMM [M,K] x [K,N] lowered to a 1x1 conv (C=K, OC=N)."""
-    return estimate_conv_f16(int(M), 1, int(K), int(N), 1, 1, stride=1,
-                             dilation=1, pads=0, group=1, bias=bias,
-                             allow_large=allow_large, **limits)
+def _gemm_max_cpad(oc_min: int) -> int:
+    """Largest 16-aligned C_pad that fits one GEMM output row with an
+    OC chunk of width ``oc_min`` (used by gemm_f16_limits and diagnostics)."""
+    best = 0
+    c = 16
+    while _conv_mem_ok(1, c, 16, 1, oc_min, 1):
+        best = c
+        c += 16
+    return best
+
+
+def gemm_f16_limits() -> Dict[str, Any]:
+    """Static shape limits of the stock 1x1-conv GEMM lowering (no arrays).
+
+    A GEMM [M,K] x [K,N] maps to conv_f16(H=M, W=1, C=K, OC=N, KH=KW=1):
+    W is padded 1->16 (W_canon=16), C_pad=align16(K), OC_pad=oc_pad(N).
+    One output row needs p5+p6+p7 = 32*C_pad + align512(OC*2) +
+    2*OC*C_pad < 0x80000.  M>1 rows are split into bands (row chunking
+    always reaches 1 row); N>8 may split OC into 16-aligned chunks.  So the
+    only hard failure is K too large for the smallest available OC unit:
+    OC_pad in {1,2,4,8} for N<=8, or the 16-channel chunk for N>=9.
+
+    These are the smem-geometry limits only; the convgen guard limits
+    (max_weight_bytes/max_exec_macs/max_scratch_bytes/max_plan_nodes,
+    allow_large) still apply on top.
+    """
+    return {
+        "mapping": "gemm_f16 -> conv_f16(H=M, W=1, C=K, OC=N, KH=KW=1)",
+        "c_align": 16,
+        "width_pad": 16,
+        "exec_mac_expansion": 16,
+        "smem_limit_bytes": CONV_MEM_LIMIT,
+        "max_k_by_n": {
+            "n_eq_1": _gemm_max_cpad(1),
+            "n_eq_2": _gemm_max_cpad(2),
+            "n_3_to_4": _gemm_max_cpad(4),
+            "n_5_to_8": _gemm_max_cpad(8),
+            "n_ge_9": _gemm_max_cpad(16),
+        },
+        "oc_pad_rule": "N<=8 -> OC_pad=oc_pad(N) in {1,2,4,8} (no OC chunking); "
+                       "N>8 -> OC_pad=align16(N), chunks are 16-aligned",
+        "row_chunking": "M rows split into bands; a single row always fits when K<=max_k",
+        "oc_chunk_policies": _OC_CHUNK_POLICIES,
+    }
+
+
+def _gemm_wrap_error(exc: Exception, M: int, K: int, N: int,
+                     oc_pad_override: Optional[int] = None) -> ConvGenError:
+    """Wrap a convgen geometry/guard error with GEMM shape context and the
+    actionable stock-conv mapping limits (original message preserved).
+
+    ``oc_pad_override`` reports the physical OC pad when the caller forces a
+    different one than the standalone ``gemm_f16`` rule (the lowering uses
+    ``align16(N)``).
+    """
+    try:
+        cpad = align16(int(K))
+        ocp = int(oc_pad_override) if oc_pad_override is not None else oc_pad(int(N))
+    except Exception:  # pragma: no cover - defensive
+        cpad = ocp = -1
+    msg = str(exc)
+    if "0x80000" in msg:
+        hint = (
+            "GEMM [M=%d,K=%d,N=%d] cannot be mapped to the stock 1x1-conv path "
+            "under the p5+p6+p7<0x80000 smem bound (C_pad=%d, OC_pad=%d, output "
+            "width padded 1->16; OC chunking needs N>8 and 16-channel chunks; "
+            "row chunking splits M down to 1 row; smem allows K<=%d for N=1, "
+            "K<=%d for N=2, K<=%d for N=3..4, K<=%d for N=5..8, K<=%d for "
+            "N>=9; see gemm_f16_limits() for the static K/N limits). Reduce "
+            "K/N, or split the GEMM manually (no K/W chunking or partial-sum "
+            "reduction in this path)."
+            % (M, K, N, cpad, ocp, _gemm_max_cpad(1), _gemm_max_cpad(2),
+               _gemm_max_cpad(4), _gemm_max_cpad(8), _gemm_max_cpad(16)))
+    else:
+        hint = (
+            "GEMM [M=%d,K=%d,N=%d] rejected (C_pad=%d, OC_pad=%d); check the "
+            "convgen guard limits or reduce M/K/N (see gemm_f16_limits())."
+            % (M, K, N, cpad, ocp))
+    return ConvGenError("%s | %s" % (msg, hint))
+
+
+def estimate_gemm_f16(M, K, N, *, bias=None, allow_large=False,
+                      oc_chunk_policy="greedy", **limits) -> Dict[str, Any]:
+    """Estimate a f16 GEMM [M,K] x [K,N] lowered to a 1x1 conv (C=K, OC=N).
+
+    Same shape rules as gemm_f16; raises ConvGenError with GEMM-specific
+    context when the shape is outside the stock 1x1-conv smem bound.  See
+    gemm_f16_limits() for static K/N limits and oc_chunk_policy for the
+    "greedy"/"balanced" OC chunk selection (overflow path only).
+    """
+    M, K, N = int(M), int(K), int(N)
+    try:
+        g = estimate_conv_f16(M, 1, K, N, 1, 1, stride=1, dilation=1, pads=0,
+                              group=1, bias=bias, allow_large=allow_large,
+                              oc_chunk_policy=oc_chunk_policy, **limits)
+    except ConvGenError as exc:
+        raise _gemm_wrap_error(exc, M, K, N) from None
+    g["gemm_M"], g["gemm_K"], g["gemm_N"] = M, K, N
+    return g
 
 
 def gemm_f16(x: str, out: str, M, K, N, weight, *, bias=None, trans_b=False,
-             allow_large=False, **kw) -> Dict[str, Any]:
+             allow_large=False, oc_chunk_policy="greedy", **kw) -> Dict[str, Any]:
     """f16 MatMul/Gemm [M,K] @ [K,N] (+ optional bias [N]), lowered to a 1x1
     conv.  `x` is contiguous f16 [M,K] (= NHWC H=M,W=1,C=K); output `out` is
     contiguous f16 [M,N] (= NHWC M,1,N, logical N channels).
 
     weight: [K,N] float/f16; with trans_b=True input weight is [N,K].
     bias: optional [N]; added by tile_add_f16 (emit_bias=True default).
+    oc_chunk_policy: "greedy" (default, byte-identical to v1) or "balanced"
+      OC chunk width on the overflow path; see _plan_oc_chunks.
     Extra kwargs are forwarded to conv_f16 (e.g. emit_bias, guard limits).
+    Shape/guard errors are wrapped with GEMM context and the stock 1x1-conv
+    limits (see gemm_f16_limits()).
     """
     M, K, N = int(M), int(K), int(N)
     w = np.asarray(weight)
@@ -1022,9 +1176,13 @@ def gemm_f16(x: str, out: str, M, K, N, weight, *, bias=None, trans_b=False,
         w_kn = w
     # 1x1 OIHW = [OC=N, Cin=K, 1, 1]
     w_oihw = np.ascontiguousarray(np.transpose(w_kn, (1, 0))).reshape(N, K, 1, 1)
-    return conv_f16(x, out, M, 1, K, N, w_oihw, KH=1, KW=1, bias=bias,
-                    stride=1, dilation=1, pads=0, group=1, dtype="f16",
-                    weight_layout="oihw", allow_large=allow_large, **kw)
+    try:
+        return conv_f16(x, out, M, 1, K, N, w_oihw, KH=1, KW=1, bias=bias,
+                        stride=1, dilation=1, pads=0, group=1, dtype="f16",
+                        weight_layout="oihw", allow_large=allow_large,
+                        oc_chunk_policy=oc_chunk_policy, **kw)
+    except ConvGenError as exc:
+        raise _gemm_wrap_error(exc, M, K, N) from None
 
 
 # ---------------------------------------------------------------------------
@@ -1206,11 +1364,23 @@ def lower_conv(ctx, *, out, x, w_np, bias_f16, H, W, C, OC, KH, KW,
 
 def lower_gemm(ctx, *, out, x, w_np, bias_f16, M, K, N, dtype="f16",
                H=None, W=None, C_pad=None, emit_bias=None,
-               **kw) -> Dict[str, Any]:
+               rows=False, **kw) -> Dict[str, Any]:
     """kc-ir wrapper for gemm_f16.  w_np is [K,N] (MatMul layout); use
-    trans_b=True for [N,K].  x is contiguous f16 [M,K], out [M,N]."""
+    trans_b=True for [N,K].  x is contiguous f16 [M,K], out [M,N].
+
+    C_pad (physical kc-ir buffer) has two layouts:
+    * default (rows=False): flatten view x=[1,H,W,C_pad] (H,W optional,
+      H*W divides K) treated as a full-window conv (legacy behaviour);
+    * rows=True: rank-2 row layout x=[M,C_pad] (each row is one GEMM row
+      with K logical channels, C_pad physical), out=[M,align16(N)]; emitted
+      as one 1x1 conv with H=M, W=1 (row/OC chunking inside conv_f16,
+      oc_chunk_policy forwarded).  Requires H/W omitted.
+    """
     if dtype != "f16":
         raise ConvGenError("lower_gemm: only dtype='f16' supported, got %r" % (dtype,))
+    rows = bool(rows)
+    if rows and C_pad is None:
+        raise ConvGenError("lower_gemm: rows=True requires C_pad (physical [M,C_pad] layout)")
     trans_b = kw.pop("trans_b", None)
     w = np.asarray(w_np)
     if trans_b is None:
@@ -1229,6 +1399,31 @@ def lower_gemm(ctx, *, out, x, w_np, bias_f16, M, K, N, dtype="f16",
     if w_kn.shape != (K, N):
         raise ConvGenError("lower_gemm: w_np shape %r with trans_b=%r != [K,N]=(%d,%d)"
                            % (w.shape, trans_b, K, N))
+    if C_pad is not None and rows:
+        # Physical rank-2 input [M,C_pad]: M GEMM rows in one 1x1 conv.
+        M = int(M)
+        if H is not None or W is not None:
+            raise ConvGenError("lower_gemm: rows=True is the physical [M,C_pad] layout; "
+                               "do not pass H/W (got H=%r W=%r)" % (H, W))
+        if M <= 0 or int(K) <= 0:
+            raise ConvGenError("lower_gemm: rows=True requires M>0,K>0, got M=%r K=%r"
+                               % (M, K))
+        w_ohwi = np.ascontiguousarray(w_kn.T).reshape(N, 1, 1, K)
+        if emit_bias is None:
+            emit_bias = bias_f16 is not None
+        bias_arg = bias_f16 if emit_bias else None
+        try:
+            frag = conv_f16(x, out, M, 1, K, N, w_ohwi,
+                            KH=1, KW=1, bias=bias_arg, stride=1, dilation=1,
+                            pads=0, group=1, dtype="f16", weight_layout="ohwi",
+                            C_pad=C_pad, OC_pad=align16(N),
+                            emit_bias=bool(emit_bias),
+                            allow_large=kw.pop("allow_large", False), **kw)
+        except ConvGenError as exc:
+            raise _gemm_wrap_error(exc, M, int(K), N,
+                                   oc_pad_override=align16(N)) from None
+        _ctx_emit(ctx, frag)
+        return frag
     if C_pad is not None:
         # Physical kc-ir-style input: NHWC [1,H,W,C_pad] (flatten view of a
         # rank-4 physical buffer).  Treat the GEMM as a full-window conv.

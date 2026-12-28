@@ -7512,20 +7512,24 @@ class Lowerer:
             try:
                 self._emit_stock_conv(ar["buf"], Wconv.astype(F16), conv_H, 1, ar["Cp"], OCp, 1, 1, 0, conv_out)
             except _NeedConvGen:
-                if M > 1:
-                    raise _err("E_LOWERING",
-                               "%s %r: rank-2 %s [M=%d,K=%d,N=%d] exceeds stock conv smem and "
-                               "convgen rank-2 M>1 lowering is not wired"
-                               % (node.op, node.name or out, node.op, M, K, N),
-                               node=node.name or out, op=node.op)
                 cgen = getattr(CGEN, "lower_gemm", None) if CGEN is not None else None
                 if callable(cgen):
+                    if M > 1:
+                        # Physical rank-2 rows [M,Cp]: 1x1 conv with H=M, row
+                        # banding/OC chunking inside convgen.  "balanced" picks
+                        # the OC chunk width minimising total conv nodes; it
+                        # only affects the overflow path (one OC chunk that fits
+                        # is still emitted as one chunk).
+                        cgen_kw = {"rows": True, "oc_chunk_policy": "balanced"}
+                    else:
+                        cgen_kw = {"H": 1, "W": 1}
                     try:
-                        # 1x1 GEMM on the materialized [1,Cp] vector: full-window
-                        # conv path of lower_gemm (C_pad -> physical Clog=K).
+                        # 1x1 GEMM on the materialized A buffer: rows mode for
+                        # [M,Cp] (M>1) or the legacy flatten full-window conv
+                        # for the [1,Cp] vector (M==1, args/bytes unchanged).
                         cgen(self, out=conv_out, x=ar["buf"], w_np=W_mat,
                              bias_f16=None, M=M, K=K, N=N, dtype="f16",
-                             H=1, W=1, C_pad=ar["Cp"], trans_b=False)
+                             C_pad=ar["Cp"], trans_b=False, **cgen_kw)
                     except XmnpuError:
                         raise
                     except Exception as exc:
@@ -7534,8 +7538,12 @@ class Lowerer:
                                    node=node.name or out, op=node.op)
                     self.notes.append("%s %r lowered via xmnpu_convgen.lower_gemm" % (node.op, node.name or out))
                 else:
-                    raise _err("E_LOWERING", "%s %r: 1x1 GEMM conv exceeds stock smem and xmnpu_convgen is unavailable"
-                               % (node.op, node.name or out), node=node.name or out, op=node.op)
+                    raise _err("E_LOWERING",
+                               "%s %r: rank-2 %s [M=%d,K=%d,N=%d] exceeds stock conv smem and "
+                               "xmnpu_convgen is unavailable"
+                               % (node.op, node.name or out, node.op, M, K, N),
+                               node=node.name or out, op=node.op,
+                               hint="provide tools/xmnpu_convgen.py (row/OC chunking) or reduce M/K/N")
             self.stats["gemm_fused_conv"] += 1
             self.notes.append("%s %r lowered as 1x1 conv on materialized A %r (K=%d, N=%d)"
                               % (node.op, node.name or out, a_name, K, N))
@@ -7730,11 +7738,31 @@ class Lowerer:
             try:
                 self._emit_stock_conv(xin_buf, w16, M, 1, Cp, OCp, 1, 1, 0, bout_buf)
             except _NeedConvGen:
-                raise _err("E_LOWERING",
-                           "%s %r: batched MatMul per-batch GEMM [M=%d,K=%d,N=%d] (Cp=%d,OCp=%d) exceeds "
-                           "stock conv smem and xmnpu_convgen batched GEMM is not wired for batched lowering"
-                           % (node.op, label, M, K, N, Cp, OCp), node=label, op=node.op,
-                           hint="reduce per-batch M/K/N, or materialize A as rank-2 [M,K] and use the rank-2 path")
+                cgen = getattr(CGEN, "lower_gemm", None) if CGEN is not None else None
+                if callable(cgen):
+                    # Physical rank-2 rows [M,Cp]: convgen rows mode emits a
+                    # 1x1 conv with H=M (row banding + balanced OC chunking);
+                    # per-batch B weights are passed as [K,N] per batch.
+                    w_kn = B_raw[b] if (b_rank3 and not b_shared_w) else src
+                    try:
+                        cgen(self, out=bout_buf, x=xin_buf, w_np=w_kn,
+                             bias_f16=None, M=M, K=K, N=N, dtype="f16",
+                             C_pad=Cp, trans_b=False, rows=True,
+                             oc_chunk_policy="balanced")
+                    except XmnpuError:
+                        raise
+                    except Exception as exc:
+                        raise _err("E_LOWERING",
+                                   "%s %r: batched MatMul per-batch GEMM [M=%d,K=%d,N=%d] "
+                                   "(Cp=%d,OCp=%d) failed in xmnpu_convgen.lower_gemm: %s"
+                                   % (node.op, label, M, K, N, Cp, OCp, exc),
+                                   node=label, op=node.op)
+                else:
+                    raise _err("E_LOWERING",
+                               "%s %r: batched MatMul per-batch GEMM [M=%d,K=%d,N=%d] (Cp=%d,OCp=%d) exceeds "
+                               "stock conv smem and xmnpu_convgen is unavailable for batched lowering"
+                               % (node.op, label, M, K, N, Cp, OCp), node=label, op=node.op,
+                               hint="provide tools/xmnpu_convgen.py or reduce per-batch M/K/N")
             self._copy2d(bout_buf, out_buf, rows=M, copy=OCp,
                          src_row=OCp, dst_row=OCp, src_off=0, dst_off=b * M * OCp)
         self.stats["matmul_batch_nodes"] = self.stats.get("matmul_batch_nodes", 0) + 1
