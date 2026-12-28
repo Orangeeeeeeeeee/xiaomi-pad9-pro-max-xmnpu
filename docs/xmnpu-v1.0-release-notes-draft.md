@@ -11,6 +11,8 @@
 > R115 性能状态保持不变（仅协议验证，非验收 3 PASS）：mnist R1c runner base-vs-base 单窗协议验证（`notes/xmnpu-v1-perf-ab-mnist.md`）；googlenet f16 tileir off/on 单窗（8 runs 全 exit0、输出 sha 相同；timed n=3 中位 total off 4658.4ms vs on 4705.6ms，+1.01%，范围重叠、未控频，不构成退化/提升或验收 3 PASS，`notes/xmnpu-v1-perf-ab-googlenet.md`）。**不宣称验收 3 完成、不宣称验收通过/发布就绪**。
 > R121 同步仅做事实更新：纳入 AB2b-W4a Q53-P2 修复（前置失败标签与 `RUNNER_RC` 回显、死参数清理、W4a/runner 单测 34→46）、W4b 离线设计结论（**不建议 W4b-full**；按 H1 下 d≥1 越 8 行 tensor，d=7 读 14336B 超，无安全 oracle；推荐 M8N 生产化；W4b-lite 仅可选探针）与 Q55 字段假设（B box8 f00=0x10 已设备验证，f00/f10 语义未解码，C box>1 零样本，dispatch 行偏移有 W3/W4a 支持但泛化未证，H0 否证、H1/H3 待证）。W4b-full 不建议；生产默认仍 M8N；W4a 仅单窗受控探针，Gate M2 未达成、验收 3/4 仍 PARTIAL；本轮未触设备、未改阈值/判定/waiver。详见 `notes/xmnpu-toolchain-status.md` §175 与 `notes/xmnpu-p3-sdk-sync-20261229-r121.md`。
 
+> R122 同步仅做事实更新：纳入 Q56（`notes/xmnpu-p2-ab2b-production-gap-refresh.md`，AB2b 生产化差距刷新）与 Q57（`notes/xmnpu-p2-gemm-route-a-host-audit.md`，Route A f16 conv GEMM 主机覆盖/差距审计）两篇主机/离线只读审计笔记（不纳入 M2/M3/验收 3 或发布就绪结论）。Q57 P1-1/P1-2 仅文档说明（不改代码/CLI 默认值）：当前 Route A f32 MatMul 走 CLI 需显式 `--precision f16`（默认 auto/f32 会 exit 3 且诊断清晰）；f16 GEMM route 数值契约采用 Path C 声明的 `atol/rtol=2e-2`（与既有无冲突，不改写旧历史事实/验收判定）。ULP/验收口径仍以 `notes/xmnpu-v1-acceptance.md` 与 `notes/xmnpu-general-compiler-roadmap.md` §0 为准。详见 `notes/xmnpu-toolchain-status.md` §176 与 `notes/xmnpu-p3-sdk-sync-20261229-r122.md`。
+
 > **发布批准状态与待用户裁决事项未变**（仍为草案，未获最终发布批准；裁决项见 §6）。
 
 ## 1. 一句话定位与范围

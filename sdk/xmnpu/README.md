@@ -2,6 +2,12 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-29 Round 122 Q56/Q57 审计笔记集成 + Route A 文档说明同步（host-only）
+
+- **R122（worktree `ice/batch-r122`，基线 main `f0ad84a` = R121；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 2 个 Qwen 只读审计笔记提交（无冲突）→ `36f2815`←`f6cbe45`（Q56 AB2b 生产化差距刷新，`notes/xmnpu-p2-ab2b-production-gap-refresh.md`）+ `4ba0cfe`←`c0ef6a0`（Q57 Route A f16 conv GEMM 主机覆盖/差距审计，`notes/xmnpu-p2-gemm-route-a-host-audit.md`）；两篇笔记同步镜像至 `sdk/xmnpu/notes/`。
+- **Q57 P1-1/P1-2（仅文档说明，不改代码/CLI 默认值/合同/验收判定）**：当前 Route A f32 MatMul 走 CLI 需显式 `--precision f16`（默认 auto/f32 会 exit 3 且诊断清晰）；f16 GEMM route 数值契约采用 Path C 声明的 `atol/rtol=2e-2`（与既有无冲突，不改写旧历史事实/验收判定）。ULP/验收口径仍以 `notes/xmnpu-v1-acceptance.md` 与 `notes/xmnpu-general-compiler-roadmap.md` §0 为准。
+- **边界**：Q56/Q57 为主机/离线只读审计记录，**不纳入 M2/M3/验收 3 或发布就绪结论**；不改验收 PASS/PARTIAL/门禁/阈值/waiver/ULP 口径；未触设备/未 push。
+
 ## 2026-12-29 Round 121 AB2b-W4a Q53-P2 修复 + W4b 设计结论 + Q55 字段假设 批次集成（host-only）
 
 > 最新状态：Round 121（`ice/batch-r121`，基线 main `c45838b` = R120；保留 R117–R121 及以前全部内容）：按序 cherry-pick 3 提交（无冲突）：`ffb068f`→`444b187`（W4a Q53 P2 三项修复：`tools/xmnpu_p2_tma_probe_w4a_run.py`、`tools/test_xmnpu_p2_tma_probe_w4a.py` 与 `notes/xmnpu-p2-ab2b-w4a-p2fix.md`）、`117de46`→`f94d561`（W4b 离线设计结论 `notes/xmnpu-p2-ab2b-w4b-design.md`）、`4be3a1f`→`e85869f`（Q55 字段假设 `notes/xmnpu-p2-tma-field-hypotheses.md`）。

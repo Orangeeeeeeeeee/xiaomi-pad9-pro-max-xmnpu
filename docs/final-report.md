@@ -12,6 +12,8 @@
 
 > **2026-12-29 R121（worktree 本地集成，待 ff main）事实补注**：按序 cherry-pick 3 提交（`ffb068f`→`444b187` W4a Q53 P2 三项修复；`117de46`→`f94d561` W4b 设计结论；`4be3a1f`→`e85869f` Q55 字段假设）。W4a runner exit 91/92/93 前置失败回显 `RUNNER_RC` 并区分标签（91→`failed_at=lock`、93→`precheck`、无 RUNNER_RC 且无 LOCK_ACQUIRED→lock；94/95 仍 `remote_runner_sha`；124 超时仍 `runner`/`oob_hang`）；删 `VALID_OUTPUT_BYTES` 与 `classify_output(short_ok)` 死参数；W4a 单测 34→46；不改冻结合同/SHA/waiver。W4b 设计不建议 W4b-full（dispatch=8+K=8 在 H1 下 d≥1 越 8 行 B tensor，d=7 读 14336B 超，无安全 oracle）；推荐 M8N 生产化；W4b-lite（dispatch=2+K=2）仅可选机制探针（需新 K=2 ELF/合同、lead 批准、不阻塞生产）。Q55：B box8 f00=0x10 已被设备验证（与 box1 相同）；f00/f10 语义未解码；C box>1/C_SETUP 零样本；dispatch 行偏移=box 起点行=blockIdx（W3/W4a 支持，泛化未证）；H0 否证、H1/H3 待证；生产默认 M8N。主机回归：W4a 46/46、W3 30/30、W2 18/18、M8N 16/16、guard 214/214、AB2a 269/269、本地 QA 26/26；W4a 生成器 `--check` PASS strict waived=11 且内部 `--no-waiver` FAIL 11；runner `--check` PASS；旧合同 waiver 未回归（AB2a 11/B8 18/M8N 18/W2 11/W3 11/W4a 11）；W4a 冻结 6 SHA 未变。**无验收判定变化**：Gate M2 未达成、验收 3/4 仍 PARTIAL；本轮未触设备/未 push/未修复冻结产物。
 
+> **2026-12-29 R122（worktree 本地集成，待 ff main）事实补注**：集成 Q56/Q57 两篇主机/离线只读审计笔记（`f6cbe45`→`36f2815` `notes/xmnpu-p2-ab2b-production-gap-refresh.md`；`c0ef6a0`→`4ba0cfe` `notes/xmnpu-p2-gemm-route-a-host-audit.md`；SDK 镜像同步）。Q57 P1-1/P1-2 仅文档说明（不改代码/CLI 默认值/合同/验收判定）：当前 Route A f32 MatMul 走 CLI 需显式 `--precision f16`（默认 auto/f32 会 exit 3 且诊断清晰）；f16 GEMM route 数值契约采用 Path C 声明的 `atol/rtol=2e-2`（与既有无冲突，不改写旧历史事实/验收判定）。Q56/Q57 为审计记录，不纳入 M2/M3/验收 3 或发布就绪结论。未触设备/未 push/未改验收判定。
+
 > **更正（2026-12-17 00:38）：** `NPU_OUT_BASE=16684928` 为错误偏移（K1 读取基址应为 **16687104**，差 2176B=136px）；本文中的旧 golden `e3a34a50…` 与 `1a10067d…` 分别是错位输出，新 golden 为 `ed6a2ac6…` 与 `81cca8ab…`。详见 `notes/o3-npu-k1-offset-fix.md`。
 
 

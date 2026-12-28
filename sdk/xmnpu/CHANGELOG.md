@@ -1,5 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 122：Q56/Q57 审计笔记集成 + Route A 文档说明同步（worktree 本地，host-only）
+
+- 基线：`f0ad84a`（R121 本地集成 / `ice/batch-r122` worktree）。按序 cherry-pick 2 个 Qwen 只读审计笔记提交（无冲突）：`f6cbe45`→`36f2815`（Q56 `notes/xmnpu-p2-ab2b-production-gap-refresh.md`，AB2b 生产化差距刷新）+ `c0ef6a0`→`4ba0cfe`（Q57 `notes/xmnpu-p2-gemm-route-a-host-audit.md`，Route A f16 conv GEMM 主机覆盖/差距审计）；两篇笔记同步镜像至 `sdk/xmnpu/notes/`。
+- Q57 P1-1/P1-2（仅文档说明，不改代码/CLI 默认值/合同/验收判定）：当前 Route A f32 MatMul 走 CLI 需显式 `--precision f16`（默认 auto/f32 会 exit 3 且诊断清晰）；f16 GEMM route 数值契约采用 Path C 声明的 `atol/rtol=2e-2`（与既有无冲突，不改写旧历史事实/验收判定）。ULP/验收口径仍以 `notes/xmnpu-v1-acceptance.md` 与 `notes/xmnpu-general-compiler-roadmap.md` §0 为准。
+- 验证（主机/离线）：`tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py` 26/26 PASS（FAILS: []）；`git diff --check` 通过。
+- SDK/文档：同步根/SDK README、CHANGELOG、`docs/final-report.md`、`docs/xmnpu-v1.0-release-notes-draft.md`、`notes/xmnpu-toolchain-status.md` §176、`notes/xmnpu-p3-sdk-sync-20261229-r122.md`（+SDK 镜像）；镜像 Q56/Q57 笔记；校准计数。
+- 边界：Q56/Q57 为主机/离线只读审计记录，**不纳入 M2/M3/验收 3 或发布就绪结论**；不改验收 PASS/PARTIAL/门禁/阈值/waiver/ULP 口径；未触设备/未 push。详见 `notes/xmnpu-toolchain-status.md` §176、`notes/xmnpu-p3-sdk-sync-20261229-r122.md`。
+
 ## 2026-12-29 Round 121：AB2b-W4a Q53-P2 修复 + W4b 设计结论 + Q55 字段假设 批次集成（worktree 本地，host-only）
 
 - 基线：`c45838b`（R120 本地集成 / `ice/batch-r121` worktree）。按序 cherry-pick 3 提交（无冲突）：`ffb068f`（W4a Q53 P2 三项修复，runner/test + `notes/xmnpu-p2-ab2b-w4a-p2fix.md`）→`444b187`、`117de46`（W4b 设计笔记 `notes/xmnpu-p2-ab2b-w4b-design.md`）→`f94d561`、`4be3a1f`（Q55 字段假设 `notes/xmnpu-p2-tma-field-hypotheses.md`）→`e85869f`。
