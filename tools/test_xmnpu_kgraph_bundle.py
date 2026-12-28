@@ -211,6 +211,18 @@ def main():
         check("io_payload_too_big_raises", exc.code == "E_BUNDLE" and "payload" in exc.message,
               exc.message)
 
+    # 8-12) need the real compiled mnist fixture.  Sections 1-7 above are the
+    # independent host checks; do not fake PASS for the fixture-bound sections
+    # and do not fail the environment when the fixture is simply absent (e.g.
+    # running inside a git worktree that has no models/ assets).
+    if not os.path.isfile(MNIST):
+        print("SKIP  sections 8-12: missing mnist fixture models/prepared/mnist.onnx")
+        print("SKIP  reason: fixture not present in this worktree; "
+              "sections 1-7 result is independent of the model")
+        print("\nSUMMARY %d passed, %d failed, SKIPPED sections 8-12 (missing mnist fixture)"
+              % (PASS, FAIL))
+        return 0 if FAIL == 0 else 1
+
     # 8) real mnist: export_runtime_bundle + guard preflight
     r = XC.compile_model(MNIST, precision="f16", lowering="p1")
     out_m = os.path.join(tmp, "b_mnist")

@@ -203,6 +203,93 @@ def test_preflight_reuse_fd_budget_negative_rejected():
         raise AssertionError("expected RunnerPreflightError for reuse_fd_budget=-1")
 
 
+def _runner_source_compact():
+    path = os.path.join(ROOT, "tools", "npu", "src", "xmnpu_kgraph_run.cpp")
+    with open(path, encoding="utf-8") as f:
+        return "".join(f.read().split())
+
+
+def test_runner_source_budget_contract():
+    """Lock the host preflight mirror to the C++ runner handle-budget contract.
+
+    The Python preflight is only a host-side estimate; if the runner formula or
+    constants drift, the estimate silently stops predicting the real device
+    refusal.  This test reads the runner source text (no build, no device) and
+    asserts the key constants/formula/messages stay present.
+    """
+    src = _runner_source_compact()
+    assert "staticuint64_treuse_fd_budget(constGraphOpts&o)" in src
+    assert "if(o.reuse_fd_budget>0)returno.reuse_fd_budget;" in src
+    assert "uint64_tcap=32768;" in src
+    assert "cap>128?cap-64:cap/2" in src
+    assert "staticintreuse_handle_preflight(constGraphOpts&o,size_tseg_idx,size_tseg_len)" in src
+    assert "uint64_tneed=o.reuse_subgraph?64:(uint64_t)seg_len*4+16;" in src
+    assert "if((uint64_t)cur+need>budget)" in src
+    assert "budget_checkskipped(cannotread/proc/self/fd)" in src
+    assert "reusehandlebudgetexceededbeforesegment" in src
+    assert "budget_refused" in src
+    assert RP.DEFAULT_HANDLE_CAP == 32768
+    assert RP.DEFAULT_HANDLE_RESERVE == 64
+    assert RP.GRAPH_HANDLE_FACTOR == 4
+    assert RP.GRAPH_HANDLE_RESERVE == 16
+    assert RP.SUBGRAPH_HANDLE_NEED == 64
+    assert RP.MAX_FRAMES == 1000000
+
+
+def test_budget_formula_boundaries():
+    # reuse_fd_budget() mirrors the C++ helper: min(RLIMIT_NOFILE, 32768) minus
+    # a 64-fd reserve when the cap is above 128, else half the cap.
+    assert RP.reuse_fd_budget() == 32704
+    assert RP.reuse_fd_budget(rlimit_nofile=32768) == 32704
+    assert RP.reuse_fd_budget(rlimit_nofile=100000) == 32704
+    assert RP.reuse_fd_budget(rlimit_nofile=1000) == 936
+    assert RP.reuse_fd_budget(rlimit_nofile=129) == 65
+    assert RP.reuse_fd_budget(rlimit_nofile=128) == 64
+    assert RP.reuse_fd_budget(rlimit_nofile=127) == 63
+    assert RP.reuse_fd_budget(reuse_fd_budget=500) == 500
+
+    # Graph mode: need = seg_len * 4 + 16.  open_fds + need == budget is still
+    # accepted; one more fd refuses with rc=12 (the runner returns 12).
+    budget = 32704
+    need = 1000 * 4 + 16
+    ok = RP.check_handle_budget(1000, open_fds=budget - need)
+    assert ok["mode"] == "graph" and ok["need"] == need
+    assert ok["ok"] is True and ok["rc"] == 0
+    assert ok["status"] == "ok" and ok["remaining"] == 0
+    bad = RP.check_handle_budget(1000, open_fds=budget - need + 1)
+    assert bad["ok"] is False and bad["rc"] == 12
+    assert bad["status"] == "budget_exceeded" and bad["remaining"] == -1
+
+    # Subgraph mode: O(1) need = 64 regardless of segment length.
+    ok_sub = RP.check_handle_budget(1000, reuse_subgraph=True, open_fds=budget - 64)
+    assert ok_sub["mode"] == "reuse_subgraph" and ok_sub["need"] == 64
+    assert ok_sub["ok"] is True and ok_sub["remaining"] == 0
+    bad_sub = RP.check_handle_budget(1000, reuse_subgraph=True, open_fds=budget - 63)
+    assert bad_sub["ok"] is False and bad_sub["rc"] == 12
+    assert bad_sub["remaining"] == -1
+
+    # Without a readable fd count the runner skips the check (returns 0) and
+    # the host mirror reports not_checked - never a fabricated 0.
+    for open_fds in (None, -1):
+        nc = RP.check_handle_budget(1000000, open_fds=open_fds, reuse_fd_budget=1)
+        assert nc["ok"] is True and nc["rc"] == 0
+        assert nc["status"] == "not_checked" and nc["remaining"] is None
+
+    # seg_len=0 still reserves the 16 graph-level fds.
+    zero = RP.check_handle_budget(0, open_fds=budget - 16)
+    assert zero["need"] == 16 and zero["ok"] is True
+
+
+def test_preflight_uses_split_segments_for_budget():
+    # 4097 nodes auto-split at 3000: the handle check must estimate the
+    # largest segment (3000), not the whole plan (4097).
+    rep = RP.preflight(_plan(4097), open_fds=0)
+    assert rep["ok"] is True
+    assert rep["runner_args"] == ["--split-nodes", "3000", "--no-inspect"]
+    assert rep["handle_budget"]["segment_nodes"] == 3000
+    assert rep["handle_budget"]["need"] == 3000 * 4 + 16
+
+
 if __name__ == "__main__":
     # Minimal local runner for direct execution.
     import types

@@ -153,9 +153,27 @@ def test_launch_failure_cleanup(tmp, seed_base):
     print("PASS test_launch_failure_cleanup")
 
 
+def _space_free_tmp_root():
+    """Pick a writable space-free dir for the out-list fixture.
+
+    The runner's list parser treats whitespace as the separator, so a TMPDIR
+    containing spaces would truncate the generated --out-list paths.  This is
+    a property of the fixture, not of the runner under test: keep the fixture
+    in a space-free directory instead of weakening the parser assertions.
+    """
+    for cand in ("/tmp", "/var/tmp"):
+        if os.path.isdir(cand) and os.access(cand, os.W_OK) and " " not in cand:
+            return cand
+    fallback = tempfile.gettempdir()
+    if " " not in fallback:
+        return fallback
+    raise AssertionError("no space-free writable temp dir for out-list fixture")
+
+
 def main():
     assert SRC.exists(), SRC
-    tmp = Path(tempfile.mkdtemp(prefix="xmnpu_kgraph_lifecycle_test_"))
+    tmp = Path(tempfile.mkdtemp(prefix="xmnpu_kgraph_lifecycle_test_",
+                                dir=_space_free_tmp_root()))
     try:
         runner, mock_so, inp, seed_base, base_r1 = build(tmp)
         test_frames_success_r2p_markers_teardown(tmp, seed_base, inp)
