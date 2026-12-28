@@ -6476,25 +6476,49 @@ class Lowerer:
             # for hand-built graphs -- never silently reinterpret).
             transA = _attr_bool01(attrs, "transA", node, out)
             transB = _attr_bool01(attrs, "transB", node, out)
-        # transA=1 (Gemm only; MatMul forces transA=0 above): A must be a
-        # constant [K,M]; A^T [M,K] is materialized as a physical NLC rank-2
-        # f16 buffer below and the existing rank-2 Gemm GEMM path is reused
-        # (no new kernel/ELF/ABI).  Dynamic A with transA=1 stays fail-closed.
+        # transA=1 (Gemm only; MatMul forces transA=0 above): A is [K,M].
+        # Constant A: A^T [M,K] is materialized as a physical NLC rank-2 f16
+        # buffer below (unchanged path).  Dynamic A (graph input / upstream op
+        # output, logical [K,M] f16 rank-2): the ready rank-2 buffer
+        # [N=K, Cp=_align(M)] is transposed at lowering time into the same
+        # physical [M, Cp=_align(K)] layout via per-output-row copy2d nodes
+        # (existing primitive, no new kernel/ELF/ABI), and the existing
+        # rank-2 Gemm GEMM path is reused.  Anything else (non-rank-2,
+        # non-f16, view operands) stays fail-closed with structured diagnostics.
         transA_mat = None
         a_raw = None
+        dyn_a = False
         if transA:
-            if not self._is_const(a):
-                raise _err("E_LOWERING",
-                           "%s %r: transA=1 requires A to be a constant initializer "
-                           "(dynamic A with transA=1 is unsupported)" % (node.op, node.name or out),
-                           node=node.name or out, op=node.op,
-                           hint="constant-fold a host-side Transpose of A, or supply A as [M,K] with transA=0")
-            a_raw = self._const_array(a)
-            if a_raw.ndim != 2:
-                raise _err("E_SHAPE_INFER",
-                           "%s %r: transA=1 constant A must be rank-2 [K,M], got shape %r"
-                           % (node.op, node.name or out, list(a_raw.shape)),
-                           node=node.name or out, op=node.op)
+            if self._is_const(a):
+                a_raw = self._const_array(a)
+                if a_raw.ndim != 2:
+                    raise _err("E_SHAPE_INFER",
+                               "%s %r: transA=1 constant A must be rank-2 [K,M], got shape %r"
+                               % (node.op, node.name or out, list(a_raw.shape)),
+                               node=node.name or out, op=node.op)
+            else:
+                dyn_a = True
+                a_shape = self._shape_of(a)
+                if len(a_shape) != 2:
+                    raise _err("E_LOWERING",
+                               "%s %r: transA=1 dynamic A must be rank-2 [K,M], got shape %r"
+                               % (node.op, node.name or out, list(a_shape)),
+                               node=node.name or out, op=node.op)
+                view_a = self.views.get(a)
+                if view_a is not None:
+                    raise _err("E_LOWERING",
+                               "%s %r: transA=1 dynamic A %r has view kind %r; dynamic transA=1 "
+                               "requires a materialized rank-2 [K,M] f16 buffer (graph input or "
+                               "upstream op output)"
+                               % (node.op, node.name or out, a, view_a.get("kind")),
+                               node=node.name or out, op=node.op)
+                a_dtype = str(self.graph.values[a].dtype)
+                if a_dtype != "f16":
+                    raise _err("E_LOWERING",
+                               "%s %r: transA=1 dynamic A must be f16 (got dtype %r); supply a "
+                               "constant A [K,M] or an f16 dynamic A [K,M]"
+                               % (node.op, node.name or out, a_dtype),
+                               node=node.name or out, op=node.op)
         B_raw = self._const_array(b_name).astype(np.float32)
         b_shape = self._shape_of(b_name)
         if node.op == "Gemm" and transB:
@@ -6521,8 +6545,18 @@ class Lowerer:
                 raise _err("E_SHAPE_INFER", "%s %r: weight shape %r unsupported"
                            % (node.op, node.name or out, list(b_shape)), node=node.name or out, op=node.op)
         if transA:
-            Ka, Ma = int(a_raw.shape[0]), int(a_raw.shape[1])
+            if dyn_a:
+                a_shape = self._shape_of(a)
+                Ka, Ma = int(a_shape[0]), int(a_shape[1])
+            else:
+                Ka, Ma = int(a_raw.shape[0]), int(a_raw.shape[1])
             if Ka != K or Ma != M:
+                if dyn_a:
+                    raise _err("E_SHAPE_INFER",
+                               "%s %r: transA=1 dynamic A shape %r incompatible with output %r "
+                               "(need A [K=%d, M=%d])"
+                               % (node.op, node.name or out, [Ka, Ma], list(out_shape), K, M),
+                               node=node.name or out, op=node.op)
                 raise _err("E_SHAPE_INFER",
                            "%s %r: transA=1 constant A shape %r incompatible with output %r "
                            "(need A [K=%d, M=%d])"
@@ -6532,11 +6566,41 @@ class Lowerer:
             # Cp=_align(K), zero channel padding) -- the exact layout the
             # rank-2 GEMM path expects from a materialized A.
             Cp_a = _align(K)
-            phys_a = np.zeros((M, Cp_a), dtype=np.float16)
-            phys_a[:, :K] = np.ascontiguousarray(a_raw.T).astype(np.float16)
-            transA_mat = {"buf": self._hex_buf(phys_a.tobytes(), "k"), "rank": 2,
-                         "N": M, "H": 1, "W": 1, "C": K, "Cp": Cp_a,
-                         "logical_shape": (M, K)}
+            if dyn_a:
+                # Dynamic A: transpose the ready rank-2 buffer [N=K, Cp_src]
+                # into [M, Cp_a] at lowering time with one copy2d node per
+                # output row (existing primitive; zero-init scratch keeps the
+                # channel padding K..Cp_a-1 zero, matching the const path).
+                ar_src = self._ensure_ready(a)
+                if (ar_src["rank"] != 2 or int(ar_src["N"]) != K or int(ar_src["C"]) != M
+                        or int(ar_src["Cp"]) != _align(M)
+                        or tuple(int(d) for d in ar_src.get("logical_shape", ())) != (K, M)):
+                    raise _err("E_LOWERING",
+                               "%s %r: transA=1 dynamic A %r is not a materialized rank-2 "
+                               "[K=%d, M=%d] f16 buffer (phys rank %d N=%d C=%d Cp=%d)"
+                               % (node.op, node.name or out, a, K, M, ar_src["rank"],
+                                  ar_src["N"], ar_src["C"], ar_src["Cp"]),
+                               node=node.name or out, op=node.op)
+                at_buf = self._scratch("gemm_at_%s" % _sanitize(out))
+                for m in range(M):
+                    # A^T row m = A column m: dst[m*Cp_a + r] = src[r*Cp_src + m]
+                    self._copy2d(ar_src["buf"], at_buf, rows=K, copy=1,
+                                 src_row=int(ar_src["Cp"]), dst_row=1,
+                                 src_off=m, dst_off=m * Cp_a)
+                # The last node only covers elements up to (M-1)*Cp_a + K - 1;
+                # tell the compiler the full padded buffer size so the conv
+                # reads the complete [M, Cp_a] layout.
+                self.nodes[-1]["out_bytes"] = M * Cp_a * 2
+                transA_mat = {"buf": at_buf, "rank": 2, "N": M, "H": 1, "W": 1,
+                              "C": K, "Cp": Cp_a, "logical_shape": (M, K)}
+                self.notes.append("%s %r: dynamic A transA=1 materialized via %d copy2d transpose nodes"
+                                  % (node.op, node.name or out, M))
+            else:
+                phys_a = np.zeros((M, Cp_a), dtype=np.float16)
+                phys_a[:, :K] = np.ascontiguousarray(a_raw.T).astype(np.float16)
+                transA_mat = {"buf": self._hex_buf(phys_a.tobytes(), "k"), "rank": 2,
+                             "N": M, "H": 1, "W": 1, "C": K, "Cp": Cp_a,
+                             "logical_shape": (M, K)}
         W_mat = W_mat * alpha
         OCp = _align(N)
         # bias (Gemm C) optional

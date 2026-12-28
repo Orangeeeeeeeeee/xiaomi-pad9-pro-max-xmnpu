@@ -14,6 +14,9 @@ A `[1,M,K]`×B `[B,K,N]` 与 A `[B,M,K]`×B `[1,K,N]` 两方向，见文末「�
 分支 `qwen/gemm-transa`（基线 main `69212df`，已含 R97）扩展 **Gemm rank-2 `transA=1` 常量 A**：
 常量 A `[K,M]` 转置物化为物理 NLC `[M,K]` f16 后复用现有 rank-2 Gemm/MatMul 路径，
 见文末「扩展：Gemm transA=1 常量 A」节。
+分支 `qwen/gemm-transa-dyn`（基线 main `cacf090`，已含 R99 常量 transA=1）扩展 **Gemm rank-2 `transA=1` 动态 A**：
+动态 A（图输入/上游 op 输出）`[K,M]` f16 在 lowering 中经每输出行一个 copy2d 节点转置物化为物理
+`[M, Cp=_align(K)]` f16 后复用现有 rank-2 Gemm 1x1-conv GEMM 路径，见文末「扩展：Gemm transA=1 动态 A」节。
 **仅主机/离线**：不触设备/adb/su/NPU；不改 guard/preflight/ELF/内核库/plan ABI；不 push；
 不改变 rank-2 MatMul `M==1`/Gemm `M==1` 现有行为；不引入新默认行为/阈值。
 
@@ -796,3 +799,101 @@ tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_o
 - 主机回归（全部 RC=0）：gemm_transa **63/63**（max_abs 0.01023，参考自校验 worst 4.768e-07）、gemm_rank2_m 46、matmul_rank2_m 24、matmul_batch 19、lowering 311、IR 36、passes 35、guard 209、preflight 65、runner_preflight 14、frame_manifest 13、QA 26/26、softmax 25、resize 36、ncl1d_act 23、conv1d 13、conv1d_batch 19、conv_batch 15、convtranspose 33、convtranspose_batch 24、convtranspose1d 30、convtranspose1d_batch 35、pool1d_ext 139、pool1d 148、gap1d 111、gmp1d 76、globalmaxpool 86、bn1d 41、io_ncl1d 52、slice1d 38、split1d 33、slice 8、bcast 35、bcast_pos 40、concat1d 32、pad1d 65、layout_ops 30、compile 32、robustness 40、ops_kernels 8、p4_evidence 8、ulp_report 23/23、e2e_registry 5、e2e_model 29；另加 `test_xmnpu_bcast.py` 16/16。
 - 限制：**仅主机/离线**，未触设备/adb/su/NPU/重启，不 push，不得写 device proven；仅 rank-2 Gemm、A 必须常量；动态 A transA=1 fail-closed；rank-3 batched Gemm transA=1 fail-closed；transA=0 Gemm/MatMul 不变；无新 ELF/kernel/runtime/ABI/guard/preflight/阈值/默认行为/验收口径变更。
 - 文档/SDK 同步见 `notes/xmnpu-p3-sdk-sync-20261228-r99.md`。
+
+## 扩展：Gemm transA=1 动态 A（运行时 copy2d 转置物化，复用 rank-2 路径）
+
+日期：2026-12-28。分支 `qwen/gemm-transa-dyn`（基线 main `cacf090`，已含 R99 常量 transA=1）。
+**仅主机/离线**：不触设备/adb/su/NPU；不改 guard/preflight/ELF/内核库/plan ABI；不 push；
+不引入新 kernel/ELF/ABI/默认行为/阈值；`transA=0`、MatMul、常量 transA=1 路径行为/字节保持不变。
+
+### 目标与语义
+
+ONNX `Gemm`（rank-2）`transA=1` 且 **A 为动态张量**（图输入或上游 op 输出，逻辑 shape `[K,M]`、
+f16、静态、rank-2）的主机 lowering。语义严格 ONNX Gemm：`Y = alpha * A^T * B' + beta * C`。
+动态 A 的 ready rank-2 buffer `[N=K, Cp=_align(M)]` 在 lowering 中经**每输出行一个 copy2d 节点**
+转置为物理 NLC rank-2 f16 `[M, Cp=_align(K)]`（通道零填充，零初始化 scratch 保证 padding 为零），
+随后**复用现有 rank-2 Gemm 1x1-conv GEMM 路径**（`_lower_gemm` 的 A-source else 分支，与常量
+transA=1 相同的 `transA_mat` 布局）——不引入新 kernel/ELF/ABI。alpha/beta/C 广播规则与
+transA=0 / 常量 transA=1 完全一致。
+
+### 实现（改动文件）
+
+- `tools/xmnpu_lowering.py` `_lower_gemm`：
+  - transA=1 门：常量 A → 原路径不变（`_is_const` → `_const_array` → rank-2 校验）；动态 A →
+    `dyn_a=True`，fail-closed 校验：`_shape_of(a)` 必须 rank-2（否则 `E_LOWERING`
+    "transA=1 dynamic A must be rank-2 [K,M]"）；`self.views.get(a)` 非 None → `E_LOWERING`
+    （view 操作数，动态 transA=1 需物化 rank-2 buffer）；`graph.values[a].dtype != "f16"` →
+    `E_LOWERING` "transA=1 dynamic A must be f16 (got dtype ..); supply a constant A [K,M] or an
+    f16 dynamic A [K,M]"（消息含 "transA=1" 与 "constant"，兼容既有负例）。
+  - 物化块：K 已知后，动态 A 取 `a_shape` 的 Ka/Ma，K/M 不符 → `E_SHAPE_INFER`（常量消息字节不变，
+    动态用 "dynamic" 措辞）；`_ensure_ready(a)` 后校验 ready 记录 rank==2 且 N==K 且 C==M 且
+    Cp==_align(M) 且 logical_shape==(K,M)，否则 `E_LOWERING`；`at_buf=_scratch("gemm_at_..")`；
+    对 m in range(M) 发 `self._copy2d(ar_src["buf"], at_buf, rows=K, copy=1, src_row=ar_src["Cp"],
+    dst_row=1, src_off=m, dst_off=m*Cp_a)`（A^T[m,k]=A[k,m]：dst[m*Cp_a+r]=src[r*Cp_src+m]）；
+    循环后 `self.nodes[-1]["out_bytes"]=M*Cp_a*2`（补全 padded 尺寸，供 conv 读完整 [M,Cp_a]）；
+    `transA_mat={"buf":at_buf,"rank":2,"N":M,"H":1,"W":1,"C":K,"Cp":Cp_a,"logical_shape":(M,K)}`；
+    notes 记录 copy2d 节点数。常量分支不变。
+- `tools/test_xmnpu_onnx_gemm_transa_dynamic.py`：新增（23 项自包含测试，见下）。
+- `notes/xmnpu-p1-matmul-batch.md`：本节 + 头部分支列表。
+
+### 支持矩阵（与常量 transA=1 / transA=0 对齐）
+
+- A：动态 `[K,M]` f16 rank-2（图输入 / 上游 Add/Mul 等 op 输出）；常量 A 走原路径；非 rank2 / 非 f16 /
+  view 操作数 → fail-closed。
+- B：常量 rank-2 `[K,N]`（transB=0）或 `[N,K]`（transB=1）；动态 B → fail-closed（既有约束不变）。
+- M：1/2/3/4/5（含 K=1、N=1、K=16 对齐边界）。
+- C：omit / scalar / [N] / [1,N] / [M,N] / [M,1]（M==1 仅列 bias [N]/[1,N]，scalar 拒绝；M>1 全支持）。
+- alpha/beta：任意浮点；transA：仅 0/1。
+
+### 失败诊断（fail-closed，结构化）
+
+- 动态 A 非 rank-2 → `E_LOWERING` "transA=1 dynamic A must be rank-2 [K,M], got shape .."。
+- 动态 A 非 f16（f32/f64）→ `E_LOWERING` "transA=1 dynamic A must be f16 (got dtype ..); supply a
+  constant A [K,M] or an f16 dynamic A [K,M]"。
+- 动态 A 为 view 操作数 → `E_LOWERING` "... has view kind ..; dynamic transA=1 requires a
+  materialized rank-2 [K,M] f16 buffer"。
+- 动态 A ready 记录布局不符 → `E_LOWERING` "... is not a materialized rank-2 [K=.., M=..] f16 buffer"。
+- 动态 A shape 与输出不兼容 → `E_SHAPE_INFER` "transA=1 dynamic A shape .. incompatible with output .."。
+- 非法 transA / 动态 B / 非法 C / rank-3/4 动态 A → 既有 E_ATTR_VALUE / E_LOWERING / E_SHAPE_INFER
+  （importer 先拒绝 rank≠2 与 transA∉{0,1}）。绝不静默把 transA=1 当 0。
+
+### 测试（仅主机，GC interpret 对拍独立参考）
+
+`tools/test_xmnpu_onnx_gemm_transa_dynamic.py` **23/23**（实测最大正例误差 **0.006886**，atol/rtol 2e-2）：
+- 参考自校验：显式 row/col/k fp64 循环 Gemm(transA=1, f16 操作数) == numpy-matmul ==
+  onnx.reference.ReferenceEvaluator（worst numpy=0，worst refeval=0.002327，f16 累加舍入）。
+- 正例 14 组：M=1/2/3/4/5、K=1/3/16（含对齐与 K=1 边界）、N=1/4/16、transB=0/1、
+  alpha/beta ∈ {1/1, 0.5/2, 2/1}、C ∈ {omit, scalar, [N], [1,N], full [M,N], [M,1]}（遵守 M==1 限制）、
+  A ∈ {图输入, 上游 Add(x,y), 上游 Mul(x,常量)}（上游 op 参考按 f16 算术复现中间值）。
+- 负例 8 组：A rank-3 / rank-4（E_SHAPE_INFER "2-D"）、动态 B（E_LOWERING "constant"）、
+  transA=2/-1（E_ATTR_VALUE）、非法 C（E_SHAPE_INFER）、f32 动态 A（E_LOWERING，含 "transA=1"+"constant"）、
+  MatMul+transA 属性（E_ATTR_VALUE）。
+
+回归（全部通过）：`test_xmnpu_onnx_gemm_transa.py` 63/63、`test_xmnpu_onnx_gemm_rank2_m.py` 46/46、
+`test_xmnpu_onnx_matmul_rank2_m.py` 24/24、`test_xmnpu_onnx_matmul_batch.py` 19/19、
+`test_xmnpu_ir.py` 36/36、`test_xmnpu_lowering.py` 311/311（需临时链接 mnist 夹具，跑完删除）、py_compile。
+
+### 复现
+
+```bash
+cd "/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/qwen_gemm_transa_dyn"
+export TMPDIR="/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/.tmp_qwen_gemm_transa_dyn"
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_gemm_transa_dynamic.py          # 23/23
+tools/mlvenv/bin/python tools/test_xmnpu_onnx_gemm_transa.py                  # 63/63（常量路径回归）
+# lowering 311 需夹具（跑完删除）：
+MAIN="/vol1/1000/DeepSeek 工作区/小米Pad项目"
+mkdir -p models/prepared
+ln -sf "$MAIN/models/prepared/mnist.onnx" models/prepared/mnist.onnx
+ln -sf "$MAIN/models/golden/mnist.npz"    models/golden/mnist.npz
+tools/mlvenv/bin/python tools/test_xmnpu_lowering.py                          # 311/311
+rm -f models/prepared/mnist.onnx models/golden/mnist.npz; rmdir models/prepared
+tools/mlvenv/bin/python -m py_compile tools/xmnpu_lowering.py tools/test_xmnpu_onnx_gemm_transa_dynamic.py
+```
+
+### 限制 / 未做项
+
+- 仅 rank-2 Gemm；rank-3/batched Gemm 仍 fail-closed（MatMul only，既有行为）。
+- 动态 A 必须 f16 rank-2 物化 buffer；f32/f64 动态 A、view 操作数（如 Transpose 视图）fail-closed。
+- 转置走每输出行一个 copy2d 节点（O(M) 节点，复用现有 copy2d 原语，无新 kernel/ELF/ABI）；
+  未触设备，真机验证待后续（仅本地通过）。
+- 未改 guard/preflight/阈值/默认行为/文档同步文件；未 push。
