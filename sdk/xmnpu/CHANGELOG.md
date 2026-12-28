@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 126：Q64/Q65 Route A stock GEMM OC>64 flatten/batch 主机数值测试+独立复核集成（worktree 本地，host-only）
+
+- **基线/分支**：main `a3abcc0`（R125）；worktree `.worktrees/ice_batch_r126` / `ice/batch-r126`；不 push / 未触设备 / 未改验收判定。
+- **cherry-pick（无冲突）**：`d236f44`→`b41fcc5`（Q64：`tools/test_xmnpu_gemm_oc_flatten_batch.py` + `notes/xmnpu-p2-gemm-oc-flatten-batch-tests.md`）；`c8c8229`→`7d5bc45`（Q65 独立复核 `notes/xmnpu-p2-gemm-oc-flatten-batch-review.md`）。
+- **事实/边界**：Q64 为主机 interpret/bundle/guard 测试（不改生产代码/guard/合同）：flatten（rank-4 NCHW→Reshape→MatMul，N=128，OC=64/32）宽填充 W=19/pad=1 max_abs 0.000361/0.000274，OC≤64 对照 W=4；batch 3D OC>64 W=16/pad=B 4 变体 max_abs 0.000114–0.000246，OC≤64 对照 W=1；guard 未削弱。Q65 独立复核 PASS（无 P0/P1；P2-1 未声明累加顺序、P2-2 flatten N>1 负例诊断未测）。**flatten/batch 真机执行尚未验证，不宣称 device proven**；R125 已有一条 rank-2 `M=4,K=256,N=128` 单窗 PASS（不扩展为 flatten/batch 真机证明）。不写 Gate M2/验收达成；不改旧历史事实。
+- **验证（主机/离线）**：`test_xmnpu_gemm_oc_flatten_batch.py` 34/34；`test_xmnpu_gemm_oc_bundle.py` 23/23；`test_xmnpu_gemm_chunking.py` 67/67；`test_xmnpu_guard.py` 214/214；`run_local_tests.py` 26/26 PASS（35.7s，FAILS: []）；`git diff --check` 通过。
+
 ## 2026-12-29 Round 125：Route A stock GEMM OC>64 真机单窗复核链集成（worktree 本地，host-only 集成）
 
 - **基线/分支**：main `6a338cd`（R124）；worktree `.worktrees/ice_batch_r125` / `ice/batch-r125`；不 push / 本轮未触设备 / 未改验收判定。

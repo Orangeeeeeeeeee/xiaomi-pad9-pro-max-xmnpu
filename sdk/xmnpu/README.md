@@ -3,6 +3,12 @@
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
 
+## 2026-12-29 Round 126 Q64/Q65 Route A stock GEMM OC>64 flatten/batch 主机数值测试+独立复核集成（host-only）
+
+- **R126（worktree `.worktrees/ice_batch_r126` / `ice/batch-r126`，基线 main `a3abcc0` = R125；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 2 提交（无冲突）→ `b41fcc5`←`d236f44`（Q64：`tools/test_xmnpu_gemm_oc_flatten_batch.py` 34/34 + `notes/xmnpu-p2-gemm-oc-flatten-batch-tests.md`）+ `7d5bc45`←`c8c8229`（Q65 独立复核 `notes/xmnpu-p2-gemm-oc-flatten-batch-review.md`，PASS）。同步 SDK 镜像（测试 + 2 篇笔记）与 R126 文档/计数。
+- **事实/边界（Q64 主机 interpret/bundle/guard 测试，不改生产代码/guard/合同）**：flatten（rank-4 NCHW→Reshape→MatMul，N=128，OC=64/32）宽填充 W=19/pad=1，max_abs 0.000361/0.000274；OC≤64 对照 W=4。batch 3D OC>64 W=16/pad=B 4 变体 max_abs 0.000114–0.000246；OC≤64 对照 W=1。guard 未削弱。Q65 独立复核 PASS（无 P0/P1；P2-1 未声明累加顺序、P2-2 flatten N>1 负例诊断未测）。**flatten/batch 真机执行尚未验证，不宣称 device proven**；R125 已有一条 rank-2 `M=4,K=256,N=128` 单窗 PASS（不扩展为 flatten/batch 真机证明）。不写 Gate M2/验收达成；不改旧历史事实。
+- **验证（主机/离线）**：`test_xmnpu_gemm_oc_flatten_batch.py` 34/34；`test_xmnpu_gemm_oc_bundle.py` 23/23；`test_xmnpu_gemm_chunking.py` 67/67；`test_xmnpu_guard.py` 214/214；`run_local_tests.py` 26/26 PASS（35.7s，FAILS: []）；`git diff --check` 通过。未触设备/未 push/未改验收判定。
+
 ## 2026-12-29 Round 125 Route A stock GEMM OC>64 真机单窗复核链集成（host-only 集成）
 
 - **R125（worktree `.worktrees/ice_batch_r125` / `ice/batch-r125`，基线 main `6a338cd` = R124；仅本地集成，不 push / 本轮未触设备）**：按序 cherry-pick 4 提交（无冲突）→ `60ff8b1`←`36e5c5d`（Q62 复核 `notes/xmnpu-p2-gemm-route-a-oc-guard-review.md`）+ `17014e0`←`3d7294c`（ds 工具/测试/说明：`tools/xmnpu_dev_verify_gemm_oc.py`、`tools/test_xmnpu_dev_verify_gemm_oc.py`、`notes/xmnpu-p2-gemm-route-a-oc-dev-verify.md`）+ `fbf8b35`←`ae516fe`（单窗结果 `notes/xmnpu-p2-gemm-route-a-oc-dev-verify-result.md`）+ `297ecd0`←`87197cd`（Q63 复核 `notes/xmnpu-p2-gemm-route-a-oc-dev-verify-review.md`）。同步 SDK 镜像（4 篇笔记 + 2 工具/测试）与 R125 文档/计数。
