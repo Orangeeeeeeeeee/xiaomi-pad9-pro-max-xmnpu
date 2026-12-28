@@ -2,6 +2,22 @@
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+## 2026-12-28 Round 101 Q8 文档计数校验工具集成 + ULP smoke 测试环境缺陷修复 + 文档/SDK 同步（host-only）
+
+> 最新状态：Round 101（`flash/integrate-r101`，基线 `a9fd0a8` = Round 100 校准提交；保留 Round80–R100 全部内容）：源分支 `qwen/doc-count-tool@754768c`，仅 cherry-pick `4776ac4`（新增只读计数工具 `tools/xmnpu_doc_counts.py` 488 行 + 自包含测试 `tools/test_xmnpu_doc_counts.py` 401 行（15 项），提交 `34d04aa`）与 `754768c`（新增 `notes/xmnpu-p4-doc-count-tool.md` 172 行，提交 `55b4f3e`）；无冲突、**未带源分支基线历史**；Q8 diff 恰 3 files +1061/-0；未改 IR/importer/registry/内核库/ELF/guard/preflight/阈值/默认行为/模型注册表结论/sync 口径。
+>
+> **Q8 工具（只读、仅标准库）**：分口径输出根 `tools/*.py`、`notes/*.md`、`notes/` 顶层全部文件与 `sdk/xmnpu` 的 `tracked`（git 索引）/`disk`（磁盘递归含 ignored 产物）/`du`（`du -sb`，含目录 inode），每字段带 `source`；`--json`/`--root`/`--extra-dir`/`--expected`，退出码 0/1/2；不写文件/不刷新索引/不产生 `__pycache__`；无 git/du 时 `unavailable` 不猜测。`tools/test_xmnpu_doc_counts.py` **15/15 PASS**。
+>
+> **Q8 笔记计数修正**：`notes/xmnpu-p4-doc-count-tool.md` 原示例快照为旧值（394 md/397 files、tools 306、sdk 843/21,122,176 B、du 21,163,476 B），按 R101 集成后实测更新（399 md/402 files、tools 308、sdk tracked 852 等）；**工具语义与描述未改**；Q8 完成消息中的 `notes_md=394` 是旧快照，以 `tools/xmnpu_doc_counts.py` 实测为准。
+>
+> **ULP smoke 测试环境缺陷修复（仅测试健壮性，非产品语义/验收变化）**：`tools/test_xmnpu_ulp_report.py::test_real_repo_smoke` 原取 `found[0]` 且不带 `--npz-key`，在 main 真实环境（`artifacts/xmnpu/fsr402_scale/ref_480x360_seed0.npz` 为 30-key npz：`input`/`output`/`passNN`/`meta`）触发 CLI `rc=2`（`npz_ambiguous_key`）致 1/23 失败；worktree `artifacts` 为 symlink、`os.walk` 不跟随故此前 SKIP 未暴露。修复（提交 `97fb042`，1 file +41/-4）：逐候选尝试，`.npz` 确定性选 key（`input` 存在则 `input`，否则字典序首个），仅多 key 传 `--npz-key`，非 float/空/不可读候选跳过，无合格候选明确 `SKIP`；自对拍仍断言 `status=="ok"` 且 `max_ulp==0`。**未改 `tools/xmnpu_ulp_report.py` CLI 主逻辑**（多 key 无 `--npz-key` 仍 `rc=2`），ULP 严格诊断结论与 Path C 口径不变。验证：main 真实环境 **23/23 PASS**（`INFO real_repo_smoke: multi-key npz ref_480x360_seed0.npz -> --npz-key input`）；worktree 无 npz 时明确 `SKIP` 且 **23/23 PASS**。
+>
+> **主机回归（全部 RC=0；TMPDIR `.tmp_flash_r101`；48 条目 = 47 测试脚本 + py_compile）**：doc_counts 15/15、checker 15/15、gemm_transa 63、gemm_rank2_m 46、matmul_rank2_m 24、matmul_batch 19、IR 36、passes 35、lowering 311、guard 209、preflight 65、runner_preflight 14、frame_manifest 13、QA 26/26、softmax 25、resize 36、ncl1d_act 23、conv1d 13、conv1d_batch 19、conv_batch 15、convtranspose 33、convtranspose_batch 24、convtranspose1d 30、convtranspose1d_batch 35、pool1d_ext 139、pool1d 148、gap1d 111、gmp1d 76、globalmaxpool 86、bn1d 41、io_ncl1d 52、slice1d 38、split1d 33、slice 8、bcast 35、bcast_pos 40、bcast_old 16、concat1d 32、pad1d 65、layout_ops 30、compile 32、robustness 40、ops_kernels 8、p4_evidence 8、ulp_report 23（worktree SKIP）/23（main 真实 npz）、e2e_registry 5、e2e_model 29；fixtures 仅临时只读 symlink、跑后删除，`models/reports/p4_robustness.json` 已还原。
+>
+> **验收结论不变**：验收 2 PASS（Path C 口径）、验收 3/4 PARTIAL；Gate M1 PASS；Gate M4 项1 PASS 项2/3/4 PARTIAL；真实模型真机 17 = 15 f16 + 2 int8、5 合成非 CNN 单列、tinyyolov3 非目标。**仅主机/离线，未触设备/adb/su/NPU/重启；不 push；不得写 device proven。**
+>
+> 文档/SDK：`notes/xmnpu-p3-sdk-sync-20261228-r101.md`（Round 101 同步记录）、`notes/xmnpu-toolchain-status.md` §155、`notes/xmnpu-v1-acceptance.md` 顶部 Round101 注（口径不变）；SDK 镜像新增 `tools/xmnpu_doc_counts.py`、`tools/test_xmnpu_doc_counts.py`、`notes/xmnpu-p4-doc-count-tool.md`（计数修正）、`notes/xmnpu-p3-sdk-sync-20261228-r101.md`，更新 `tools/test_xmnpu_ulp_report.py`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-v1-acceptance.md`、本 README、`CHANGELOG.md`；计数口径见同步记录 §6。
+
 ## 2026-12-28 Round 100 Q7 设备队列证据整理集成（只读校验脚本 + 12-26 复跑记录；非新设备实验）、R99 计数笔误更正与文档/SDK 同步（host-only）
 
 > 最新状态：Round 100（`flash/integrate-r100`，基线 `cacf090` = Round 99 校准提交；保留 Round80–R99 全部内容）：源分支 `qwen/device-evidence@30dd68d`（父 `ab95628`，再父 `c626990` = R98 校准），仅 cherry-pick `ab95628`（新增只读校验脚本 `tools/check_device_queue_evidence.py` 245 行，提交 `1e43bba`）与 `30dd68d`（新增 `notes/xmnpu-p4-device-rerun-20261226.md` 160 行，提交 `0172002`）；无冲突、**未带源分支基线历史**；Q7 diff 恰 2 files +405/-0；无其它源码/测试/配置改动；未改 IR/importer/registry/内核库/ELF/guard/preflight/阈值/默认行为/模型注册表结论。

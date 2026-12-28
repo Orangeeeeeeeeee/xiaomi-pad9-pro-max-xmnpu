@@ -396,7 +396,13 @@ def test_py_compile():
 
 
 def test_real_repo_smoke():
-    """Read-only smoke against real repo arrays; skipped when none exist."""
+    """Read-only smoke against real repo arrays; skipped when none exist.
+
+    Multi-key .npz files are self-compared on a deterministic key ("input"
+    when present, else the lexicographically first key) via --npz-key;
+    non-float/empty/unreadable candidates are skipped.  The CLI itself is
+    unchanged: ambiguous multi-key npz still requires --npz-key (rc=2).
+    """
     found = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
         dirnames[:] = [d for d in dirnames if d not in ("mlvenv", ".git", "node_modules")]
@@ -410,10 +416,41 @@ def test_real_repo_smoke():
     if not found:
         print("SKIP real_repo_smoke: no .npy/.npz in repo (gap recorded in notes/xmnpu-p4-ulp-diag.md)")
         return
-    target = found[0]
+    target = None
+    npz_key = None
+    for cand in found:
+        try:
+            if cand.suffix == ".npz":
+                with np.load(cand, allow_pickle=False) as z:
+                    keys = sorted(z.files)
+                    if not keys:
+                        continue
+                    key = "input" if "input" in keys else keys[0]
+                    arr = np.asarray(z[key])
+                if arr.dtype.kind != "f" or arr.size == 0:
+                    continue
+                target = cand
+                npz_key = key if len(keys) > 1 else None
+                break
+            arr = np.load(cand, allow_pickle=False)
+            if arr.dtype.kind != "f" or arr.size == 0:
+                continue
+            target = cand
+            break
+        except Exception:  # noqa: BLE001 - unreadable/pickled candidate: try next
+            continue
+    if target is None:
+        print("SKIP real_repo_smoke: %d .npy/.npz candidate(s) found but none is a "
+              "non-empty float array" % len(found))
+        return
+    if npz_key is not None:
+        print("INFO real_repo_smoke: multi-key npz %s -> --npz-key %s" % (target.name, npz_key))
     with _tmpdir() as tmp:
         jp = tmp / "r.json"
-        proc = _run(["--ref", str(target), "--out", str(target), "--json", str(jp)], expect_rc=0)
+        args = ["--ref", str(target), "--out", str(target), "--json", str(jp)]
+        if npz_key is not None:
+            args += ["--npz-key", npz_key]
+        proc = _run(args, expect_rc=0)
         rep = json.loads(jp.read_text(encoding="utf-8"))
         p = rep["pairs"][0]
         assert p["status"] == "ok"
