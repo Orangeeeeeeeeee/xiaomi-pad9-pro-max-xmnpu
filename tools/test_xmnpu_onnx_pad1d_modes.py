@@ -13,8 +13,8 @@ numpy 参考与 staging/interpret helper（lower_and_run/check/expect_err/...）
 - constant_value!=0（L 轴）：cv=+1.5/-2.0/0（回归）、正负非对称 pad、N=2；
   校验 pad 区逐位等于 cv（f16 可精确表示的常量应 0 误差）。
 - 链式：Conv1d→Pad→Relu / →Add / →BN1d（edge 与 nonzero），图输出 IO NCL/NHWC。
-- 负例 fail-closed 并断言错误码：edge/nonzero 带 N/C pad（rank-3 NCL）、
-  rank-4 edge/nonzero、rank-3 NLC edge/nonzero、rank-2 edge、rank-5、f64、
+- 负例 fail-closed 并断言错误码：edge/nonzero 带 N/C pad（rank-3 NCL 与
+  rank-4 NCHW）、rank-3 NLC edge/nonzero、rank-2 edge、rank-5、f64、
   负 pads、constant_value 多元素/f64 dtype、edge 节点超限、nonzero pad 超限。
 
 仅主机/离线；不触设备/adb/su/NPU；无新 ELF/kernel/runtime/plan ABI；
@@ -335,9 +335,8 @@ def main():
                      lambda: _mk_conv_pad([0, 1, 1, 0, 0, 1], "constant", cv=1.5, tag="neg_nz_C"),
                      "E_LOWERING")
 
-    # rank-4 NCHW：edge/nonzero 仍 fail-closed（行为不变）
-    def _mk_rank4(mode, cv=None, tag="neg_r4"):
-        pads = [0, 0, 1, 0, 0, 0, 1, 0]  # NCHW 8 元素：H 前后 pad=1
+    # rank-4 NCHW：Q14 已支持 H/W 轴 edge/nonzero；N/C pad 仍 fail-closed（行为不变）
+    def _mk_rank4_badpad(mode, pads, out_shape, cv=None, tag="neg_r4"):
         inits = {"pads": np.asarray(pads, np.int64)}
         inputs = ["x", "pads"]
         if cv is not None:
@@ -346,13 +345,17 @@ def main():
         nodes = [helper.make_node("Pad", inputs, ["y"], mode=mode)]
         path = os.path.join(tmp, "%s.onnx" % tag)
         T.save_model(path, nodes, [("x", TensorProto.FLOAT, [1, 3, 4, 4])],
-                     [("y", TensorProto.FLOAT, [1, 3, 6, 4])], inits)
+                     [("y", TensorProto.FLOAT, out_shape)], inits)
         return path
 
-    expect_lower_err("neg: rank-4 edge -> E_LOWERING",
-                     lambda: _mk_rank4("edge", tag="neg_r4_edge"), "E_LOWERING")
-    expect_lower_err("neg: rank-4 nonzero -> E_LOWERING",
-                     lambda: _mk_rank4("constant", cv=1.5, tag="neg_r4_nz"), "E_LOWERING")
+    expect_lower_err("neg: rank-4 edge N pad -> E_LOWERING",
+                     lambda: _mk_rank4_badpad("edge", [1, 0, 0, 0, 1, 0, 1, 0],
+                                              [3, 3, 5, 4], tag="neg_r4_edge_N"),
+                     "E_LOWERING")
+    expect_lower_err("neg: rank-4 nonzero C pad -> E_LOWERING",
+                     lambda: _mk_rank4_badpad("constant", [0, 1, 1, 0, 1, 0, 1, 0],
+                                              [2, 4, 6, 4], cv=1.5, tag="neg_r4_nz_C"),
+                     "E_LOWERING")
 
     # rank-3 NLC（裸 [N,L,C] 输入）：edge/nonzero 仍 fail-closed
     def _mk_nlc(mode, cv=None, tag="neg_nlc"):
