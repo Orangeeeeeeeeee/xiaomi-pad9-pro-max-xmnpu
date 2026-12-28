@@ -80,3 +80,39 @@ git check-ignore -v artifacts/ tools/fsr4/tests/ tools/mlvenv models/prepared  #
 
 - 本注记为文档任务：未执行测试、未触设备（无 adb/su/NPU/重启）、未 push；所有计数/路径以现有文档与主仓/worktree 实测为准（2026-12-28，main `c648143`）。
 - 26/26 结果引自 R109/R110 同步记录与 Q21，本轮未重跑。
+
+## 9. QA 夹具预检工具 `tools/xmnpu_qa_repro.py`（Q28，2026-12-28）
+
+为让发布/评审者快速、只读地检查 QA 26/26 夹具是否齐备，新增 `tools/xmnpu_qa_repro.py`
+（纯只读：不创建/修改/删除任何文件或 symlink；`--print-setup` 仅打印建议命令、不执行）。
+检查 11 项（脚本 `CHECKS` 表，路径与最低要求均有代码/文档引用）：QA 驱动入口、QA 目录（可写）、
+26 个测试脚本、`tools/mlvenv/bin/python`、`tools/fsr4/tests/*.npz`（实测 4 个）、
+`tools/npu/out/xmnpu_kgraph_run`、`artifacts/xmnpu/kernels/`、`artifacts/mac-analysis/kernels/`、
+`artifacts/xmnpu/tileir/`、`models/prepared`（实测 23 项）、`models/golden/*.npz`（实测 27 个）。
+计数实测于主仓 `a67c175`（2026-12-28）；fsr4 npz 中 2 个 wgsl 文件当前代码无引用（见 §3 注记）。
+
+```bash
+# 主仓或任意仓库根（--root 默认按脚本位置推断仓库根）：
+tools/mlvenv/bin/python tools/xmnpu_qa_repro.py             # 人类可读摘要（OK/MISSING+计数/期望）
+tools/mlvenv/bin/python tools/xmnpu_qa_repro.py --json      # 稳定 JSON（schema "xmnpu.qa_repro.v1"）
+# 干净 worktree：--fixtures-root 指向主仓夹具目录（仅只读解析，不写入）：
+tools/mlvenv/bin/python tools/xmnpu_qa_repro.py --root . --fixtures-root "/vol1/1000/DeepSeek 工作区/小米Pad项目"
+# 打印夹具补齐建议（只打印 ln -s/清理命令，不执行；target 为要补齐的 worktree）：
+tools/mlvenv/bin/python tools/xmnpu_qa_repro.py --print-setup --target-root . --fixtures-root "/vol1/1000/DeepSeek 工作区/小米Pad项目"
+# 自测（合成仓库树，不依赖真实大夹具；TMPDIR 建议在 /vol1 下，用后清理）：
+tools/mlvenv/bin/python tools/test_xmnpu_qa_repro.py --smoke-main-repo
+```
+
+退出码：0=全部齐备（含经 `--fixtures-root` 只读可用，状态 `ok_via_fixtures`）；1=存在缺失/计数不足；
+2=用法错误（如 `--print-setup` 缺 `--target-root`）。目录权限/读取异常记为 `error`，不崩溃。
+
+限制与说明：
+
+- 本工具只检查与提示，**不替代真实 QA 运行**（26/26 须实跑，命令见 §4）；也不自动补齐任何夹具。
+- 夹具均被 gitignore（`artifacts/`、`tools/fsr4/tests/`、`tools/npu/out/`、`models/prepared/`、
+  `models/golden/`），QA 驱动本身亦被忽略——干净 worktree 无法仅凭仓库独立复现 QA，
+  须从主仓获取（优先只读 symlink、用后清理，见 §4.2 与 `--print-setup` 输出）。
+- `models/prepared` 可经 `models/download_models.py`（已跟踪）获取；`models/golden` 为本地生成、无获取脚本。
+- `tools/mlvenv` 为二进制环境，不可由仓库重建，只能整体 symlink；`--fixtures-root` 仅用于依赖夹具
+  （artifacts/models/fsr4/npu/out/mlvenv），26 个测试脚本必须在目标 root（git 跟踪内容）。
+- 本工具不修改 `.gitignore`、不提交夹具/symlink；运行后以 `git status --short` 确认无新增跟踪。
