@@ -31,7 +31,7 @@ Stage B（`notes/xmnpu-p1-ncl1d-bcast.md`）补全了 rank-3 NCL 逐点 `Add/Sub
 - 输出 ready 仍写 rank-4 lifted ncl1d（`{"rank":4,"N","H":1,"W":L,"C","Cp","ncl1d":True,
   "ncl_logical_shape":out_shape}`），下游链（Relu/再逐点/Concat/Pad 等）不变。
 
-## 3. 实现（`tools/xmnpu_lowering.py`，+111/−41）
+## 3. 实现（`tools/xmnpu_lowering.py`，+101/−27）
 
 ### 3.1 新增 `_materialize_rows_block(block16, times, mode, tag)`
 - `mode='tile'`：行块（R 行）整体重复 `times` 次（`np.tile(b,(times,1))`），得 `R*times` 行；

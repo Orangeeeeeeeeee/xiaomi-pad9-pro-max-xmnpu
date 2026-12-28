@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-28 Round 96：P1 rank-3 NCL 逐点常量位置/批次广播主机 lowering 集成（host-only）
+
+- 仅 cherry-pick `qwen/bcast-pos@a6f6fbe` 单提交（4 files +671/-41：`tools/xmnpu_lowering.py` +101/-27、`tools/test_xmnpu_onnx_ncl1d_bcast.py` +10/-14、`tools/test_xmnpu_onnx_ncl1d_bcast_pos.py` 427 行新建、`notes/xmnpu-p1-ncl1d-bcast-pos.md` 133 行新建）到 `7d280de`（Round 95 同步 + P2 TMA-in-loop/loop8 决策 note）；无冲突自动合并，提交 `effca50`，diff vs `7d280de` 4 files +671/-41；保留 R95/R94/R93/R91/R89–R90 全部内容；IR registry 87、LOWERING_OPS 49 不变。上游 note §3 diffstat `+111/−41` 按实测修正为 `+101/−27`。
+- 语义：rank-3 NCL `[N,C,L]` f16 逐点 `Add`/`Sub`/`Mul` 常量操作数位置/批次广播（Stage C）：`[C,L]`/`[1,C,L]`/`[1,1,L]` 沿 N 广播，`[N,C,1]`（N>1）沿 L 广播；常量可在任一操作数位置，`Sub` 保持 ONNX 顺序；新增 `_materialize_rows_block(block16, times, mode, tag)`（行块 tile/repeat + 全 hex 缓存）物化完整 NHWC f16 缓冲 `[N,1,L,Cp]`；标量/`[C,1]`/`[1,C,1]`/双 ncl1d 既有路径逐字节不变，输出仍为 rank-4 lifted ncl1d ready。**fail-closed**：`[1,L]`、rank-1 `[C]`、`[N,1,1]`、`[C,L,1]`、rank-4/5、`[C,L']`/`[C',L]`、动态操作数、f64、NLC/NCL 混用；**仅常量操作数**，动态位置/批次广播未实现。无新 ELF/kernel/runtime/plan ABI；不改 guard/preflight/waiver/阈值/默认行为/融合框架/QA/验收口径/模型注册表结论；`xmnpu_ir.py`/importer/registry 未改。
+- 测试：bcast_pos 40/40（最大误差 0.011019）、bcast 35/35（0.013078）、lowering 311/311、IR 36/36、passes 35/35、ncl1d_act 23、bn1d 41、conv1d 13、conv1d_batch 19、conv_batch 15、convtranspose 33、convtranspose_batch 24、convtranspose1d 30、convtranspose1d_batch 35、concat1d 32、pad1d 65、pool1d 144、gap1d 111、gmp1d 76、globalmaxpool 86、io_ncl1d 52、slice1d 38、split1d 33、slice 8、guard 209、preflight 65、runner_preflight 14、frame_manifest 13、p4_evidence 8/8、ulp_report 23/23（1 条件 SKIP：无 npz）、e2e_registry 5/5、e2e_model 29/29、QA 26/26、py_compile 全绿（全部 RC=0）。
+- SDK 镜像：新增 `tools/test_xmnpu_onnx_ncl1d_bcast_pos.py`、`notes/xmnpu-p1-ncl1d-bcast-pos.md`、`notes/xmnpu-p3-sdk-sync-20261228-r96.md`；更新 `tools/xmnpu_lowering.py`、`tools/test_xmnpu_onnx_ncl1d_bcast.py`、`notes/xmnpu-toolchain-status.md` §150、`notes/xmnpu-v1-acceptance.md` Round 96 注、本 README、`CHANGELOG.md`；root `README.md` 同步；`diff -q` 校验字节一致；计数/校准见同步记录。
+
 ## 2026-12-28 Round 95：P1 rank-3 NCL Slice/Split 主机 lowering 集成（host-only）
 
 - 仅 cherry-pick `qwen/slice-split@613e59e` 单提交（4 files +1086/-2：`tools/xmnpu_lowering.py` +166/-2、`tools/test_xmnpu_onnx_slice1d.py` 411 行新建、`tools/test_xmnpu_onnx_split1d.py` 376 行新建、`notes/xmnpu-p1-ncl1d-slice-split.md` 133 行新建）到 `52b9ddb`（Round 94 同步提交）；无冲突，提交 `ed78efb`，diff vs `52b9ddb` 4 files +1086/-2；保留 R94/R93/R91/R89–R90 全部内容；IR registry 87、LOWERING_OPS 49 不变。

@@ -10,6 +10,9 @@ MaxPool1d / GlobalAveragePool1d；回归：标量广播、双 ncl1d、Relu。
 用独立 numpy fp32 参考 + GC interpret 对拍（f16 容差 ATOL=2e-2，与
 ncl1d_act/bn1d 测试同口径），并报告最大误差。
 
+注：位置/批次广播（[C,L]/[1,C,L]/[1,1,L]/[N,C,1]，常量）已在 Stage C 实现，
+正例与负例见 tools/test_xmnpu_onnx_ncl1d_bcast_pos.py。
+
 运行：tools/mlvenv/bin/python tools/test_xmnpu_onnx_ncl1d_bcast.py
 仅主机/离线；不触设备；不新增 kernel/ELF/runtime/plan ABI。
 """
@@ -347,20 +350,8 @@ def negative_cases(tmp):
         return lambda: run(p, xi)
 
     # 不支持的广播形状（ONNX 可广播但 P1 未实现 -> E_LOWERING）
-    expect_err("Add ncl1d + [C,L] 位置偏置 fail-closed",
-               conv_add(rng.standard_normal((OC, Lseq)).astype(np.float32), "cl",
-                        {"E_LOWERING"}), {"E_LOWERING"})
-    expect_err("Add ncl1d + [1,C,L] fail-closed",
-               conv_add(rng.standard_normal((1, OC, Lseq)).astype(np.float32), "1cl",
-                        {"E_LOWERING"}), {"E_LOWERING"})
-    expect_err("Add ncl1d + [N,C,1] (N>1) fail-closed",
-               conv_add(rng.standard_normal((2, OC, 1)).astype(np.float32), "nc1",
-                        {"E_LOWERING"},
-                       x_in=rng.standard_normal((2, C, Lseq)).astype(np.float32),
-                       out_shape=[2, OC, Lseq]), {"E_LOWERING"})
-    expect_err("Add ncl1d + [1,1,L] fail-closed",
-               conv_add(rng.standard_normal((1, 1, Lseq)).astype(np.float32), "11l",
-                        {"E_LOWERING"}), {"E_LOWERING"})
+    # 注：[C,L]/[1,C,L]/[1,1,L]/[N,C,1](N>1) 常量广播已在 Stage C 实现，
+    # 正例见 tools/test_xmnpu_onnx_ncl1d_bcast_pos.py；此处仅保留仍未支持的形状。
     expect_err("Add ncl1d + [1,C] (C==L 可广播) fail-closed",
                conv_add(rng.standard_normal((1, Lseq)).astype(np.float32), "1c",
                         {"E_LOWERING"}), {"E_LOWERING"})
@@ -370,6 +361,11 @@ def negative_cases(tmp):
     expect_err("Add ncl1d + rank-1 [C] (C!=L) fail-closed",
                conv_add(rng.standard_normal((OC,)).astype(np.float32), "r1b",
                         {"E_SHAPE_INFER", "E_LOWERING"}), {"E_SHAPE_INFER", "E_LOWERING"})
+    expect_err("Add ncl1d + [N,1,1] (N>1) fail-closed",
+               conv_add(rng.standard_normal((2, 1, 1)).astype(np.float32), "n11",
+                        {"E_LOWERING"},
+                        x_in=rng.standard_normal((2, C, Lseq)).astype(np.float32),
+                        out_shape=[2, OC, Lseq]), {"E_LOWERING"})
 
     # C 不匹配（导入期形状推导即拒绝）
     expect_err("Add ncl1d + [3,1] C 不匹配 fail-closed",

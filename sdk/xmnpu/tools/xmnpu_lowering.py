@@ -892,6 +892,38 @@ class Lowerer:
         self.bcast_cache[key] = out
         return out
 
+    def _materialize_rows_block(self, block16: np.ndarray, times: int,
+                                mode: str, tag: str = "bcast") -> str:
+        """Full f16 buffer [rows, vec] (row-major) from a row block.
+
+        ``mode='tile'``: the block (R rows) is repeated ``times`` times as a
+        whole (block row order preserved), giving ``R*times`` rows.
+        ``mode='repeat'``: each of the R rows is repeated ``times`` times
+        consecutively.  Cached by block bytes + times + mode; all-zero blocks
+        use a zero-init buffer.  Mirrors ``_materialize_vector_repeat``:
+        full hex materialisation, no stride-0 TMA, no new kernel/ABI.
+        """
+        b = np.ascontiguousarray(block16, dtype=F16)
+        times = int(times)
+        if b.size == 0 or times < 1:
+            raise _err("E_LOWERING", "cannot repeat row block of %d rows %d times"
+                       % (b.shape[0] if b.ndim else 0, times))
+        key = ("rowsblk_full", b.tobytes().hex(), times, mode)
+        if key in self.bcast_cache:
+            return self.bcast_cache[key]
+        if not np.any(b):
+            out = self._zero_buf(2 * b.size * times)
+        else:
+            if mode == "tile":
+                full = np.tile(b, (times, 1))
+            elif mode == "repeat":
+                full = np.repeat(b, times, axis=0)
+            else:
+                raise _err("E_LOWERING", "unknown row-block mode %r" % (mode,))
+            out = self._hex_buf(full.tobytes(), tag)
+        self.bcast_cache[key] = out
+        return out
+
     def _full_from_const_array(self, arr: np.ndarray, logical_shape: Tuple[int, ...],
                                n_el: int, Cp: int, tag: str) -> str:
         """Expand a constant operand array (already broadcast-checked) to a
@@ -1960,46 +1992,86 @@ class Lowerer:
                               Cp: int) -> str:
         """Materialise a rank-3 NCL constant operand to a full physical f16 buffer.
 
-        Stage B channel-bias broadcast: constants of shape ``[C,1]`` or
-        ``[1,C,1]`` that ONNX broadcasts onto the NCL output ``[N,C,L]`` — one
-        bias value per channel, replicated across N and L.  The physical buffer
+        Stage B channel-bias broadcast (unchanged): constants of shape ``[C,1]``
+        or ``[1,C,1]`` that ONNX broadcasts onto the NCL output ``[N,C,L]`` —
+        one bias value per channel, replicated across N and L.
+
+        Stage C position/batch broadcast (constants only): ``[C,L]`` /
+        ``[1,C,L]`` (per-channel position bias, broadcast along N), ``[1,1,L]``
+        (per-position bias, broadcast along N and C) and ``[N,C,1]`` with N>1
+        (per-batch per-channel bias, broadcast along L).  The physical buffer
         is NHWC ``[N,1,L,Cp]`` (row-major: N*L rows of Cp f16); each row holds
-        the C bias values followed by (Cp-C) zero padding, matching the
-        zero-pad convention of ``_full_from_const_array``.  Materialisation
-        reuses the cached full hex-buffer path (``_materialize_vector_repeat``);
-        no new kernel/ELF/runtime/plan ABI.
+        the C values for that (n,l) followed by (Cp-C) zero padding, matching
+        the zero-pad convention of ``_full_from_const_array``.  Materialisation
+        builds a small row block and tiles/repeats it into the full buffer
+        (cached hex buffer via ``_materialize_rows_block``); no new
+        kernel/ELF/runtime/plan ABI, no stride-0 TMA.
 
         Fail-closed for everything else: scalar constants (size 1) keep the
-        existing scalar path; any other non-scalar shape (e.g. ``[C,L]``,
-        ``[1,C,L]``, ``[N,C,1]``, rank-1 ``[C]``, rank-4/5) raises
+        existing scalar path; any other non-scalar shape (e.g. ``[1,L]``,
+        rank-1 ``[C]``, ``[N,1,1]``, ``[C,L']`` with L'!=L, rank-4/5) raises
         E_LOWERING/E_SHAPE_INFER with a structured diagnostic — never a silent
-        wrong broadcast or truncation.
+        wrong broadcast or truncation.  Dynamic (non-const) operands carrying
+        these logical shapes are not implemented and fail closed upstream
+        (mixed-layout / rank-mismatch diagnostics in ``_lower_elementwise``).
         """
         label = node.name or node.outputs[0]
         shp = tuple(int(d) for d in arr.shape)
+        a = np.asarray(arr, dtype=np.float32)
+        tag = "nclbc_" + _sanitize(node.outputs[0])
+
+        # --- channel bias (Stage B, behaviour unchanged): [C,1] / [1,C,1] ---
         ch = None
         if len(shp) == 2 and shp[1] == 1:
             ch = shp[0]
         elif len(shp) == 3 and shp[0] == 1 and shp[2] == 1:
             ch = shp[1]
-        if ch is None:
+        if ch is not None:
+            if ch != C:
+                raise _err("E_SHAPE_INFER",
+                           "elementwise %s %r: channel-bias constant %r shape %r has C=%d but the "
+                           "output NCL shape is %r (channel count mismatch)"
+                           % (node.op, label, operand, list(shp), ch, list(out_shape)),
+                           node=label, op=node.op)
+            vals = a.reshape(-1).astype(np.float16)
+            row = np.zeros(Cp, dtype=np.float16)
+            row[:C] = vals
+            return self._materialize_vector_repeat(row, N * L, tag)
+
+        # --- position/batch bias (Stage C, constants only) ---
+        block = None
+        mode = None
+        if len(shp) == 2 and shp == (C, L) and L > 1:
+            # [C,L]: physical row l = bias[:, l], tiled over the N batches.
+            block = np.zeros((L, Cp), dtype=np.float16)
+            block[:, :C] = a.T.astype(np.float16)
+            mode = "tile"
+        elif len(shp) == 3 and shp == (1, C, L) and L > 1:
+            # [1,C,L]: same values as [C,L], broadcast along N.
+            block = np.zeros((L, Cp), dtype=np.float16)
+            block[:, :C] = a.reshape(C, L).T.astype(np.float16)
+            mode = "tile"
+        elif len(shp) == 3 and shp == (1, 1, L) and L > 1:
+            # [1,1,L]: physical row l = bias[l] replicated over C, tiled over N.
+            block = np.zeros((L, Cp), dtype=np.float16)
+            block[:, :C] = np.broadcast_to(a.reshape(L, 1), (L, C)).astype(np.float16)
+            mode = "tile"
+        elif len(shp) == 3 and shp == (N, C, 1) and N > 1:
+            # [N,C,1]: physical row n = bias[n, :], each row repeated over L.
+            block = np.zeros((N, Cp), dtype=np.float16)
+            block[:, :C] = a.reshape(N, C).astype(np.float16)
+            mode = "repeat"
+        if block is None:
             raise _err("E_LOWERING",
                        "elementwise %s %r: constant operand %r shape %r cannot be broadcast "
-                       "on a rank-3 NCL output (only scalar and channel-bias [C,1]/[1,C,1] "
-                       "constants are supported; other channel/position broadcasts are not "
-                       "implemented)"
-                       % (node.op, label, operand, list(shp)),
+                       "on a rank-3 NCL output %r (supported constants: scalar, channel-bias "
+                       "[C,1]/[1,C,1], position-bias [C,L]/[1,C,L]/[1,1,L], batch-bias "
+                       "[N,C,1] with N matching the output batch; other shapes and dynamic "
+                       "operands are not implemented)"
+                       % (node.op, label, operand, list(shp), list(out_shape)),
                        node=label, op=node.op)
-        if ch != C:
-            raise _err("E_SHAPE_INFER",
-                       "elementwise %s %r: channel-bias constant %r shape %r has C=%d but the "
-                       "output NCL shape is %r (channel count mismatch)"
-                       % (node.op, label, operand, list(shp), ch, list(out_shape)),
-                       node=label, op=node.op)
-        vals = np.asarray(arr, dtype=np.float32).reshape(-1).astype(np.float16)
-        row = np.zeros(Cp, dtype=np.float16)
-        row[:C] = vals
-        return self._materialize_vector_repeat(row, N * L, "nclbc_" + _sanitize(node.outputs[0]))
+        times = N if mode == "tile" else L
+        return self._materialize_rows_block(block, times, mode, tag)
 
     def _lower_elementwise(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
@@ -2051,8 +2123,10 @@ class Lowerer:
             if self._is_const(operand) and self._resolve(operand) not in self.ready and self._resolve(operand) not in self.views:
                 arr = self._const_array(operand)
                 if ncl1d_ctx and arr.size > 1:
-                    # Stage B: channel-bias broadcast [C,1]/[1,C,1] -> [N,C,L];
-                    # every other non-scalar shape fails closed inside the helper.
+                    # Stage B/C: constant broadcast on a rank-3 NCL output —
+                    # channel-bias [C,1]/[1,C,1], position-bias [C,L]/[1,C,L]/
+                    # [1,1,L], batch-bias [N,C,1] (N>1); every other non-scalar
+                    # shape fails closed inside the helper.
                     buf = self._ncl1d_const_bias_buf(node, operand, arr, out_shape, N, C, L, Cp)
                 else:
                     try:
