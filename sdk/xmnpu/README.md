@@ -3,6 +3,12 @@
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
 
+## 近期更新（2026-12-29 Round 127 Q66/Q67/Q68/M8N 方案/ds flatten+batch 工具/Q69 集成，host-only）
+
+- **R127（worktree `.worktrees/ice_batch_r127` / `ice/batch-r127`，基线 main `6a118e5` = R126；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 6 提交（无冲突）→ `49472da`→`1765a73`（Q66 预审）+ `884505b`→`5ea961c`（Q67 R113 twin-table 审计）+ `1cc4385`→`2b7a54c`（Q68 release-notes §7 最小清理，根/SDK 镜像 `cmp` 一致）+ `fc4c8dd`→`cee067a`（beam M8N 生产化方案，设计-only）+ `e7e0cb9`→`b47161f`（ds flatten/batch 验证工具+自测+说明）+ `c59f13a`→`fc95534`（Q69 安全审计）。SDK 镜像同步 6 篇笔记 + 2 个工具/测试。
+- **事实/边界**：Q67/Q68 仅文档/草稿清理，未改验收判定/历史事实。M8N 方案仅设计建议，未实现/未验证，Route A 仍默认，Gate M2 未达成。ds flatten/batch 工具仅主机自测/precheck 通过；**设备窗结果不写入本批（R128），不得声称任何新设备 PASS/FAIL**。Q69 为主机侧只读安全审计记录，非设备执行授权。f00/f10/C box>1/B 窗口仍阻塞。
+- **验证（主机/离线）**：`test_xmnpu_dev_verify_gemm_flatten_batch.py` 36/36；`test_xmnpu_gemm_oc_bundle.py` 23/23；`test_xmnpu_guard.py` 214/214；`run_local_tests.py` PASS（FAILS: []）。ds 工具 host/offline precheck `--shape batch/flatten` PASS（无设备、无未跟踪产物）。`git diff --check`/`cmp` 通过。
+
 ## 2026-12-29 Round 126 Q64/Q65 Route A stock GEMM OC>64 flatten/batch 主机数值测试+独立复核集成（host-only）
 
 - **R126（worktree `.worktrees/ice_batch_r126` / `ice/batch-r126`，基线 main `a3abcc0` = R125；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 2 提交（无冲突）→ `b41fcc5`←`d236f44`（Q64：`tools/test_xmnpu_gemm_oc_flatten_batch.py` 34/34 + `notes/xmnpu-p2-gemm-oc-flatten-batch-tests.md`）+ `7d5bc45`←`c8c8229`（Q65 独立复核 `notes/xmnpu-p2-gemm-oc-flatten-batch-review.md`，PASS）。同步 SDK 镜像（测试 + 2 篇笔记）与 R126 文档/计数。
