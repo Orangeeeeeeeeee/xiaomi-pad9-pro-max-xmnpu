@@ -161,9 +161,9 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_qconv.py  # 自动持锁+push+su
 7. **tinyyolov3 归属**：确认其"非目标"归类（Loop 控制流，roadmap 非目标）。**仍待确认**。
 8. **R110 待集成批次范围**：已解决——R110/R111/R112 均已合入 main `3305dde`（见 §7），无待集成代码批次。
 
-## 7. 批次索引与合入状态（R109–R112）
+## 7. 批次索引与合入状态（R109–R117）
 
-以下批次**均已合入 main `3305dde`**（已用 `git merge-base --is-ancestor` 逐项核验，非猜测）；**无待集成代码批次**，各 Qwen/ds 分支内容均已集成、分支本身冗余。
+以下批次均已合入 main（已用 `git merge-base --is-ancestor` 逐项核验，非猜测）：R109–R112 位于 `3305dde`；R113/R114/R115 其后合入，批次 tip 依次为 `fd551b8`/`3ad1cb4`/`52bde77`；R116/R117 当时为 worktree 本地集成，其集成提交现均已 IN-main。R118–R126 已集成入 main（当前 main tip `6a118e5`），事实见文首同步注，本节不展开。
 
 **R109（cherry-pick 集成，内容已在 main）**：`qwen/maxmin-ncl1d@9b79ceb`→`a0135b8`、`qwen/softmax-ncl-axis2@4ca4125`→`748711b`、`ice/p2-codegen-audit@9e941e4`→`da680a5`、`ice/p2-rowfallback@bb0a55b`→`7243d2a`、`ice/p2-tma-fields@6d1d8e6`→`3b5965b`+`1913df8`、`ice/p3-runner-audit@86d3f3f`→`25a3872`。
 
@@ -194,7 +194,7 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_qconv.py  # 自动持锁+push+su
 
 **已集成、分支冗余**：`ds/p2-gemm-shapes@6ca16ad` 内容已经 R111 `b4c18f0` 集成；`qwen/v1-qa-repro`、`ds/p2-tma-probe-a` 内容已经 R112 集成；`qwen/v1-docs-fixes@fb623ff` 与 main `a67c175` 逐字节相同。
 
-**R113 批次（2 提交，均 IN-main `aa14473`）**：`f07d602` Q30 发布说明草案事实更新（仅本文档）→`aa14473`；`57c4170` P4 dev-verify GEMM→stock 1×1 conv（主机+单窗设备记录，证据在 ignored artifacts，本轮未复跑）→`600f71f`。
+**R113 批次（2 源提交，均 IN-main）**：`f07d602` Q30 发布说明草案事实更新（仅本文档）→独立集成提交 `aa14473`；`57c4170` P4 dev-verify GEMM→stock 1×1 conv（主机+单窗设备记录，证据在 ignored artifacts，本轮未复跑）→独立集成提交 `600f71f`（新增 3 文件）；批次 tip `fd551b8`（R113 文档/SDK 计数同步）。
 
 **R114 批次（1 提交，均 IN-main `3ad1cb4`）**：`80297ee` Q25 e2e 安全 runner 参数透传（`--runner-*`）→`51ac5db`（集成提交 `3ad1cb4`）。
 
@@ -202,16 +202,16 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_qconv.py  # 自动持锁+push+su
 
 | 源提交 | 内容 | 集成提交 |
 |---|---|---|
-| `9772c3f` | Q29 v1.0 发布就绪检查清单（148 行，基线 6b243c9） | 已在 main（`9ad333f`，R112）——本批 skip，不重复 cherry-pick |
-| `f07d602` | Q30 发布说明草案事实更新 | 已在 main（`aa14473`，R113）——本批 skip，不重复 cherry-pick |
 | `d6b1901` | Q32 v1.0 性能 A/B 主机准备笔记（新增 `notes/xmnpu-v1-perf-ab-host-prep.md` 234 行 + 追加 `notes/xmnpu-v1-perf-ab-protocol.md` 6 行）；已含 Q31（9b95e5e，184 行 host-prep）内容，Q31 不单独 cherry-pick 以免重复/冲突 | `c894026` |
 | `25faa5b` | ds mnist R1c runner base-vs-base 真机单窗协议验证（`notes/xmnpu-v1-perf-ab-mnist.md`，257 行；仅协议验证，非验收 3；证据在 ignored artifacts） | `2e3c008` |
 | `87b7144` | ds googlenet f16 tileir off/on 真机单窗 A/B 协议验证（`notes/xmnpu-v1-perf-ab-googlenet.md`，182 行；8 runs 全 exit0、输出 sha 相同；timed n=3 中位 total off 4658.4ms vs on 4705.6ms，+1.01%，范围重叠、未控频；非验收 3 PASS；证据在 ignored artifacts） | `dd3f932` |
 | `a131d72` | Q33 发布包/SDK 干净检出 dry-run 与一致性审计（`notes/xmnpu-v1-release-bundle-dry-run.md`，95 行；主机/离线） | `8a10425` |
 
+本批源提交 `9772c3f`（Q29 发布就绪检查清单，148 行，基线 `6b243c9`）与 `f07d602`（Q30 发布说明草案事实更新）因内容已在 main（经 `9ad333f`/R112、`aa14473`/R113）而 skip，不重复 cherry-pick；内容事实仅在各对应轮次小节列出一次，此处保留 skip 记录以备审计追溯。
+
 R115 文档/SDK 同步提交：见 `notes/xmnpu-p3-sdk-sync-20261228-r115.md`（本批最终 commit/ff 后补最终 HEAD）。
 
-**R116 批次（worktree 本地集成，基线 `52bde77`，未 ff main / 未 push）**：
+**R116 批次（worktree 本地集成，基线 `52bde77`；集成提交现均已 IN-main）**：
 
 | 源提交 | 内容 | 集成提交 |
 |---|---|---|
@@ -222,7 +222,7 @@ R115 文档/SDK 同步提交：见 `notes/xmnpu-p3-sdk-sync-20261228-r115.md`（
 
 R116 事实边界（本批）：AB2b-B8 仅记录单窗受控探针证据（B box8 下 K=8 八行参与；C row0 逐字节匹配；C row1..7 未定义；f00/f10 语义仍未解码；**M2 仍未达成**，不得扩大为通用 GEMM/生成覆盖/M2 闭环）。Q34 仅审计事实，不改变模型验收结论。Q35 为独立 MiMo 研究记录，**不纳入编译器验收结论**。
 
-**R117 批次（worktree 本地集成，基线 `b107fd2`，未 ff main / 未 push）**：
+**R117 批次（worktree 本地集成，基线 `b107fd2`；集成提交现均已 IN-main）**：
 
 | 源提交 | 内容 | 集成提交 |
 |---|---|---|
