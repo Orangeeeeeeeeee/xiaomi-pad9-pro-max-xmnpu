@@ -30,6 +30,7 @@ import xmnpu_guard as G  # noqa: E402
 import xmnpu_p2_gemm_ab2 as AB2  # noqa: E402
 import xmnpu_p2_tma_probe_ab2b as B8  # noqa: E402
 import xmnpu_p2_tma_probe_m8n as P8  # noqa: E402
+import xmnpu_p2_tma_probe_m8n_run as M8R  # noqa: E402
 
 PROBE_ELF_SHA = (
     "fa430f55455a38d7edcec9c1e3f64982593b36ff13f710eeb6b13f945ea5ceda")
@@ -520,6 +521,9 @@ class TestProbeM8nArtifacts(_TmpCase):
 
 
 class TestProbeM8nRunnerHostOnly(_TmpCase):
+    def test_result_metadata_marks_all_rows_defined(self) -> None:
+        self.assertEqual(M8R.UNDEFINED_ROWS, [])
+
     def test_runner_check_and_dry_run(self) -> None:
         out = os.path.join(self.tmp, "art")
         P8.emit_probe_ab2b(out)

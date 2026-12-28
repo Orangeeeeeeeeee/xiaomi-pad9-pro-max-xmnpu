@@ -58,6 +58,7 @@ RUN_SCRIPT_NAME = "run_tma_probe_ab2b_m8n.sh"
 TIMEOUT_S = 30
 IN_BUF = "ab"
 OUT_BUF = "c"
+UNDEFINED_ROWS: list = []  # M8N defines and compares all 8 output rows
 EXPECTED_BYTES = 16384
 OUTPUT_BYTES = 16384
 
@@ -258,7 +259,7 @@ def run_once(timestamp: str | None = None, evidence_parent: str | None = None,
         "output_bytes": OUTPUT_BYTES,
         "compare_bytes": EXPECTED_BYTES,
         "compare_range": "out[0:16384]",
-        "undefined_rows": ["1", "2", "3", "4", "5", "6", "7"],
+        "undefined_rows": list(UNDEFINED_ROWS),
         "expected_sha256": PINNED[EXPECTED_NAME][1],
         "out_sha256": None,
         "out_full_sha256": None,
