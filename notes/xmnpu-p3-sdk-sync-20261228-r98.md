@@ -43,11 +43,12 @@
 
 ## 6. 计数（tracked 与主仓磁盘含 ignored artifacts 口径）
 
-- 根 `tools/*.py`：304（基线 main 69212df 303 + 新增 `test_xmnpu_onnx_pool1d_ext.py` 1）。
+- 根 `tools/*.py`：304（基线 main `69212df` 303 + 新增 `test_xmnpu_onnx_pool1d_ext.py` 1）。
 - 根 `notes/*.md`：394 篇（基线 392 + `xmnpu-p1-ncl1d-pool-ext.md` + 本记录）；`notes/` 共 397 文件（基线 395 + 2）。
-- worktree `git ls-files sdk/xmnpu`：843 files（基线 main 840 + 新增 3：`tools/test_xmnpu_onnx_pool1d_ext.py`、`notes/xmnpu-p1-ncl1d-pool-ext.md`、`notes/xmnpu-p3-sdk-sync-20261228-r98.md`）；worktree `find sdk/xmnpu -type f` 843（tracked==磁盘，无 ignored 残留）；`du -sb sdk/xmnpu` 21,157,xxx B（主仓 ff 后实测校准）。
+- 本轮 worktree `git ls-files sdk/xmnpu`：843 files（基线 main 840 + 新增 3：`tools/test_xmnpu_onnx_pool1d_ext.py`、`notes/xmnpu-p1-ncl1d-pool-ext.md`、`notes/xmnpu-p3-sdk-sync-20261228-r98.md`）；worktree `find sdk/xmnpu -type f` 843（tracked==磁盘，无 ignored 残留）；`du -sb sdk/xmnpu` = 21,163,476 B。
 - 基线 main `69212df`：`git ls-files sdk/xmnpu` 840 files / 21,103,435 B；根 tools 303 py、notes 392 md / 395 files。
-- 主仓磁盘含 ignored artifacts 口径（find 含 ignored untracked：`tools/mlvenv`、`artifacts/` 等）：ff 后实测校准见下行。
+- 主仓 main ff 后实测（`/vol1/1000/DeepSeek 工作区/小米Pad项目`）：`git ls-files sdk/xmnpu` 843 files；主仓磁盘 `find sdk/xmnpu -type f` 1575 files（tracked 843 + ignored/untracked 732）；`du -sb sdk/xmnpu` = 299,601,536 B（含 ignored 产物/工具链，与 R97 同口径）；根 tools 304 py、notes 394 md / 397 files。
+- 记录=实测：本节在 main ff 后实测校准并随独立校准 commit 提交，随后再次 ff main；提交链 `69212df → b136f42`（cherry-pick）`→ 2fff8d9`（文档/SDK 同步）`→ 校准提交`（本节计数，HEAD）。
 
 ## 7. 限制与未做
 
