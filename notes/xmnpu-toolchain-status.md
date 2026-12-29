@@ -3535,3 +3535,9 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **实现**：CLI `--m8n-ab/--m8n-a/--m8n-b/--m8n-allow-synthetic`（`--out`）；真实非合成输入原子写 `out_dir/input.bin`（32768B，合成/无输入不写，可覆盖，report `artifacts.m8n_input`）；真实 A/B 下 `--reference` 真算；probe/compile 双层拒绝 NaN/Inf（`E_M8N_INPUT_NONFINITE`，allow_synthetic 仍拒）；`--m8n-b` 与 initializer B 不一致 `E_M8N_B_MISMATCH`；conv 守卫 `E_GEMM_M8N_BACKEND_REQUIRED`；CLI 互斥拒绝（API 层互斥未单列，按固定优先级 ab>inputs>a/b；低风险非阻断，Q136）；CLI 错误统一退 2（Q135 裁决；Q134 稿“退1”不采用）；冻结 plan `4293a675…`/ELF `fa430f55…`/expected `6a421aa8…` 不变。
 - **测试（本批实跑）**：`test_xmnpu_m8n_production.py` 57/57；`test_xmnpu_p2_tma_probe_m8n.py` 16/16；`run_local_tests.py` 30/30。Q135 复核支持、无硬阻塞，4 项 must-fix 已由实现覆盖；未触设备、未 push、未合 main（本批待 ff）；仍不证 C box2/f10/窗口上限/通用 GEMM，设备 production runner 实跑未做；v1.0 仍暂停。
 - **Q136 完成度审计（`0a902b2`，20 行）**：按 Q133 四维+固定 M8N 口径，①核心语义②固定 M8N 生产③通用部署（限 M8N）④异常诊断均达成，AB2b 可宣称“完成”，限制=仅固定几何 M=8/K=8/N=512 f32 非任意 GEMM；C box2/f10/窗口上限/通用 GEMM 未证且非固定 M8N 所需，保留未证非阻断；设备证据经 SHA 匹配迁移（CLI 产物与设备已验产物 SHA 全同，免新窗；生产 runner 经 CLI out_dir 未实跑，仅操作性文件名适配缺口）；API 层互斥未拒为低风险非阻断项。**v1.0 恢复（m04387）**：条件性恢复，需用户接受固定 M8N 口径并明确 C box2/通用 GEMM 延后非阻断；待办=Q101 文档审计、D1–D9 用户决策、v1-perf、发布收尾、M2 未达/验收 3/4 PARTIAL 口径。不触设备/不 push。
+
+## §v1.x 更新计划（2026-12-29，用户 m06044）
+
+- 用户 m06044 要求将广义 AB2 纳入后续 1.x 更新计划；已新增 `notes/xmnpu-v1x-ab2b-plan.md` 并在路线图追加“§5 v1.x 更新计划（后续，不阻断 v1.0）”。
+- 范围：C box2/C box>1、f10/C_SETUP、窗口 word size/base/上限（G2）、dispatch×box 写行映射（G3）、V3/高风险变体，及解除固定 M=8/K=8/N=512/f32 的通用 GEMM/MatMul、通用 lowering/生产/性能/诊断；Path A 通用 f32 累加 conv 一并列为 v1.x backlog。
+- 状态：**仅立项/未排期/未开始新探针/未排设备窗**；X0 需权威模板/oracle/新 ELF 设计，X1 合同/guard，X2 离线验证+单窗（仅批准后），X3 通用 lowering，X4 生产/性能/诊断。入口条件与安全红线见计划；不阻断 v1.0，不重走 C box2 盲探。

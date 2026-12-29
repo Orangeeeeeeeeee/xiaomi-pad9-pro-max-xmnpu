@@ -1,5 +1,10 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 151（v1.x 更新计划：广义 AB2 纳入，host-only）
+
+- **R151**：用户 m06044 要求将广义 AB2 纳入后续 1.x 更新计划；新增 `notes/xmnpu-v1x-ab2b-plan.md`，路线图追加 §5 v1.x 计划，SDK/notes/toolchain 同步。
+- **范围/状态**：C box2/C box>1、f10/C_SETUP、窗口 size/base/上限（G2）、dispatch×box（G3）、V3/高风险变体，及解除固定 M=8/K=8/N=512/f32 的通用 GEMM/MatMul、通用 lowering/生产/性能/诊断；Path A 通用 f32 累加 conv 一并作为 v1.x backlog。仅立项，未排期、未开始新探针/设备窗；不阻断 v1.0；不盲探/不重试；v1.0 固定 M8N 口径不变。
+
 ## 2026-12-29 Round 150（Q136 AB2b 完成度审计与文档修正，host-only）
 
 - **R150**：集成 Q136 `0a902b2`（完成度审计，20 行）；同步 SDK note；修正 R149 “互斥/API 同拒”过强表述（CLI 严拒；API 互斥未单列，低风险非阻断）；ledger/toolchain/README/CHANGELOG 增结论。

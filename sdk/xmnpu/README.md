@@ -1,4 +1,4 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 64ef11f/R149，R150 待 ff，2026-12-29）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 9803053/R150，R151 待 ff，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
@@ -11,6 +11,11 @@
 
 
 
+
+## 近期更新（2026-12-29 Round 151 v1.x 更新计划：广义 AB2 纳入；host-only）
+
+- **R151（`.worktrees/ice_batch_r151` / `ice/batch-r151` @9803053；待 ff）**：用户 m06044「将广义ab2纳入后续1.x更新计划」；新增 `notes/xmnpu-v1x-ab2b-plan.md`，路线图追加 §5 v1.x 更新计划；SDK/notes/toolchain 同步。
+- **广义 AB2（v1.x，不阻断 v1.0）**：C box2/C box>1、f10/C_SETUP、窗口 word size/base/上限（G2）、dispatch×box 写行映射（G3）、V3/高风险变体，及解除固定 M=8/K=8/N=512/f32 的通用 GEMM/MatMul、通用 lowering/生产/性能/诊断；Path A 通用 f32 累加 conv 并入 v1.x backlog。**入口条件**：权威模板/oracle/新 ELF 设计→离线验证/独立安全评审→单窗（仅批准后；不盲探/不重试）→通用 lowering→生产/性能/诊断；设备红线不变。**状态**：仅立项，未排期、未开始新探针、未排设备窗；v1.0 固定 M8N 口径不变，C box2/通用 GEMM 仍为未证非阻断项。
 
 ## 近期更新（2026-12-29 Round 150 Q136 AB2b 完成度审计与文档修正；host-only）
 
