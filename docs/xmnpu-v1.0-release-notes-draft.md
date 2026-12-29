@@ -281,6 +281,11 @@ _草案生成：2026-12-28，Q30（local-qwen4-release-notes-update），worktre
 - **结论/限制**：验收 3 仍 **PARTIAL**（D3/D5）；单窗 n=3、ambient 不控频、无手写/ORT GPU/xnnl 同图同精度基线；不改变默认 runner（R1c opt-in，D6）。
 - **D7 归档补入**：`models/reports/evidence_archive_20261229/perf_ab_d3/` 5 个 JSON（summary/stats/pair1–3，133,015B；manifest 14 项共 200,875B）；大二进制/日志仍 ignored；见 `notes/xmnpu-v1-perf-ab-d3-window-result.md`。
 
+## R156 最终发布审计（2026-12-29，Q142 `9371d83`；host-only）
+
+- 复核结论：全部 PASS，无文档需修、无 blocker；D3 笔记与归档 JSON 数字一致；D7 manifest 14 项/200,875B SHA/bytes 全过、无伪造 PASS/FAIL；最终文档与用户 m06165 一致、验收 1/2 PASS、3/4 PARTIAL、M2 延后 v1.x；无过度宣称；SDK 镜像一致；README notes 613/616（R156 实测）；QA 30/30。
+- **剩余阻塞**：仅剩最终发布与 push 的**用户明确授权**；发布仍为草案。
+
 ## R136 集成事实（2026-12-29，host-only，不改验收判定/阈值/AGENTS/roadmap/.gitignore）
 
 - 基线 main `d939d0d`（R135）；worktree `beam/batch-r136`；按序 cherry-pick 2 提交无冲突（`fda382c` Q98 全仓/可读工作区盲区扫描；`ab1f6e6` Q99 .bell/APK/截断 mida 主机只读静态扫描）；更新 `notes/xmnpu-ab2b-probe-ledger.md` §10；新增 `notes/xmnpu-p3-sdk-sync-20261229-r136.md`（根+SDK）。

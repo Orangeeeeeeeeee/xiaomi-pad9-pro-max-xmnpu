@@ -465,6 +465,10 @@ tools/mlvenv/bin/python tools/fsr4/run_full.py --ref tools/fsr4/tests/fsr4_ref_6
 - **D7 归档**：`models/reports/evidence_archive_20261229/` 14 个 JSON（AB2b 9 + D3 A/B 5，共 200,875B）+ manifest；大二进制/日志仍 ignored。
 - **最终状态**：验收 1/2 PASS、3/4 PARTIAL；M0/M1 PASS、M2 未达、M3/M4 部分；QA 30/30；最终发布/push 需用户授权；文档/SDK/决策记录已同步。
 
+## R156 最终发布审计（2026-12-29，Q142 `9371d83`）
+
+- Q142 最终只读审计：全部 PASS，无文档需修、无 blocker；D3 数字与归档一致；D7 manifest 14 项/200,875B 的 SHA/bytes 全过；最终文档与用户 m06165 一致、无过度宣称；SDK 镜像一致；README notes 613/616。**仅剩最终发布/push 用户授权**；QA 30/30。
+
 ## R137–R152 集成事实（2026-12-29，host-only 文档同步）
 
 - **AB2b（固定 M8N 口径）**：R145 集成 ONNX opt-in `gemm_f32_m8k8_ab2b`；R149 完成 M8N 主机生产闭环（CLI 真实 A/B、`input.bin`、NaN/Inf/B 不一致/conv 守卫、57/57+16/16+QA30；冻结 plan `4293a675…`/ELF `fa430f55…`/expected `6a421aa8…` 不变）；Q136 `0a902b2` 判定四维完成、限制=固定 M=8/K=8/N=512 f32 非任意 GEMM；C box2/f10/窗口上限/通用 GEMM 未证且非固定 M8N 所需（未证非阻断）；设备证据经 SHA 迁移（20261229_004200），生产 runner 经 CLI out_dir 未实跑（仅文件名适配缺口）。

@@ -3565,3 +3565,8 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **D7 补档**：`models/reports/evidence_archive_20261229/perf_ab_d3/` 5 JSON（133,015B）；manifest 14 项共 200,875B；大二进制/日志仍 ignored；无伪造 PASS/FAIL。
 - **文档**：acceptance R155 注（不改 PARTIAL）、release-notes 验收3 行+D3 节、D7 笔记、Q139 runbook 执行状态、README notes 612/615、SDK 同步；Q139 runbook 入 main。
 - 不改变验收判定/阈值/AGENTS；不触设备（除 ds 单窗）/不 push；最终发布仍需用户授权。
+
+## §R156 最终发布审计（2026-12-29，host-only）
+
+- **Q142 `9371d83`（20 行）**：最终只读审计全部 PASS，无文档需修、无 blocker；D3 笔记/归档 JSON 数字一致（8 run、+3.03% 噪声级、输出 sha `0ee0d6f4…`、max_abs 4.986e-4/6ULP、tileir 57 ops/1.08%、验收3 仍 PARTIAL）；D7 manifest 14 项/200,875B（AB2b 9=67,860 + A/B 5=133,015）SHA/bytes 全过、无伪造 PASS/FAIL；最终文档与用户 m06165 一致、无过度宣称；R1c opt-in/默认 R2 不变；README notes 613/616；QA 30/30。
+- **剩余**：仅剩最终发布/push 的用户明确授权；发布仍为草案。不触设备/不 push/不改判定。

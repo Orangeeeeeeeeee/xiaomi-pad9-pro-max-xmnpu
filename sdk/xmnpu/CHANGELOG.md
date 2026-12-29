@@ -1,5 +1,10 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 156（Q142 最终发布审计，host-only）
+
+- **R156**：Q142 `9371d83` 最终审计；全部 PASS/无文档需修/无 blocker；D3/归档一致性、D7 manifest 14 项/200,875B、最终文档与用户 m06165 一致、无过度宣称、SDK 同步、README notes 613/616、QA 30/30。
+- **剩余**：仅剩最终发布/push 用户授权；不触设备/不 push/不改验收判定。
+
 ## 2026-12-29 Round 155（D3 同精度 A/B 单窗结果 + D7 A/B 补档，host+1 device window）
 
 - **R155**：ds `9b67a7f` D3 结果；D7 5 JSON（133,015B）补入，manifest 14 项/200,875B；acceptance/release-notes/Q139 runbook/toolchain/README 同步；SDK notes/docs 同字节。

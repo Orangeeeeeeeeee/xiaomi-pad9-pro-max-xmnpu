@@ -1,4 +1,4 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main bf9f900/R154，R155 待 ff，2026-12-29）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 0cd1035/R155，R156 待 ff，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
@@ -11,6 +11,11 @@
 
 
 
+
+## 近期更新（2026-12-29 Round 156 Q142 最终发布审计；host-only）
+
+- **R156（`.worktrees/ice_batch_r156` / `ice/batch-r156` @0cd1035；待 ff）**：cherry-pick Q142 `9371d83`（20 行）；update acceptance 头/R156 注、release-notes/final-report/toolchain、README notes 613/616；SDK notes/docs 同步。
+- **Q142 结论**：全部 PASS、无文档需修、无 blocker；D3 数字/归档一致；D7 manifest 14 项/200,875B SHA/bytes 全过；最终文档与用户 m06165 一致、无过度宣称；仅剩最终发布/push 用户授权；不触设备/不 push。
 
 ## 近期更新（2026-12-29 Round 155 D3 同精度设备 A/B 单窗结果与 D7 A/B 补档；host+1 device window）
 
