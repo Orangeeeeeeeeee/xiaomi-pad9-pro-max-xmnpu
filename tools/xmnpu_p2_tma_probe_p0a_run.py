@@ -56,33 +56,41 @@ VARIANT_SPECS = {
         "dir": "ab2b_p0a_v1", "tag": "v1",
         "marker": "P2-AB2b-P0A-V1",
         "elf_sha": P0A.P0A_VARIANTS["V1"]["elf_sha256"],
-        "meta_size": 5533,
-        "meta_sha": "94b35f9ac74f3ea3382d7bf0c808f77bfc0c1f015484314fbcd2fe69ef80309e",
-        "sums_sha": "7897e11825310e77bd5651c4962e5250776bb70b3c3ffcb634b058a03b6bc424",
+        "plan_sha": P0A.P0A_VARIANTS["V1"]["plan_sha256"],
+        "plan_size": 1032,
+        "deferred": False,
+        "meta_size": 6127,
+        "meta_sha": "966442e2d389286eb8fc42c100b78ac47a30a2d80f146bd19c7b757d53362440",
+        "sums_sha": "b378033b8cd411158b58b82e0b604c39c9074106ca8c4fcfa601b8808707ca1e",
     },
     "V3": {
         "dir": "ab2b_p0a_v3", "tag": "v3",
         "marker": "P2-AB2b-P0A-V3",
         "elf_sha": P0A.P0A_VARIANTS["V3"]["elf_sha256"],
-        "meta_size": 5495,
-        "meta_sha": "bf8347c4edfc2dc79bb997fc1f0d7fb7e89710e74c193595ff9a5901670ad17c",
-        "sums_sha": "25b232aa8a38a9fa967d0793d67ba205106e52156f91b1d5c3b6436ced58900e",
+        "plan_sha": P0A.P0A_VARIANTS["V3"]["plan_sha256"],
+        "plan_size": 1032,
+        "deferred": False,
+        "meta_size": 6089,
+        "meta_sha": "2b1b6b6af6dce90d382a9a3840e1aa82554736abca897aaab2c52b4aa581c6b4",
+        "sums_sha": "d9a28add8ee01301bb6bfb3526adca87931f3a152997f45408546f67324692d1",
     },
     "V2": {
         "dir": "ab2b_p0a_v2", "tag": "v2",
         "marker": "P2-AB2b-P0A-V2",
         "elf_sha": P0A.P0A_VARIANTS["V2"]["elf_sha256"],
-        "meta_size": 5547,
-        "meta_sha": "d0b1ba92f8e4aa48571e1f9c077bf0bdf6ff74dda973c75f7477d4fded9d2aaf",
-        "sums_sha": "61499b6694aee6b929f9591c9e48154bbfdb7406badfc9ae893dac3e6455d429",
+        "plan_sha": P0A.P0A_VARIANTS["V2"]["plan_sha256"],
+        "plan_size": 1090,
+        "deferred": True,
+        "meta_size": 6121,
+        "meta_sha": "137232e2230d67d590c42831eb15234e35ad9cd27e0d419a6f8011ddfe7022cb",
+        "sums_sha": "a7769aec890c6e1b31b845076d806b928422cdc07874b49ee3e0d3432ae94314",
     },
 }
+DEFERRED_VARIANTS = tuple(v for v in VARIANT_ORDER
+                          if VARIANT_SPECS[v]["deferred"])
 WADDR = "ab2b_p0a_"
-ELF_NAME = P0A.p0a_b8_elf_token()
-PLAN_NAME = P0A.B8.AB2B_STEM + ".xkg"
 INPUT_NAME = P0A.B8.AB2B_STEM + ".input.bin"
 EXPECTED_NAME = P0A.B8.AB2B_STEM + ".expected.bin"
-PLAN_SHA256 = "97540bcba0c7f26afab24a744e83b062365fa7d88028f216866a5037f18c84fd"
 INPUT_SHA256 = "b1e6cee6d7284a089a82b41896b34fd351e2f2af513752c9bf73343051d613b0"
 EXPECTED_SHA256 = ("0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2")
 OUT_NAME = "out_tma_probe_ab2b_p0a.bin"
@@ -202,15 +210,37 @@ CLASSIFICATIONS = (
 )
 
 
+def _elf_name(variant: str) -> str:
+    return P0A.p0a_elf_token(variant)
+
+
+def _plan_name(variant: str) -> str:
+    return P0A.p0a_plan_name(variant)
+
+
+def _plan_sha(variant: str) -> str:
+    return P0A.p0a_plan_sha256(variant)
+
+
+def _assert_schedulable(variant: str) -> None:
+    if variant in DEFERRED_VARIANTS:
+        raise RuntimeError(
+            "AB2b-P0A-%s is DEFERRED / NOT SCHEDULABLE: C f10 bits3:1 "
+            "3->6 (C_SETUP mode 3->6) may read a 24-word C_SETUP and its "
+            "device semantics remain inferred; no device window is "
+            "permitted until a separate safety review (offline check only)"
+            % variant)
+
+
 def _pinned(variant: str) -> dict:
     spec = VARIANT_SPECS[variant]
     return {
-        ELF_NAME: (3168, spec["elf_sha"]),
-        PLAN_NAME: (1143, PLAN_SHA256),
+        _elf_name(variant): (3168, spec["elf_sha"]),
+        _plan_name(variant): (spec["plan_size"], spec["plan_sha"]),
         INPUT_NAME: (32768, INPUT_SHA256),
         EXPECTED_NAME: (2048, EXPECTED_SHA256),
         "meta.json": (spec["meta_size"], spec["meta_sha"]),
-        "SHA256SUMS": (474, spec["sums_sha"]),
+        "SHA256SUMS": (478, spec["sums_sha"]),
     }
 
 
@@ -290,14 +320,18 @@ def check_artifacts(variant: str, art_dir: str | None = None) -> list[str]:
                 problems.append("meta expected_bytes != 2048")
             if int(meta.get("output_bytes", 0)) != OUTPUT_BYTES:
                 problems.append("meta output_bytes != %d" % OUTPUT_BYTES)
-            if meta.get("elf_name") != ELF_NAME:
+            if meta.get("elf_name") != _elf_name(variant):
                 problems.append("meta elf_name mismatch")
-            if meta.get("plan_name") != PLAN_NAME:
+            if meta.get("plan_name") != _plan_name(variant):
                 problems.append("meta plan_name mismatch")
             if meta.get("elf_sha256") != spec["elf_sha"]:
                 problems.append("meta ELF sha mismatch")
-            if meta.get("plan_sha256") != PLAN_SHA256:
+            if meta.get("plan_sha256") != _plan_sha(variant):
                 problems.append("meta plan sha mismatch")
+            if bool(meta.get("deferred")) != spec["deferred"]:
+                problems.append("meta deferred mismatch")
+            if bool(meta.get("device_schedulable")) != (not spec["deferred"]):
+                problems.append("meta device_schedulable mismatch")
             wc = meta.get("word_change") or {}
             exp_wc = P0A.P0A_VARIANTS[variant]
             if (wc.get("index") != exp_wc["word"]
@@ -334,8 +368,9 @@ def guard_summary_ok(output: str, rc: int) -> bool:
     return any(needle in line for line in output.splitlines())
 
 
-def run_guard(art_dir: str, no_waiver: bool = False) -> tuple[bool, str, int]:
-    plan_path = os.path.join(art_dir, PLAN_NAME)
+def run_guard(art_dir: str, no_waiver: bool = False,
+              variant: str = "V1") -> tuple[bool, str, int]:
+    plan_path = os.path.join(art_dir, _plan_name(variant))
     cmd = [sys.executable, GUARD, "plan", "--summary"]
     if no_waiver:
         cmd.append("--no-waiver")
@@ -368,10 +403,11 @@ def preflight_problems(variant: str,
     """
     art_dir = _art_dir(variant, art_dir)
     problems = check_artifacts(variant, art_dir)
-    guard_ok, guard_out, _rc = run_guard(art_dir)
+    guard_ok, guard_out, _rc = run_guard(art_dir, variant=variant)
     if not guard_ok:
         problems.append("guard strict precheck did not report PASS")
-    neg_ok, neg_out, neg_rc = run_guard(art_dir, no_waiver=True)
+    neg_ok, neg_out, neg_rc = run_guard(art_dir, no_waiver=True,
+                                        variant=variant)
     if (neg_ok or neg_rc == 0
             or "FAIL (strict=True errors=18" not in neg_out):
         problems.append("guard --no-waiver negative check != 18 FAIL")
@@ -379,7 +415,7 @@ def preflight_problems(variant: str,
     return problems, guard_out
 
 
-def _run_script(remote_dir: str) -> str:
+def _run_script(remote_dir: str, variant: str) -> str:
     return (
         "#!/system/bin/sh\n"
         "# P2-AB2b-P0A single-window run script (single-word B8 ELF)\n"
@@ -414,7 +450,7 @@ def _run_script(remote_dir: str) -> str:
         shlex.quote(SD.DEV_LOCK), shlex.quote(remote_dir),
         shlex.quote(REMOTE_RUNNER_REL), REMOTE_RUNNER_SHA256,
         shlex.quote(SD.LIB_PATH), TIMEOUT_S, shlex.quote(REMOTE_RUNNER_REL),
-        shlex.quote(PLAN_NAME), IN_BUF, shlex.quote(INPUT_NAME),
+        shlex.quote(_plan_name(variant)), IN_BUF, shlex.quote(INPUT_NAME),
         OUT_BUF, shlex.quote(OUT_NAME),
     )
 
@@ -603,6 +639,7 @@ def run_once(variant: str, timestamp: str | None = None,
     """Execute exactly one P0-A window for ONE variant; no retry/switch."""
     if variant not in VARIANT_SPECS:
         raise ValueError("unknown P0-A variant: %r" % (variant,))
+    _assert_schedulable(variant)
     art_dir = _art_dir(variant, art_dir)
     ts = timestamp or _now_stamp()
     validate_timestamp(ts)
@@ -703,15 +740,17 @@ def run_once(variant: str, timestamp: str | None = None,
         stage = "push"
         script_local = os.path.join(evidence_dir, RUN_SCRIPT_NAME)
         with open(script_local, "w") as fh:
-            fh.write(_run_script(remote_dir))
+            fh.write(_run_script(remote_dir, variant))
         chk = subprocess.run(["sh", "-n", script_local],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, timeout=10)
         if chk.returncode != 0:
             raise RuntimeError("sh -n failed: " + chk.stdout.strip())
         for name, local in (
-            (ELF_NAME, os.path.join(art_dir, ELF_NAME)),
-            (PLAN_NAME, os.path.join(art_dir, PLAN_NAME)),
+            (_elf_name(variant), os.path.join(art_dir,
+                                              _elf_name(variant))),
+            (_plan_name(variant), os.path.join(art_dir,
+                                               _plan_name(variant))),
             (INPUT_NAME, os.path.join(art_dir, INPUT_NAME)),
             (RUN_SCRIPT_NAME, script_local),
         ):
@@ -909,6 +948,11 @@ def run_once(variant: str, timestamp: str | None = None,
 
 def _dry_run(variant: str, timestamp: str, art_dir: str | None,
              evidence_parent: str) -> int:
+    try:
+        _assert_schedulable(variant)
+    except RuntimeError as e:
+        print("DRY-RUN: REFUSED: %s" % e)
+        return 4
     art_dir = _art_dir(variant, art_dir)
     problems, guard_out = preflight_problems(variant, art_dir)
     for guard_line in guard_out.splitlines():
@@ -959,7 +1003,7 @@ def _dry_run(variant: str, timestamp: str, art_dir: str | None,
           % (remote_dir, remote_dir + "/" + RUN_SCRIPT_NAME,
              TIMEOUT_S, OUTPUT_BYTES))
     print("remote run script:")
-    for line in _run_script(remote_dir).splitlines():
+    for line in _run_script(remote_dir, variant).splitlines():
         print("  " + line)
     print("evidence files: result.json runner.txt guard_summary.txt "
           "health_before.json health_after.json out.bin sha256sums.txt %s "
@@ -1000,6 +1044,12 @@ def main(argv=None) -> int:
     if not (args.check or args.dry_run or args.run):
         ap.print_help()
         return 2
+    if (args.dry_run or args.run) and variant in DEFERRED_VARIANTS:
+        print("REFUSED: AB2b-P0A-%s is DEFERRED / NOT SCHEDULABLE "
+              "(C f10 mode change needs a separate safety review; no "
+              "device window; --check is offline-only)" % variant,
+              file=sys.stderr)
+        return 4
     if args.dry_run:
         return _dry_run(variant, args.timestamp, args.art_dir,
                         args.evidence_parent)
@@ -1042,7 +1092,5 @@ def main(argv=None) -> int:
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
 if __name__ == "__main__":
     sys.exit(main())

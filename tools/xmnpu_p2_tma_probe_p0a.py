@@ -8,17 +8,22 @@ Design source (offline spec, not device approval):
     V2: C f10 word[154] 0xF100000000001006 -> 0xF10000000000100C
 
 Every variant is the exact 192-word B8 ELF with ONE descriptor control word
-changed.  Geometry, VMEM windows, plan bytes, input and expected row0 are
-unchanged from B8; the B8 plan SHA is reused byte-for-byte (including the
-B8 ELF token in the plan text).  The new ELF bytes therefore live in the
-artifact directory under the B8 token filename and carry an independent
-SHA-256; the guard selects the variant by that ELF SHA and binds it to a
-new per-variant template contract.
+changed.  Geometry, VMEM windows, input and expected row0 are unchanged from
+B8, but each new ELF has a new SHA and therefore a new ELF filename.  A plan
+binds the ELF filename, kernel and marker, so each variant generates its own
+new plan (new ELF filename token + new P0-A marker + new plan contract); the
+B8 plan is NOT reused.  The new ELF bytes carry an independent SHA-256; the
+guard selects the variant by that ELF SHA / marker and binds it to a new
+per-variant template contract and new per-variant plan SHA.
+
+V2 (C f10 word[154] bits3:1 3 -> 6, C_SETUP mode 3 -> 6) is kept offline
+but marked DEFERRED / NOT SCHEDULABLE: mode 6 may use a 24-word C_SETUP
+instead of 23 words and its f10 semantics remain inferred, so it must not be
+scheduled for a device window until a separate safety review approves it.
+V1/V3 remain schedulable only after lead approval of one window each.
 
 The expected C row0 (2048 B) is the B8 oracle output.  For V2 the f10
-bits3:1 3 -> 6 change is a C_SETUP mode switch per Q88: if the mode is not
-interchangeable the row0 output may differ; that is a declared hypothesis,
-not a fabricated expectation.
+mode switch is a declared pending hypothesis, not a fabricated expectation.
 
 Offline only: this module never touches the device and never runs the
 device runner.  All PLAN_AB2B_P0A_* guard codes are non-waivable.
@@ -64,6 +69,10 @@ P0A_VARIANTS: dict[str, dict[str, Any]] = {
         "field": "B f00 (bits17:16 etc. role/type encoding)",
         "elf_sha256":
             "71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e",
+        "plan_name": "tma_ab2b_p0a_v1_m8k8n512.xkg",
+        "plan_sha256": "20c0c45d74cf8f8f8ffe6fb31579076db6ef3f5f109f5d7e17c5de7ab4024bdd",
+        "deferred": False,
+        "status": "offline_only_pending_lead_approval",
     },
     "V3": {
         "dir": "ab2b_p0a_v3",
@@ -76,6 +85,10 @@ P0A_VARIANTS: dict[str, dict[str, Any]] = {
         "field": "A f00 (H1 reverse arm)",
         "elf_sha256":
             "1e813f8274ffdd5315de0597b2445cab089e6073e0aa20e3114db4542de39592",
+        "plan_name": "tma_ab2b_p0a_v3_m8k8n512.xkg",
+        "plan_sha256": "13ca7a42b396e6ac1f7cc0f5b13ce38a1ca594bb2b7dc52285dac7b5b7337e26",
+        "deferred": False,
+        "status": "offline_only_pending_lead_approval",
     },
     "V2": {
         "dir": "ab2b_p0a_v2",
@@ -88,6 +101,10 @@ P0A_VARIANTS: dict[str, dict[str, Any]] = {
         "field": "C f10 bits3:1 3 -> 6 (C_SETUP mode 3 -> 6, Q88)",
         "elf_sha256":
             "5a6cbdfc8e168309505d26bc37665c640a6367c3e2c734a6afd6d1431b8afcb4",
+        "plan_name": "tma_ab2b_p0a_v2_m8k8n512.xkg",
+        "plan_sha256": "141f160943dad4caf6cf735f2799fab1ce94e5cdf8cc9cabc6d0a079db5d2c20",
+        "deferred": True,
+        "status": "DEFERRED_NOT_SCHEDULABLE",
     },
 }
 P0A_VARIANT_ORDER = ("V1", "V3", "V2")
@@ -106,9 +123,26 @@ def p0a_elf_shas() -> dict[str, str]:
     return {v: P0A_VARIANTS[v]["elf_sha256"] for v in P0A_VARIANT_ORDER}
 
 
+def p0a_elf_token(variant: str) -> str:
+    """New ELF filename for this variant (B8 kernel + prefix of new SHA)."""
+    return B8.elf_name_for_sha(P0A_VARIANTS[variant]["elf_sha256"])
+
+
 def p0a_b8_elf_token() -> str:
-    # The plan is byte-identical to B8, so its ELF token stays the B8 token.
+    """Original B8 ELF filename token (B8 cross-checks only; each P0-A plan
+    binds the variant's own NEW ELF filename)."""
     return B8.elf_name_for_sha(B8.AB2B_ELF_SHA256)
+
+
+def p0a_plan_name(variant: str) -> str:
+    return P0A_VARIANTS[variant]["plan_name"]
+
+
+def p0a_plan_sha256(variant: str) -> str:
+    pin = P0A_VARIANTS[variant]["plan_sha256"]
+    if pin == "TO_BE_PINNED":
+        raise ProbeP0AError("%s plan SHA is not pinned yet" % variant)
+    return pin
 
 
 def check_probe_p0a_geometry() -> list[str]:
@@ -204,9 +238,45 @@ def build_probe_p0a_elf(variant: str) -> tuple[bytes, list[int]]:
     return elfb, words
 
 
-def p0a_plan() -> str:
-    """Byte-identical B8 plan (same ELF token, kernel, args, launch)."""
-    return B8.gen_probe_ab2b_plan(p0a_b8_elf_token())
+def p0a_plan(variant: str) -> str:
+    """New per-variant plan: new ELF filename + P0-A marker + plan contract.
+
+    B8 geometry/args/launch/buffers are unchanged, but the node line binds the
+    variant's new ELF filename (new SHA prefix), and the header carries the
+    P0-A marker + plan contract.  This plan is NOT the B8 plan and has its
+    own pinned SHA-256.
+    """
+    spec = P0A_VARIANTS[variant]
+    elf_name = p0a_elf_token(variant)
+    args = " ".join("arg=" + a for a in B8.AB2B_PLAN_ARGS)
+    lines = [
+        "# xmnpu %s: P0-A single-word differential on the B8 192-word ELF; "
+        "B box rows=8 (0x4000 B), K=8 static unroll, single block "
+        "(device_verified=false)" % spec["marker"],
+        "# variant %s: word[%d] 0x%016x -> 0x%016x; B8 geometry/windows/"
+        "input/expected unchanged; plan contract %s"
+        % (variant, spec["word"], spec["old"], spec["new"],
+           spec["plan_contract"]),
+        "# ELF %s sha256=%s; B window [0x8000,0xC000), A [0x0000,0x0800), "
+        "C [0x4000,0x4800); device NOT RUN"
+        % (elf_name, spec["elf_sha256"]),
+    ]
+    if spec["deferred"]:
+        lines.append(
+            "# status: V2 DEFERRED / NOT SCHEDULABLE - C f10 mode bits "
+            "3->6 (C_SETUP 23->24 words) pending separate safety review; "
+            "do not schedule --run")
+    else:
+        lines.append(
+            "# status: offline only; one device window requires separate "
+            "lead + safety approval")
+    lines.append(
+        "# launch: block=512 dispatch=1 traversal=0 shared=0x20000; "
+        "device NOT RUN")
+    lines.extend(B8.AB2B_PLAN_BUFFER_LINES)
+    lines.append("node n0 %s %s %s %s"
+                 % (elf_name, B8.AB2B_KERNEL, args, B8.AB2B_LAUNCH))
+    return "\n".join(lines) + "\n"
 
 
 def p0a_input() -> bytes:
@@ -269,14 +339,20 @@ def _probe_p0a_meta(variant: str, elfb: bytes, xb: bytes, yb: bytes,
         "contract": spec["plan_contract"],
         "template_contract": spec["contract"],
         "plan_contract": spec["plan_contract"],
-        "elf_name": p0a_b8_elf_token(),
+        "elf_name": p0a_elf_token(variant),
         "elf_sha256": _sha(elfb),
         "elf_bytes": len(elfb),
         "elf_token_note": (
-            "plan is byte-identical to B8, so the ELF token/filename stays "
-            "the B8 token; the file content SHA is the new P0-A SHA"),
-        "plan_name": B8.AB2B_STEM + ".xkg",
+            "new per-variant ELF filename (B8 kernel + new SHA prefix; Q93: "
+            "the plan node binds the ELF filename, so the B8 plan cannot be "
+            "reused); ELF bytes are the B8 192-word kernel with one word "
+            "changed"),
+        "plan_name": p0a_plan_name(variant),
         "plan_sha256": _sha(plan.encode()),
+        "plan_basis": (
+            "new per-variant plan (Q93): B8 geometry/args/launch/buffers "
+            "unchanged, but new ELF filename token + P0-A marker + plan "
+            "contract; not the B8 plan"),
         "input_name": B8.AB2B_STEM + ".input.bin",
         "input_sha256": _sha(xb),
         "input_bytes": len(xb),
@@ -306,8 +382,12 @@ def _probe_p0a_meta(variant: str, elfb: bytes, xb: bytes, yb: bytes,
         "geometry": _geometry_fields(),
         "device_verified": False,
         "device_window_approved": False,
+        "deferred": bool(spec["deferred"]),
+        "device_schedulable": not bool(spec["deferred"]),
+        "status": spec["status"],
         "risk": ("V1/V3: medium, in-bounds unknown f00 high-field semantics; "
-                 "V2: medium-high, C_SETUP mode 3 -> 6"),
+                 "V2: medium-high, C_SETUP mode 3 -> 6; V2 deferred/not "
+                 "schedulable pending separate safety review"),
     }
 
 
@@ -317,7 +397,7 @@ def probe_p0a_contract(meta: dict) -> dict[str, Any]:
             "plan_sha256", "input_name", "input_sha256", "expected_name",
             "expected_sha256", "compare_bytes", "compare_range",
             "diagnostic_bytes", "word_change", "plan", "geometry",
-            "device_verified")
+            "device_verified", "deferred", "device_schedulable", "status")
     out = {k: meta[k] for k in keys}
     out["elf_sha_note"] = meta["elf_token_note"]
     return out
@@ -338,10 +418,11 @@ def probe_p0a_check_contract_meta(variant: str, meta: dict) -> list[str]:
     need(meta["contract"] == spec["plan_contract"], "contract mismatch")
     need(meta["template_contract"] == spec["contract"],
          "template contract mismatch")
-    need(meta["elf_name"] == p0a_b8_elf_token(), "elf name mismatch")
+    need(meta["elf_name"] == p0a_elf_token(variant), "elf name mismatch")
     need(meta["elf_sha256"] == spec["elf_sha256"], "elf sha mismatch")
-    need(meta["plan_name"] == B8.AB2B_STEM + ".xkg", "plan name mismatch")
-    need(meta["plan_sha256"] == B8.AB2B_PLAN_SHA256, "plan sha mismatch")
+    need(meta["plan_name"] == p0a_plan_name(variant), "plan name mismatch")
+    need(meta["plan_sha256"] == p0a_plan_sha256(variant),
+         "plan sha mismatch")
     need(meta["input_sha256"] ==
          "b1e6cee6d7284a089a82b41896b34fd351e2f2af513752c9bf73343051d613b0",
          "input sha mismatch")
@@ -361,6 +442,19 @@ def probe_p0a_check_contract_meta(variant: str, meta: dict) -> list[str]:
     need(meta["plan"] == _plan_fields(), "plan fields")
     need(meta["geometry"] == _geometry_fields(), "geometry fields")
     need(meta["device_verified"] is False, "device_verified must be false")
+    need(meta["device_window_approved"] is False,
+         "device_window_approved must be false")
+    need(meta["deferred"] is bool(spec["deferred"]), "deferred mismatch")
+    need(meta["device_schedulable"] is (not bool(spec["deferred"])),
+         "device_schedulable mismatch")
+    need(meta["status"] == spec["status"], "status mismatch")
+    plan = meta.get("plan_text")
+    if plan is not None:
+        need(plan == p0a_plan(variant), "plan text differs from recipe")
+        need(spec["marker"] in plan, "plan missing marker")
+        need(p0a_elf_token(variant) in plan, "plan missing ELF filename")
+        need(spec["plan_contract"] in plan, "plan missing plan contract")
+        need(B8.AB2B_MARKER not in plan, "plan still carries B8 marker")
     return issues
 
 
@@ -368,17 +462,25 @@ def build_probe_p0a_variant(variant: str) -> tuple[bytes, bytes, bytes, str,
                                                     dict]:
     if variant not in P0A_VARIANTS:
         raise ProbeP0AError("unknown variant %r" % variant)
+    spec = P0A_VARIANTS[variant]
     elfb, words = build_probe_p0a_elf(variant)
     xb = p0a_input()
     yb = p0a_expected()
-    plan = p0a_plan()
-    issues = B8.check_probe_ab2b_plan(plan, p0a_b8_elf_token())
-    if issues:
-        raise ProbeP0AError("P0-A plan check failed: "
-                            + "; ".join(issues))
-    if _sha(plan.encode()) != B8.AB2B_PLAN_SHA256:
-        raise ProbeP0AError("P0-A plan sha %s != B8 plan sha %s"
-                            % (_sha(plan.encode()), B8.AB2B_PLAN_SHA256))
+    plan = p0a_plan(variant)
+    if plan != p0a_plan(variant):
+        raise ProbeP0AError("P0-A plan recipe is not deterministic")
+    for needle, what in ((spec["marker"], "marker"),
+                         (p0a_elf_token(variant), "ELF filename"),
+                         (spec["plan_contract"], "plan contract")):
+        if needle not in plan:
+            raise ProbeP0AError("P0-A plan missing %s %r"
+                                % (what, needle))
+    if B8.AB2B_MARKER in plan:
+        raise ProbeP0AError("P0-A plan still carries the B8 marker")
+    if _sha(plan.encode()) != p0a_plan_sha256(variant):
+        raise ProbeP0AError("P0-A %s plan sha %s != pinned %s"
+                            % (variant, _sha(plan.encode()),
+                               p0a_plan_sha256(variant)))
     meta_issues = check_probe_p0a_geometry()
     if meta_issues:
         raise ProbeP0AError("P0-A geometry check failed: "
@@ -487,13 +589,15 @@ def _summary(meta: dict) -> str:
     return (
         "AB2bP0A-%s marker=%s word[%d] %s->%s kernel=%s elf=%s "
         "sha256=%s plan=%s plan_sha256=%s input_sha256=%s "
-        "expected_sha256=%s compare=%s words=%d"
+        "expected_sha256=%s compare=%s words=%d deferred=%s "
+        "device_schedulable=%s status=%s"
         % (meta["variant"], meta["marker"],
            meta["word_change"]["index"], meta["word_change"]["old"],
            meta["word_change"]["new"], meta["kernel"], meta["elf_name"],
            meta["elf_sha256"], meta["plan_name"], meta["plan_sha256"],
            meta["input_sha256"], meta["expected_sha256"],
-           meta["compare_range"], meta["words"]))
+           meta["compare_range"], meta["words"], meta["deferred"],
+           meta["device_schedulable"], meta["status"]))
 
 
 def _run_guard(plan_dir: str, meta: dict,

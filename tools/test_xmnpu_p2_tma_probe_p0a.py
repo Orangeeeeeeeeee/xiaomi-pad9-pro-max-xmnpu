@@ -3,8 +3,11 @@
 
 Host-only. Never invokes adb/su and never runs ``--run`` against a device;
 device paths are covered with monkeypatched ``SD.adb``/``SD.device_health``.
-The three plans are byte-identical to the B8 plan; only one ELF word changes
-per variant. Run:
+Each variant changes one ELF word and therefore gets its own NEW ELF
+filename, marker, template contract and NEW plan (Q93: the B8 plan
+97540bcb… is NOT reused; geometry/windows/input/expected are B8-identical).
+V2 is DEFERRED / NOT SCHEDULABLE (offline check only; --run/--dry-run and
+run_once refuse it). Run:
 
     tools/mlvenv/bin/python tools/test_xmnpu_p2_tma_probe_p0a.py -v
 
@@ -43,6 +46,7 @@ RUNNER = str(TOOLS / "xmnpu_p2_tma_probe_p0a_run.py")
 ROW_BYTES = 2048
 OUTPUT_BYTES = 16384
 VARIANTS = ("V1", "V3", "V2")
+SCHEDULABLE = ("V1", "V3")
 
 
 def _run(args, timeout=300):
@@ -114,6 +118,12 @@ class TestP0AContract(P0ABase):
                              + "_f32_plan")
         self.assertEqual(P0A.p0a_b8_elf_token(),
                          B8.elf_name_for_sha(B8.AB2B_ELF_SHA256))
+        for v in VARIANTS:
+            spec = P0A.P0A_VARIANTS[v]
+            self.assertEqual(P0A.p0a_elf_token(v),
+                             B8.elf_name_for_sha(spec["elf_sha256"]))
+            self.assertEqual(P0A.p0a_plan_name(v), spec["plan_name"])
+            self.assertEqual(P0A.p0a_plan_sha256(v), spec["plan_sha256"])
         self.assertEqual(P0A.check_probe_p0a_geometry(), [])
 
     def test_expected_words_and_fields(self):
@@ -148,11 +158,25 @@ class TestP0AContract(P0ABase):
         self.assertEqual(w, new)
         self.assertEqual((w >> 1) & 0x7, 6)
 
-    def test_plan_identical_to_b8_and_expected_input_unchanged(self):
-        plan = P0A.p0a_plan()
-        self.assertEqual(plan, self.b8_plan_text)
-        self.assertEqual(hashlib.sha256(plan.encode()).hexdigest(),
-                         B8.AB2B_PLAN_SHA256)
+    def test_plan_is_new_per_variant_and_binds_elf_marker_contract(self):
+        plans = {}
+        for v in VARIANTS:
+            spec = P0A.P0A_VARIANTS[v]
+            plan = P0A.p0a_plan(v)
+            sha = hashlib.sha256(plan.encode()).hexdigest()
+            self.assertEqual(sha, spec["plan_sha256"], v)
+            self.assertNotEqual(sha, B8.AB2B_PLAN_SHA256, v)
+            self.assertNotEqual(plan, self.b8_plan_text, v)
+            self.assertIn(spec["marker"], plan, v)
+            self.assertIn(P0A.p0a_elf_token(v), plan, v)
+            self.assertIn(spec["plan_contract"], plan, v)
+            self.assertNotIn("P2-AB2b-B8", plan, v)
+            self.assertNotIn(B8.AB2B_PLAN_SHA256, plan, v)
+            plans[v] = plan
+        self.assertEqual(len(set(plans.values())), len(VARIANTS))
+        self.assertIn("DEFERRED", plans["V2"])
+        self.assertNotIn("DEFERRED", plans["V1"])
+        self.assertNotIn("DEFERRED", plans["V3"])
         self.assertEqual(P0A.p0a_input(), self.b8_input)
         self.assertEqual(P0A.p0a_expected(), self.b8_expected)
         m = P0A.build_probe_p0a_variant("V1")[4]
@@ -183,11 +207,18 @@ class TestP0AContract(P0ABase):
             self.assertEqual(hashlib.sha256(yb).hexdigest(),
                              "0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2")
             self.assertEqual(hashlib.sha256(plan.encode()).hexdigest(),
-                             B8.AB2B_PLAN_SHA256)
+                             P0A.P0A_VARIANTS[v]["plan_sha256"])
             self.assertEqual(meta["expected_sha256"],
                              "0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2")
-            self.assertEqual(meta["plan_sha256"], B8.AB2B_PLAN_SHA256)
+            self.assertEqual(meta["plan_sha256"],
+                             P0A.P0A_VARIANTS[v]["plan_sha256"])
+            self.assertNotEqual(meta["plan_sha256"], B8.AB2B_PLAN_SHA256)
+            self.assertEqual(meta["plan_name"],
+                             P0A.P0A_VARIANTS[v]["plan_name"])
+            self.assertEqual(meta["elf_name"], P0A.p0a_elf_token(v))
             self.assertEqual(meta["compare_range"], "out[0:2048]")
+            self.assertEqual(bool(meta["deferred"]), v == "V2")
+            self.assertEqual(bool(meta["device_schedulable"]), v != "V2")
 
     def test_emit_is_deterministic_and_check_cli(self):
         for v in VARIANTS:
@@ -208,7 +239,7 @@ class TestP0AContract(P0ABase):
         for field in ("elf", "plan", "input", "expected", "meta"):
             d = self._copy_art("V1", "tamper_" + field + "_")
             if field == "elf":
-                p = Path(d, P0A.p0a_b8_elf_token())
+                p = Path(d, P0A.p0a_elf_token("V1"))
                 b = bytearray(p.read_bytes())
                 b[100] ^= 1
                 p.write_bytes(bytes(b))
@@ -248,7 +279,7 @@ class TestP0AGuard(P0ABase):
             self.assertIn("waived=0", out2)
 
     def test_b8_w4b_regression_guard(self):
-        # B8 plan+ELF and W4b-lite plan+ELF still guard PASS unchanged.
+        # B8 and W4b-lite artifacts still guard PASS unchanged (old pins intact).
         b8 = os.path.join(ROOT, "artifacts", "xmnpu", "p2gemm_static",
                           "ab2b_b8")
         if os.path.isdir(b8):
@@ -261,6 +292,24 @@ class TestP0AGuard(P0ABase):
             rc, out = self._guard(w4b)
             self.assertEqual(rc, 0, out)
             self.assertRegex(out, r"PASS \(strict=True errors=0\b.*waived=12")
+
+    def test_marker_and_elf_variant_mismatch_rejected(self):
+        # Plan/marker says V3, but the ELF bytes under the V3 filename are
+        # actually the V1 single-word ELF: guard must hard-fail ELF_SHA.
+        d = self._copy_art("V3", "mismatch_")
+        v1_elf = P0A.build_probe_p0a_elf("V1")[0]
+        Path(d, P0A.p0a_elf_token("V3")).write_bytes(v1_elf)
+        rc, out = self._guard(d, summary=False)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("PLAN_AB2B_P0A_ELF_SHA", _codes(out))
+        # Any plan-text drift (here an added comment) breaks the pinned
+        # NEW per-variant plan SHA and is hard PLAN_AB2B_P0A_SHA.
+        d2 = self._copy_art("V3", "planmismatch_")
+        pp = Path(d2, P0A.p0a_plan_name("V3"))
+        pp.write_text(pp.read_text() + "# tamper\n")
+        rc, out = self._guard(d2, summary=False)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("PLAN_AB2B_P0A_SHA", _codes(out))
 
     def test_all_eight_p0a_codes_reachable(self):
         mutations = {
@@ -285,7 +334,7 @@ class TestP0AGuard(P0ABase):
             got = _codes(out)
             self.assertIn(code, got, "%s not in %s\n%s" % (code, got, out))
             seen |= got
-        # SHA: any mutated plan with a P0A ELF has SHA != pinned B8 plan.
+        # SHA: any mutated plan with a P0A ELF has SHA != its pinned per-variant plan.
         rc, out = self._mutated_plan_guard(
             "V1", lambda t: t + "# P2-AB2b-P0A-V1 tamper\n")
         self.assertNotEqual(rc, 0, out)
@@ -293,7 +342,7 @@ class TestP0AGuard(P0ABase):
         seen |= _codes(out)
         # ELF_SHA: a P0A-marked/selected plan with the B8 ELF must be hard.
         d = self._copy_art("V1", "elfsha_")
-        Path(d, P0A.p0a_b8_elf_token()).write_bytes(self.b8_elf)
+        Path(d, P0A.p0a_elf_token("V1")).write_bytes(self.b8_elf)
         plan = next(Path(d).glob("*.xkg"))
         plan.write_text(plan.read_text() + "# P2-AB2b-P0A-V1\n")
         # Filename token stays B8; with the B8 ELF content and a P0A marker
@@ -311,7 +360,7 @@ class TestP0AGuard(P0ABase):
     def test_guard_elf_tamper_rejected(self):
         for v in VARIANTS:
             d = self._copy_art(v, "elftamper_")
-            p = Path(d, P0A.p0a_b8_elf_token())
+            p = Path(d, P0A.p0a_elf_token(v))
             b = bytearray(p.read_bytes())
             b[4] ^= 1
             p.write_bytes(bytes(b))
@@ -363,7 +412,7 @@ class TestP0ARunner(P0ABase):
             "evidence_tma_probe_ab2b_p0a_*")))
 
     def test_runner_dry_run_no_device_no_evidence(self):
-        for v in VARIANTS:
+        for v in SCHEDULABLE:
             ev_parent = os.path.join(self.tmp, "dry_" + v)
             rc, out = _run([RUNNER, "--variant", v, "--dry-run",
                             "--art-dir", self.art[v],
@@ -377,19 +426,60 @@ class TestP0ARunner(P0ABase):
             self.assertIn("verified INSIDE lock", out)
             self.assertIn("out[0:2048]", out)
             self.assertIn("rows1..7 expected zero/unwritten", out)
+            self.assertIn("--plan %s" % P0A.p0a_plan_name(v), out)
+            self.assertIn(P0A.p0a_elf_token(v), out)
             self.assertFalse(os.path.exists(ev_parent))
+
+    def test_v2_deferred_and_hard_refused(self):
+        m = P0A.build_probe_p0a_variant("V2")[4]
+        self.assertTrue(m["deferred"])
+        self.assertFalse(m["device_schedulable"])
+        self.assertEqual(m["status"], "DEFERRED_NOT_SCHEDULABLE")
+        self.assertTrue(m["contract"]["deferred"])
+        self.assertFalse(m["contract"]["device_schedulable"])
+        for v in SCHEDULABLE:
+            mm = P0A.build_probe_p0a_variant(v)[4]
+            self.assertFalse(mm["deferred"])
+            self.assertTrue(mm["device_schedulable"])
+        # Offline guard check still PASSES for V2 (structural validity only).
+        rc, out = _run([RUNNER, "--variant", "V2", "--check",
+                        "--art-dir", self.art["V2"]])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("TMA PROBE-AB2b-P0A-V2 RUN PRECHECK: PASS", out)
+        # --dry-run, --run --confirm-window and run_once all hard-refuse V2.
+        ev_parent = os.path.join(self.tmp, "v2_ev")
+        rc, out = _run([RUNNER, "--variant", "V2", "--dry-run",
+                        "--art-dir", self.art["V2"],
+                        "--evidence-parent", ev_parent,
+                        "--timestamp", "20260101_000000"])
+        self.assertEqual(rc, 4, out)
+        self.assertIn("DEFERRED / NOT SCHEDULABLE", out)
+        rc, out = _run([RUNNER, "--variant", "V2", "--run",
+                        "--confirm-window", "--art-dir", self.art["V2"],
+                        "--evidence-parent", ev_parent,
+                        "--timestamp", "20260101_000000"])
+        self.assertEqual(rc, 4, out)
+        self.assertIn("DEFERRED / NOT SCHEDULABLE", out)
+        self.assertFalse(os.path.exists(ev_parent))
+        adb_mock = mock.Mock(return_value=(0, ""))
+        with mock.patch.object(R0.SD, "adb", adb_mock):
+            with self.assertRaises(RuntimeError):
+                R0.run_once("V2", timestamp="20260101_000000",
+                            evidence_parent=ev_parent, guard_out="",
+                            art_dir=self.art["V2"])
+        self.assertEqual(adb_mock.call_count, 0)
 
     def test_run_script_shape(self):
         remote = R0.remote_dir_for("V1", "20260101_000000")
         self.assertIn("ab2b_p0a_v1_", remote)
-        script = R0._run_script(remote)
+        script = R0._run_script(remote, "V1")
         self.assertIn("command exec 0< /data/local/tmp/fsr4_npu/.devlock",
                       script)
         self.assertIn("flock -x 0", script)
         self.assertIn("RUNNER_SHA256=MISSING", script)
         self.assertIn(R0.REMOTE_RUNNER_SHA256, script)
         self.assertIn("timeout 30 ../xmnpu_kgraph_run", script)
-        self.assertIn("--plan %s" % R0.PLAN_NAME, script)
+        self.assertIn("--plan %s" % P0A.p0a_plan_name("V1"), script)
         self.assertIn("--in-file ab:%s" % R0.INPUT_NAME, script)
         self.assertIn("--out-file c:%s" % R0.OUT_NAME, script)
         self.assertNotIn("retry", script.lower())
@@ -405,7 +495,7 @@ class TestP0ARunner(P0ABase):
             for field in ("elf", "plan", "input", "expected", "meta"):
                 d = self._copy_art(v, "rchk_")
                 if field == "elf":
-                    p = Path(d, P0A.p0a_b8_elf_token())
+                    p = Path(d, P0A.p0a_elf_token(v))
                     b = bytearray(p.read_bytes())
                     b[100] ^= 1
                     p.write_bytes(bytes(b))
@@ -523,7 +613,7 @@ class TestP0ARunner(P0ABase):
         return self.b8_expected + b"\x00" * (7 * ROW_BYTES)
 
     def test_success_path_evidence(self):
-        for v in VARIANTS:
+        for v in SCHEDULABLE:
             adb, calls = self._ok_adb(self._verified_runner_out(0),
                                       pulled=self._expected_out())
             res, _ = self._run_mocked(adb, variant=v)

@@ -879,17 +879,19 @@ REVIEWED_P1_ELF_SHA256: Dict[str, str] = {
     # 2026-12-29 (offline AB2b-P0A implementation; new exact-SHA reviewed P1
     # entries, ONE per variant): P2-AB2b-P0A V1/V3/V2 single-word f00/f10
     # differential on the exact 192-word B8 ELF.  Each variant differs from
-    # B8 by exactly one descriptor word and has its own ELF SHA + template
-    # contract; plan/geometry/windows/input/expected are byte-identical to
-    # B8.  Same 18 policy findings as B8 (ISA_CTRL_UNVERIFIED d4c/06 x2 +
-    # ISA_SYNC_UNVERIFIED x16) -> waived=18 per variant; --no-waiver still
-    # FAIL 18.  No old waiver/SHA entry changed.  Device NOT RUN.
+    # B8 by exactly one descriptor word and has its own new ELF SHA +
+    # filename + template contract + NEW per-variant plan (Q93: plan node
+    # binds the ELF filename/marker/contract, so B8 plan 97540bcb… is NOT
+    # reused); geometry/windows/input/expected are identical to B8.  Same 18
+    # policy findings as B8 (ISA_CTRL_UNVERIFIED d4c/06 x2 + ISA_SYNC_
+    # UNVERIFIED x16) -> waived=18 per variant; --no-waiver still FAIL 18.
+    # No old waiver/SHA entry changed.  Device NOT RUN; V2 DEFERRED.
     '71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e':
-        'artifacts/xmnpu/p2gemm_static/ab2b_p0a_v1/probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf (P2-AB2b-P0A-V1: B8 192-word ELF with only B f00 word[49] 0xF000000000000010->0xF00000000001B010, B box8 / window 0x8000, K=8, dispatch=1, plan = B8 plan 97540bcb…; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-p0a-p0d.md; guard §9.65f)',
+        'artifacts/xmnpu/p2gemm_static/ab2b_p0a_v1/probe_ProbeAb2bB8M8K8N512F32_71789d7c80.elf (P2-AB2b-P0A-V1: B8 192-word ELF with only B f00 word[49] 0xF000000000000010->0xF00000000001B010, B box8 / window 0x8000, K=8, dispatch=1, NEW plan tma_ab2b_p0a_v1_m8k8n512.xkg sha256=20c0c45d…; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-p0a-p0d.md; guard §9.65f)',
     '1e813f8274ffdd5315de0597b2445cab089e6073e0aa20e3114db4542de39592':
-        'artifacts/xmnpu/p2gemm_static/ab2b_p0a_v3/probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf (P2-AB2b-P0A-V3: B8 192-word ELF with only A f00 word[34] 0xF00000000001B010->0xF000000000000010, B box8 / window 0x8000, K=8, dispatch=1, plan = B8 plan 97540bcb…; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-p0a-p0d.md; guard §9.65f)',
+        'artifacts/xmnpu/p2gemm_static/ab2b_p0a_v3/probe_ProbeAb2bB8M8K8N512F32_1e813f8274.elf (P2-AB2b-P0A-V3: B8 192-word ELF with only A f00 word[34] 0xF00000000001B010->0xF000000000000010, B box8 / window 0x8000, K=8, dispatch=1, NEW plan tma_ab2b_p0a_v3_m8k8n512.xkg sha256=13ca7a42…; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-p0a-p0d.md; guard §9.65f)',
     '5a6cbdfc8e168309505d26bc37665c640a6367c3e2c734a6afd6d1431b8afcb4':
-        'artifacts/xmnpu/p2gemm_static/ab2b_p0a_v2/probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf (P2-AB2b-P0A-V2: B8 192-word ELF with only C f10 word[154] 0xF100000000001006->0xF10000000000100C (C_SETUP mode 3->6 per Q88), B box8 / window 0x8000, K=8, dispatch=1, plan = B8 plan 97540bcb…; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-p0a-p0d.md; guard §9.65f)',
+        'artifacts/xmnpu/p2gemm_static/ab2b_p0a_v2/probe_ProbeAb2bB8M8K8N512F32_5a6cbdfc8e.elf (P2-AB2b-P0A-V2: B8 192-word ELF with only C f10 word[154] 0xF100000000001006->0xF10000000000100C (C_SETUP mode 3->6 per Q88; mode 6 may read a 24-word C_SETUP, f10 semantics inferred -> DEFERRED / NOT SCHEDULABLE), B box8 / window 0x8000, K=8, dispatch=1, NEW plan tma_ab2b_p0a_v2_m8k8n512.xkg sha256=141f1609…; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-p0a-p0d.md; guard §9.65f)',
     # 2026-12-29 (offline AB2b-W2 implementation; new exact-SHA reviewed P1
     # entry): P2-AB2b-W2 single-variable isolation probe.  B box rows=8
     # (0x4000 B), B window 0x8000, K=1 single round, 128 words, 6 args
@@ -1870,11 +1872,12 @@ NONWAIVABLE_CODES = frozenset({
     "PLAN_AB2B_W4B_BUFFER",
     "PLAN_AB2B_W4B_LAUNCH",
     "PLAN_AB2B_W4B_LAYOUT",
-    # 2026-12-29: P2-AB2b-P0A V1/V3/V2 single-word f00/f10 differential
-    # probes on the 192-word B8 ELF (B8 plan/geometry/windows/input/expected
-    # unchanged; device NOT RUN).  A plan-SHA waiver must never hide the
+    # 2026-12-29 (Q93): P2-AB2b-P0A V1/V3/V2 single-word f00/f10
+    # differential probes on the 192-word B8 ELF (new per-variant ELF
+    # filename/plan/marker; geometry/windows/input/expected unchanged;
+    # device NOT RUN; V2 deferred).  A plan-SHA waiver must never hide the
     # 6-arg/3-TMA/B-box8/B-window/A-C-window/buffer/launch/ELF-SHA/
-    # single-block contract.
+    # single-block/new-plan-SHA contract.
     "PLAN_AB2B_P0A_SHA",
     "PLAN_AB2B_P0A_ELF_SHA",
     "PLAN_AB2B_P0A_ARGS",
@@ -4816,17 +4819,22 @@ TEMPLATE_CONTRACTS = {
         "description": "P2-AB2b-P0A-V1 single-word f00 differential probe "
                        "(exact SHA binding only): exact 192-word B8 ELF "
                        "with only B f00 word[49] 0xF000000000000010 -> "
-                       "0xF00000000001B010; geometry/windows/f10/plan "
-                       "(B8 plan 97540bcb…, byte-identical)/input/expected "
-                       "row0 unchanged; B box rows=8 at [0x8000,0xC000), "
-                       "C [0x4000,0x4800), A [0x0000,0x0800); the new ELF "
-                       "carries its own SHA and this template contract; "
-                       "all PLAN_AB2B_P0A_* findings are non-waivable.",
+                       "0xF00000000001B010; geometry/windows/f10/input/"
+                       "expected row0 unchanged; NEW per-variant plan "
+                       "tma_ab2b_p0a_v1_m8k8n512.xkg (plan SHA 20c0c45d…, "
+                       "new ELF filename probe_ProbeAb2bB8M8K8N512F32_"
+                       "71789d7c80.elf + marker P2-AB2b-P0A-V1; B8 plan "
+                       "97540bcb… NOT reused); B box rows=8 at "
+                       "[0x8000,0xC000), C [0x4000,0x4800), A "
+                       "[0x0000,0x0800); the new ELF carries its own SHA + "
+                       "filename and this template contract; all "
+                       "PLAN_AB2B_P0A_* findings are non-waivable.",
         "status": "offline-structural policy, exact SHA binding only; "
-                  "device NOT RUN; new exact-SHA reviewed P1 waiver covers "
-                  "the policy findings (count recorded in notes/"
-                  "xmnpu-p2-ab2b-p0a-p0d.md; --no-waiver still FAIL); "
-                  "review notes/xmnpu-p2-ab2b-p0a-p0d.md",
+                  "device NOT RUN; device schedulable only after separate "
+                  "lead + safety approval of one window; new exact-SHA "
+                  "reviewed P1 waiver covers the policy findings (count "
+                  "recorded in notes/xmnpu-p2-ab2b-p0a-p0d.md; --no-waiver "
+                  "still FAIL); review notes/xmnpu-p2-ab2b-p0a-p0d.md",
         "evidence": "notes/xmnpu-p2-ab2b-p0-design-pack.md; "
                     "notes/xmnpu-p2-ab2b-p0a-p0d.md; "
                     "tools/xmnpu_p2_tma_probe_p0a.py; "
@@ -4836,17 +4844,22 @@ TEMPLATE_CONTRACTS = {
         "description": "P2-AB2b-P0A-V3 single-word f00 differential probe "
                        "(exact SHA binding only): exact 192-word B8 ELF "
                        "with only A f00 word[34] 0xF00000000001B010 -> "
-                       "0xF000000000000010; geometry/windows/f10/plan "
-                       "(B8 plan 97540bcb…, byte-identical)/input/expected "
-                       "row0 unchanged; B box rows=8 at [0x8000,0xC000), "
-                       "C [0x4000,0x4800), A [0x0000,0x0800); the new ELF "
-                       "carries its own SHA and this template contract; "
-                       "all PLAN_AB2B_P0A_* findings are non-waivable.",
+                       "0xF000000000000010; geometry/windows/f10/input/"
+                       "expected row0 unchanged; NEW per-variant plan "
+                       "tma_ab2b_p0a_v3_m8k8n512.xkg (plan SHA 13ca7a42…, "
+                       "new ELF filename probe_ProbeAb2bB8M8K8N512F32_"
+                       "1e813f8274.elf + marker P2-AB2b-P0A-V3; B8 plan "
+                       "97540bcb… NOT reused); B box rows=8 at "
+                       "[0x8000,0xC000), C [0x4000,0x4800), A "
+                       "[0x0000,0x0800); the new ELF carries its own SHA + "
+                       "filename and this template contract; all "
+                       "PLAN_AB2B_P0A_* findings are non-waivable.",
         "status": "offline-structural policy, exact SHA binding only; "
-                  "device NOT RUN; new exact-SHA reviewed P1 waiver covers "
-                  "the policy findings (count recorded in notes/"
-                  "xmnpu-p2-ab2b-p0a-p0d.md; --no-waiver still FAIL); "
-                  "review notes/xmnpu-p2-ab2b-p0a-p0d.md",
+                  "device NOT RUN; device schedulable only after separate "
+                  "lead + safety approval of one window; new exact-SHA "
+                  "reviewed P1 waiver covers the policy findings (count "
+                  "recorded in notes/xmnpu-p2-ab2b-p0a-p0d.md; --no-waiver "
+                  "still FAIL); review notes/xmnpu-p2-ab2b-p0a-p0d.md",
         "evidence": "notes/xmnpu-p2-ab2b-p0-design-pack.md; "
                     "notes/xmnpu-p2-ab2b-p0a-p0d.md; "
                     "tools/xmnpu_p2_tma_probe_p0a.py; "
@@ -4854,22 +4867,29 @@ TEMPLATE_CONTRACTS = {
     },
     "tma_probe_ab2b_p0a_v2_f32": {
         "description": "P2-AB2b-P0A-V2 single-word f10 differential probe "
-                       "(exact SHA binding only): exact 192-word B8 ELF "
-                       "with only C f10 word[154] 0xF100000000001006 -> "
-                       "0xF10000000000100C (bits3:1 3 -> 6, C_SETUP mode "
-                       "3 -> 6 per Q88; mode interchangeability is "
-                       "declared pending-window); geometry/windows/f00/"
-                       "plan (B8 plan 97540bcb…, byte-identical)/input/"
-                       "expected row0 unchanged; B box rows=8 at "
+                       "(offline only; V2 DEFERRED / NOT SCHEDULABLE): "
+                       "exact 192-word B8 ELF with only C f10 word[154] "
+                       "0xF100000000001006 -> 0xF10000000000100C (bits3:1 "
+                       "3 -> 6, C_SETUP mode 3 -> 6 per Q88; mode 6 may "
+                       "read a 24-word C_SETUP and f10 semantics are still "
+                       "inferred); geometry/windows/f00/input/expected "
+                       "row0 unchanged; NEW per-variant plan "
+                       "tma_ab2b_p0a_v2_m8k8n512.xkg (plan SHA 141f1609…, "
+                       "new ELF filename probe_ProbeAb2bB8M8K8N512F32_"
+                       "5a6cbdfc8e.elf + marker P2-AB2b-P0A-V2; B8 plan "
+                       "97540bcb… NOT reused); B box rows=8 at "
                        "[0x8000,0xC000), C [0x4000,0x4800), A "
-                       "[0x0000,0x0800); the new ELF carries its own SHA "
-                       "and this template contract; all PLAN_AB2B_P0A_* "
-                       "findings are non-waivable.",
-        "status": "offline-structural policy, exact SHA binding only; "
-                  "device NOT RUN; new exact-SHA reviewed P1 waiver covers "
-                  "the policy findings (count recorded in notes/"
-                  "xmnpu-p2-ab2b-p0a-p0d.md; --no-waiver still FAIL); "
-                  "review notes/xmnpu-p2-ab2b-p0a-p0d.md",
+                       "[0x0000,0x0800); the new ELF carries its own SHA + "
+                       "filename and this template contract; all "
+                       "PLAN_AB2B_P0A_* findings are non-waivable.",
+        "status": "DEFERRED - NOT SCHEDULABLE for any device window; "
+                  "needs a separate safety review of C_SETUP mode 3 -> 6 "
+                  "(23 -> 24 words, f10 semantics inferred). Offline "
+                  "structural policy / exact SHA binding only; device NOT "
+                  "RUN; new exact-SHA reviewed P1 waiver covers the policy "
+                  "findings (count recorded in notes/xmnpu-p2-ab2b-p0a-"
+                  "p0d.md; --no-waiver still FAIL); review notes/xmnpu-"
+                  "p2-ab2b-p0a-p0d.md",
         "evidence": "notes/xmnpu-p2-ab2b-p0-design-pack.md; "
                     "notes/xmnpu-p2-ab2b-p0a-p0d.md; "
                     "tools/xmnpu_p2_tma_probe_p0a.py; "
@@ -4976,7 +4996,8 @@ TEMPLATE_ELF_CONTRACTS: Dict[str, str] = {
         "tma_probe_ab2b_w4b_lite_f32",
     # P2-AB2b-P0A V1/V3/V2 single-word f00/f10 differential probes on the
     # B8 192-word ELF (2026-12-29; device NOT RUN): each new ELF SHA maps to
-    # its own exact-SHA-only template contract.  The B8 plan/token is reused.
+    # its own exact-SHA-only template contract and its own NEW per-variant
+    # plan (Q93: new ELF filename -> new plan; B8 plan 97540bcb… NOT reused).
     "71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e":
         "tma_probe_ab2b_p0a_v1_f32",
     "1e813f8274ffdd5315de0597b2445cab089e6073e0aa20e3114db4542de39592":
@@ -8570,19 +8591,24 @@ AB2B_W4B_LAUNCH = "block=512 dispatch=2 traversal=0 shared=0x20000"
 # ---------------------------------------------------------------------------
 # P2-AB2b-P0A V1/V3/V2: single-word f00/f10 differential on the B8 ELF.
 # Device NOT RUN (offline 2026-12-29; notes/xmnpu-p2-ab2b-p0a-p0d.md;
-# design notes/xmnpu-p2-ab2b-p0-design-pack.md).  Plan bytes, geometry,
-# windows, input and expected row0 are byte-identical to B8 (B8 plan SHA
-# 97540bcb… reused); each variant changes exactly ONE word of the B8
-# 192-word ELF and gets its own ELF SHA + template contract.  The ELF file
-# name stays the B8 token because the plan is unchanged; the guard selects
-# the variant by the new ELF SHA.  All P0-A structural findings are hard
-# PLAN_AB2B_P0A_*; device NOT RUN.
+# design notes/xmnpu-p2-ab2b-p0-design-pack.md; Q93 correction).  Each
+# variant changes exactly ONE word of the B8 192-word ELF and therefore has
+# a new ELF SHA and a new ELF FILENAME (probe_<kernel>_<sha10>.elf).  The
+# plan node binds that filename, kernel and marker, so each variant also
+# has its own NEW plan (B8 geometry/windows/input/expected unchanged; B8
+# plan 97540bcb… is NOT reused) with its own pinned plan SHA below.  The
+# guard selects the variant by the P0-A marker / new ELF SHA and binds the
+# exact plan SHA + ELF filename/SHA + template contract.  All P0-A structural
+# findings are hard PLAN_AB2B_P0A_*; device NOT RUN.
+# V2 (C f10 bits3:1 3 -> 6, C_SETUP mode 3 -> 6) is DEFERRED / NOT
+# SCHEDULABLE: mode 6 may read a 24-word C_SETUP and the f10 semantics are
+# still inferred; it remains offline-valid but must not be scheduled for a
+# device window until a separate safety review.
 # ---------------------------------------------------------------------------
-AB2B_P0A_PLAN_CONTRACT = AB2B_B8_PLAN_CONTRACT
-AB2B_P0A_PLAN_SHA256 = AB2B_B8_PLAN_SHA256
 AB2B_P0A_KERNEL = AB2B_B8_KERNEL
-AB2B_P0A_ELF_TOKEN = AB2B_B8_ELF_TOKEN
 AB2B_P0A_VARIANT_NAMES = ("V1", "V3", "V2")
+AB2B_P0A_DEFERRED = ("V2",)
+AB2B_P0A_DEVICE_SCHEDULABLE = {"V1": True, "V3": True, "V2": False}
 AB2B_P0A_MARKERS = {
     "V1": "P2-AB2b-P0A-V1",
     "V3": "P2-AB2b-P0A-V3",
@@ -8598,10 +8624,19 @@ AB2B_P0A_PLAN_CONTRACTS = {
     "V3": "tma_probe_ab2b_p0a_v3_f32_plan",
     "V2": "tma_probe_ab2b_p0a_v2_f32_plan",
 }
+AB2B_P0A_PLAN_SHA256 = {
+    "V1": "20c0c45d74cf8f8f8ffe6fb31579076db6ef3f5f109f5d7e17c5de7ab4024bdd",
+    "V3": "13ca7a42b396e6ac1f7cc0f5b13ce38a1ca594bb2b7dc52285dac7b5b7337e26",
+    "V2": "141f160943dad4caf6cf735f2799fab1ce94e5cdf8cc9cabc6d0a079db5d2c20",
+}
 AB2B_P0A_ELF_SHA256 = {
     "V1": "71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e",
     "V3": "1e813f8274ffdd5315de0597b2445cab089e6073e0aa20e3114db4542de39592",
     "V2": "5a6cbdfc8e168309505d26bc37665c640a6367c3e2c734a6afd6d1431b8afcb4",
+}
+AB2B_P0A_ELF_TOKENS = {
+    v: "probe_%s_%s.elf" % (AB2B_P0A_KERNEL, sha[:10])
+    for v, sha in AB2B_P0A_ELF_SHA256.items()
 }
 AB2B_P0A_ELF_SHA_TO_VARIANT = {
     v: k for k, v in AB2B_P0A_ELF_SHA256.items()
@@ -13244,19 +13279,22 @@ def _tma_ab2b_p0a_plan_node_check(nd: PlanNode,
                                  bufs: Dict[str, int],
                                  report: Report,
                                  plan_text: str, variant: str) -> None:
-    """Exact plan contract for P2-AB2b-P0A V1/V3/V2 (B8 plan unchanged).
+    """Exact plan contract for P2-AB2b-P0A V1/V3/V2 (new per-variant plans).
 
     Exact ELF/plan SHA binding is enforced by the caller (per-variant P0-A
-    ELF SHA, byte-identical B8 plan 97540bcb…).  This structural gate survives any plan-SHA
-    waiver: exactly 6 args (3 TMA descriptors + 3 u32:0 scalars); TMA gid
-    0/1/2; A/C boxes 512x1 with tensor rows 8 (unchanged); B box/tensor rows
-    8 (P1/P2/P3 = 512,8 / 512,8 / 512,8, box bytes 512*8*4 = 0x4000), B
-    window [0x8000,0xC000) non-overlapping and strictly after C [0x4000,
-    0x4800) and below shared 0x20000, A [0x0,0x800) unchanged; distinct
-    buffers >= 16384 B (ab >= 32768 B); launch block=[512,1,1],
-    dispatch/grid=[1,1,1], traversal=0, shared=0x20000; and exactly the five
-    reviewed semantic plan lines (byte-identical to B8).  Violations are
-    hard (PLAN_AB2B_P0A_*); device NOT RUN (2026-12-29).
+    ELF SHA + ELF FILENAME + new per-variant plan SHA; Q93: a new ELF SHA
+    changes the plan node's ELF filename, so the B8 plan 97540bcb… is NOT
+    reused).  This structural gate survives any plan-SHA waiver: exactly 6
+    args (3 TMA descriptors + 3 u32:0 scalars); TMA gid 0/1/2; A/C boxes
+    512x1 with tensor rows 8 (unchanged); B box/tensor rows 8 (P1/P2/P3 =
+    512,8 / 512,8 / 512,8, box bytes 512*8*4 = 0x4000), B window
+    [0x8000,0xC000) non-overlapping and strictly after C [0x4000,0x4800) and
+    below shared 0x20000, A [0x0,0x800) unchanged; distinct buffers >=
+    16384 B (ab >= 32768 B); launch block=[512,1,1], dispatch/grid=[1,1,1],
+    traversal=0, shared=0x20000; and exactly the five reviewed semantic plan
+    lines with this variant's new ELF filename.  Violations are hard
+    (PLAN_AB2B_P0A_*); device NOT RUN (2026-12-29).  V2 is DEFERRED / NOT
+    SCHEDULABLE (separate safety review required).
     """
     def fail(code: str, msg: str, key: str) -> None:
         report.hard(
@@ -13408,6 +13446,7 @@ def _tma_ab2b_p0a_plan_node_check(nd: PlanNode,
         s = raw.split("#", 1)[0].strip()
         if s:
             lines.append(s)
+    p0a_elf_token = AB2B_P0A_ELF_TOKENS[variant]
     expected_lines = [
         "buf ab %d zero" % AB2A_PARENT_BUFFER_BYTES,
         "subbuf a ab 0 %d" % AB2A_PLAN_BUFFER_BYTES,
@@ -13415,20 +13454,21 @@ def _tma_ab2b_p0a_plan_node_check(nd: PlanNode,
                                AB2A_PLAN_BUFFER_BYTES),
         "buf c %d zero" % AB2A_PLAN_BUFFER_BYTES,
         "node n0 %s %s %s %s"
-        % (AB2B_B8_ELF_TOKEN, AB2B_B8_KERNEL,
+        % (p0a_elf_token, AB2B_B8_KERNEL,
            " ".join(AB2B_B8_ARGS), AB2B_B8_LAUNCH),
     ]
     layout_problems: List[str] = []
     if lines != expected_lines:
         layout_problems.append(
             "plan semantic lines differ from the reviewed 5-line AB2b-P0A-%s "
-            "layout (byte-identical B8 plan: B box rows=8, B window 0x8000, "
-            "dispatch=1; got %d lines)" % (variant, len(lines)))
+            "layout (new plan: new ELF filename %s, B box rows=8, B window "
+            "0x8000, dispatch=1; not the B8 plan; got %d lines)"
+            % (variant, p0a_elf_token, len(lines)))
     if nd.id != "n0":
         layout_problems.append("node id %r != 'n0'" % nd.id)
-    if nd.elf != AB2B_B8_ELF_TOKEN:
+    if nd.elf != p0a_elf_token:
         layout_problems.append("node ELF token %r != %r"
-                               % (nd.elf, AB2B_B8_ELF_TOKEN))
+                               % (nd.elf, p0a_elf_token))
     if nd.deps:
         layout_problems.append("node deps %r must be empty" % nd.deps)
     if layout_problems:
@@ -14731,20 +14771,28 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                AB2B_W4B_ELF_SHA256[:8]),
             key=("plan_ab2b_w4b_sha_marker", plan_sha))
 
-    # 2026-12-29: P2-AB2b-P0A V1/V3/V2.  The plan is byte-identical to B8,
-    # so any P0-A marker in the text is by definition a mutated/foreign plan
-    # (the reviewed P0-A plan has no P0-A marker and SHA 97540bcb…).  The
-    # variant is selected later by the new ELF SHA; all PLAN_AB2B_P0A_*
-    # codes are non-waivable.  Device NOT RUN.
-    if (any(m in text for m in AB2B_P0A_MARKERS.values())
-            and plan_sha != AB2B_P0A_PLAN_SHA256):
-        report.hard(
-            "PLAN_AB2B_P0A_SHA",
-            "plan mentions a P2-AB2b-P0A marker but sha256=%s != pinned B8 "
-            "plan %r (P0-A plans are byte-identical to B8; only the ELF SHA "
-            "selects V1/V3/V2; device NOT RUN)"
-            % (plan_sha, AB2B_P0A_PLAN_SHA256),
-            key=("plan_ab2b_p0a_sha_marker", plan_sha))
+    # 2026-12-29 (Q93 correction): each P2-AB2b-P0A variant has its own NEW
+    # plan (new ELF filename + P0-A marker + plan contract), so a P0-A
+    # marker in the text must match that variant's pinned plan SHA.  A single
+    # marker is required (two markers are ambiguous/foreign).  All
+    # PLAN_AB2B_P0A_* codes are non-waivable.  Device NOT RUN; V2 DEFERRED.
+    p0a_marker_variants = [
+        v for v in AB2B_P0A_VARIANT_NAMES
+        if AB2B_P0A_MARKERS[v] in text]
+    if p0a_marker_variants:
+        p0a_expected_shas = {
+            v: AB2B_P0A_PLAN_SHA256[v] for v in p0a_marker_variants}
+        if (len(p0a_marker_variants) != 1
+                or plan_sha != p0a_expected_shas[p0a_marker_variants[0]]):
+            report.hard(
+                "PLAN_AB2B_P0A_SHA",
+                "plan mentions P2-AB2b-P0A marker(s) %s but sha256=%s does "
+                "not equal the pinned NEW per-variant plan SHA %r (Q93: new "
+                "ELF filename -> new plan; B8 plan 97540bcb… is NOT reused; "
+                "device NOT RUN)"
+                % (",".join(p0a_marker_variants), plan_sha,
+                   p0a_expected_shas),
+                key=("plan_ab2b_p0a_sha_marker", plan_sha))
 
     # 2026-12-29: P2-AB2b-P0D-B8.  Plan-only B box rows 2 -> 8 on the exact
     # W4b-lite ELF: marker/exact plan SHA discipline; all PLAN_AB2B_P0D_B8_*
@@ -15545,14 +15593,17 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                     key=("plan_ab2b_p0b_elf_sha", nd.id))
             _tma_ab2b_p0b_plan_node_check(nd, parsed, bufs, report, text)
 
-        # ---- 2026-12-29: P2-AB2b-P0A V1/V3/V2 (single-word f00/f10 on the
-        # exact B8 192-word ELF; plan/geometry/input/expected unchanged) ----
-        # The reviewed P0-A plan has NO P0-A marker and its plan SHA is the
-        # B8 SHA 97540bcb…; the variant is selected by the NEW ELF SHA (each
-        # variant has its own SHA + template contract).  A P0-A-marked node
-        # or a P0-A ELF must never enter the B8 branch.  All P0-A findings
-        # are hard PLAN_AB2B_P0A_*; the shared B8 plan SHA is NOT waived,
-        # and each P0-A ELF carries its own reviewed exact-SHA P1 waiver.
+        # ---- 2026-12-29 (Q93): P2-AB2b-P0A V1/V3/V2 (single-word f00/f10
+        # on the exact B8 192-word ELF; geometry/windows/input/expected
+        # unchanged, but each variant has a NEW ELF filename and therefore a
+        # NEW plan + NEW plan SHA) ------------------------------------------
+        # The variant is selected by the P0-A marker / new ELF SHA (each
+        # variant has its own SHA + ELF filename + template contract + new
+        # plan SHA).  A P0-A-marked node or a P0-A ELF must never enter the
+        # B8 branch.  Marker variant, ELF token and ELF SHA content must all
+        # agree.  All P0-A findings are hard PLAN_AB2B_P0A_*; the NEW
+        # per-variant plan SHA is NOT waived, and each P0-A ELF carries its
+        # own reviewed exact-SHA P1 waiver.  V2 is DEFERRED / NOT SCHEDULABLE.
         ab2b_p0a_marker_variant = next(
             (v for v in AB2B_P0A_VARIANT_NAMES
              if AB2B_P0A_MARKERS[v] in text), None)
@@ -15566,28 +15617,47 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
         if ab2b_p0a_marked:
             ab2b_p0a_expected_elf_sha = AB2B_P0A_ELF_SHA256[
                 ab2b_p0a_variant]
-            if plan_sha != AB2B_P0A_PLAN_SHA256:
+            ab2b_p0a_expected_elf_token = AB2B_P0A_ELF_TOKENS[
+                ab2b_p0a_variant]
+            ab2b_p0a_expected_plan_sha = AB2B_P0A_PLAN_SHA256[
+                ab2b_p0a_variant]
+            if (ab2b_p0a_marker_variant is not None
+                    and ab2b_p0a_elf_variant is not None
+                    and ab2b_p0a_marker_variant != ab2b_p0a_elf_variant):
+                report.hard(
+                    "PLAN_AB2B_P0A_ELF_SHA",
+                    "node %s: P2-AB2b-P0A-%s marker selects variant %s but "
+                    "the bound ELF sha256=%s selects variant %s (marker, "
+                    "ELF filename/SHA and plan contract must agree; device "
+                    "NOT RUN)"
+                    % (nd.id, ab2b_p0a_marker_variant,
+                       ab2b_p0a_marker_variant, ab2b_p0a_elf_sha,
+                       ab2b_p0a_elf_variant),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_ab2b_p0a_variant_mismatch", nd.id))
+            if plan_sha != ab2b_p0a_expected_plan_sha:
                 report.hard(
                     "PLAN_AB2B_P0A_SHA",
-                    "node %s: P2-AB2b-P0A-%s plan must be byte-identical to "
-                    "the B8 plan (sha256=%s), got plan sha256=%s (device NOT "
-                    "RUN; single-word f00/f10 on the B8 ELF)"
-                    % (nd.id, ab2b_p0a_variant, AB2B_P0A_PLAN_SHA256,
-                       plan_sha),
+                    "node %s: P2-AB2b-P0A-%s requires its NEW per-variant "
+                    "plan (sha256=%s), got plan sha256=%s (Q93: new ELF "
+                    "filename token -> new plan; B8 plan 97540bcb… NOT "
+                    "reused; device NOT RUN)"
+                    % (nd.id, ab2b_p0a_variant,
+                       ab2b_p0a_expected_plan_sha, plan_sha),
                     line=nd.line, kernel=nd.kernel,
                     key=("plan_ab2b_p0a_sha", nd.id))
             if (nd.kernel != AB2B_P0A_KERNEL
-                    or nd.elf != AB2B_P0A_ELF_TOKEN
+                    or nd.elf != ab2b_p0a_expected_elf_token
                     or ab2b_p0a_elf_sha != ab2b_p0a_expected_elf_sha):
                 report.hard(
                     "PLAN_AB2B_P0A_ELF_SHA",
                     "node %s: P2-AB2b-P0A-%s requires kernel %s + ELF token "
                     "%s sha256=%s, got kernel %s ELF %s sha256=%s (device "
-                    "NOT RUN; B8 plan token reused, new ELF SHA selects the "
-                    "variant)"
+                    "NOT RUN; new ELF filename binds the new plan)"
                     % (nd.id, ab2b_p0a_variant, AB2B_P0A_KERNEL,
-                       AB2B_P0A_ELF_TOKEN, ab2b_p0a_expected_elf_sha,
-                       nd.kernel, nd.elf, ab2b_p0a_elf_sha),
+                       ab2b_p0a_expected_elf_token,
+                       ab2b_p0a_expected_elf_sha, nd.kernel, nd.elf,
+                       ab2b_p0a_elf_sha),
                     line=nd.line, kernel=nd.kernel,
                     key=("plan_ab2b_p0a_elf_sha", nd.id))
             _tma_ab2b_p0a_plan_node_check(
