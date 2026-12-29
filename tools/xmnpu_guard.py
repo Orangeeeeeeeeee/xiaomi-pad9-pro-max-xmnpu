@@ -4703,7 +4703,7 @@ TEMPLATE_CONTRACTS = {
                        "(2048 B each) and writes C row d; all 8 C rows "
                        "(16384 B) compared",
         "status": "offline-structural policy, exact SHA binding only; "
-                  "device NOT RUN; new exact-SHA reviewed P1 waiver covers "
+                  "device PASS 20261229_004200; new exact-SHA reviewed P1 waiver covers "
                   "2x d4c/06 + 16x d60 policy findings (waived=18; "
                   "--no-waiver still FAIL 18); review notes/"
                   "xmnpu-p2-ab2b-m8n.md and guard §9.66",
@@ -4992,8 +4992,9 @@ TEMPLATE_ELF_CONTRACTS: Dict[str, str] = {
     # device NOT RUN): exact-SHA-only template contract.
     "2c789098ea1b94cd174f97aa15aa2fc6bd6bbe73ae1b1461511c4b09fec50018":
         "tma_probe_ab2b_b8_f32",
-    # P2-AB2b-M8N 8-node shared-B / K=8 probe (2026-12-29; device NOT
-    # RUN): exact-SHA-only template contract (same 192-word body as B8).
+    # P2-AB2b-M8N 8-node shared-B / K=8 probe (2026-12-29; device PASS
+    # 20261229_004200, 16384/16384 bit-exact): exact-SHA-only template
+    # contract (same 192-word body as B8).
     "fa430f55455a38d7edcec9c1e3f64982593b36ff13f710eeb6b13f945ea5ceda":
         "tma_probe_ab2b_m8k8_f32",
     # P2-AB2b-W2 single-variable isolation probe (2026-12-29; device NOT
@@ -8281,7 +8282,8 @@ AB2B_B8_ARG_HALFWORDS = (
 # name/module (new ELF SHA) and the plan: 8 nodes n0..n7, node d binds A/C
 # row subbuffers a<d>/c<d> at ab+d*2048 / c+d*2048 (2048 B each) and all
 # share one B subbuffer b = ab+16384 (16384 B).  All 8 C rows (16384 B)
-# are defined/compared.  Device NOT RUN; policy findings are the same
+# are defined/compared.  Device PASS 20261229_004200 (16384/16384 bit-exact);
+# guard is host-only (no device execution).  Policy findings are the same
 # 18 (2x d4c/06 + 16x d60) covered by a new exact-SHA reviewed P1 entry;
 # --no-waiver still FAIL 18.  New plan/ELF SHA; all PLAN_AB2B_M8N_* hard.
 AB2B_M8N_CONTRACT = "tma_probe_ab2b_m8k8_f32"

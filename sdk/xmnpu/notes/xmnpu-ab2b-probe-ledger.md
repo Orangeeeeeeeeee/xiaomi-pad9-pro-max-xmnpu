@@ -388,3 +388,10 @@ _最后更新：2026-12-29（Q96 核对补记 §9：P0-D-safe 单窗 PASS（§1.
 - **Q100**（分支 `qwen/p2-ab2b-bell-apk-review`，commit `67f1a61`）：抽样复核 2 主 .bell + 2 APK + 8 截断 mida，8B LE 精确计数全 0，支持 Q99 零命中；offset 仅近似值差异（实测 0x5c18/0x5da8 vs "~0x5c14"；0xb0700 vs "0xb0800"），不影响结论；P0-B/P0-C 维持暂缓无反证。不夸大"绝对不存在"；设备端探针仍为唯一解阻路径。
 
 _最后更新：2026-12-29（R136 集成：Q98/Q99 cherry-pick 入主仓，§10 核对补记；基线 main `d939d0d`→本批提交）。_
+
+### 10.6 R145 M8N 生产化集成补记（host-only；2026-12-29）
+
+- 集成（worktree `ice/batch-r145`）：Q123-Q127 笔记 + beam `gemm_f32_m8k8_ab2b` opt-in 实现（默认 conv/Route A 不变；仅 `--gemm-backend ab2b-m8n` 精确几何 MatMul/Gemm 走冻结 plan/ELF）；Q127 仅修 guard 注释/status 文案（逻辑/waiver/阈值不变）。
+- Q128 复核后小修：compile_model 物化冻结 probe ELF token（Q124）；`gemm_f32_m8k8_ab2b` 注册为内部 IR op（Q125，避免 emit_ir/verify 未注册）；impl 笔记/guard 文案校正。
+- **未闭环/限制（阻塞生产运行宣称）**：compile_model M8N 分支用合成 IR（ab 零初始化占位）产冻结 plan/ELF，不打包真实 A/B 输入；运行时需按冻结契约自行提供 32768B `ab`（A[8,8]+pad+B[8,512]）；`run_reference=True` 仅对合成 IR 计算。未触设备/未 push；不宣称 M8N 生产运行闭环/M2/通用 AB2b 完成。
+- 证据（冻结迁移）：`artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/`（result.json 为准；guard_summary dc49b303… 旧文案留存）+ `artifacts/xmnpu/p2gemm_static/ab2b_m8n/`；guard strict waived=18 / `--no-waiver` FAIL 18。
