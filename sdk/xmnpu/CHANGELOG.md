@@ -1,5 +1,10 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 150（Q136 AB2b 完成度审计与文档修正，host-only）
+
+- **R150**：集成 Q136 `0a902b2`（完成度审计，20 行）；同步 SDK note；修正 R149 “互斥/API 同拒”过强表述（CLI 严拒；API 互斥未单列，低风险非阻断）；ledger/toolchain/README/CHANGELOG 增结论。
+- **结论**：AB2b 按固定 M8N 口径四维完成，可宣称完成；限制=C box2/f10/窗口/通用 GEMM 未证且非固定 M8N 所需；设备证据经 SHA 迁移、production runner 文件名适配未实跑；v1.0 恢复需用户接受固定 M8N 口径（条件性）；不触设备/不 push。
+
 ## 2026-12-29 Round 149（M8N 生产闭环：CLI/input.bin/非有限值/B 不一致，host-only）
 
 - **R149**：集成 Q134 `fa5f081` 设计、Q135 `c783456` 复核与 beam `375edfb` 实现；同步 SDK tools（compile/probe/test production）与 notes/ledger/toolchain/README/CHANGELOG。

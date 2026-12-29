@@ -1,4 +1,4 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 4d1ce87/R148，R149 待 ff，2026-12-29）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 64ef11f/R149，R150 待 ff，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
@@ -12,10 +12,15 @@
 
 
 
+## 近期更新（2026-12-29 Round 150 Q136 AB2b 完成度审计与文档修正；host-only）
+
+- **R150（`.worktrees/ice_batch_r150` / `ice/batch-r150` @64ef11f；待 ff）**：cherry-pick Q136 `0a902b2`（`notes/xmnpu-p2-ab2b-completion-audit.md`，20 行）；同步 SDK note；修正 R149 “互斥/API 同拒”过强声明为“CLI 互斥拒绝；API 层互斥未单列（固定优先级 ab>inputs>a/b，低风险非阻断）”；ledger/toolchain/SDK README/CHANGELOG 增 Q136 结论。
+- **Q136 结论**：按 Q133 四维 + 固定 M8N 口径，①核心语义 ②固定 M8N 生产 ③通用部署（限 M8N）④异常诊断均达成，**AB2b 可宣称“完成”**；限制=固定几何 M=8,K=8,N=512 f32、非任意 GEMM；C box2/f10/窗口上限/通用 GEMM 未证且非固定 M8N 所需（保留未证非阻断）；设备证据经 SHA 匹配迁移（CLI 产物与设备已验产物 SHA 全同，免新窗；生产 runner 经 CLI out_dir 未实跑，仅操作性文件名适配缺口）；API 互斥未拒为低风险非阻断。**v1.0 恢复（m04387）**=条件性恢复，待用户接受固定 M8N 口径并明确 C box2/通用 GEMM 延后非阻断；待办 Q101 文档审计、D1–D9 决策、v1-perf、发布收尾、M2 未达/验收 3/4 PARTIAL 口径。不触设备/不 push。
+
 ## 近期更新（2026-12-29 Round 149 M8N 生产闭环：CLI 真实 A/B、input.bin、NaN/Inf、B 不一致；host-only）
 
 - **R149（`.worktrees/ice_batch_r149` / `ice/batch-r149` @4d1ce87；待 ff）**：集成 Q134 `fa5f081` 设计、Q135 `c783456` 复核、beam 闭合实现 `375edfb`（等效 `9ef208a`，cherry-pick 解决 impl 笔记冲突）；同步 SDK tools `xmnpu_compile.py`/`xmnpu_p2_tma_probe_m8n.py`/`test_xmnpu_m8n_production.py` 与 notes/ledger/toolchain/README/CHANGELOG。
-- **实现**：CLI `--m8n-ab/--m8n-a/--m8n-b/--m8n-allow-synthetic`（输出 `--out`）；真实非合成输入原子写 `out_dir/input.bin`（32768B；合成/无输入不写，可覆盖，report `artifacts.m8n_input`）并支持 `--reference` 真算；probe/compile 双层拒绝 NaN/Inf（`E_M8N_INPUT_NONFINITE`，allow_synthetic 仍拒）；`--m8n-b` 与 initializer B 不一致 `E_M8N_B_MISMATCH`；`--gemm-backend conv` 守卫 `E_GEMM_M8N_BACKEND_REQUIRED`；API 同拒；CLI 错误统一退 2（按 Q135 裁决，Q134 稿“退1”不采用）；冻结 plan `4293a675…`/ELF `fa430f55…`/expected `6a421aa8…` 不变。
+- **实现**：CLI `--m8n-ab/--m8n-a/--m8n-b/--m8n-allow-synthetic`（输出 `--out`）；真实非合成输入原子写 `out_dir/input.bin`（32768B；合成/无输入不写，可覆盖，report `artifacts.m8n_input`）并支持 `--reference` 真算；probe/compile 双层拒绝 NaN/Inf（`E_M8N_INPUT_NONFINITE`，allow_synthetic 仍拒）；`--m8n-b` 与 initializer B 不一致 `E_M8N_B_MISMATCH`；`--gemm-backend conv` 守卫 `E_GEMM_M8N_BACKEND_REQUIRED`；API 对非有限/B 不一致/conv 守卫同拒（API 互斥未单列，固定优先级，Q136 低风险非阻断）；CLI 错误统一退 2（按 Q135 裁决，Q134 稿“退1”不采用）；冻结 plan `4293a675…`/ELF `fa430f55…`/expected `6a421aa8…` 不变。
 - **验证**：M8N production 57/57（含 CLI A/B/ab、input.bin、互斥/尺寸、B mismatch、非有限 A/B/ab/list、allow_synthetic、conv 守卫、默认 conv、冻结 SHA）、probe 16/16、QA 30/30；未触设备、未 push、未合 main（本批待 ff）。Q135 复核支持、无硬阻塞，4 项 must-fix 已由实现覆盖。仍不证 C box2/f10/窗口上限/通用 GEMM；设备侧 production runner 实跑未做；v1.0 仍暂停。
 
 ## 近期更新（2026-12-29 Round 148 Q133 复核与 R147 文档修正，host-only）
