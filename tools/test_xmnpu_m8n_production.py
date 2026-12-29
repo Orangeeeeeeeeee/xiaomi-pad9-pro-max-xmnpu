@@ -196,7 +196,8 @@ class TestM8nApiCli(_TmpCase):
         self.assertEqual(cp.returncode, 0, cp.stderr)
         plan1 = os.path.join(out1, "plan.xkg")
         self.assertTrue(os.path.exists(plan1))
-        h1 = hashlib.sha256(open(plan1, "rb").read()).hexdigest()
+        with open(plan1, "rb") as f:
+            h1 = hashlib.sha256(f.read()).hexdigest()
         self.assertEqual(h1, PROBE_PLAN_SHA)
 
     def test_backend_required_failclosed(self):
@@ -761,6 +762,231 @@ class TestM8nNegative(_TmpCase):
         self.assertNotIn("gemm_f32_m8k8_ab2b", ops)
         # run_reference without m8n does not create m8n_input
         self.assertIsNone(res.m8n_input)
+
+
+class TestM8nClosureCli(_TmpCase):
+    """M8N production closure: CLI real A/B, input.bin, nonfinite, B binding."""
+
+    def _model(self, b):
+        model = os.path.join(self.tmp, "m.onnx")
+        graph = helper.make_graph(
+            [helper.make_node("MatMul", ["a", "b"], "y")],
+            "g",
+            [helper.make_tensor_value_info("a", TensorProto.FLOAT, [8, 8])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [8, 512])],
+        )
+        graph.initializer.append(numpy_helper.from_array(b.astype(np.float32), "b"))
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        m.ir_version = 8
+        onnx.checker.check_model(m)
+        onnx.save(m, model)
+        return model
+
+    def _raw(self, name, arr):
+        p = os.path.join(self.tmp, name)
+        with open(p, "wb") as f:
+            f.write(np.ascontiguousarray(arr, dtype="<f4").tobytes())
+        return p
+
+    def _run(self, *args):
+        return subprocess.run(
+            [PY, os.path.join(HERE, "xmnpu_compile.py"), *args],
+            capture_output=True, text=True)
+
+    def test_cli_m8n_a_initializer_inputbin_reference(self):
+        rng = np.random.default_rng(11)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = self._model(b)
+        a_path = self._raw("a.bin", a)
+        out = os.path.join(self.tmp, "out")
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "input.bin"), "wb") as f:
+            f.write(b"stale")
+        report = os.path.join(self.tmp, "report.json")
+        cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                       "--m8n-a", a_path, "--reference", "--out", out,
+                       "--json", "--report", report)
+        self.assertEqual(cp.returncode, 0, cp.stderr + cp.stdout)
+        packed = P8.pack_m8n_ab(a, b)
+        with open(os.path.join(out, "input.bin"), "rb") as f:
+            self.assertEqual(f.read(), packed)
+        with open(os.path.join(out, "plan.xkg"), "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), PROBE_PLAN_SHA)
+        self.assertFalse(os.path.exists(os.path.join(out, "input.bin.tmp")))
+        with open(report, encoding="utf-8") as f:
+            rep = json.load(f)
+        self.assertEqual(rep["artifacts"]["m8n_input"]["bytes"], 32768)
+        self.assertEqual(rep["artifacts"]["m8n_input"]["sha256"],
+                         hashlib.sha256(packed).hexdigest())
+        self.assertEqual(rep["artifacts"]["m8n_input"]["source"], "m8n_a_b")
+        self.assertEqual(rep["artifacts"]["m8n_input"]["b_source"],
+                         "graph_initializer")
+
+    def test_cli_m8n_ab_and_a_b(self):
+        rng = np.random.default_rng(12)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = self._model(b)
+        packed = P8.pack_m8n_ab(a, b)
+        ab_path = os.path.join(self.tmp, "ab.bin")
+        with open(ab_path, "wb") as f:
+            f.write(packed)
+        out1 = os.path.join(self.tmp, "out_ab")
+        cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                       "--m8n-ab", ab_path, "--reference", "--out", out1)
+        self.assertEqual(cp.returncode, 0, cp.stderr + cp.stdout)
+        with open(os.path.join(out1, "input.bin"), "rb") as f:
+            self.assertEqual(f.read(), packed)
+        out2 = os.path.join(self.tmp, "out_ab_ab")
+        a_path, b_path = self._raw("a2.bin", a), self._raw("b2.bin", b)
+        cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                       "--m8n-a", a_path, "--m8n-b", b_path, "--out", out2)
+        self.assertEqual(cp.returncode, 0, cp.stderr + cp.stdout)
+        with open(os.path.join(out2, "input.bin"), "rb") as f:
+            self.assertEqual(f.read(), packed)
+
+    def test_cli_m8n_errors_mutual_b_alone_missing_size(self):
+        rng = np.random.default_rng(13)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = self._model(b)
+        a_path, b_path = self._raw("a.bin", a), self._raw("b.bin", b)
+        ab_path = os.path.join(self.tmp, "ab.bin")
+        with open(ab_path, "wb") as f:
+            f.write(P8.pack_m8n_ab(a, b))
+        cases = [
+            (["--m8n-ab", ab_path, "--m8n-a", a_path], "E_M8N_INPUT_REQUIRED"),
+            (["--m8n-b", b_path], "E_M8N_INPUT_REQUIRED"),
+            (["--m8n-a", os.path.join(self.tmp, "nope.bin")], "E_M8N_INPUT_REQUIRED"),
+        ]
+        bad = os.path.join(self.tmp, "bad.bin")
+        with open(bad, "wb") as f:
+            f.write(b"x" * 10)
+        cases.append((["--m8n-a", bad], "E_M8N_INPUT_REQUIRED"))
+        cases.append((["--m8n-ab", bad], "E_M8N_INPUT_REQUIRED"))
+        for extra, code in cases:
+            cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                           *extra, "--out", os.path.join(self.tmp, "o"))
+            self.assertEqual(cp.returncode, 2, (extra, cp.stdout, cp.stderr))
+            self.assertIn(code, cp.stdout + cp.stderr)
+
+    def test_cli_m8n_b_mismatch(self):
+        rng = np.random.default_rng(14)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        b2 = b.copy()
+        b2[0, 0] = np.float32(123.0)
+        model = self._model(b)
+        cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                       "--m8n-a", self._raw("a.bin", a),
+                       "--m8n-b", self._raw("b2.bin", b2),
+                       "--out", os.path.join(self.tmp, "o"))
+        self.assertEqual(cp.returncode, 2)
+        self.assertIn("E_M8N_B_MISMATCH", cp.stdout + cp.stderr)
+
+    def test_cli_nonfinite_and_probe_validation(self):
+        rng = np.random.default_rng(15)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        a_bad = rng.standard_normal((8, 8)).astype(np.float32)
+        a_bad[0, 0] = np.nan
+        model = self._model(b)
+        cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                       "--m8n-a", self._raw("a_bad.bin", a_bad),
+                       "--out", os.path.join(self.tmp, "o"))
+        self.assertEqual(cp.returncode, 2)
+        self.assertIn("E_M8N_INPUT_NONFINITE", cp.stdout + cp.stderr)
+        raw = bytearray(P8.pack_m8n_ab(np.zeros((8, 8), dtype=np.float32), b))
+        raw[16384:16388] = np.array([np.inf], dtype="<f4").tobytes()
+        with self.assertRaises(ValueError):
+            P8.validate_m8n_ab(bytes(raw))
+        with self.assertRaises(ValueError):
+            P8.pack_m8n_ab(a_bad, b)
+        ab_bad = os.path.join(self.tmp, "ab_bad.bin")
+        with open(ab_bad, "wb") as f:
+            f.write(bytes(raw))
+        cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                       "--m8n-ab", ab_bad, "--out", os.path.join(self.tmp, "o_ab"))
+        self.assertEqual(cp.returncode, 2)
+        self.assertIn("E_M8N_INPUT_NONFINITE", cp.stdout + cp.stderr)
+        b_bad = b.copy()
+        b_bad[0, 0] = np.inf
+        cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                       "--m8n-a", self._raw("a_ok.bin", np.zeros((8, 8), dtype=np.float32)),
+                       "--m8n-b", self._raw("b_bad.bin", b_bad),
+                       "--out", os.path.join(self.tmp, "o2"))
+        self.assertEqual(cp.returncode, 2)
+        self.assertIn("E_M8N_INPUT_NONFINITE", cp.stdout + cp.stderr)
+
+    def test_cli_reference_failclosed_and_synthetic(self):
+        rng = np.random.default_rng(16)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = self._model(b)
+        cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                       "--reference", "--out", os.path.join(self.tmp, "o1"))
+        self.assertEqual(cp.returncode, 2)
+        self.assertIn("E_M8N_INPUT_REQUIRED", cp.stdout + cp.stderr)
+        out = os.path.join(self.tmp, "o2")
+        cp = self._run(model, "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                       "--reference", "--m8n-allow-synthetic", "--out", out)
+        self.assertEqual(cp.returncode, 0, cp.stderr + cp.stdout)
+        self.assertFalse(os.path.exists(os.path.join(out, "input.bin")))
+
+    def test_cli_m8n_conv_guard(self):
+        rng = np.random.default_rng(17)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = self._model(b)
+        cp = self._run(model, "--precision", "f32", "--m8n-allow-synthetic",
+                       "--out", os.path.join(self.tmp, "o"))
+        self.assertEqual(cp.returncode, 2)
+        self.assertIn("E_GEMM_M8N_BACKEND_REQUIRED", cp.stdout + cp.stderr)
+
+    def test_api_inputs_synthetic_nonfinite_conv_guard(self):
+        rng = np.random.default_rng(18)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = self._model(b)
+        packed = P8.pack_m8n_ab(a, b)
+        out = os.path.join(self.tmp, "api_out")
+        res = XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                               run_reference=True, m8n_inputs={"a": a, "b": b},
+                               out_dir=out)
+        self.assertFalse(res.m8n_input["synthetic"])
+        with open(os.path.join(out, "input.bin"), "rb") as f:
+            self.assertEqual(f.read(), packed)
+        out2 = os.path.join(self.tmp, "api_out2")
+        res = XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                               m8n_inputs={"ab": packed}, out_dir=out2)
+        with open(os.path.join(out2, "input.bin"), "rb") as f:
+            self.assertEqual(f.read(), packed)
+        out3 = os.path.join(self.tmp, "api_out3")
+        res = XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                               run_reference=True, m8n_allow_synthetic=True,
+                               out_dir=out3)
+        self.assertTrue(res.m8n_input["synthetic"])
+        self.assertFalse(os.path.exists(os.path.join(out3, "input.bin")))
+        a_bad = a.copy()
+        a_bad[1, 1] = np.inf
+        with self.assertRaises(XmnpuError) as ctx:
+            XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                             m8n_a=a_bad, m8n_allow_synthetic=True)
+        self.assertEqual(ctx.exception.code, "E_M8N_INPUT_NONFINITE")
+        with self.assertRaises(XmnpuError) as ctx:
+            XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                             m8n_inputs={"a": a_bad.tolist(), "b": b.tolist()},
+                             m8n_allow_synthetic=True)
+        self.assertEqual(ctx.exception.code, "E_M8N_INPUT_NONFINITE")
+        raw = bytearray(P8.pack_m8n_ab(a, b))
+        raw[16384:16388] = np.array([np.inf], dtype="<f4").tobytes()
+        with self.assertRaises(XmnpuError) as ctx:
+            XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                             m8n_inputs={"ab": bytes(raw)},
+                             m8n_allow_synthetic=True)
+        self.assertEqual(ctx.exception.code, "E_M8N_INPUT_NONFINITE")
+        with self.assertRaises(XmnpuError) as ctx:
+            XC.compile_model(model, precision="f32", gemm_backend="conv",
+                             m8n_allow_synthetic=True)
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_BACKEND_REQUIRED")
 
 
 if __name__ == "__main__":
