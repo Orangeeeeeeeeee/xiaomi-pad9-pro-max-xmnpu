@@ -1872,6 +1872,16 @@ NONWAIVABLE_CODES = frozenset({
     "PLAN_AB2B_W4B_BUFFER",
     "PLAN_AB2B_W4B_LAUNCH",
     "PLAN_AB2B_W4B_LAYOUT",
+    # 2026-12-29: P2-AB2b-P0B2 plan-only C box 1->2 on reused W4b ELF
+    # (marker P0B2; C box rows=2, buffer out; waived=12).  Non-waivable.
+    "PLAN_AB2B_P0B2_SHA",
+    "PLAN_AB2B_P0B2_ELF_SHA",
+    "PLAN_AB2B_P0B2_ARGS",
+    "PLAN_AB2B_P0B2_TMA",
+    "PLAN_AB2B_P0B2_U32",
+    "PLAN_AB2B_P0B2_BUFFER",
+    "PLAN_AB2B_P0B2_LAUNCH",
+    "PLAN_AB2B_P0B2_LAYOUT",
     # 2026-12-29 (Q93): P2-AB2b-P0A V1/V3/V2 single-word f00/f10
     # differential probes on the 192-word B8 ELF (new per-variant ELF
     # filename/plan/marker; geometry/windows/input/expected unchanged;
@@ -8580,13 +8590,56 @@ AB2B_W4B_D60_POSITIONS = (
 AB2B_W4B_D60_COUNT = 10
 AB2B_W4B_ARGS = (
     "arg=tma:a:3:0:512,1,1:512,8,1,1:512,1,1,1",
-    "arg=tma:b:3:1:512,8,1:512,8,1,1:512,2,1,1",
+    "arg=tma:b:3:1:512,8,1:512,8,1,1:512,8,1,1",
     "arg=tma:c:3:2:512,1,1:512,8,1,1:512,1,1,1",
     "arg=u32:0",
     "arg=u32:0",
     "arg=u32:0",
 )
 AB2B_W4B_LAUNCH = "block=512 dispatch=2 traversal=0 shared=0x20000"
+
+# ---------------------------------------------------------------------------
+# P2-AB2b-P0B2: plan-only C box 1 -> 2 on reused W4b ELF (K=2, dispatch=2).
+# Marker P2-AB2b-P0B2; ELF/input/expected reused from W4b
+# (9bda4e7d.../ed132985.../a3521e7e...).  C box rows=2, buffer out (0x55
+# sentinel), waived=12.  Device NOT RUN.
+# ---------------------------------------------------------------------------
+AB2B_P0B2_CONTRACT = "tma_probe_ab2b_p0b2_f32"
+AB2B_P0B2_KERNEL = "ProbeAb2bW4bLiteD2K2N512F32"
+AB2B_P0B2_ELF_SHA256 = AB2B_W4B_ELF_SHA256
+AB2B_P0B2_ELF_TOKEN = AB2B_W4B_ELF_TOKEN
+AB2B_P0B2_PLAN_CONTRACT = "tma_probe_ab2b_p0b2_f32_plan"
+AB2B_P0B2_PLAN_SHA256 = (
+    "c5bf499b4ba2d5d0d1fc4404166de1f848050c0cd4a54b832c415fa71d70f0f6")
+AB2B_P0B2_MARKER = "P2-AB2b-P0B2"
+AB2B_P0B2_WORDS = 128
+AB2B_P0B2_WIDTH = 512
+AB2B_P0B2_K = 2
+AB2B_P0B2_B_BOX_ROWS = 8
+AB2B_P0B2_B_TENSOR_ROWS = 8
+AB2B_P0B2_B_BOX_BYTES = 0x4000
+AB2B_P0B2_B_WINDOW_START = 0x8000
+AB2B_P0B2_B_WINDOW_END = 0xC000
+AB2B_P0B2_A_WINDOW_START = 0x0000
+AB2B_P0B2_A_WINDOW_END = 0x0800
+AB2B_P0B2_C_WINDOW_START = 0x4000
+AB2B_P0B2_C_WINDOW_END = 0x4800
+AB2B_P0B2_C_BOX_END_MAX = 0x8000
+AB2B_P0B2_A_C_ROWS = 8
+AB2B_P0B2_DISPATCH = 2
+AB2B_P0B2_SHARED = 0x20000
+AB2B_P0B2_ARGS = (
+    "arg=tma:a:3:0:512,1,1:512,8,1,1:512,1,1,1",
+    "arg=tma:b:3:1:512,8,1:512,8,1,1:512,8,1,1",
+    "arg=tma:c:3:2:512,2,1:512,8,1,1:512,2,1,1",
+    "arg=u32:0",
+    "arg=u32:0",
+    "arg=u32:0",
+)
+AB2B_P0B2_LAUNCH = "block=512 dispatch=2 traversal=0 shared=0x20000"
+AB2B_P0B2_C_WORST_WRITE_END = 0x6000
+AB2B_P0B2_C_ALLOC_END = 0x8000
+AB2B_P0B2_DECLARED_WINDOW_OVERRUN_BYTES = 0x1800
 
 # ---------------------------------------------------------------------------
 # P2-AB2b-P0A V1/V3/V2: single-word f00/f10 differential on the B8 ELF.
@@ -14678,7 +14731,7 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
 
     # 2026-12-29: P2-AB2b-P0B.  The C-box2 plan-only probe on the exact B8
     # ELF: marker/exact plan SHA discipline like B8; device NOT RUN.
-    if (AB2B_P0B_MARKER in text
+    if (AB2B_P0B_MARKER in text and AB2B_P0B2_MARKER not in text
             and plan_sha != AB2B_P0B_PLAN_SHA256):
         report.hard(
             "PLAN_AB2B_P0B_SHA",
@@ -14689,6 +14742,19 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
             % (plan_sha, AB2B_P0B_PLAN_SHA256,
                AB2B_P0B_ELF_SHA256[:8]),
             key=("plan_ab2b_p0b_sha_marker", plan_sha))
+
+    # 2026-12-29: P2-AB2b-P0B2.  Plan-only C box 1 -> 2 on reused W4b ELF.
+    if (AB2B_P0B2_MARKER in text
+            and plan_sha != AB2B_P0B2_PLAN_SHA256):
+        report.hard(
+            "PLAN_AB2B_P0B2_SHA",
+            "plan mentions the P2-AB2b-P0B2 marker but sha256=%s != pinned "
+            "%r (only the exact reviewed AB2b-P0B2 plan for the reused W4b "
+            "ELF %s… is allowed; C box rows=2, buffer out, dispatch=2, "
+            "K=2; device NOT RUN)"
+            % (plan_sha, AB2B_P0B2_PLAN_SHA256,
+               AB2B_P0B2_ELF_SHA256[:8]),
+            key=("plan_ab2b_p0b2_sha_marker", plan_sha))
 
     # P2-AB2b-M8N: same marker/exact-SHA discipline as B8.  The 8-node plan
     # (28 semantic lines) and all PLAN_AB2B_M8N_* codes are non-waivable.
@@ -15574,7 +15640,8 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
         # branch.  Shared B8 ELF policy findings keep the B8 exact-SHA
         # reviewed P1 waiver (waived=18; --no-waiver FAIL 18).
         ab2b_p0b_marked = (plan_sha == AB2B_P0B_PLAN_SHA256
-                           or AB2B_P0B_MARKER in text)
+                           or (AB2B_P0B_MARKER in text
+                               and AB2B_P0B2_MARKER not in text))
         if ab2b_p0b_marked:
             ab2b_p0b_elf_sha = _cached_sha(resolved)
             if (nd.kernel != AB2B_P0B_KERNEL
@@ -15592,6 +15659,36 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                     line=nd.line, kernel=nd.kernel,
                     key=("plan_ab2b_p0b_elf_sha", nd.id))
             _tma_ab2b_p0b_plan_node_check(nd, parsed, bufs, report, text)
+
+        # ---- 2026-12-29: P2-AB2b-P0B2 (C box 1->2 plan-only on W4b ELF) ---
+        ab2b_p0b2_marked = (plan_sha == AB2B_P0B2_PLAN_SHA256
+                            or AB2B_P0B2_MARKER in text)
+        if ab2b_p0b2_marked:
+            ab2b_p0b2_elf_sha = _cached_sha(resolved)
+            if (nd.kernel != AB2B_P0B2_KERNEL
+                    or nd.elf != AB2B_P0B2_ELF_TOKEN
+                    or ab2b_p0b2_elf_sha != AB2B_P0B2_ELF_SHA256):
+                report.hard(
+                    "PLAN_AB2B_P0B2_ELF_SHA",
+                    "node %s: tma_probe_ab2b_p0b2_f32_plan exact plan "
+                    "requires kernel %s + ELF %s sha256=%s, got kernel %s "
+                    "ELF %s sha256=%s (device NOT RUN; reuses W4b ELF, C box "
+                    "rows=2, buffer out, dispatch=2)"
+                    % (nd.id, AB2B_P0B2_KERNEL, AB2B_P0B2_ELF_TOKEN,
+                       AB2B_P0B2_ELF_SHA256, nd.kernel, nd.elf,
+                       ab2b_p0b2_elf_sha),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_ab2b_p0b2_elf_sha", nd.id))
+            if (AB2B_P0B2_C_WORST_WRITE_END > AB2B_P0B2_C_ALLOC_END
+                    or AB2B_P0B2_C_WORST_WRITE_END > 0x8000):
+                report.hard(
+                    "PLAN_AB2B_P0B2_C_WORST_WRITE",
+                    "node %s: C worst write end 0x%x exceeds alloc/B-start "
+                    "0x%x (fail-closed)" % (nd.id,
+                                            AB2B_P0B2_C_WORST_WRITE_END,
+                                            AB2B_P0B2_C_ALLOC_END),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_ab2b_p0b2_c_worst_write", nd.id))
 
         # ---- 2026-12-29 (Q93): P2-AB2b-P0A V1/V3/V2 (single-word f00/f10
         # on the exact B8 192-word ELF; geometry/windows/input/expected
