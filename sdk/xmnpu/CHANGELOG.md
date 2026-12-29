@@ -1,5 +1,11 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 149（M8N 生产闭环：CLI/input.bin/非有限值/B 不一致，host-only）
+
+- **R149**：集成 Q134 `fa5f081` 设计、Q135 `c783456` 复核与 beam `375edfb` 实现；同步 SDK tools（compile/probe/test production）与 notes/ledger/toolchain/README/CHANGELOG。
+- **实现**：CLI `--m8n-ab/--m8n-a/--m8n-b/--m8n-allow-synthetic`；真实非合成输入原子写 `out_dir/input.bin`；`--reference` 真算；probe/compile 双层 NaN/Inf → `E_M8N_INPUT_NONFINITE`；`--m8n-b` 不一致 → `E_M8N_B_MISMATCH`；conv 守卫；CLI 错误退 2（Q135 裁决）。冻结 plan/ELF/expected SHA 不变。
+- **测试**：M8N production 57/57、probe 16/16、QA 30/30；不触设备/不 push/未合 main；仍不宣称 C box2/f10/窗口/通用 GEMM/设备 production 实跑；v1.0 暂停。
+
 ## 2026-12-29 Round 148（Q133 复核与 R147 文档修正，host-only）
 
 - **R148**：cherry-pick Q133 `cd96551`（M8N 8 行路线/探针1 定位/探针2-3 结论）；修正探针1 证据清单（10 文件含 `artifact_SHA256SUMS.txt`；RUNNER_RC/attempts/FROZEN 来源 device_run/commands）；修正 Q130/Q132 建议归属；同步 notes/ledger/toolchain/SDK。

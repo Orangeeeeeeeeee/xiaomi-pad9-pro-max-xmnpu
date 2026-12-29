@@ -1,6 +1,8 @@
 # Q134 — M8N 生产闭环接口/验收合同设计（主机只读）
 
 > 2026-12-29；本地 Qwen 子代理；worktree qwen_m8n_closure_design @fa9ee27。只读源码/笔记，仅新增本笔记并 commit；未触设备/adb/NPU、未改代码/工具/guard/plan/阈值/现有文档/SDK、未 push。依据：Q132（m8n-input-review）、Q133（completion-gap）、impl 笔记、xmnpu_compile.py / xmnpu_p2_tma_probe_m8n.py / test_xmnpu_m8n_production.py 实读。
+>
+> **集成裁决（Q135 `c783456` / lead，R149）**：CLI 错误统一退 `EXIT_ERROR=2`，不采用本文“退1”；非有限值在 compile 汇聚层映射 `E_M8N_INPUT_NONFINITE`（不被 E_INTERNAL 吞）；互斥/conv 守卫及 `m8n_inputs` mapping B 一致性在 API/编译层同拒；实现见 `375edfb`。
 
 ## 1. CLI 合同（沿用 lead 参数名，与 API 参一致）
 - 新增 4 参：`--m8n-ab FILE`（32768B packed）、`--m8n-a FILE`（256B=64 f32 LE，8x8）、`--m8n-b FILE`（16384B=4096 f32 LE，8x512）、`--m8n-allow-synthetic`。输出目录沿用现有 `--out`（**非 `--out-dir`**）；input.bin 落 `--out DIR`。

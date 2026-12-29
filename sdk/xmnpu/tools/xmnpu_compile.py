@@ -540,10 +540,66 @@ def _extract_m8n_b(graph: Any) -> "np.ndarray":
         raise XmnpuError("E_M8N_INPUT_REQUIRED",
                          "M8N B initializer must have 4096 f32 values (got %d)"
                          % arr.size)
+    if not np.all(np.isfinite(arr)):
+        raise XmnpuError("E_M8N_INPUT_NONFINITE",
+                         "M8N B initializer contains non-finite values")
     return arr.reshape(8, 512).astype(np.float32, copy=True)
 
 
+def _m8n_nonfinite_error(msg: str) -> XmnpuError:
+    return XmnpuError("E_M8N_INPUT_NONFINITE", msg)
+
+
+def _m8n_validate_packed(raw: bytes) -> bytes:
+    try:
+        validate_m8n_ab(raw)
+    except ValueError as exc:
+        msg = str(exc)
+        if "E_M8N_INPUT_NONFINITE" in msg or "non-finite" in msg:
+            raise _m8n_nonfinite_error(msg)
+        raise XmnpuError("E_M8N_INPUT_REQUIRED", msg)
+    return raw
+
+
+def _m8n_b_bytes(b: Any) -> bytes:
+    import numpy as np
+    return np.ascontiguousarray(b, dtype="<f4").tobytes()
+
+
+def _m8n_b_sha256(b: Any) -> str:
+    return hashlib.sha256(_m8n_b_bytes(b)).hexdigest()
+
+
+def _m8n_load_input_path(path: Any, kind: str) -> Any:
+    import numpy as np
+    p = os.fspath(path)
+    try:
+        with open(p, "rb") as f:
+            raw = f.read()
+    except OSError as exc:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                         f"cannot read M8N {kind} input file {p!r}: {exc}")
+    if kind == "ab":
+        if len(raw) != M8N_INPUT_BYTES:
+            raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                             f"M8N ab file {p!r} must be {M8N_INPUT_BYTES} bytes (got {len(raw)})")
+        return raw
+    if kind == "a":
+        n, shape = 8 * 8, (8, 8)
+    elif kind == "b":
+        n, shape = 8 * 512, (8, 512)
+    else:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED", f"unknown M8N input kind {kind!r}")
+    want = n * 4
+    if len(raw) != want:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                         f"M8N {kind} file {p!r} must be {want} bytes (got {len(raw)})")
+    return np.frombuffer(raw, dtype="<f4").astype(np.float32, copy=True).reshape(shape)
+
+
 def _coerce_m8n_ab_bytes(x: Any) -> bytes:
+    # path support (str/PathLike) is handled by _m8n_load_input_path before
+    # this function; keep here as a guard for direct callers.
     if isinstance(x, (bytes, bytearray)):
         raw = bytes(x)
     elif isinstance(x, np.ndarray):
@@ -555,8 +611,7 @@ def _coerce_m8n_ab_bytes(x: Any) -> bytes:
     else:
         raise XmnpuError("E_M8N_INPUT_REQUIRED",
                          "packed ab must be bytes/bytearray/uint8 ndarray")
-    validate_m8n_ab(raw)
-    return raw
+    return _m8n_validate_packed(raw)
 
 
 def _resolve_m8n_ab_from_mapping(m: Any, graph: Any) -> "Optional[bytes]":
@@ -585,9 +640,14 @@ def _resolve_m8n_ab_from_mapping(m: Any, graph: Any) -> "Optional[bytes]":
             raise XmnpuError("E_M8N_INPUT_REQUIRED",
                              "M8N input mapping has A but no B and no graph B")
         b = _extract_m8n_b(graph)
-    packed = pack_m8n_ab(a, b)
-    validate_m8n_ab(packed)
-    return packed
+    try:
+        packed = pack_m8n_ab(a, b)
+    except ValueError as exc:
+        msg = str(exc)
+        if "E_M8N_INPUT_NONFINITE" in msg or "non-finite" in msg:
+            raise _m8n_nonfinite_error(msg)
+        raise XmnpuError("E_M8N_INPUT_REQUIRED", msg)
+    return _m8n_validate_packed(packed)
 
 
 def _resolve_m8n_ab_input(*, m8n_ab: Any, m8n_a: Any, m8n_b: Any,
@@ -595,6 +655,14 @@ def _resolve_m8n_ab_input(*, m8n_ab: Any, m8n_a: Any, m8n_b: Any,
                            input_hex: Any, graph: Any,
                            run_reference: bool, allow_synthetic: bool):
     import numpy as np
+    # Optional path support: read raw bytes/arrays from files when given a
+    # filesystem path, so the API and CLI share one code path.
+    if isinstance(m8n_ab, (str, os.PathLike)):
+        m8n_ab = _m8n_load_input_path(m8n_ab, "ab")
+    if isinstance(m8n_a, (str, os.PathLike)):
+        m8n_a = _m8n_load_input_path(m8n_a, "a")
+    if isinstance(m8n_b, (str, os.PathLike)):
+        m8n_b = _m8n_load_input_path(m8n_b, "b")
     packed = None
     # 1. explicit packed ab
     if m8n_ab is not None:
@@ -616,8 +684,14 @@ def _resolve_m8n_ab_input(*, m8n_ab: Any, m8n_a: Any, m8n_b: Any,
                 raise XmnpuError("E_M8N_INPUT_REQUIRED",
                                  "m8n_b is required (no graph B available)")
             b = _extract_m8n_b(graph)
-        packed = pack_m8n_ab(a, b)
-        validate_m8n_ab(packed)
+        try:
+            packed = pack_m8n_ab(a, b)
+        except ValueError as exc:
+            msg = str(exc)
+            if "E_M8N_INPUT_NONFINITE" in msg or "non-finite" in msg:
+                raise _m8n_nonfinite_error(msg)
+            raise XmnpuError("E_M8N_INPUT_REQUIRED", msg)
+        packed = _m8n_validate_packed(packed)
     # 3. m8n_inputs
     elif m8n_inputs is not None:
         if isinstance(m8n_inputs, dict):
@@ -638,8 +712,12 @@ def _resolve_m8n_ab_input(*, m8n_ab: Any, m8n_a: Any, m8n_b: Any,
             packed = _coerce_m8n_ab_bytes(sample_inputs)
     # 5. input_hex['ab']
     elif isinstance(input_hex, dict) and "ab" in input_hex:
-        packed = bytes.fromhex(input_hex["ab"])
-        validate_m8n_ab(packed)
+        try:
+            packed = bytes.fromhex(input_hex["ab"])
+        except ValueError as exc:
+            raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                             f"invalid M8N ab hex: {exc}")
+        packed = _m8n_validate_packed(packed)
     else:
         packed = None
 
@@ -655,7 +733,19 @@ def _resolve_m8n_ab_input(*, m8n_ab: Any, m8n_a: Any, m8n_b: Any,
                 hint=M8N_PACK_RULE)
     else:
         synthetic = False
-    validate_m8n_ab(packed)
+        # B is bound to the ONNX initializer for the frozen recipe: any
+        # supplied real input (packed ab, mapping, hex or explicit B) must
+        # reproduce the graph initializer B bit-for-bit (fail-closed).
+        if graph is not None:
+            graph_b = _extract_m8n_b(graph)
+            packed_b = unpack_m8n_ab(packed)[2]
+            if _m8n_b_bytes(packed_b) != _m8n_b_bytes(graph_b):
+                raise XmnpuError(
+                    "E_M8N_B_MISMATCH",
+                    "M8N B mismatch: provided B sha256=%s; graph initializer B sha256=%s"
+                    % (_m8n_b_sha256(packed_b), _m8n_b_sha256(graph_b)),
+                    hint="supply B identical to the ONNX initializer B (or omit --m8n-b)")
+    packed = _m8n_validate_packed(packed)
     return packed, synthetic
 
 
@@ -741,6 +831,13 @@ def compile_model(
     if gemm_backend not in VALID_GEMM_BACKENDS:
         raise XmnpuError("E_LOWERING", f"unsupported gemm_backend {gemm_backend!r}",
                          hint="valid: " + ", ".join(VALID_GEMM_BACKENDS))
+    if gemm_backend != "ab2b-m8n" and (
+            m8n_ab is not None or m8n_a is not None or m8n_b is not None
+            or m8n_inputs is not None or m8n_allow_synthetic):
+        raise XmnpuError(
+            "E_GEMM_M8N_BACKEND_REQUIRED",
+            "M8N real-input options require gemm_backend='ab2b-m8n'",
+            hint="pass gemm_backend='ab2b-m8n' (CLI --gemm-backend ab2b-m8n)")
 
     _reduce_anyd_norm = str(reduce_anyd).strip().lower()
     if _reduce_anyd_norm not in ("", "off", "none", "0", "false", "disabled",
@@ -908,6 +1005,26 @@ def compile_model(
             allow_synthetic=m8n_allow_synthetic,
         )
         if _m8n_synthetic:
+            _m8n_source = "synthetic"
+        elif m8n_ab is not None:
+            _m8n_source = "m8n_ab"
+        elif m8n_a is not None or m8n_b is not None:
+            _m8n_source = "m8n_a_b"
+        elif m8n_inputs is not None:
+            _m8n_source = "m8n_inputs"
+        elif sample_inputs is not None:
+            _m8n_source = "sample_inputs"
+        else:
+            _m8n_source = "input_hex"
+        if _m8n_synthetic:
+            _m8n_b_source = "synthetic"
+        elif m8n_b is not None:
+            _m8n_b_source = "m8n_b"
+        elif m8n_a is not None:
+            _m8n_b_source = "graph_initializer"
+        else:
+            _m8n_b_source = "packed_ab"
+        if _m8n_synthetic:
             _ab_init = "zero"
         else:
             _ab_init = "hex:" + _m8n_ab_bytes.hex()
@@ -928,6 +1045,8 @@ def compile_model(
             "storage_a_shape": [8, 512],
             "synthetic": bool(_m8n_synthetic),
             "sha256": hashlib.sha256(_m8n_ab_bytes).hexdigest(),
+            "source": _m8n_source,
+            "b_source": _m8n_b_source,
         }
         if _m8n_synthetic:
             result.m8n_input["synthetic_reason"] = (
@@ -1162,6 +1281,32 @@ def compile_model(
                         "E_LOWERING",
                         f"M8N frozen ELF materialization failed: {type(exc).__name__}: {exc}",
                         hint="retry with a writable --out directory; M8N opt-in requires the frozen probe ELF") from exc
+            if _m8n_converted and not _m8n_synthetic:
+                input_path = os.path.join(out_dir, "input.bin")
+                tmp_path = input_path + ".tmp"
+                try:
+                    with open(tmp_path, "wb") as f:
+                        f.write(_m8n_ab_bytes)
+                    os.replace(tmp_path, input_path)
+                except OSError as exc:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                    raise XmnpuError(
+                        "E_LOWERING",
+                        f"M8N input.bin write failed: {type(exc).__name__}: {exc}",
+                        hint="retry with a writable --out directory") from exc
+                result.m8n_input["path"] = input_path
+                report.setdefault("artifacts", {})["m8n_input"] = {
+                    "name": "input.bin",
+                    "path": input_path,
+                    "bytes": len(_m8n_ab_bytes),
+                    "sha256": result.m8n_input["sha256"],
+                    "source": result.m8n_input.get("source"),
+                    "b_source": result.m8n_input.get("b_source"),
+                    "synthetic": False,
+                }
         if comp.get("tile_funcs"):
             # P2 TileIR：plan 引用的动态 tile_<12hex>.elf 必须与 plan 一起物化，
             # 否则 runner/preflight 无法解析（镜像元素/phase 动态 ELF 的约定）。
@@ -1358,6 +1503,37 @@ def _emit_report_error(err: XmnpuError, as_json: bool) -> int:
     return EXIT_ERROR
 
 
+def _validate_m8n_cli(args: Any) -> None:
+    """CLI-level fail-closed preflight for M8N real-input options."""
+    used = bool(args.m8n_ab or args.m8n_a or args.m8n_b or args.m8n_allow_synthetic)
+    if not used:
+        return
+    if args.gemm_backend != "ab2b-m8n":
+        raise XmnpuError(
+            "E_GEMM_M8N_BACKEND_REQUIRED",
+            "--m8n-* requires --gemm-backend ab2b-m8n",
+            hint="pass --gemm-backend ab2b-m8n")
+    if args.m8n_ab and (args.m8n_a or args.m8n_b):
+        raise XmnpuError(
+            "E_M8N_INPUT_REQUIRED",
+            "--m8n-ab is mutually exclusive with --m8n-a/--m8n-b")
+    if args.m8n_b and not args.m8n_a:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED", "--m8n-b requires --m8n-a")
+    for flag, path, want in (
+            ("--m8n-ab", args.m8n_ab, 32768),
+            ("--m8n-a", args.m8n_a, 256),
+            ("--m8n-b", args.m8n_b, 16384)):
+        if path:
+            if not os.path.isfile(path):
+                raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                                 f"{flag} file not found: {path!r}")
+            got = os.path.getsize(path)
+            if got != want:
+                raise XmnpuError(
+                    "E_M8N_INPUT_REQUIRED",
+                    f"{flag} file {path!r} must be {want} bytes (got {got})")
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(
         prog="xmnpu_compile",
@@ -1380,6 +1556,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="GEMM backend（默认 conv；ab2b-m8n 时，单节点 f32 MatMul/Gemm A[8,8]x"
                          "B[8,512] 且 A 为运行时输入、B 为常量 initializer 的 ONNX 图会被 opt-in 转换为"
                          " gemm_f32_m8k8_ab2b 并下降到冻结 M8N 配方；不满足则报 E_GEMM_M8N_BACKEND_REQUIRED")
+    ap.add_argument("--m8n-ab", metavar="FILE",
+                    help="M8N 真实 packed ab（32768B；与 --m8n-a/--m8n-b 互斥；需 --gemm-backend ab2b-m8n）")
+    ap.add_argument("--m8n-a", metavar="FILE",
+                    help="M8N 真实 A（raw 小端 f32，8x8=256B；B 取 ONNX initializer 或 --m8n-b）")
+    ap.add_argument("--m8n-b", metavar="FILE",
+                    help="M8N 真实 B（raw 小端 f32，8x512=16384B；须与 ONNX initializer B 逐位一致）")
+    ap.add_argument("--m8n-allow-synthetic", action="store_true",
+                    help="允许 M8N 合成零占位 ab（显式合成；不写 input.bin）")
     ap.add_argument("--reduce-anyd", default="off", choices=["off", "on", "reduce_anyd_v1"],
                     help="P2 reduce_anyd_v1 图级组合 reduce 显式 opt-in（默认 off=旧路径/plan 不变）")
     ap.add_argument("--out", metavar="DIR",
@@ -1453,6 +1637,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         dims_arg = merged_d
 
     try:
+        _validate_m8n_cli(args)
         res = compile_model(
             args.model,
             shape=shape_arg,
@@ -1469,6 +1654,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             lowering=args.lowering,
             tile_backend=args.tile_backend,
             gemm_backend=args.gemm_backend,
+            m8n_ab=args.m8n_ab,
+            m8n_a=args.m8n_a,
+            m8n_b=args.m8n_b,
+            m8n_allow_synthetic=args.m8n_allow_synthetic,
             bundle_dir=args.bundle_dir,
             bundle_preflight=not args.no_bundle_preflight,
             optimize=args.optimize,

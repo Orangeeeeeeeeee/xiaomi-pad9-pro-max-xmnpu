@@ -1188,6 +1188,9 @@ def _m8n_as_f32(x, name):
             raise ValueError("%s dtype must be float32 (got %s)" % (name, arr.dtype))
     if not np.issubdtype(arr.dtype, np.floating):
         raise ValueError("%s must be floating point (got %s)" % (name, arr.dtype))
+    arr = np.ascontiguousarray(arr, dtype=np.float32)
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("E_M8N_INPUT_NONFINITE: %s contains non-finite values" % name)
     return np.ascontiguousarray(arr, dtype=np.float32)
 
 
@@ -1236,9 +1239,15 @@ def validate_m8n_ab(data):
         raise ValueError("ab length %d != %d" % (len(raw), AB2B_INPUT_BYTES))
     a_zone = np.frombuffer(raw[:AB2B_A_BYTES], dtype="<f4").reshape(
         AB2B_M_ROWS, AB2B_WIDTH)
+    b_zone = np.frombuffer(raw[AB2B_A_BYTES:], dtype="<f4").reshape(
+        AB2B_K, AB2B_WIDTH)
     if np.any(a_zone[:, AB2B_K:].view(np.uint32) != 0):
         raise ValueError("A padding columns %d..%d are not zero"
                          % (AB2B_K, AB2B_WIDTH - 1))
+    if not np.all(np.isfinite(a_zone)):
+        raise ValueError("E_M8N_INPUT_NONFINITE: packed ab A zone contains non-finite values")
+    if not np.all(np.isfinite(b_zone)):
+        raise ValueError("E_M8N_INPUT_NONFINITE: packed ab B zone contains non-finite values")
     return True
 
 

@@ -3528,3 +3528,9 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **M8N 输入闭合（`a96daae` + Q132 `b4484c4`）**：真实 A/B 打包 32768B `ab`、`m8n_input` 元数据、真实 `run_reference`（`hex:` init）、无输入 fail-closed `E_M8N_INPUT_REQUIRED`、显式 `allow_synthetic`；冻结 plan `4293a675…`/ELF `fa430f55…`/expected `6a421aa8…`/input `b762a11c…` 不变；`test_xmnpu_m8n_production.py` 49/49、probe 16/16。缺口：CLI 无真实 A/B 参数（API-only）、不写 `input.bin`、`m8n_inputs`/`m8n_allow_synthetic` 覆盖不足、非有限值未检查、Q132 建议（`notes/xmnpu-p2-ab2b-m8n-input-review.md`）；不宣称设备生产闭环。
 - **Q133（`cd96551`）复核**：M8N 8 行 bit-exact 路线已证；探针1 仅证 4 行/G3、非 8 行目标；探针2 前置不具备、暂缓不重试；探针3 价值低；下一步 M8N CLI/input.bin/非有限值/测试闭合。固定 M8N 核心+生产（8 行）达成，通用部署路径/异常诊断未闭环；v1.0 仍暂停。
 - **测试（本批实跑）**：`test_xmnpu_m8n_production.py` 49/49；`test_xmnpu_p2_tma_probe_m8n.py` 16/16；`test_xmnpu_p2_tma_probe_dispatch4.py` 12/12；`test_xmnpu_p2_tma_probe_p0b2.py` 44/44；`run_local_tests.py` 30/30。未触设备（除 ds 既有单窗）/未 push；不改阈值/合同/验收判定；M2 未达、验收 3/4 PARTIAL 不变；v1.0 按 m04387 暂停。
+
+## §R149 Round 149（2026-12-29）：M8N 生产闭环（CLI 真实 A/B + input.bin + 非有限值 + B 不一致；host-only）
+
+- **基线/分支**：main `4d1ce87`（R148）；worktree `.worktrees/ice_batch_r149` / `ice/batch-r149`；集成 `fa5f081`（Q134 设计）、`c783456`（Q135 复核）、`375edfb`（等效 `9ef208a`，实现）。
+- **实现**：CLI `--m8n-ab/--m8n-a/--m8n-b/--m8n-allow-synthetic`（`--out`）；真实非合成输入原子写 `out_dir/input.bin`（32768B，合成/无输入不写，可覆盖，report `artifacts.m8n_input`）；真实 A/B 下 `--reference` 真算；probe/compile 双层拒绝 NaN/Inf（`E_M8N_INPUT_NONFINITE`，allow_synthetic 仍拒）；`--m8n-b` 与 initializer B 不一致 `E_M8N_B_MISMATCH`；conv 守卫 `E_GEMM_M8N_BACKEND_REQUIRED`；互斥/API 同拒；CLI 错误统一退 2（Q135 裁决；Q134 稿“退1”不采用）；冻结 plan `4293a675…`/ELF `fa430f55…`/expected `6a421aa8…` 不变。
+- **测试（本批实跑）**：`test_xmnpu_m8n_production.py` 57/57；`test_xmnpu_p2_tma_probe_m8n.py` 16/16；`run_local_tests.py` 30/30。Q135 复核支持、无硬阻塞，4 项 must-fix 已由实现覆盖；未触设备、未 push、未合 main（本批待 ff）；仍不证 C box2/f10/窗口上限/通用 GEMM，设备 production runner 实跑未做；v1.0 仍暂停。

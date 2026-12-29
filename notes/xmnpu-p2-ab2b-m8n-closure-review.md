@@ -1,4 +1,5 @@
 # Q135 — M8N 闭环设计（Q134）可行性/缺口复核（主机只读）
+> 集成裁决（R149）：采纳 must-fix 1–4——CLI 错误退 2（非“退1”）、非有限在 compile 层映射 `E_M8N_INPUT_NONFINITE`、守卫下沉 API/compile 层、`m8n_inputs` mapping B 一致性同查；实现见 `375edfb`。
 > 2026-12-29 本地 Qwen；worktree qwen_m8n_closure_review @fa5f081；只读 main+Q134（未读/依赖 beam WIP）；仅新增本笔记+commit；未触设备/adb/NPU、未改代码/工具/guard/plan/阈值/现有文档/SDK、未 push；TMPDIR=/vol1。实证：production 49/49 PASS、probe 16；冻结 plan 4293a675 与输入 init 无关（graph_compiler.py:1231-1264 强制 gen_probe_ab2b_plan）。
 ## 结论
 Q134 可实施、无硬阻塞；4 处 must-fix（末）。新码 2 个、B 不一致=错误、input.bin 仅真实非合成/原子写、CLI 4 参+--out 均与现有代码兼容。
