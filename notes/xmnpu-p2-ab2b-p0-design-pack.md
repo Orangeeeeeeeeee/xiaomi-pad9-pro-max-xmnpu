@@ -102,3 +102,20 @@ _本笔记仅设计，未触设备、未改代码、未 push。_
 - 是否授权 V1/V3/V2 与修改版 P0-D 的新 ELF 设备单窗（各需 --confirm-window）。
 - 是否暂停 AB2b 设备窗实验直至窗语义确定（建议：是，除 V1/V3 外）。
 - 是否保留/报废现有 P0-B/P0-D 离线实现（建议：保留、标记暂缓，待重评）。
+
+---
+
+## 实现级补丁（离线规格，Q90 后，2026-12-29；非设备批准）
+
+### P0-A（B8 192词 ELF，SHA 2c789098…；plan SHA 97540bcb…；input b1e6cee6…；expected 0f858de6…）
+- V1：word[49] 0xF000000000000010→0xF00000000001B010（B f00 0x10→0x1b010）；V3：word[34] 0xF00000000001B010→0xF000000000000010（A f00 反向）；V2：word[154] 0xF100000000001006→0xF10000000000100C（C f10 0x1006→0x100c，bits3:1 3→6，对应 C_SETUP 23→24词）。
+- plan/几何/窗/输入不变；B8 plan SHA 直接复用；输出 row0 2048B + 全 16KB NaN/Inf/零行诊断；marker `P2-AB2b-P0A-V1/V3/V2`，合同名 `tma_probe_ab2b_p0a_v{1,3,2}_f32`，8 非豁免码 `PLAN_AB2B_P0A_*`；waiver 数由 --emit 后定并评审确认（不预猜）。
+- 风险：V1/V3 中（在址内，未知 f00 高位语义）；V2 中-高（setup 模式切换）。顺序 V1→V3→评估→V2；单窗 --confirm-window，timeout 30，boot_id 钉死，任一异常 FROZEN。
+### P0-D-safe（W4b-lite 基线：ELF 9bda4e7d…/plan 258df66f…/input ed132985…/expected a3521e7e…）
+- 实际变更在 plan TMA 几何：B box `512,2,1`→`512,8,1`（box2→box8）；ELF word[48] 基址仍 0x8000（窗 size 由 box 推导，非 ELF 立即数），body `movi_v(2,0x8000+0x800*k)` 不变；A/C 不变。声明窗 [0x8000,0xC000)。
+- ELF SHA 可复用 9bda4e7d…（若不改词）或由实现 bump marker 取新 SHA；plan SHA 必新；marker `P2-AB2b-P0D-B8`，合同名 `tma_probe_ab2b_p0d_b8_f32`，8 非豁免码 `PLAN_AB2B_P0D_B8_*`。
+- oracle 仍 H1：acc init 1.0f，T=9，两步舍入；复用 W4b-lite input（32768B，B 8 行）；比较 4096B；18 假设仍可唯一判别（窗口在界不新增假设）。
+- 读地址证明：max row2 base 0x9000 + 0x800 = 0x9800 < 0xC000；所有 movi 在 [0x8000,0x9800)。
+- 文件：`tools/xmnpu_p2_tma_probe_w4b_lite.py`（或新 `..._p0d_b8.py`）+ `_run.py`、guard、tests、note；基线建议 R132 集成后的 main，写范围按上述。
+### 共通
+- 仅离线规格，不代表设备窗批准；V1/V3/V2、P0-D-safe 各自 device-run 前仍需 lead 批准 + 安全评审；未发射 ELF SHA 由实现 --emit 后定。
