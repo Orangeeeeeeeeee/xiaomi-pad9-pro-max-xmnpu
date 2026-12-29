@@ -258,6 +258,7 @@ R117 事实边界（本批）：7 篇笔记均为离线研究/审计记录。MiM
 | R128 | `434805e` | M1 guard 文案+QA 硬化（30/30）+ ds flatten/batch 设备单窗结果（batch/flatten C32 PASS；C64 未执行）+ Q70-Q73；P1-1/P1-2 待决；Q73 未实施。 |
 | R129 | `6568c9f` | P2-1 lower_graph(f32) 非量化 MatMul/Gemm fail-closed + Q74 复核 + beam 评审 PASS + Q75 验收 3 审计（仍 PARTIAL）；P1-1/P1-2 仍待决；未触设备。 |
 | R130 | 本批 docs-only（hash 待定） | Q76-Q81 文档/SDK/证据声明同步；不改代码/验收判定/阈值/guard/默认行为/AGENTS/roadmap；D1-D9 待用户决策。 |
+| R135 | hash 待定 | Q95 窗口语义静态逆向 + P0-D-safe 单窗 PASS（h1_exact、rows2..7 零、Path C max_abs 0）+ P0-A V1 单窗 FAIL（fail-closed FROZEN、row0 garbage/nan）+ Q96/Q97 台账修正；V3 暂不批准、V2 deferred、P0-B 暂缓、W4b-lite 不运行；Q95 lo32 基址/size 由 box 推导仍 [推断]；f00/f10 未完全解码；Route A 参考不入 AB2b 验收；D1-D9 待用户；不宣称 M2/验收变化/发布就绪。 |
 
 **待用户裁决与设备窗口事项**（见 §6）：受控同精度性能 A/B 真机窗口与口径（验收 3 仍 PARTIAL）、频点策略、AGENTS.md:14/:78 ULP 措辞统一授权、复跑/候选 A/AB2b-B8/性能证据归档、tinyyolov3 归属确认、SDK 6+3 镜像滞后已在 R115 补齐后的最终签收、`sdk/xmnpu/tools/README.md` 与 `CHANGELOG.md`（payload-dumper-go 无关文件）是否移除。候选 A / AB2b-B8 / Q32-Q33 / mnist+googlenet 协议验证均为受限证据：不触设备复跑，不得写 device proven。
 

@@ -441,3 +441,10 @@ tools/mlvenv/bin/python tools/fsr4/run_full.py --ref tools/fsr4/tests/fsr4_ref_6
 - **FSR4 4.0.2 1080p**：`--device-verify-1080p` 真机 14/14 逐位 0 mismatch（packed plan 118,404,990 B，62 段，inst 25.1 s + launch 11.0 s，device 167.9 s，final fnv `d9e5a5d1054db4f9`，前后 boot_id `26dedf3e…` 不变）；960x544 同样 14/14。
 - **P4（主验收 1 达成，交付收尾）**：统一真机队列 15/15 PASS（`p4_device_20261222_100852.json`），P3 队列 12/12（`p3_device_20261222_1134.json`）；P4 bench（1080p plan 88,092,436 B/147,889 nodes/compile 17.5s/run 106.2s）、健壮性 23/23；`notes/xmnpu-v1-acceptance.md` 逐条验收/限制、`notes/xmnpu-p4-final.md` 15 模型表；README/SDK 已同步；guard 166/166、preflight 53/53、QA 26/26（历史计数；当前 guard 209/209、preflight 65/65，见 `README.md`/`notes/xmnpu-v1-acceptance.md` §0）。
 - **已知限制**：见 `notes/xmnpu-v1-acceptance.md` §3（ISA 18 项缺口、TMA/对齐、convSplitHW 旧几何、f16 逐模型容差、int8 未整模型、regions 实验 FAIL、tma_loop fail-closed、guard provenance 白名单、SDK 快照）。设备全程健康（boot_id `26dedf3e-08ea-45fa-84f7-a615a0c1101a`，root uid=0，未重启、未写系统分区）。
+
+## R135 集成事实（2026-12-29，host-only，不改验收判定/阈值/AGENTS/roadmap/.gitignore）
+
+- 基线 main `ad18c98`（R134）；worktree `beam/batch-r135`；按序 cherry-pick 12 提交无冲突（`54bfb28` Q95 窗口语义、`2e83137` P0-D-safe 单窗 PASS 结果、`bf3818d` P0-A runner 清理 REMOTE_GONE/FROZEN、`40d7849` P0-A V1 FAIL 结果、`670ff62`/`2fad531`/`bc9ab5e`/`b354e49` beam 安全评审更新/V1 FAIL 分析/f00/f10 深解码/窗语义暂缓重评、`10ba5d3` Q96 台账、`fb87471`+`5abe363`+`1514414` Q97 复核与修正）。
+- 设备事实：P0-D-safe 单窗 **PASS**（h1_exact、rows2..7 零、Path C max_abs 0；证据 `artifacts/xmnpu/qa/ab2b_p0d_evidence_20261229_120000/`）；P0-A V1 单窗 **FAIL**（fail-closed FROZEN、row0 garbage/nan；证据 `ab2b_p0a_v1_evidence_20261229_120500/`）。
+- 状态不变：V3 **暂不批准**；V2 deferred/不可排窗；P0-B C box2 暂缓；W4b-lite 不运行（已被 P0-D-safe 取代）；Q95 窗口语义部分采信（lo32 基址/size 由 box 推导仍 [推断]；f00/f10 未完全解码）；Route A 参考不入 AB2b 验收；D1–D9 待用户；Q93/Q94/beam/Q95 已 lead 复核。**不宣称 M2/验收变化/发布就绪**。
+- 验证：`run_local_tests.py` 30/30 PASS（real 42.6s）；`test_xmnpu_p2_tma_probe_p0a.py` 34/34 PASS（23.967s）；`test_xmnpu_p2_tma_probe_p0d_b8.py` 31/31 PASS（11.757s）；`test_xmnpu_guard.py` 214/214 PASS（57.991s）；`git diff --check` 通过。未触设备/不 push。

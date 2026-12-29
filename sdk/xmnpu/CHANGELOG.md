@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 135（Q95 窗口语义 + P0-D-safe PASS / P0-A V1 FAIL 设备结果 + Q96/Q97 台账修正 集成，host-only）
+
+- **R135（`.worktrees/beam_batch_r135` / `beam/batch-r135`，基线 main `ad18c98`=R134；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序 cherry-pick 12 提交无冲突：`54bfb28`（Q95 `notes/xmnpu-p2-window-parser-decode.md` 53 行）+ `2e83137`（P0-D-safe 结果 `notes/xmnpu-p2-ab2b-p0d-b8-device-result.md` 34 行）+ `bf3818d`（P0-A runner 清理 REMOTE_GONE/FROZEN）+ `40d7849`（P0-A V1 结果 `notes/xmnpu-p2-ab2b-p0a-v1-device-result.md` 36 行）+ `670ff62`/`2fad531`/`bc9ab5e`/`b354e49`（beam 安全评审更新/V1 FAIL 分析/f00/f10 深解码/窗语义暂缓重评）+ `10ba5d3`（Q96 台账）+ `fb87471`+`5abe363`+`1514414`（Q97 复核与修正）。
+- **事实/边界**：P0-D-safe 单窗 **PASS**（h1_exact、rows2..7 零、Path C max_abs 0；证据 `ab2b_p0d_evidence_20261229_120000/`）。P0-A V1 单窗 **FAIL**（fail-closed FROZEN、row0 garbage/nan；证据 `ab2b_p0a_v1_evidence_20261229_120500/`）。V3 **暂不批准**；V2 deferred/不可排窗；P0-B C box2 暂缓；W4b-lite 不运行（已被 P0-D-safe 取代）。Q95 窗口语义部分采信：lo32 基址/size 由 box 推导仍 **[推断]**；f00/f10 未完全解码。Route A 参考不入 AB2b 验收；D1–D9 待用户。Q93/Q94/beam/Q95 已 lead 复核。**不宣称 M2/验收变化/发布就绪**；不改 AGENTS/roadmap/.gitignore/阈值/验收判定；不触设备/不 push。
+- **验证（主机/离线）**：`run_local_tests.py` 30/30 PASS（real 42.6s，FAILS: []）；`test_xmnpu_p2_tma_probe_p0a.py` 34/34 PASS（23.967s）；`test_xmnpu_p2_tma_probe_p0d_b8.py` 31/31 PASS（11.757s）；`test_xmnpu_guard.py` 214/214 PASS（57.991s）；`git diff --check` 通过。
+- **SDK 镜像**：新增/更新 9 篇 notes 到 `sdk/xmnpu/notes/`（window-parser-decode、p0d-b8-device-result、p0a-v1-device-result、p0a-p0d-safety-review、p0a-v1-failure-review、f00-f10-decode、window-hold-reassessment、ab2b-probe-ledger、ledger-update-review-v2）；根/SDK cmp 通过。
+
 ## 2026-12-29 Round 134（Q93 设计复核 + beam 安全评审 + Q94 窗前审计 + ds P0-A/P0-D-safe 离线实现/修复 集成，host-only）
 
 - **R134（`.worktrees/ice_batch_r134` / `ice/batch-r134`，基线 main `82d8120`=R133；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q93 设计独立复核（`3ade897`→`04e950a`）+ beam P0-A/P0-D-safe 安全评审（`5c5d4cc`→`cee4b7f`）+ Q94 P0-D-safe 窗前审计（`a883185`→`9528dae`）+ ds P0-A/P0-D-safe 离线实现/修复（`cdb404b`→`acfe9b7`、`891500d`→`5099619`）。5 提交无冲突。

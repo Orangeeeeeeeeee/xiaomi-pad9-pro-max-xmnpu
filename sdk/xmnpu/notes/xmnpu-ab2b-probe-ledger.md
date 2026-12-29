@@ -2,6 +2,7 @@
 
 > 状态：整理稿（供 lead/集成与最终报告引用）。基线：主仓 `cf7dcee`（含 R117）；分支 `qwen/p2-ab2b-ledger`。
 > Q91 更新（2026-12-29）：基线主仓 `b79b873`（R131）；分支 `qwen/p2-ab2b-ledger-update`；本轮为只读离线核对＋保守校正/追加（详见 §8），不触设备、不改代码/工具、不 push。
+> Q96 更新（2026-12-29）：基线主仓 `82d8120`（R133，含 Q90/Q91/Q92 台账修正）；分支 `qwen/p2-ab2b-ledger-refresh-v2`；本轮纳入 P0-D-safe 单窗 PASS（lead 已复核并归档，§1.9/§9.1）、P0-A V1 单窗 FAIL（fail-closed FROZEN，§1.10/§9.1）、Q95 窗口表解析静态逆向（§9.4）、Q93/Q94/beam 安全复审与 ds `891500d` 修复（§9.2）、现行窗口状态（§9.3）；只读离线，不触设备、不改代码/工具/其它笔记、不 push。新增证据源均在功能分支、未入 main（逐一 `git merge-base --is-ancestor` 核验）；唯 P0-D-safe 与 P0-A V1 证据归档在主仓（lead 归档）。
 > 标注口径：[已验证]=有落盘证据或只读核对；[未验证]=无样本/未上机；[推断]=几何或逻辑推导，无硬件证据。
 > 本台账只读整理，不触设备、不写 artifacts；所有设备结果均为历史单窗记录，非本次复测。
 
@@ -82,6 +83,27 @@
 - Q54 复核（主机离线只读）：无 P0/P1，证据 8 文件+静态产物 6 文件 SHA/大小全对、`out.bin` 独立主机复算逐位一致；低-1 归档路径（W4a 笔记 §10 已补注主仓 `artifacts/xmnpu/qa/ab2b_w4a_evidence_20261229_031000/`，两处 8 文件逐字节一致）；低-2 静态产物 `device_verified=false`/plan "device NOT RUN" 为跑前态（非矛盾）；Q53 P2 沿用。
 - 低危备注（Q53 审计，非阻断）：d=7 14336B OOB 读（timeout 30s + flock + FROZEN + 无重试 + boot_id 钉扎下可接受）；`device_health` 无型号/版本检查；P2 三项待修：① runner exit 91/92/93 未回显 `RUNNER_RC` → `runner_rc=None` 分类标 `oob_hang`/`failed_at=remote_runner_sha`（fail-closed 但标签误导）；② `classify_output` 的 `short_ok` 死参数、`VALID_OUTPUT_BYTES` 未用；③ W4a 单测仅 mock 健康路径，健康/boot_id/transition/SHA 负例未落测试（审计独立探针 41/41 已证 fail-closed）。
 
+### 1.9 AB2b-P0-D-safe（B box8 + dispatch=2，K=2）[已验证=单窗 PASS（lead 已复核并归档）]
+
+- 目的/内容：B box8 窗 [0x8000,0xC000)、dispatch=2、K=2 单节点；ELF 复用 W4b-lite `9bda4e7d…` 2696B（word[48] B 窗基址 0x8000 不变、body movi_v 不变）；plan 新 `b1ac99de…` 1117B（仅 B TMA P3 box `512,2,1`→`512,8,1`，A/C 不变 + marker `P2-AB2b-P0D-B8`）；input `ed132985…` 32768B、expected `a3521e7e…` 4096B（rows0,1）复用 W4b-lite；比较 out[0:4096]（row0+row1），rows2..7 未定义/不比较。
+- 日期/来源：2026-12-29；结果笔记分支 `ds/p2-ab2b-p0a-p0d` commit `2e83137`（**未入 main、待集成**）：`notes/xmnpu-p2-ab2b-p0d-b8-device-result.md`（34 行）；**lead 已复核并归档证据**至主仓 `artifacts/xmnpu/qa/ab2b_p0d_evidence_20261229_120000/`（8 文件，存在已核验）。
+- 已验证字段：单窗 PASS（exit=0，attempts=1，retry=false，variant_switch=false，无 FROZEN）；out 16384B full sha `99208cc8…e436`；out[0:4096] sha `a3521e7e…5eba` 与 expected 逐字节一致（match=true、output_size_ok=true、classification=h1_exact）；row0 sha `c208da86…5e0d` 与 expected row0 一致；rows2..7（undefined_rows）全 `+0.0f`（每行 sha `e5a00aa9…3ad`）；Path C/ULP 诊断（仅诊断）：finite=true、max_abs=0.0、严格 ULP max=0/>1=0/>2=0；boot_id `26dedf3e…` before==after；health before/after ok、uid=0(root)/ksu、transition_problems=[]；cleanup ok（仅清理本轮远端目录）。
+- 未验证字段：rows2..7 语义；f00/f10 真语义；硬件窗口 size 上限；K>2/其它几何/其它 dispatch 组合；通用 GEMM/生产路径；独立 AINR 复现。
+- 设备单窗：PASS 2026-12-29（ts `20261229_120000`，本地执行 11:59:33–11:59:35）；elapsed_s=0.138、instantiate 0.317ms、launch avg 1.053ms；runner 锁内 SHA verified `6cccfb7a…986`（179896B，RUNNER_SHA_VERIFIED=1）；无重试/无变体切换。**单窗 PASS，仅此一次**。
+- Guard：strict PASS waived=12（继承 W4b ELF 12 项 policy finding），`--no-waiver` FAIL errors=12；新 `PLAN_AB2B_P0D_B8_*` 不可豁免错误码；旧合同不变（B8 waived=18、W4b-lite waived=12）。
+- 证据落盘：lead 已归档至主仓 `artifacts/xmnpu/qa/ab2b_p0d_evidence_20261229_120000/`（8 文件：result.json/out.bin/runner.txt/health_before.json/health_after.json/guard_summary.txt/run_tma_probe_ab2b_p0d_b8.sh/sha256sums.txt；manifest 覆盖 13 项含 6 产物 ELF/plan/input/expected/meta/SHA256SUMS）。原证据目录为执行时 worktree 路径（`.worktrees/ds_ab2b_p0a_p0d/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_p0d_b8_20261229_120000`）；主仓副本路径以本目录为准。
+- 边界：仅一次单窗、单形状/单 kernel；P0-A V1 已跑（FAIL，§1.10）、V3 未跑、V2 deferred；P0-B/原 W4b-lite 设备窗暂缓；TMA 窗口语义仍待 Q95/权威证据（§9.4）；M2 未达成、验收口径/判定不变；不宣称生产化。
+
+### 1.10 AB2b-P0-A V1（word 49 单字编辑，B f00 低32）[已验证=单窗 FAIL（fail-closed 负证据）]
+
+- 目的/内容：P0-A V1 为单字 ELF 编辑（word 49，result.json 字段标签 'B f00 (bits17:16 etc. role/type encoding)'；old `0xf000000000000010`→new `0xf00000000001b010`，即 B f00 低32 `0x10`→`0x1b010`）；新 ELF `probe_ProbeAb2bB8M8K8N512F32_71789d7c80.elf` 3168B sha `71789d7c…`、新 plan `tma_ab2b_p0a_v1_m8k8n512.xkg` sha `20c0c45d…`（marker `P2-AB2b-P0A-V1`、合同 `tma_probe_ab2b_p0a_v1_f32`/`_plan`）；几何/input/expected 复用 B8（input `b1e6cee6…` 32768B、expected `0f858de6…` row0 2048B）；比较 out[0:2048]（row0），rows1..7 期望零/未写。
+- 日期/来源：2026-12-29；ts `20261229_120500`；lead 批准唯一单窗；证据主仓 `artifacts/xmnpu/qa/ab2b_p0a_v1_evidence_20261229_120500/`（9 文件，含 FROZEN.json）。P0-A 工具/合同在分支 `ds/p2-ab2b-p0a-p0d`（修复 `891500d`），**未入 main**。
+- 已验证字段（负语义）：单窗 **FAIL**（exit1，failed_at=compare，classification=garbage_or_nan）；attempts=1、retry=false、variant_switch=false；out 16384B full sha `76709ec8…`；row0（out[0:2048]）sha `87cf8dd7…` != expected `0f858de6…`；row0 nan=20/inf=5/nonzero=512/all_zero=false；rows1..7 全零（rows1_7_zero=True，sha `e5a00aa9…` 零行）；output_size_ok=True（full C buffer 16384B）；FROZEN.json 生成（sha `c5eb038d…`）。**这是 fail-closed 负结果，不得写成 PASS。**
+- runner/健康/清理：runner adb_rc=0/rc=0、lock_acquired=True、remote_runner_sha_verified=True（`6cccfb7a…` 179896B）、elapsed 0.147s；boot_id `26dedf3e…` 未变；health before/after ok；cleanup ok/rc=0/remote_gone=True/verify_status=REMOTE_GONE。
+- 未验证字段：f00 全语义（仅单字单点编辑）；rows1..7 语义；V3/V2 未执行；泛化。
+- Guard：合同 `tma_probe_ab2b_p0a_v1_f32`/`_plan`；per-variant 新 ELF/plan SHA 绑定（`891500d`，不再复用 B8 plan SHA `97540bcb…`）；旧合同不变。
+- 边界：单窗、单形状/单字编辑；V3 未执行（暂不批准；beam 2fad531/bc9ab5e 复审建议；lead 批准仍需）；V2 deferred；P0-B/原 W4b-lite 仍暂缓；**不外推为 f00 全语义或通用 GEMM 结论**。
+
 ## 2. 关键 SHA256（只读核对）
 
 | 探针 | 产物 | SHA256（完整） |
@@ -122,6 +144,24 @@
 | AB2b-W4a | meta `meta.json` 19287B | `3d7a8973ae4db770159d9dc0d382c22459e5b6c6d9116835bf76e1ce82835d43` |
 | AB2b-W4a | `SHA256SUMS` 477B | `f462add70b102c1dfb7b7513fe9106500ed0d6f4294fb83202d41971e677d0be` |
 | AB2b-W4a | out full（设备实测）16384B | `66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2` |
+| AB2b-P0-D-safe | ELF（复用 W4b-lite）`probe_ProbeAb2bW4bLiteD2K2N512F32_9bda4e7d3d.elf` 2696B [Q96 新增] | `9bda4e7d3d0dddd23f96795f0eb0af49af82275febf8e1c37f2bf7a0c43f3c40` |
+| AB2b-P0-D-safe | plan `tma_ab2b_p0d_b8_d2k2n512.xkg` 1117B [Q96 新增] | `b1ac99dee0e07c891909b0a6a1599f97c54684dc89df971118714caeacec3d20` |
+| AB2b-P0-D-safe | input `tma_ab2b_p0d_b8_d2k2n512.input.bin` 32768B（复用 W4b-lite）[Q96 新增] | `ed13298534e49ca7734f94bb4524255bf89ac5a9f4cebc79cdd3e341119fcb4f` |
+| AB2b-P0-D-safe | expected `tma_ab2b_p0d_b8_d2k2n512.expected.bin` 4096B（复用 W4b-lite）[Q96 新增] | `a3521e7ec334ef541c0ed2d1ea6f4105fe817cc8273d1eae5b7bf2de4f553eba` |
+| AB2b-P0-D-safe | out full（设备实测，PASS）16384B [Q96 新增] | `99208cc8f0248687b2f84fa9c3daeb5aa933aa90b3e3a99e737ee0def7f9e436` |
+| AB2b-P0-D-safe | out[0:4096]（设备实测，PASS == expected）[Q96 新增] | `a3521e7ec334ef541c0ed2d1ea6f4105fe817cc8273d1eae5b7bf2de4f553eba` |
+| AB2b-P0-D-safe | row0（设备实测）[Q96 新增] | `c208da86bd1f24e399e744b64d45ee9e59e309026781698c018a1ed598265e0d` |
+| AB2b-P0-D-safe | row1（设备实测）[Q96 新增] | `e2e97c9eb316e38bd0cbda423456cfcaaf73274b279a40f04dbcf00c230843be` |
+| AB2b-P0-D-safe | rows2..7 全零行（设备实测，未定义/不比较）[Q96 新增] | `e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad` |
+| AB2b-P0-D-safe | meta `meta.json` [Q96 新增] | `7899e996d920fd67c2292a5decb32c077db2988deb0c4f993ef6780ccf2b463d` |
+| AB2b-P0-A V1 | ELF `probe_ProbeAb2bB8M8K8N512F32_71789d7c80.elf` 3168B（word 49 单字编辑）[Q96 新增] | `71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e` |
+| AB2b-P0-A V1 | plan `tma_ab2b_p0a_v1_m8k8n512.xkg`（size 未记，产物未入主仓）[Q96 新增] | `20c0c45d74cf8f8f8ffe6fb31579076db6ef3f5f109f5d7e17c5de7ab4024bdd` |
+| AB2b-P0-A V1 | input（复用 B8）`tma_ab2b_b8_m8k8n512.input.bin` 32768B [Q96 新增] | `b1e6cee6d7284a089a82b41896b34fd351e2f2af513752c9bf73343051d613b0` |
+| AB2b-P0-A V1 | expected（复用 B8）`tma_ab2b_b8_m8k8n512.expected.bin` 2048B row0 [Q96 新增] | `0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2` |
+| AB2b-P0-A V1 | out full（设备实测，FAIL）16384B [Q96 新增] | `76709ec896da99488aef88e784ecbbc63e2927caa23f5583ad4054a7864a873c` |
+| AB2b-P0-A V1 | row0（设备实测，FAIL != expected）[Q96 新增] | `87cf8dd71148169ae3b233e766614b035f6007d8a3ca2cdbe4e6e4bfe1d9391e` |
+| AB2b-P0-A V1 | rows1..7 全零行（设备实测）[Q96 新增] | `e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad` |
+| AB2b-P0-A V1 | FROZEN.json [Q96 新增] | `c5eb038d4f4c5965438bafe26bbfb9cf0c460bfb33608d26723281572aaa101c` |
 
 - Probe-A 复用 AB2a ELF（同 `7cca64e1…` SHA）[已验证，guard :7798 复用同一 ELF token]。
 - AB2a 6 文件与 `evidence_ab2a_*` out.bin/result.json、B8 qa 证据 8 文件：本次只读 sha256 核对一致 [已验证]。
@@ -131,12 +171,13 @@
 ## 3. 已验证事实与禁止外推点
 
 1. C 恒 box1、f10=0x1006（3-desc）[已验证：992 可定位样本，`notes/xmnpu-p2-tma-field-evidence.md`（159 行）]。禁止外推：f10 低字段≠box 行数（gather 反例 f10 固定 0x1a00e 而 P3[1] 1..128）。
-2. B box8 仅在 AB2b-B8 dispatch=1 单窗验证 [已验证]。禁止外推：dispatch×B box8 组合（G3）[未验证]；B 行起始语义 d×box_rows 未证实（可能 OOB）[推断]。
+2. B box8 仅在 AB2b-B8 dispatch=1 单窗验证 [已验证]。禁止外推：dispatch×B box8 组合（G3）[未验证]；B 行起始语义 d×box_rows 未证实（可能 OOB）[推断]。**[Q96 修订 2026-12-29]**：dispatch=2×B box8×K=2 已由 P0-D-safe 单窗 PASS 验证（§1.9，h1_exact，ts `20261229_120000`，lead 已复核并归档）；dispatch=2×B box8×K=1 行语义由 W3 H1（`both_shift_plus1`，§1.7）解析；K>2/其它 dispatch 组合仍未验证，G3 未完全闭合。
 3. f00/f10 bitfield/语义未解码 [已验证=未解码：`tools/xmnpu_isa.py:236-237` 仅 ISA 分类；`tools/xmnpu_asm.py` 无解码器]。禁止把固定值当语义。
 4. C box>1 3-desc 无样本（C8 负证据）[已验证=负结果]。禁止假设 C box8 的 f10 取值（不能假设 0x1006 或 0x100c）[未验证]。
 5. 8 节点×dispatch1：设计建议（`beam_ab2b_m8k8_design` 笔记 100 行，基线 b107fd2）已实现为 AB2b-M8N 并真机单窗 PASS（§1.5，ts `20261229_004200`，16384B bit-exact）[Q91 校正；已验证=单窗]。但仍为受控单窗探针、非生产/未泛化，禁止写入验收（Gate M2 未达成）。
 6. AB2a word8=load-config `0x60209f2000002101` 非字面 d44（d44@12/75，lead 已裁决保留 DemoAdd 前缀）[已验证]。
 7. 输入构造：AB2a seed 未记 [待核对]；AB2b-B8 seed 20261230、A[0,k]=2^k、B[k,i]=(k+1)*B0[i]（各行互异，错行可检）[已验证，笔记 §2]。
+8. 窗口字结构（Q95 静态逆向，**未入 main**）：窗口字 = [hi32 角色 tag][lo32 基址]（B `0xd2000f01`、C `0xd2001f01`、A `0xd201ef00`）；lo32 数值与窗口基址一致（B 0x2000/0x8000、C 0x4000/0x10000）[推断]；size 不在窗口字内、由 TMA box（width×rows×elem_bytes）推导 [推断]；`updateWindowCfg` 在两库不存在（Q90 前提为假）[直证]；plan xkg/runner 无窗口字段 [直证]。禁止外推：hi32 位级语义、硬件窗口 size 上限、A lo32=0x1b 语义 [未知]；lo32=基址仍为 [推断] 而非 [直证]（Q90 降级状态未完全恢复）。详见 §9.4。
 
 ## 4. 下一步合同/验收清单（不实现，仅检查项）
 
@@ -169,6 +210,10 @@
 - 缺口 G1-G8：G1 f00/f10 语义（高）、G2 窗口/地址边界（中）、G3 dispatch×box 组合（中高）、G4 C 多行输出（高）、G5 guard/waiver 边界（中）、G6 性能/稳定性（中）、G7 AINR/独立复现（高）、G8 文档/SDK 入册（中）。
 - G5 具体：waiver 文本 "device NOT RUN"（guard reviewed P1 描述）写于设备执行前未更新 [已验证]；M8N/W2/W3 笔记与 guard_summary 文案仍有 “device NOT RUN” 残留，但合同 SHA 未变，结果以证据 result.json 为准。
 - AINR 设备样本（`/vol1/1000/DeepSeek 工作区/xmnpu_worktrees/device_samples_20261228/`）无 plan/几何配对真值，不构成 B box8 证据 [已验证=不构成]。
+- [Q96 追加 2026-12-29] P0-D-safe 单窗 PASS（ts `20261229_120000`，B box8 + dispatch=2 + K=2，h1_exact，lead 已复核并归档）为受控单窗事实；仍非生产/未泛化，禁止写入验收（Gate M2 未达成）。
+- [Q96 追加 2026-12-29] P0-A V1 单窗 **FAIL（fail-closed FROZEN）**（ts `20261229_120500`，word 49 单字编辑，classification=garbage_or_nan，row0 nan=20/inf=5）为负语义发现，**不得写成 PASS**；说明改动 B f00 低32（`0x10`→`0x1b010`）破坏了输出，但单窗/单字编辑，不外推为 f00 全语义或通用结论。详见 §1.10。
+- [Q96 追加 2026-12-29] Q95 窗口字结构结论（静态逆向，未入 main）：lo32=基址 [推断]、size 由 box 推导 [推断]、硬件窗口 size 上限 [未知] → P0-B（C box2 0x1000）溢出风险仍未知，几何上 [0x4000,0x5000) 安全/在 shared 0x20000 内 [推断]；P0-C 基址假设获支持 [推断+直证混合]。详见 §9.4。
+- [Q96 追加 2026-12-29] G5 补充：ab2b_b8 plan 工件有 stale “device NOT RUN”/device_verified=false 字符串 vs 设备证据（B8 PASS ts `20261228_225426`，§1.3）——此为跑前态**元数据过期**，不是新反证；Q95 静态分析无法独立复核设备结果，口径张力如实记录。
 
 ## 5.1 2026-12-29 lead 锁内 runner 版本确认（Q43/Q45 G1）
 
@@ -214,13 +259,13 @@
 - **P0-B**（C box2 plan-only）`e6aa867`（分支 `ds/p2-ab2b-p0b-cbox2`）＋评审 `a3bae01`（分支 `beam/p2-ab2b-p0b-review`）：离线实现 38 tests OK，guard strict PASS waived=18（2×ISA_CTRL+16×ISA_SYNC），`--no-waiver` FAIL 18；ELF 复用 B8 `2c789098…` 3168B、plan 1072B `610d21f8…`、input `b1e6cee6…`；**未上机、未执行单窗**。评审为有条件批准（仅 Q90 完成且 lead 明确批准后）；Q90 后不完全支持 → **单窗暂缓/需重排**。P0-B 无独立落盘产物目录（ELF/input/expected 复用 B8，plan `610d21f8…` 未见落盘）。
 - **W4b-lite**（dispatch=2、K=2、B box2）`97b3b39`（分支 `ds/p2-ab2b-w4b-lite`）＋评审 `0566b9d`（分支 `beam/p2-ab2b-w4b-lite-review`）：离线实现 39 tests OK，新 ELF `9bda4e7d…` 2696B、plan `258df66f…` 1012B、input `ed132985…` 32768B、expected `a3521e7e…` 4096B，guard waived=12（2×d4c/06+10×d60），`--no-waiver` FAIL 12；**device NOT RUN、device_verified=false、未上机**。评审为有条件批准；Q90 软门：Q90 返回前不 device-run；窗口 A [0,0x800)、C [0x4000,0x4800)、B [0x8000,0x9000)；评审判 H1 下 kernel 仅读 0x8000/0x8800 不触 0x9000+，但 **Q90 后需复核窗大小语义**（若 H1 d=1 行2 起点 0x9000 在窗 [0x8000,0x9000) 外，需重评 OOB）。离线产物落盘：`artifacts/xmnpu/p2gemm_static/ab2b_w4b_lite/`（6 文件，gitignored 未提交）。
 - **Q55** `4be3a1f`（分支 `qwen/p2-tma-field-hypotheses`）：笔记 `notes/xmnpu-p2-tma-field-hypotheses.md` **已在 main b79b873**（内容与 `e85869f` 版本相同）；其字段结论已记于 §7。
-- **Q90 后 beam 重排** `e6723d7`（设计包 +104 行）/ `43c3cb8`（实现级补丁规格 +17 行）：Q90 后安全重排——P0-B 与原 P0-D 有条件批准撤回/改为暂缓（仅离线工件保留、不得 --run）；修订顺序 P0-A V1→V3→V2 → P0-D-safe（B box8 窗 [0x8000,0xC000)、plan SHA 必新）→ 窗语义确定后再评 P0-B/P0-C；**未入 main、Q90 后 P0-B/原 P0-D 设备窗暂缓**。
+- **Q90 后 beam 重排** `e6723d7`（设计包 +104 行）/ `43c3cb8`（实现级补丁规格 +17 行）：Q90 后安全重排——P0-B 与原 P0-D 有条件批准撤回/改为暂缓（仅离线工件保留、不得 --run）；修订顺序 P0-A V1→V3→V2 → P0-D-safe（B box8 窗 [0x8000,0xC000)、plan SHA 必新）→ 窗语义确定后再评 P0-B/P0-C；**未入 main、Q90 后 P0-B/原 P0-D 设备窗暂缓**。**[Q96 注 2026-12-29]**：Q93 设计复核（`3ade897`）发现 P0-A plan 复用错误（P0 关键：plan SHA 必新，不能复用 `97540bcb…`）；ds `891500d` 已修复（per-variant 新 plan/新 ELF 文件名/新 marker/新合同，V2 DEFERRED/`--run` hard-refuse）；beam 复审 `670ff62` 确认代码一致（P0A 33/33、P0D 31/31、guard 214/214）。P0-D-safe 已按此顺序执行并 PASS（§1.9）；P0-A V1 已执行并 FAIL（§1.10）。详见 §9.2。
 
 ### 8.3 设备状态与未解项（现行）
 
 - **C8/C box>1 仍 blocked**（§1.4：3-desc C_SETUP 恒 23 词、f10=0x1006、C 恒 box1；无样本）。
 - **W4b-full 不建议**（§7：H1 下 block d 消费 B 行 d..d+7，d≥1 越 8 行 B tensor，无安全 oracle）。
-- **P0-B/W4b-lite 设备窗未批准**（Q90 后 beam 重排已存在 `e6723d7`/`43c3cb8`，等待 lead 批准）；历史上 W3/W4a 已按单窗纪律完成并清理。
+- **P0-B/W4b-lite 设备窗未批准**（Q90 后 beam 重排已存在 `e6723d7`/`43c3cb8`，等待 lead 批准）；历史上 W3/W4a 已按单窗纪律完成并清理。**[Q96 注 2026-12-29]**：现行窗口状态更新至 §9.3——P0-D-safe PASS 完成（ts `20261229_120000`，无需再窗）；P0-A V1 已执行并 **FAIL**（fail-closed FROZEN，ts `20261229_120500`，§1.10）；V3 未执行（暂不批准；beam 2fad531/bc9ab5e 复审建议；lead 批准仍需）；V2 deferred（禁排窗）；P0-B/原 W4b-lite 继续暂缓。
 - **f00/f10 精确语义未解**；**B 窗低32=基址 [待证/推断]**（Q90 降级）；dispatch 泛化、K>8、FMA、模板 blob 位置、规划器代码定位、C box>1 patch（内核模板层）均未解（Q90 残余不确定性＋§3/§5）。
 
 ### 8.4 Route A 参考（GEMM 路线，非 AB2b 探针，本台账仅引用不入验收）
@@ -229,7 +274,7 @@
 
 ### 8.5 建议的下一证据缺口（供 beam/lead 重排参考）
 
-1. **窗口字低32=基址 vs 大小语义**（Q90 降级 [待证/推断]）——建议先 P0-A/P0-D 设备探针确认窗口语义与 size，再定 P0-B/P0-C（Q90 总评）；此为 P0-B/W4b-lite 单窗的前提。
+1. **窗口字低32=基址 vs 大小语义**（Q90 降级 [待证/推断]）——建议先 P0-A/P0-D 设备探针确认窗口语义与 size，再定 P0-B/P0-C（Q90 总评）；此为 P0-B/W4b-lite 单窗的前提。**[Q96 注 2026-12-29]**：Q95 静态逆向（`54bfb28`，未入 main）已部分回答——窗口字 = [hi32 角色 tag][lo32 基址]，lo32 与基址一致 [推断]、size 不在窗口字内由 TMA box 推导 [推断]；**硬件窗口 size 上限仍 [未知]**（P0-B 溢出关键），hi32 位级语义/A lo32=0x1b 语义 [未知]。P0-D-safe PASS 与窗口推导一致（B box8 [0x8000,0xC000) 工作）；P0-A V1 FAIL（§1.10）为 B f00 单字编辑负证据，不直接解窗口 size。详见 §9.4。
 2. **P0-B 单窗暂缓**（基址口径下 C box2 0x1000＞窗 0x800 溢出风险），需窗语义确认后重排；plan-only 不宜作安全默认。
 3. **W4b-lite 需复核窗大小语义**（B 窗 [0x8000,0x9000)、H1 d=1 行2 起点 0x9000）与 Q90 软门。~~建议顺序 P0-B→P0-D~~ **[Q92 校正 2026-12-29]**：原建议出自 Q90 前 W4b-lite 评审 `0566b9d`，已被 Q90 后 beam 重排 `e6723d7`/`43c3cb8` 取代（P0-B 与原 P0-D 有条件批准撤回/改为暂缓，仅离线工件保留、不得 --run）；修订顺序：先 P0-A V1→V3→V2（几何/窗不变）→ P0-D-safe（B box8 窗 [0x8000,0xC000)、plan SHA 必新）→ 若窗语义仍不定则运行时只读 dump/厂商文档（需授权）→ 窗语义确定后再评 P0-B/P0-C；P0-B 需重新评审后方可 device-run。
 4. **C8/C box>1 仍 blocked**（无样本、C_SETUP 恒 23 词/f10=0x1006）；模板 blob 位置/C box>1 patch 属内核模板层，两库静态不可证。
@@ -237,4 +282,52 @@
 6. **G1 runner 代码级缺口**（runner 脚本不在执行前校验远端二进制 SHA/存在性）——W4a 已加锁内 SHA 门（fail-closed 94/95），但 runner 脚本本身未修；Route A 已用锁内 sha_verified=true。
 7. **G7 AINR/独立复现**仍无 plan/几何配对真值，不构成 B box8 证据（§5）。
 
-_最后更新：2026-12-29（Q91 核对补记 §8：已真机事实复核、离线/待集成条目（Q88/Q89/Q90/P0-B/W4b-lite/Q55）、设备状态与未解项、Route A 参考、下一证据缺口建议；§2 四处 size 笔误与 §1.3/§2/§3 五处过期记录校正；基线 main b79b873/R131）。历史：R121 补记 W4a Q53-P2 修复、W4b 决策与 Q55 字段结论（基线 main c45838b）。_
+## 9. Q96 核对补记（2026-12-29 12:06 基线 `82d8120`/R133，只读离线）
+
+> 本节为 Q96 任务（分支 `qwen/p2-ab2b-ledger-refresh-v2`，基线 `82d8120`/R133，含 Q90/Q91/Q92 台账修正）核对补记：仅保守校正/追加，不触设备、不改代码/工具/其它笔记、不 push。区分四态：**已真机**（有落盘证据、lead 已复核归档）/ **离线待集成**（分支提交未入 main；lead 复核状态逐条注明）/ **建议**（设计结论）/ **未解**（语义/几何未解码）。本轮新增证据源均在功能分支、未入 main（逐一 `git merge-base --is-ancestor <c> 82d8120` 核验为假）；唯 P0-D-safe 与 P0-A V1 证据归档在主仓 `artifacts/xmnpu/qa/`（lead 归档）。
+
+### 9.1 已真机事实（新增，lead 已复核归档）
+
+- **P0-D-safe（B box8 + dispatch=2，K=2）单窗 PASS**：ts `20261229_120000`（本地执行 2026-12-29 11:59:33–11:59:35）；exit=0、attempts=1、retry=false、variant_switch=false、无 FROZEN；out 16384B full sha `99208cc8f0248687b2f84fa9c3daeb5aa933aa90b3e3a99e737ee0def7f9e436`；out[0:4096] sha `a3521e7e…5eba` 与 expected 逐字节一致（h1_exact）；row0 sha `c208da86…`；rows2..7 全零（未定义/不比较）；Path C max_abs=0.0、严格 ULP max=0（仅诊断）；boot_id `26dedf3e…` 不变、cleanup ok；runner 锁内 SHA verified `6cccfb7a…`（179896B）。详见 §1.9。**单窗 PASS，仅此一次**。
+- **P0-A V1（word 49 单字编辑，B f00 低32 `0x10`→`0x1b010`）单窗 FAIL（fail-closed FROZEN）**：ts `20261229_120500`；exit1、failed_at=compare、classification=garbage_or_nan；out 16384B full sha `76709ec896da99488aef88e784ecbbc63e2927caa23f5583ad4054a7864a873c`；row0 sha `87cf8dd71148169ae3b233e766614b035f6007d8a3ca2cdbe4e6e4bfe1d9391e` != expected `0f858de6…`（B8 row0）；row0 nan=20/inf=5/nonzero=512；rows1..7 全零；runner lock/sha verified/rc=0；boot_id 未变；cleanup REMOTE_GONE；FROZEN.json sha `c5eb038d4f4c5965438bafe26bbfb9cf0c460bfb33608d26723281572aaa101c`。详见 §1.10。**这是 fail-closed 负结果，不得写成 PASS**；单字单点编辑，不外推为 f00 全语义。
+- 证据归档（均主仓 `artifacts/xmnpu/qa/`，存在已核验）：`ab2b_p0d_evidence_20261229_120000/`（8 文件 + manifest 13 项含 6 产物）；`ab2b_p0a_v1_evidence_20261229_120500/`（9 文件含 FROZEN.json）。结果笔记 `notes/xmnpu-p2-ab2b-p0d-b8-device-result.md`（34 行，`2e83137`）**未入 main、待集成**。
+
+### 9.2 离线实现/评审（分支提交未入 main；未设备批准；lead 复核状态逐条注明；Q93/Q94/beam/Q95 已 lead 复核）
+
+- **Q93 设计复核** `3ade897`（分支 `qwen/p2-ab2b-p0a-p0d-design-review`，基线 `43c3cb8`）：`notes/xmnpu-p2-ab2b-p0a-p0d-design-review.md`（40 行）。发现 **P0 关键设计错误**：设计包称“B8 plan SHA 直接复用”（`97540bcb…`）错误——plan 绑定 ELF 文件名（嵌 SHA 前缀）/kernel 名/marker，新 ELF→新 SHA→新文件名→plan SHA 必新；另设计包 line85“需新 ELF（窗立即数 0x9000→0xC000）”与补丁“ELF 可复用”矛盾（补丁正确，窗尾非 ELF 立即数）。V2 风险（C f10 bits3:1 3→6 或切换 C_SETUP 23→24 词，中-高风险且后果严重）建议延后。
+- **ds 修复** `891500d`（分支 `ds/p2-ab2b-p0a-p0d`）：P0-A plan 绑定修正——per-variant 新 plan（`p0a_plan(variant)`，新 ELF 文件名/新 marker/新 plan SHA），guard 不再用 B8 plan SHA 作 P0-A pinned；V2 DEFERRED/NOT SCHEDULABLE（`--run`/`--dry-run`/`run_once` 全 hard-refuse rc=4）。**未入 main**。
+- **Q94 窗口审计** `a883185`（分支 `qwen/p2-ab2b-p0d-window-audit`，基线 `cdb404b`）：`notes/xmnpu-p2-ab2b-p0d-window-audit.md`（40 行）。P0-D-safe 独立复核全部通过（ELF `9bda4e7d…` 2696B 与 W4b-lite 逐字节同、plan `b1ac99de…` 1117B 仅 B TMA box `512,2,1`→`512,8,1`、H1 独立重算两行逐字节一致、exact-Fraction 交叉 0/1024 差异、测试 31/31、guard strict PASS waived=12/no-waiver FAIL errors=12）；结论：可有条件批准进入单窗候选（与 beam `5c5d4cc` 一致），本审计无阻断；最终批准以 ds 修复落地后复审为准。**已 lead 复核、未入 main**。
+- **beam 安全评审 + 复审** `5c5d4cc`（11:42）/ `670ff62`（12:04，分支 `beam/p2-ab2b-p0a-p0d-review`）：`notes/xmnpu-p2-ab2b-p0a-p0d-safety-review.md`（26 行）。结论：P0-A 计划绑定阻断已消除（`891500d`）；**P0-A V1/V3 可进入单窗候选（非设备批准）**，仍需 lead 逐窗批准；**P0-A V2 保持禁止排窗**（DEFERRED）；**P0-D-safe PASS 合预期**；P0-B/原 W4b-lite 继续暂缓。复审确认代码一致（lead 复核 P0A 33/33、P0D 31/31、guard 214/214 PASS）。**未入 main**。
+- **Q95 窗口表解析静态逆向** `54bfb28`（分支 `qwen/p2-window-parser-decode`，基线 `480846c`/R132）：`notes/xmnpu-p2-window-parser-decode.md`（53 行）。结论见 §9.4。**已 lead 复核、未入 main**。
+
+### 9.3 现行窗口状态（截至 2026-12-29 12:10，lead 更新后）
+
+| 窗口 | 状态 | 备注 |
+|---|---|---|
+| P0-A V1 | **FAIL（fail-closed FROZEN）** | ts `20261229_120500`，garbage_or_nan，§1.10；负证据，不得写成 PASS |
+| P0-A V3 | **暂不批准（未执行）** | beam 2fad531/bc9ab5e 复审建议；lead 批准仍需 |
+| P0-A V2 | **deferred（禁排窗）** | C_SETUP 模式切换风险中-高；`--run` hard-refuse（rc=4） |
+| P0-D-safe | **PASS 完成** | ts `20261229_120000`，无需再窗 |
+| P0-B（C box2） | 暂缓 | 硬件窗口 size 上限未知，溢出风险未知 |
+| 原 W4b-lite（B box2） | 暂缓 | 同上；beam 复审继续暂缓 |
+
+### 9.4 Q95 窗口语义结论（证据分级；静态逆向，已 lead 复核、未入 main）
+
+- **[直证]** `updateWindowCfg` 在 libxnnl/libxnumd 两库不存在（无符号、无字符串）；`0x640d7c` 非函数入口，是 `std::__variant_detail::__dtor<midaRWL2BNodeParams>`（0x640d14 起 116B）内的 `ret`——**Q90 前提为假**。
+- **[直证]** 窗口字是内核模板静态数据、非 XNNL 代码解析（.text 对 0xd200/0xd201/0x8000 立即数零命中）；plan xkg 只有 TMA box 维、无窗口基址/大小字段；runner `build_tma_desc`（`tools/npu/src/xmnpu_kgraph_run.cpp:851-879`）生成 64B MIBoxTmaLsArgs 仅 fmt/gid/P1/P2/P3/VA、不含窗口字段。
+- **[推断]** 窗口字 = [hi32 角色 tag][lo32 基址]：B `0xd2000f01`（lo32 0x2000 box1 / 0x8000 box8）、C `0xd2001f01`（lo32 0x4000 3-desc / 0x10000 stock）、A `0xd201ef00`（lo32 0x1b，语义待定）；lo32 数值与窗口基址一致；B box1→box8 lo32 变 4×（0x2000→0x8000）而 box bytes 变 8×（0x800→0x4000）→ lo32 非 box bytes。
+- **[推断]** size 不在窗口字内、由 TMA box 推导：box bytes = width×rows×elem_bytes；窗口范围 = base + box bytes（逻辑构造）：B box8 [0x8000,0xC000)、C box2 [0x4000,0x5000)。
+- **[未知]** hi32 位级语义；硬件窗口 size 上限（P0-B 溢出关键；Q90“C 窗 size 固定 0x800”假设未证，B box8 0x4000 box 成功加载弱化但未确证否）；A 窗口字 lo32=0x1b 语义；MIBoxTmaLsArgs E/F/I/J/K/L 映射与 f00/f10 低字段语义。
+- **对 P0 影响**：P0-D-safe PASS 与窗口推导一致（B box8 [0x8000,0xC000) 工作）[直证+推断]；P0-C 基址假设获支持（base=0x8000 已由 B box8 PASS 证安全）[推断+直证混合]；P0-B（C box2）几何上 [0x4000,0x5000) 安全/在 shared 0x20000 内 [推断]、溢出风险 [未知] → 仍属探索性，需设备验证。
+- **元数据过期标注**：ab2b_b8 plan 工件有 stale “device NOT RUN”/device_verified=false 字符串 vs 设备证据（B8 PASS ts `20261228_225426`）——**元数据过期，不是新反证**；Q95 静态分析无法独立复核设备结果，口径张力如实记录。
+- **最优先下一步（Q95 建议）**：设备探针 P0-A dump 运行时 MIBoxTmaLsArgs(0x40B) 与内核模板字做相关（只读、持锁）；或获取 vendor 3-desc B box>1 参考样本观察窗口字随 box 变化规律。**[Q97 注 2026-12-29]** `bc9ab5e` 指出当前 runner/证据链无可审计 TMA/MIBoxTmaLsArgs dump 接口，未发现 sys/debugfs/厂商日志证据；设备 dump 暂不作默认下一步（仅备选，需 lead 批准与安全评审）。
+
+### 9.5 未决问题（现行，更新）
+
+- **硬件窗口 size 上限未知**（P0-B/P0-C 溢出风险关键；Q95 未解②）。
+- **hi32 角色 tag 位级语义**；**A 窗口字 lo32=0x1b 语义**；**MIBoxTmaLsArgs E/F/I/J/K/L 映射**；**f00/f10 低字段语义**（Q95 未解①③④）。P0-A V1 FAIL（§1.10）为 B f00 单字编辑负证据，提示 f00 低32 改动可破坏输出，但单点不足以解 f00 全语义。
+- **P0-A V1 FAIL（已执行）**；**V3 暂不批准（beam 2fad531/bc9ab5e 复审建议；lead 批准仍需）**；**V2 deferred（禁排窗）**。
+- C8/C box>1 仍 blocked（§1.4）；W4b-full 不建议（§7）；G1 runner 代码级缺口（§8.5 第 6 条）；G7 AINR/独立复现仍无 plan/几何配对真值（§5）。
+- lo32=基址仍为 [推断] 而非 [直证]（Q90 降级状态未完全恢复；Q95 提供静态支持但硬件确认仍需）。
+
+_最后更新：2026-12-29（Q96 核对补记 §9：P0-D-safe 单窗 PASS（§1.9/§9.1，lead 已复核归档）、P0-A V1 单窗 FAIL（§1.10/§9.1，fail-closed FROZEN 负证据）、Q93/Q94/beam 安全复审与 ds `891500d` 修复（§9.2）、现行窗口状态 P0-A V1 FAIL/V3 暂不批准/V2 deferred（§9.3）、Q95 窗口语义结论（§9.4）、未决问题更新（§9.5）；§2 新增 P0-D-safe/P0-A V1 SHA 行；§3 第 2 条修订与第 8 条窗口字结构新增；§5 Q96 追加；§8.2/§8.3/§8.5 Q96 注记；基线 main `82d8120`/R133）。历史：Q91 核对补记 §8（基线 main b79b873/R131）；R121 补记 W4a Q53-P2 修复、W4b 决策与 Q55 字段结论（基线 main c45838b）。_
