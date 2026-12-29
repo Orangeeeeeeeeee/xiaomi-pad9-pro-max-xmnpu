@@ -1,0 +1,2157 @@
+{
+ "schema": "ds-perf-ab-d3-window.stats.v1",
+ "window": "googlenet f16 tileir off vs on, 2 warmups + 3 timed pairs (n=3 per arm), ambient freq no hold",
+ "run_order": [
+  "warm_off",
+  "warm_on",
+  "p1_off",
+  "p1_on",
+  "p2_on",
+  "p2_off",
+  "p3_off",
+  "p3_on"
+ ],
+ "runs": {
+  "warm_off": {
+   "run": "warm_off",
+   "arm": "off",
+   "tile_backend": "off",
+   "plan_sha256": "0fd768a73ce0350d6dc68a70108b7c96aaa21cc748c23600975101b2d77f6f2a",
+   "status": "pass",
+   "e2e_rc": 0,
+   "host_wall_ms": 82236,
+   "freq_before": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "freq_after": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "device_elapsed_s": 4.592,
+   "device_rc": 0,
+   "device_timeout": false,
+   "timing_rc": 0,
+   "timing_total_ms": 4476.337,
+   "total_ms": 4476.337,
+   "launch_sync_ms": 186.808,
+   "sync_ms": 186.448,
+   "teardown_ms": 1483.806,
+   "instantiate_ms": 554.694,
+   "compile_ms": 1008.91,
+   "local_interpret_ms": 1995.548,
+   "tileir_ops": 0,
+   "tileir_nodes": 0,
+   "tileir_fallback": 0,
+   "tile_elf": null,
+   "tile_elf_sha256": null,
+   "out_sha256": "0ee0d6f40f6226adf498fbda93385e5770857f420897047dd417a39cc5b8c8f5",
+   "out_bytes": 6112,
+   "compare_pass": true,
+   "max_abs": 0.0004986226558685303,
+   "max_ulp": 6.0,
+   "fail_count": 0,
+   "nan_test": 0,
+   "nonfinite_count": 0,
+   "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e_perf_ab_d3/warm_off",
+   "device_log": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/perf_ab_d3_window/runs/warm_off/googlenet/device/device.log",
+   "phase_plan_parse_ms": 583.161,
+   "phase_alloc_ms": 481.503,
+   "phase_alloc_init_ms": 84.472,
+   "phase_input_load_ms": 95.238,
+   "phase_module_load_ms": 2.145,
+   "phase_build_ms": 117.293,
+   "phase_inspect_ms": 0.028,
+   "phase_instantiate_ms": 554.694,
+   "phase_launch_ms": 0.359,
+   "phase_stream_sync_ms": 185.778,
+   "phase_device_sync_ms": 0.67,
+   "phase_post_fnv_ms": 1453.17,
+   "phase_dump_ms": 0.0,
+   "phase_write_ms": 0.117,
+   "phase_graph_destroy_ms": 1332.293,
+   "phase_buffer_free_ms": 151.377,
+   "phase_mod_unload_ms": 0.136
+  },
+  "warm_on": {
+   "run": "warm_on",
+   "arm": "tileir",
+   "tile_backend": "tileir",
+   "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
+   "status": "pass",
+   "e2e_rc": 0,
+   "host_wall_ms": 82339,
+   "freq_before": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "freq_after": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "device_elapsed_s": 4.792,
+   "device_rc": 0,
+   "device_timeout": false,
+   "timing_rc": 0,
+   "timing_total_ms": 4683.223,
+   "total_ms": 4683.223,
+   "launch_sync_ms": 187.139,
+   "sync_ms": 186.556,
+   "teardown_ms": 1473.912,
+   "instantiate_ms": 740.179,
+   "compile_ms": 1041.7,
+   "local_interpret_ms": 1792.764,
+   "tileir_ops": 57,
+   "tileir_nodes": 57,
+   "tileir_fallback": 0,
+   "tile_elf": "tile_c28ec5ad19bc.elf",
+   "tile_elf_sha256": "7bbb902738b942ac6df2680a470443cb2e891e05b1e9d258f64ec795663db32f",
+   "out_sha256": "0ee0d6f40f6226adf498fbda93385e5770857f420897047dd417a39cc5b8c8f5",
+   "out_bytes": 6112,
+   "compare_pass": true,
+   "max_abs": 0.0004986226558685303,
+   "max_ulp": 6.0,
+   "fail_count": 0,
+   "nan_test": 0,
+   "nonfinite_count": 0,
+   "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e_perf_ab_d3/warm_on",
+   "device_log": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/perf_ab_d3_window/runs/warm_on/googlenet/device/device.log",
+   "phase_plan_parse_ms": 636.068,
+   "phase_alloc_ms": 496.511,
+   "phase_alloc_init_ms": 94.0,
+   "phase_input_load_ms": 117.571,
+   "phase_module_load_ms": 2.537,
+   "phase_build_ms": 88.358,
+   "phase_inspect_ms": 0.022,
+   "phase_instantiate_ms": 740.179,
+   "phase_launch_ms": 0.582,
+   "phase_stream_sync_ms": 186.255,
+   "phase_device_sync_ms": 0.301,
+   "phase_post_fnv_ms": 1437.544,
+   "phase_dump_ms": 0.0,
+   "phase_write_ms": 0.266,
+   "phase_graph_destroy_ms": 1327.807,
+   "phase_buffer_free_ms": 145.992,
+   "phase_mod_unload_ms": 0.113
+  },
+  "p1_off": {
+   "run": "p1_off",
+   "arm": "off",
+   "tile_backend": "off",
+   "plan_sha256": "0fd768a73ce0350d6dc68a70108b7c96aaa21cc748c23600975101b2d77f6f2a",
+   "status": "pass",
+   "e2e_rc": 0,
+   "host_wall_ms": 82773,
+   "freq_before": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "freq_after": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "device_elapsed_s": 4.852,
+   "device_rc": 0,
+   "device_timeout": false,
+   "timing_rc": 0,
+   "timing_total_ms": 4738.29,
+   "total_ms": 4738.29,
+   "launch_sync_ms": 187.788,
+   "sync_ms": 187.297,
+   "teardown_ms": 1473.102,
+   "instantiate_ms": 750.131,
+   "compile_ms": 1000.15,
+   "local_interpret_ms": 1951.848,
+   "tileir_ops": 0,
+   "tileir_nodes": 0,
+   "tileir_fallback": 0,
+   "tile_elf": null,
+   "tile_elf_sha256": null,
+   "out_sha256": "0ee0d6f40f6226adf498fbda93385e5770857f420897047dd417a39cc5b8c8f5",
+   "out_bytes": 6112,
+   "compare_pass": true,
+   "max_abs": 0.0004986226558685303,
+   "max_ulp": 6.0,
+   "fail_count": 0,
+   "nan_test": 0,
+   "nonfinite_count": 0,
+   "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e_perf_ab_d3/p1_off",
+   "device_log": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/perf_ab_d3_window/runs/p1_off/googlenet/device/device.log",
+   "phase_plan_parse_ms": 637.098,
+   "phase_alloc_ms": 496.342,
+   "phase_alloc_init_ms": 97.274,
+   "phase_input_load_ms": 116.597,
+   "phase_module_load_ms": 1.983,
+   "phase_build_ms": 93.845,
+   "phase_inspect_ms": 0.014,
+   "phase_instantiate_ms": 750.131,
+   "phase_launch_ms": 0.491,
+   "phase_stream_sync_ms": 186.723,
+   "phase_device_sync_ms": 0.574,
+   "phase_post_fnv_ms": 1477.341,
+   "phase_dump_ms": 0.0,
+   "phase_write_ms": 0.254,
+   "phase_graph_destroy_ms": 1327.031,
+   "phase_buffer_free_ms": 145.979,
+   "phase_mod_unload_ms": 0.092
+  },
+  "p1_on": {
+   "run": "p1_on",
+   "arm": "tileir",
+   "tile_backend": "tileir",
+   "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
+   "status": "pass",
+   "e2e_rc": 0,
+   "host_wall_ms": 82489,
+   "freq_before": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "freq_after": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "device_elapsed_s": 4.839,
+   "device_rc": 0,
+   "device_timeout": false,
+   "timing_rc": 0,
+   "timing_total_ms": 4732.074,
+   "total_ms": 4732.074,
+   "launch_sync_ms": 188.282,
+   "sync_ms": 187.84,
+   "teardown_ms": 1471.717,
+   "instantiate_ms": 750.829,
+   "compile_ms": 1027.26,
+   "local_interpret_ms": 1227.705,
+   "tileir_ops": 57,
+   "tileir_nodes": 57,
+   "tileir_fallback": 0,
+   "tile_elf": "tile_c28ec5ad19bc.elf",
+   "tile_elf_sha256": "7bbb902738b942ac6df2680a470443cb2e891e05b1e9d258f64ec795663db32f",
+   "out_sha256": "0ee0d6f40f6226adf498fbda93385e5770857f420897047dd417a39cc5b8c8f5",
+   "out_bytes": 6112,
+   "compare_pass": true,
+   "max_abs": 0.0004986226558685303,
+   "max_ulp": 6.0,
+   "fail_count": 0,
+   "nan_test": 0,
+   "nonfinite_count": 0,
+   "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e_perf_ab_d3/p1_on",
+   "device_log": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/perf_ab_d3_window/runs/p1_on/googlenet/device/device.log",
+   "phase_plan_parse_ms": 630.599,
+   "phase_alloc_ms": 489.989,
+   "phase_alloc_init_ms": 93.541,
+   "phase_input_load_ms": 114.243,
+   "phase_module_load_ms": 2.613,
+   "phase_build_ms": 103.621,
+   "phase_inspect_ms": 0.022,
+   "phase_instantiate_ms": 750.829,
+   "phase_launch_ms": 0.442,
+   "phase_stream_sync_ms": 187.289,
+   "phase_device_sync_ms": 0.551,
+   "phase_post_fnv_ms": 1470.37,
+   "phase_dump_ms": 0.0,
+   "phase_write_ms": 0.227,
+   "phase_graph_destroy_ms": 1327.475,
+   "phase_buffer_free_ms": 144.133,
+   "phase_mod_unload_ms": 0.109
+  },
+  "p2_on": {
+   "run": "p2_on",
+   "arm": "tileir",
+   "tile_backend": "tileir",
+   "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
+   "status": "pass",
+   "e2e_rc": 0,
+   "host_wall_ms": 82220,
+   "freq_before": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "freq_after": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "device_elapsed_s": 4.722,
+   "device_rc": 0,
+   "device_timeout": false,
+   "timing_rc": 0,
+   "timing_total_ms": 4607.652,
+   "total_ms": 4607.652,
+   "launch_sync_ms": 187.116,
+   "sync_ms": 186.64,
+   "teardown_ms": 1456.2,
+   "instantiate_ms": 738.664,
+   "compile_ms": 1048.88,
+   "local_interpret_ms": 1219.033,
+   "tileir_ops": 57,
+   "tileir_nodes": 57,
+   "tileir_fallback": 0,
+   "tile_elf": "tile_c28ec5ad19bc.elf",
+   "tile_elf_sha256": "7bbb902738b942ac6df2680a470443cb2e891e05b1e9d258f64ec795663db32f",
+   "out_sha256": "0ee0d6f40f6226adf498fbda93385e5770857f420897047dd417a39cc5b8c8f5",
+   "out_bytes": 6112,
+   "compare_pass": true,
+   "max_abs": 0.0004986226558685303,
+   "max_ulp": 6.0,
+   "fail_count": 0,
+   "nan_test": 0,
+   "nonfinite_count": 0,
+   "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e_perf_ab_d3/p2_on",
+   "device_log": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/perf_ab_d3_window/runs/p2_on/googlenet/device/device.log",
+   "phase_plan_parse_ms": 589.602,
+   "phase_alloc_ms": 482.397,
+   "phase_alloc_init_ms": 94.022,
+   "phase_input_load_ms": 79.64,
+   "phase_module_load_ms": 2.222,
+   "phase_build_ms": 112.962,
+   "phase_inspect_ms": 0.015,
+   "phase_instantiate_ms": 738.664,
+   "phase_launch_ms": 0.475,
+   "phase_stream_sync_ms": 186.468,
+   "phase_device_sync_ms": 0.172,
+   "phase_post_fnv_ms": 1441.297,
+   "phase_dump_ms": 0.0,
+   "phase_write_ms": 0.245,
+   "phase_graph_destroy_ms": 1312.77,
+   "phase_buffer_free_ms": 143.328,
+   "phase_mod_unload_ms": 0.103
+  },
+  "p2_off": {
+   "run": "p2_off",
+   "arm": "off",
+   "tile_backend": "off",
+   "plan_sha256": "0fd768a73ce0350d6dc68a70108b7c96aaa21cc748c23600975101b2d77f6f2a",
+   "status": "pass",
+   "e2e_rc": 0,
+   "host_wall_ms": 79902,
+   "freq_before": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "freq_after": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "device_elapsed_s": 4.669,
+   "device_rc": 0,
+   "device_timeout": false,
+   "timing_rc": 0,
+   "timing_total_ms": 4556.363,
+   "total_ms": 4556.363,
+   "launch_sync_ms": 188.39,
+   "sync_ms": 187.9,
+   "teardown_ms": 1472.08,
+   "instantiate_ms": 763.335,
+   "compile_ms": 961.48,
+   "local_interpret_ms": 1202.103,
+   "tileir_ops": 0,
+   "tileir_nodes": 0,
+   "tileir_fallback": 0,
+   "tile_elf": null,
+   "tile_elf_sha256": null,
+   "out_sha256": "0ee0d6f40f6226adf498fbda93385e5770857f420897047dd417a39cc5b8c8f5",
+   "out_bytes": 6112,
+   "compare_pass": true,
+   "max_abs": 0.0004986226558685303,
+   "max_ulp": 6.0,
+   "fail_count": 0,
+   "nan_test": 0,
+   "nonfinite_count": 0,
+   "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e_perf_ab_d3/p2_off",
+   "device_log": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/perf_ab_d3_window/runs/p2_off/googlenet/device/device.log",
+   "phase_plan_parse_ms": 476.406,
+   "phase_alloc_ms": 386.223,
+   "phase_alloc_init_ms": 75.897,
+   "phase_input_load_ms": 76.925,
+   "phase_module_load_ms": 2.21,
+   "phase_build_ms": 111.75,
+   "phase_inspect_ms": 0.013,
+   "phase_instantiate_ms": 763.335,
+   "phase_launch_ms": 0.49,
+   "phase_stream_sync_ms": 187.356,
+   "phase_device_sync_ms": 0.544,
+   "phase_post_fnv_ms": 1465.318,
+   "phase_dump_ms": 0.0,
+   "phase_write_ms": 0.255,
+   "phase_graph_destroy_ms": 1325.749,
+   "phase_buffer_free_ms": 146.24,
+   "phase_mod_unload_ms": 0.091
+  },
+  "p3_off": {
+   "run": "p3_off",
+   "arm": "off",
+   "tile_backend": "off",
+   "plan_sha256": "0fd768a73ce0350d6dc68a70108b7c96aaa21cc748c23600975101b2d77f6f2a",
+   "status": "pass",
+   "e2e_rc": 0,
+   "host_wall_ms": 81323,
+   "freq_before": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "freq_after": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "device_elapsed_s": 4.711,
+   "device_rc": 0,
+   "device_timeout": false,
+   "timing_rc": 0,
+   "timing_total_ms": 4592.996,
+   "total_ms": 4592.996,
+   "launch_sync_ms": 186.955,
+   "sync_ms": 186.385,
+   "teardown_ms": 1486.039,
+   "instantiate_ms": 749.779,
+   "compile_ms": 961.89,
+   "local_interpret_ms": 1185.631,
+   "tileir_ops": 0,
+   "tileir_nodes": 0,
+   "tileir_fallback": 0,
+   "tile_elf": null,
+   "tile_elf_sha256": null,
+   "out_sha256": "0ee0d6f40f6226adf498fbda93385e5770857f420897047dd417a39cc5b8c8f5",
+   "out_bytes": 6112,
+   "compare_pass": true,
+   "max_abs": 0.0004986226558685303,
+   "max_ulp": 6.0,
+   "fail_count": 0,
+   "nan_test": 0,
+   "nonfinite_count": 0,
+   "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e_perf_ab_d3/p3_off",
+   "device_log": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/perf_ab_d3_window/runs/p3_off/googlenet/device/device.log",
+   "phase_plan_parse_ms": 489.13,
+   "phase_alloc_ms": 398.26,
+   "phase_alloc_init_ms": 79.257,
+   "phase_input_load_ms": 111.847,
+   "phase_module_load_ms": 1.768,
+   "phase_build_ms": 81.379,
+   "phase_inspect_ms": 0.022,
+   "phase_instantiate_ms": 749.779,
+   "phase_launch_ms": 0.57,
+   "phase_stream_sync_ms": 186.134,
+   "phase_device_sync_ms": 0.251,
+   "phase_post_fnv_ms": 1485.897,
+   "phase_dump_ms": 0.0,
+   "phase_write_ms": 0.237,
+   "phase_graph_destroy_ms": 1327.714,
+   "phase_buffer_free_ms": 158.192,
+   "phase_mod_unload_ms": 0.133
+  },
+  "p3_on": {
+   "run": "p3_on",
+   "arm": "tileir",
+   "tile_backend": "tileir",
+   "plan_sha256": "b89729e8766096dccc236d3f0dc7e982d0e9fb7b9f28a377b00245c4c950a995",
+   "status": "pass",
+   "e2e_rc": 0,
+   "host_wall_ms": 82187,
+   "freq_before": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "freq_after": "440000000 npu_freq_qos 440000000 620000000 850000000 1094000000 1280000000 1530000000 ",
+   "device_elapsed_s": 4.869,
+   "device_rc": 0,
+   "device_timeout": false,
+   "timing_rc": 0,
+   "timing_total_ms": 4743.639,
+   "total_ms": 4743.639,
+   "launch_sync_ms": 188.63,
+   "sync_ms": 187.591,
+   "teardown_ms": 1478.232,
+   "instantiate_ms": 745.397,
+   "compile_ms": 1012.4,
+   "local_interpret_ms": 1451.136,
+   "tileir_ops": 57,
+   "tileir_nodes": 57,
+   "tileir_fallback": 0,
+   "tile_elf": "tile_c28ec5ad19bc.elf",
+   "tile_elf_sha256": "7bbb902738b942ac6df2680a470443cb2e891e05b1e9d258f64ec795663db32f",
+   "out_sha256": "0ee0d6f40f6226adf498fbda93385e5770857f420897047dd417a39cc5b8c8f5",
+   "out_bytes": 6112,
+   "compare_pass": true,
+   "max_abs": 0.0004986226558685303,
+   "max_ulp": 6.0,
+   "fail_count": 0,
+   "nan_test": 0,
+   "nonfinite_count": 0,
+   "remote_root": "/data/local/tmp/fsr4_npu/xmnpu/m1_e2e_perf_ab_d3/p3_on",
+   "device_log": "/vol1/1000/DeepSeek \u5de5\u4f5c\u533a/\u5c0f\u7c73Pad\u9879\u76ee/artifacts/xmnpu/perf_ab_d3_window/runs/p3_on/googlenet/device/device.log",
+   "phase_plan_parse_ms": 635.232,
+   "phase_alloc_ms": 494.446,
+   "phase_alloc_init_ms": 94.886,
+   "phase_input_load_ms": 124.211,
+   "phase_module_load_ms": 2.756,
+   "phase_build_ms": 105.967,
+   "phase_inspect_ms": 0.012,
+   "phase_instantiate_ms": 745.397,
+   "phase_launch_ms": 1.039,
+   "phase_stream_sync_ms": 187.327,
+   "phase_device_sync_ms": 0.264,
+   "phase_post_fnv_ms": 1463.71,
+   "phase_dump_ms": 0.0,
+   "phase_write_ms": 0.253,
+   "phase_graph_destroy_ms": 1322.675,
+   "phase_buffer_free_ms": 155.398,
+   "phase_mod_unload_ms": 0.159
+  }
+ },
+ "timing_raw": {
+  "warm_off": {
+   "schema": "xmnpu.runner.timing.v1",
+   "label": "plan.xkg",
+   "job": 0,
+   "rc": 0,
+   "quiet": false,
+   "fnv_skipped": false,
+   "total_ms": 4476.337,
+   "upload_ms": 0.0,
+   "launch_sync_ms": 186.808,
+   "sync_ms": 186.448,
+   "teardown_ms": 1483.806,
+   "phases": {
+    "plan_parse": {
+     "ms": 583.161,
+     "calls": 1,
+     "bytes": 0
+    },
+    "alloc": {
+     "ms": 481.503,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "alloc_init": {
+     "ms": 84.472,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "input_load": {
+     "ms": 95.238,
+     "calls": 1,
+     "bytes": 0
+    },
+    "module_load": {
+     "ms": 2.145,
+     "calls": 15,
+     "bytes": 0
+    },
+    "build": {
+     "ms": 117.293,
+     "calls": 3,
+     "bytes": 0
+    },
+    "inspect": {
+     "ms": 0.028,
+     "calls": 2,
+     "bytes": 0
+    },
+    "instantiate": {
+     "ms": 554.694,
+     "calls": 2,
+     "bytes": 0
+    },
+    "launch": {
+     "ms": 0.359,
+     "calls": 2,
+     "bytes": 0
+    },
+    "stream_sync": {
+     "ms": 185.778,
+     "calls": 2,
+     "bytes": 0
+    },
+    "device_sync": {
+     "ms": 0.67,
+     "calls": 2,
+     "bytes": 0
+    },
+    "post_fnv": {
+     "ms": 1453.17,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "dump": {
+     "ms": 0.0,
+     "calls": 0,
+     "bytes": 0
+    },
+    "write": {
+     "ms": 0.117,
+     "calls": 1,
+     "bytes": 6112
+    },
+    "graph_destroy": {
+     "ms": 1332.293,
+     "calls": 2,
+     "bytes": 0
+    },
+    "buffer_free": {
+     "ms": 151.377,
+     "calls": 1,
+     "bytes": 0
+    },
+    "mod_unload": {
+     "ms": 0.136,
+     "calls": 1,
+     "bytes": 0
+    }
+   },
+   "counters": {
+    "plan_lines": 20436,
+    "plan_bytes": 3070977,
+    "nodes": 5283,
+    "edges": 6358,
+    "bufs": 8794,
+    "segments": 2,
+    "inst_calls": 2,
+    "launch_calls": 2,
+    "graph_nodes": 5283,
+    "graph_deps": 6354,
+    "mod_loads": 15,
+    "elf_bytes": 173224,
+    "alloc_calls": 2227,
+    "alloc_req_bytes": 766048212,
+    "alloc_bytes": 768225280,
+    "input_files": 282,
+    "input_unique_files": 282,
+    "input_read_bytes": 30747096,
+    "input_write_bytes": 30747096,
+    "fnv_buffers": 2227,
+    "fnv_bytes": 766048212,
+    "fnv_skipped": 0,
+    "out_files": 1,
+    "out_bytes": 6112,
+    "dump_calls": 0,
+    "dump_bytes": 0
+   },
+   "note": "upload is host adb push; runner measures input_load; plan_parse includes nested alloc; launch/stream_sync/device_sync separate"
+  },
+  "warm_on": {
+   "schema": "xmnpu.runner.timing.v1",
+   "label": "plan.xkg",
+   "job": 0,
+   "rc": 0,
+   "quiet": false,
+   "fnv_skipped": false,
+   "total_ms": 4683.223,
+   "upload_ms": 0.0,
+   "launch_sync_ms": 187.139,
+   "sync_ms": 186.556,
+   "teardown_ms": 1473.912,
+   "phases": {
+    "plan_parse": {
+     "ms": 636.068,
+     "calls": 1,
+     "bytes": 0
+    },
+    "alloc": {
+     "ms": 496.511,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "alloc_init": {
+     "ms": 94.0,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "input_load": {
+     "ms": 117.571,
+     "calls": 1,
+     "bytes": 0
+    },
+    "module_load": {
+     "ms": 2.537,
+     "calls": 16,
+     "bytes": 0
+    },
+    "build": {
+     "ms": 88.358,
+     "calls": 3,
+     "bytes": 0
+    },
+    "inspect": {
+     "ms": 0.022,
+     "calls": 2,
+     "bytes": 0
+    },
+    "instantiate": {
+     "ms": 740.179,
+     "calls": 2,
+     "bytes": 0
+    },
+    "launch": {
+     "ms": 0.582,
+     "calls": 2,
+     "bytes": 0
+    },
+    "stream_sync": {
+     "ms": 186.255,
+     "calls": 2,
+     "bytes": 0
+    },
+    "device_sync": {
+     "ms": 0.301,
+     "calls": 2,
+     "bytes": 0
+    },
+    "post_fnv": {
+     "ms": 1437.544,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "dump": {
+     "ms": 0.0,
+     "calls": 0,
+     "bytes": 0
+    },
+    "write": {
+     "ms": 0.266,
+     "calls": 1,
+     "bytes": 6112
+    },
+    "graph_destroy": {
+     "ms": 1327.807,
+     "calls": 2,
+     "bytes": 0
+    },
+    "buffer_free": {
+     "ms": 145.992,
+     "calls": 1,
+     "bytes": 0
+    },
+    "mod_unload": {
+     "ms": 0.113,
+     "calls": 1,
+     "bytes": 0
+    }
+   },
+   "counters": {
+    "plan_lines": 20411,
+    "plan_bytes": 3071933,
+    "nodes": 5283,
+    "edges": 6358,
+    "bufs": 8769,
+    "segments": 2,
+    "inst_calls": 2,
+    "launch_calls": 2,
+    "graph_nodes": 5283,
+    "graph_deps": 6354,
+    "mod_loads": 16,
+    "elf_bytes": 210368,
+    "alloc_calls": 2202,
+    "alloc_req_bytes": 761130484,
+    "alloc_bytes": 763265024,
+    "input_files": 282,
+    "input_unique_files": 282,
+    "input_read_bytes": 30747096,
+    "input_write_bytes": 30747096,
+    "fnv_buffers": 2202,
+    "fnv_bytes": 761130484,
+    "fnv_skipped": 0,
+    "out_files": 1,
+    "out_bytes": 6112,
+    "dump_calls": 0,
+    "dump_bytes": 0
+   },
+   "note": "upload is host adb push; runner measures input_load; plan_parse includes nested alloc; launch/stream_sync/device_sync separate"
+  },
+  "p1_off": {
+   "schema": "xmnpu.runner.timing.v1",
+   "label": "plan.xkg",
+   "job": 0,
+   "rc": 0,
+   "quiet": false,
+   "fnv_skipped": false,
+   "total_ms": 4738.29,
+   "upload_ms": 0.0,
+   "launch_sync_ms": 187.788,
+   "sync_ms": 187.297,
+   "teardown_ms": 1473.102,
+   "phases": {
+    "plan_parse": {
+     "ms": 637.098,
+     "calls": 1,
+     "bytes": 0
+    },
+    "alloc": {
+     "ms": 496.342,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "alloc_init": {
+     "ms": 97.274,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "input_load": {
+     "ms": 116.597,
+     "calls": 1,
+     "bytes": 0
+    },
+    "module_load": {
+     "ms": 1.983,
+     "calls": 15,
+     "bytes": 0
+    },
+    "build": {
+     "ms": 93.845,
+     "calls": 3,
+     "bytes": 0
+    },
+    "inspect": {
+     "ms": 0.014,
+     "calls": 2,
+     "bytes": 0
+    },
+    "instantiate": {
+     "ms": 750.131,
+     "calls": 2,
+     "bytes": 0
+    },
+    "launch": {
+     "ms": 0.491,
+     "calls": 2,
+     "bytes": 0
+    },
+    "stream_sync": {
+     "ms": 186.723,
+     "calls": 2,
+     "bytes": 0
+    },
+    "device_sync": {
+     "ms": 0.574,
+     "calls": 2,
+     "bytes": 0
+    },
+    "post_fnv": {
+     "ms": 1477.341,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "dump": {
+     "ms": 0.0,
+     "calls": 0,
+     "bytes": 0
+    },
+    "write": {
+     "ms": 0.254,
+     "calls": 1,
+     "bytes": 6112
+    },
+    "graph_destroy": {
+     "ms": 1327.031,
+     "calls": 2,
+     "bytes": 0
+    },
+    "buffer_free": {
+     "ms": 145.979,
+     "calls": 1,
+     "bytes": 0
+    },
+    "mod_unload": {
+     "ms": 0.092,
+     "calls": 1,
+     "bytes": 0
+    }
+   },
+   "counters": {
+    "plan_lines": 20436,
+    "plan_bytes": 3070977,
+    "nodes": 5283,
+    "edges": 6358,
+    "bufs": 8794,
+    "segments": 2,
+    "inst_calls": 2,
+    "launch_calls": 2,
+    "graph_nodes": 5283,
+    "graph_deps": 6354,
+    "mod_loads": 15,
+    "elf_bytes": 173224,
+    "alloc_calls": 2227,
+    "alloc_req_bytes": 766048212,
+    "alloc_bytes": 768225280,
+    "input_files": 282,
+    "input_unique_files": 282,
+    "input_read_bytes": 30747096,
+    "input_write_bytes": 30747096,
+    "fnv_buffers": 2227,
+    "fnv_bytes": 766048212,
+    "fnv_skipped": 0,
+    "out_files": 1,
+    "out_bytes": 6112,
+    "dump_calls": 0,
+    "dump_bytes": 0
+   },
+   "note": "upload is host adb push; runner measures input_load; plan_parse includes nested alloc; launch/stream_sync/device_sync separate"
+  },
+  "p1_on": {
+   "schema": "xmnpu.runner.timing.v1",
+   "label": "plan.xkg",
+   "job": 0,
+   "rc": 0,
+   "quiet": false,
+   "fnv_skipped": false,
+   "total_ms": 4732.074,
+   "upload_ms": 0.0,
+   "launch_sync_ms": 188.282,
+   "sync_ms": 187.84,
+   "teardown_ms": 1471.717,
+   "phases": {
+    "plan_parse": {
+     "ms": 630.599,
+     "calls": 1,
+     "bytes": 0
+    },
+    "alloc": {
+     "ms": 489.989,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "alloc_init": {
+     "ms": 93.541,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "input_load": {
+     "ms": 114.243,
+     "calls": 1,
+     "bytes": 0
+    },
+    "module_load": {
+     "ms": 2.613,
+     "calls": 16,
+     "bytes": 0
+    },
+    "build": {
+     "ms": 103.621,
+     "calls": 3,
+     "bytes": 0
+    },
+    "inspect": {
+     "ms": 0.022,
+     "calls": 2,
+     "bytes": 0
+    },
+    "instantiate": {
+     "ms": 750.829,
+     "calls": 2,
+     "bytes": 0
+    },
+    "launch": {
+     "ms": 0.442,
+     "calls": 2,
+     "bytes": 0
+    },
+    "stream_sync": {
+     "ms": 187.289,
+     "calls": 2,
+     "bytes": 0
+    },
+    "device_sync": {
+     "ms": 0.551,
+     "calls": 2,
+     "bytes": 0
+    },
+    "post_fnv": {
+     "ms": 1470.37,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "dump": {
+     "ms": 0.0,
+     "calls": 0,
+     "bytes": 0
+    },
+    "write": {
+     "ms": 0.227,
+     "calls": 1,
+     "bytes": 6112
+    },
+    "graph_destroy": {
+     "ms": 1327.475,
+     "calls": 2,
+     "bytes": 0
+    },
+    "buffer_free": {
+     "ms": 144.133,
+     "calls": 1,
+     "bytes": 0
+    },
+    "mod_unload": {
+     "ms": 0.109,
+     "calls": 1,
+     "bytes": 0
+    }
+   },
+   "counters": {
+    "plan_lines": 20411,
+    "plan_bytes": 3071933,
+    "nodes": 5283,
+    "edges": 6358,
+    "bufs": 8769,
+    "segments": 2,
+    "inst_calls": 2,
+    "launch_calls": 2,
+    "graph_nodes": 5283,
+    "graph_deps": 6354,
+    "mod_loads": 16,
+    "elf_bytes": 210368,
+    "alloc_calls": 2202,
+    "alloc_req_bytes": 761130484,
+    "alloc_bytes": 763265024,
+    "input_files": 282,
+    "input_unique_files": 282,
+    "input_read_bytes": 30747096,
+    "input_write_bytes": 30747096,
+    "fnv_buffers": 2202,
+    "fnv_bytes": 761130484,
+    "fnv_skipped": 0,
+    "out_files": 1,
+    "out_bytes": 6112,
+    "dump_calls": 0,
+    "dump_bytes": 0
+   },
+   "note": "upload is host adb push; runner measures input_load; plan_parse includes nested alloc; launch/stream_sync/device_sync separate"
+  },
+  "p2_on": {
+   "schema": "xmnpu.runner.timing.v1",
+   "label": "plan.xkg",
+   "job": 0,
+   "rc": 0,
+   "quiet": false,
+   "fnv_skipped": false,
+   "total_ms": 4607.652,
+   "upload_ms": 0.0,
+   "launch_sync_ms": 187.116,
+   "sync_ms": 186.64,
+   "teardown_ms": 1456.2,
+   "phases": {
+    "plan_parse": {
+     "ms": 589.602,
+     "calls": 1,
+     "bytes": 0
+    },
+    "alloc": {
+     "ms": 482.397,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "alloc_init": {
+     "ms": 94.022,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "input_load": {
+     "ms": 79.64,
+     "calls": 1,
+     "bytes": 0
+    },
+    "module_load": {
+     "ms": 2.222,
+     "calls": 16,
+     "bytes": 0
+    },
+    "build": {
+     "ms": 112.962,
+     "calls": 3,
+     "bytes": 0
+    },
+    "inspect": {
+     "ms": 0.015,
+     "calls": 2,
+     "bytes": 0
+    },
+    "instantiate": {
+     "ms": 738.664,
+     "calls": 2,
+     "bytes": 0
+    },
+    "launch": {
+     "ms": 0.475,
+     "calls": 2,
+     "bytes": 0
+    },
+    "stream_sync": {
+     "ms": 186.468,
+     "calls": 2,
+     "bytes": 0
+    },
+    "device_sync": {
+     "ms": 0.172,
+     "calls": 2,
+     "bytes": 0
+    },
+    "post_fnv": {
+     "ms": 1441.297,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "dump": {
+     "ms": 0.0,
+     "calls": 0,
+     "bytes": 0
+    },
+    "write": {
+     "ms": 0.245,
+     "calls": 1,
+     "bytes": 6112
+    },
+    "graph_destroy": {
+     "ms": 1312.77,
+     "calls": 2,
+     "bytes": 0
+    },
+    "buffer_free": {
+     "ms": 143.328,
+     "calls": 1,
+     "bytes": 0
+    },
+    "mod_unload": {
+     "ms": 0.103,
+     "calls": 1,
+     "bytes": 0
+    }
+   },
+   "counters": {
+    "plan_lines": 20411,
+    "plan_bytes": 3071933,
+    "nodes": 5283,
+    "edges": 6358,
+    "bufs": 8769,
+    "segments": 2,
+    "inst_calls": 2,
+    "launch_calls": 2,
+    "graph_nodes": 5283,
+    "graph_deps": 6354,
+    "mod_loads": 16,
+    "elf_bytes": 210368,
+    "alloc_calls": 2202,
+    "alloc_req_bytes": 761130484,
+    "alloc_bytes": 763265024,
+    "input_files": 282,
+    "input_unique_files": 282,
+    "input_read_bytes": 30747096,
+    "input_write_bytes": 30747096,
+    "fnv_buffers": 2202,
+    "fnv_bytes": 761130484,
+    "fnv_skipped": 0,
+    "out_files": 1,
+    "out_bytes": 6112,
+    "dump_calls": 0,
+    "dump_bytes": 0
+   },
+   "note": "upload is host adb push; runner measures input_load; plan_parse includes nested alloc; launch/stream_sync/device_sync separate"
+  },
+  "p2_off": {
+   "schema": "xmnpu.runner.timing.v1",
+   "label": "plan.xkg",
+   "job": 0,
+   "rc": 0,
+   "quiet": false,
+   "fnv_skipped": false,
+   "total_ms": 4556.363,
+   "upload_ms": 0.0,
+   "launch_sync_ms": 188.39,
+   "sync_ms": 187.9,
+   "teardown_ms": 1472.08,
+   "phases": {
+    "plan_parse": {
+     "ms": 476.406,
+     "calls": 1,
+     "bytes": 0
+    },
+    "alloc": {
+     "ms": 386.223,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "alloc_init": {
+     "ms": 75.897,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "input_load": {
+     "ms": 76.925,
+     "calls": 1,
+     "bytes": 0
+    },
+    "module_load": {
+     "ms": 2.21,
+     "calls": 15,
+     "bytes": 0
+    },
+    "build": {
+     "ms": 111.75,
+     "calls": 3,
+     "bytes": 0
+    },
+    "inspect": {
+     "ms": 0.013,
+     "calls": 2,
+     "bytes": 0
+    },
+    "instantiate": {
+     "ms": 763.335,
+     "calls": 2,
+     "bytes": 0
+    },
+    "launch": {
+     "ms": 0.49,
+     "calls": 2,
+     "bytes": 0
+    },
+    "stream_sync": {
+     "ms": 187.356,
+     "calls": 2,
+     "bytes": 0
+    },
+    "device_sync": {
+     "ms": 0.544,
+     "calls": 2,
+     "bytes": 0
+    },
+    "post_fnv": {
+     "ms": 1465.318,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "dump": {
+     "ms": 0.0,
+     "calls": 0,
+     "bytes": 0
+    },
+    "write": {
+     "ms": 0.255,
+     "calls": 1,
+     "bytes": 6112
+    },
+    "graph_destroy": {
+     "ms": 1325.749,
+     "calls": 2,
+     "bytes": 0
+    },
+    "buffer_free": {
+     "ms": 146.24,
+     "calls": 1,
+     "bytes": 0
+    },
+    "mod_unload": {
+     "ms": 0.091,
+     "calls": 1,
+     "bytes": 0
+    }
+   },
+   "counters": {
+    "plan_lines": 20436,
+    "plan_bytes": 3070977,
+    "nodes": 5283,
+    "edges": 6358,
+    "bufs": 8794,
+    "segments": 2,
+    "inst_calls": 2,
+    "launch_calls": 2,
+    "graph_nodes": 5283,
+    "graph_deps": 6354,
+    "mod_loads": 15,
+    "elf_bytes": 173224,
+    "alloc_calls": 2227,
+    "alloc_req_bytes": 766048212,
+    "alloc_bytes": 768225280,
+    "input_files": 282,
+    "input_unique_files": 282,
+    "input_read_bytes": 30747096,
+    "input_write_bytes": 30747096,
+    "fnv_buffers": 2227,
+    "fnv_bytes": 766048212,
+    "fnv_skipped": 0,
+    "out_files": 1,
+    "out_bytes": 6112,
+    "dump_calls": 0,
+    "dump_bytes": 0
+   },
+   "note": "upload is host adb push; runner measures input_load; plan_parse includes nested alloc; launch/stream_sync/device_sync separate"
+  },
+  "p3_off": {
+   "schema": "xmnpu.runner.timing.v1",
+   "label": "plan.xkg",
+   "job": 0,
+   "rc": 0,
+   "quiet": false,
+   "fnv_skipped": false,
+   "total_ms": 4592.996,
+   "upload_ms": 0.0,
+   "launch_sync_ms": 186.955,
+   "sync_ms": 186.385,
+   "teardown_ms": 1486.039,
+   "phases": {
+    "plan_parse": {
+     "ms": 489.13,
+     "calls": 1,
+     "bytes": 0
+    },
+    "alloc": {
+     "ms": 398.26,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "alloc_init": {
+     "ms": 79.257,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "input_load": {
+     "ms": 111.847,
+     "calls": 1,
+     "bytes": 0
+    },
+    "module_load": {
+     "ms": 1.768,
+     "calls": 15,
+     "bytes": 0
+    },
+    "build": {
+     "ms": 81.379,
+     "calls": 3,
+     "bytes": 0
+    },
+    "inspect": {
+     "ms": 0.022,
+     "calls": 2,
+     "bytes": 0
+    },
+    "instantiate": {
+     "ms": 749.779,
+     "calls": 2,
+     "bytes": 0
+    },
+    "launch": {
+     "ms": 0.57,
+     "calls": 2,
+     "bytes": 0
+    },
+    "stream_sync": {
+     "ms": 186.134,
+     "calls": 2,
+     "bytes": 0
+    },
+    "device_sync": {
+     "ms": 0.251,
+     "calls": 2,
+     "bytes": 0
+    },
+    "post_fnv": {
+     "ms": 1485.897,
+     "calls": 2227,
+     "bytes": 766048212
+    },
+    "dump": {
+     "ms": 0.0,
+     "calls": 0,
+     "bytes": 0
+    },
+    "write": {
+     "ms": 0.237,
+     "calls": 1,
+     "bytes": 6112
+    },
+    "graph_destroy": {
+     "ms": 1327.714,
+     "calls": 2,
+     "bytes": 0
+    },
+    "buffer_free": {
+     "ms": 158.192,
+     "calls": 1,
+     "bytes": 0
+    },
+    "mod_unload": {
+     "ms": 0.133,
+     "calls": 1,
+     "bytes": 0
+    }
+   },
+   "counters": {
+    "plan_lines": 20436,
+    "plan_bytes": 3070977,
+    "nodes": 5283,
+    "edges": 6358,
+    "bufs": 8794,
+    "segments": 2,
+    "inst_calls": 2,
+    "launch_calls": 2,
+    "graph_nodes": 5283,
+    "graph_deps": 6354,
+    "mod_loads": 15,
+    "elf_bytes": 173224,
+    "alloc_calls": 2227,
+    "alloc_req_bytes": 766048212,
+    "alloc_bytes": 768225280,
+    "input_files": 282,
+    "input_unique_files": 282,
+    "input_read_bytes": 30747096,
+    "input_write_bytes": 30747096,
+    "fnv_buffers": 2227,
+    "fnv_bytes": 766048212,
+    "fnv_skipped": 0,
+    "out_files": 1,
+    "out_bytes": 6112,
+    "dump_calls": 0,
+    "dump_bytes": 0
+   },
+   "note": "upload is host adb push; runner measures input_load; plan_parse includes nested alloc; launch/stream_sync/device_sync separate"
+  },
+  "p3_on": {
+   "schema": "xmnpu.runner.timing.v1",
+   "label": "plan.xkg",
+   "job": 0,
+   "rc": 0,
+   "quiet": false,
+   "fnv_skipped": false,
+   "total_ms": 4743.639,
+   "upload_ms": 0.0,
+   "launch_sync_ms": 188.63,
+   "sync_ms": 187.591,
+   "teardown_ms": 1478.232,
+   "phases": {
+    "plan_parse": {
+     "ms": 635.232,
+     "calls": 1,
+     "bytes": 0
+    },
+    "alloc": {
+     "ms": 494.446,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "alloc_init": {
+     "ms": 94.886,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "input_load": {
+     "ms": 124.211,
+     "calls": 1,
+     "bytes": 0
+    },
+    "module_load": {
+     "ms": 2.756,
+     "calls": 16,
+     "bytes": 0
+    },
+    "build": {
+     "ms": 105.967,
+     "calls": 3,
+     "bytes": 0
+    },
+    "inspect": {
+     "ms": 0.012,
+     "calls": 2,
+     "bytes": 0
+    },
+    "instantiate": {
+     "ms": 745.397,
+     "calls": 2,
+     "bytes": 0
+    },
+    "launch": {
+     "ms": 1.039,
+     "calls": 2,
+     "bytes": 0
+    },
+    "stream_sync": {
+     "ms": 187.327,
+     "calls": 2,
+     "bytes": 0
+    },
+    "device_sync": {
+     "ms": 0.264,
+     "calls": 2,
+     "bytes": 0
+    },
+    "post_fnv": {
+     "ms": 1463.71,
+     "calls": 2202,
+     "bytes": 761130484
+    },
+    "dump": {
+     "ms": 0.0,
+     "calls": 0,
+     "bytes": 0
+    },
+    "write": {
+     "ms": 0.253,
+     "calls": 1,
+     "bytes": 6112
+    },
+    "graph_destroy": {
+     "ms": 1322.675,
+     "calls": 2,
+     "bytes": 0
+    },
+    "buffer_free": {
+     "ms": 155.398,
+     "calls": 1,
+     "bytes": 0
+    },
+    "mod_unload": {
+     "ms": 0.159,
+     "calls": 1,
+     "bytes": 0
+    }
+   },
+   "counters": {
+    "plan_lines": 20411,
+    "plan_bytes": 3071933,
+    "nodes": 5283,
+    "edges": 6358,
+    "bufs": 8769,
+    "segments": 2,
+    "inst_calls": 2,
+    "launch_calls": 2,
+    "graph_nodes": 5283,
+    "graph_deps": 6354,
+    "mod_loads": 16,
+    "elf_bytes": 210368,
+    "alloc_calls": 2202,
+    "alloc_req_bytes": 761130484,
+    "alloc_bytes": 763265024,
+    "input_files": 282,
+    "input_unique_files": 282,
+    "input_read_bytes": 30747096,
+    "input_write_bytes": 30747096,
+    "fnv_buffers": 2202,
+    "fnv_bytes": 761130484,
+    "fnv_skipped": 0,
+    "out_files": 1,
+    "out_bytes": 6112,
+    "dump_calls": 0,
+    "dump_bytes": 0
+   },
+   "note": "upload is host adb push; runner measures input_load; plan_parse includes nested alloc; launch/stream_sync/device_sync separate"
+  }
+ },
+ "arms": {
+  "off": {
+   "host_wall_ms": {
+    "n": 3,
+    "median": 81323,
+    "min": 79902,
+    "max": 82773
+   },
+   "compile_ms": {
+    "n": 3,
+    "median": 961.89,
+    "min": 961.48,
+    "max": 1000.15
+   },
+   "local_interpret_ms": {
+    "n": 3,
+    "median": 1202.103,
+    "min": 1185.631,
+    "max": 1951.848
+   },
+   "device_elapsed_s": {
+    "n": 3,
+    "median": 4.711,
+    "min": 4.669,
+    "max": 4.852
+   },
+   "total_ms": {
+    "n": 3,
+    "median": 4592.996,
+    "min": 4556.363,
+    "max": 4738.29
+   },
+   "launch_sync_ms": {
+    "n": 3,
+    "median": 187.788,
+    "min": 186.955,
+    "max": 188.39
+   },
+   "sync_ms": {
+    "n": 3,
+    "median": 187.297,
+    "min": 186.385,
+    "max": 187.9
+   },
+   "teardown_ms": {
+    "n": 3,
+    "median": 1473.102,
+    "min": 1472.08,
+    "max": 1486.039
+   },
+   "instantiate_ms": {
+    "n": 3,
+    "median": 750.131,
+    "min": 749.779,
+    "max": 763.335
+   },
+   "phase_plan_parse_ms": {
+    "n": 3,
+    "median": 489.13,
+    "min": 476.406,
+    "max": 637.098
+   },
+   "phase_alloc_ms": {
+    "n": 3,
+    "median": 398.26,
+    "min": 386.223,
+    "max": 496.342
+   },
+   "phase_alloc_init_ms": {
+    "n": 3,
+    "median": 79.257,
+    "min": 75.897,
+    "max": 97.274
+   },
+   "phase_input_load_ms": {
+    "n": 3,
+    "median": 111.847,
+    "min": 76.925,
+    "max": 116.597
+   },
+   "phase_module_load_ms": {
+    "n": 3,
+    "median": 1.983,
+    "min": 1.768,
+    "max": 2.21
+   },
+   "phase_build_ms": {
+    "n": 3,
+    "median": 93.845,
+    "min": 81.379,
+    "max": 111.75
+   },
+   "phase_inspect_ms": {
+    "n": 3,
+    "median": 0.014,
+    "min": 0.013,
+    "max": 0.022
+   },
+   "phase_instantiate_ms": {
+    "n": 3,
+    "median": 750.131,
+    "min": 749.779,
+    "max": 763.335
+   },
+   "phase_launch_ms": {
+    "n": 3,
+    "median": 0.491,
+    "min": 0.49,
+    "max": 0.57
+   },
+   "phase_stream_sync_ms": {
+    "n": 3,
+    "median": 186.723,
+    "min": 186.134,
+    "max": 187.356
+   },
+   "phase_device_sync_ms": {
+    "n": 3,
+    "median": 0.544,
+    "min": 0.251,
+    "max": 0.574
+   },
+   "phase_post_fnv_ms": {
+    "n": 3,
+    "median": 1477.341,
+    "min": 1465.318,
+    "max": 1485.897
+   },
+   "phase_dump_ms": {
+    "n": 3,
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "phase_write_ms": {
+    "n": 3,
+    "median": 0.254,
+    "min": 0.237,
+    "max": 0.255
+   },
+   "phase_graph_destroy_ms": {
+    "n": 3,
+    "median": 1327.031,
+    "min": 1325.749,
+    "max": 1327.714
+   },
+   "phase_buffer_free_ms": {
+    "n": 3,
+    "median": 146.24,
+    "min": 145.979,
+    "max": 158.192
+   },
+   "phase_mod_unload_ms": {
+    "n": 3,
+    "median": 0.092,
+    "min": 0.091,
+    "max": 0.133
+   }
+  },
+  "tileir": {
+   "host_wall_ms": {
+    "n": 3,
+    "median": 82220,
+    "min": 82187,
+    "max": 82489
+   },
+   "compile_ms": {
+    "n": 3,
+    "median": 1027.26,
+    "min": 1012.4,
+    "max": 1048.88
+   },
+   "local_interpret_ms": {
+    "n": 3,
+    "median": 1227.705,
+    "min": 1219.033,
+    "max": 1451.136
+   },
+   "device_elapsed_s": {
+    "n": 3,
+    "median": 4.839,
+    "min": 4.722,
+    "max": 4.869
+   },
+   "total_ms": {
+    "n": 3,
+    "median": 4732.074,
+    "min": 4607.652,
+    "max": 4743.639
+   },
+   "launch_sync_ms": {
+    "n": 3,
+    "median": 188.282,
+    "min": 187.116,
+    "max": 188.63
+   },
+   "sync_ms": {
+    "n": 3,
+    "median": 187.591,
+    "min": 186.64,
+    "max": 187.84
+   },
+   "teardown_ms": {
+    "n": 3,
+    "median": 1471.717,
+    "min": 1456.2,
+    "max": 1478.232
+   },
+   "instantiate_ms": {
+    "n": 3,
+    "median": 745.397,
+    "min": 738.664,
+    "max": 750.829
+   },
+   "phase_plan_parse_ms": {
+    "n": 3,
+    "median": 630.599,
+    "min": 589.602,
+    "max": 635.232
+   },
+   "phase_alloc_ms": {
+    "n": 3,
+    "median": 489.989,
+    "min": 482.397,
+    "max": 494.446
+   },
+   "phase_alloc_init_ms": {
+    "n": 3,
+    "median": 94.022,
+    "min": 93.541,
+    "max": 94.886
+   },
+   "phase_input_load_ms": {
+    "n": 3,
+    "median": 114.243,
+    "min": 79.64,
+    "max": 124.211
+   },
+   "phase_module_load_ms": {
+    "n": 3,
+    "median": 2.613,
+    "min": 2.222,
+    "max": 2.756
+   },
+   "phase_build_ms": {
+    "n": 3,
+    "median": 105.967,
+    "min": 103.621,
+    "max": 112.962
+   },
+   "phase_inspect_ms": {
+    "n": 3,
+    "median": 0.015,
+    "min": 0.012,
+    "max": 0.022
+   },
+   "phase_instantiate_ms": {
+    "n": 3,
+    "median": 745.397,
+    "min": 738.664,
+    "max": 750.829
+   },
+   "phase_launch_ms": {
+    "n": 3,
+    "median": 0.475,
+    "min": 0.442,
+    "max": 1.039
+   },
+   "phase_stream_sync_ms": {
+    "n": 3,
+    "median": 187.289,
+    "min": 186.468,
+    "max": 187.327
+   },
+   "phase_device_sync_ms": {
+    "n": 3,
+    "median": 0.264,
+    "min": 0.172,
+    "max": 0.551
+   },
+   "phase_post_fnv_ms": {
+    "n": 3,
+    "median": 1463.71,
+    "min": 1441.297,
+    "max": 1470.37
+   },
+   "phase_dump_ms": {
+    "n": 3,
+    "median": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "phase_write_ms": {
+    "n": 3,
+    "median": 0.245,
+    "min": 0.227,
+    "max": 0.253
+   },
+   "phase_graph_destroy_ms": {
+    "n": 3,
+    "median": 1322.675,
+    "min": 1312.77,
+    "max": 1327.475
+   },
+   "phase_buffer_free_ms": {
+    "n": 3,
+    "median": 144.133,
+    "min": 143.328,
+    "max": 155.398
+   },
+   "phase_mod_unload_ms": {
+    "n": 3,
+    "median": 0.109,
+    "min": 0.103,
+    "max": 0.159
+   }
+  }
+ },
+ "on_vs_off": {
+  "host_wall_ms": {
+   "base_off_median": 81323,
+   "opt_on_median": 82220,
+   "delta_on_minus_off": 897,
+   "pct_on_vs_off": 1.1030089888469436,
+   "ratio_on_over_off": 1.0110300898884694,
+   "off_over_on_speedup": 0.9890902456823157,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "compile_ms": {
+   "base_off_median": 961.89,
+   "opt_on_median": 1027.26,
+   "delta_on_minus_off": 65.37,
+   "pct_on_vs_off": 6.795995384087577,
+   "ratio_on_over_off": 1.0679599538408757,
+   "off_over_on_speedup": 0.9363646983236961,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "local_interpret_ms": {
+   "base_off_median": 1202.103,
+   "opt_on_median": 1227.705,
+   "delta_on_minus_off": 25.60199999999986,
+   "pct_on_vs_off": 2.1297675823119864,
+   "ratio_on_over_off": 1.0212976758231198,
+   "off_over_on_speedup": 0.9791464561926523,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "device_elapsed_s": {
+   "base_off_median": 4.711,
+   "opt_on_median": 4.839,
+   "delta_on_minus_off": 0.1280000000000001,
+   "pct_on_vs_off": 2.7170452133305054,
+   "ratio_on_over_off": 1.0271704521333052,
+   "off_over_on_speedup": 0.9735482537714404,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "total_ms": {
+   "base_off_median": 4592.996,
+   "opt_on_median": 4732.074,
+   "delta_on_minus_off": 139.07799999999952,
+   "pct_on_vs_off": 3.028045310729631,
+   "ratio_on_over_off": 1.0302804531072962,
+   "off_over_on_speedup": 0.9706095044160342,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "launch_sync_ms": {
+   "base_off_median": 187.788,
+   "opt_on_median": 188.282,
+   "delta_on_minus_off": 0.4939999999999998,
+   "pct_on_vs_off": 0.2630626025092124,
+   "ratio_on_over_off": 1.0026306260250921,
+   "off_over_on_speedup": 0.9973762760115147,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "sync_ms": {
+   "base_off_median": 187.297,
+   "opt_on_median": 187.591,
+   "delta_on_minus_off": 0.29400000000001114,
+   "pct_on_vs_off": 0.15696994612834758,
+   "ratio_on_over_off": 1.0015696994612835,
+   "off_over_on_speedup": 0.9984327606335058,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "teardown_ms": {
+   "base_off_median": 1473.102,
+   "opt_on_median": 1471.717,
+   "delta_on_minus_off": -1.384999999999991,
+   "pct_on_vs_off": -0.09401928719124615,
+   "ratio_on_over_off": 0.9990598071280875,
+   "off_over_on_speedup": 1.0009410776664263,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "instantiate_ms": {
+   "base_off_median": 750.131,
+   "opt_on_median": 745.397,
+   "delta_on_minus_off": -4.733999999999924,
+   "pct_on_vs_off": -0.631089769653557,
+   "ratio_on_over_off": 0.9936891023034644,
+   "off_over_on_speedup": 1.0063509780694044,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_plan_parse_ms": {
+   "base_off_median": 489.13,
+   "opt_on_median": 630.599,
+   "delta_on_minus_off": 141.46900000000005,
+   "pct_on_vs_off": 28.922576820068297,
+   "ratio_on_over_off": 1.289225768200683,
+   "off_over_on_speedup": 0.7756593334274237,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_alloc_ms": {
+   "base_off_median": 398.26,
+   "opt_on_median": 489.989,
+   "delta_on_minus_off": 91.72899999999998,
+   "pct_on_vs_off": 23.03244111886707,
+   "ratio_on_over_off": 1.2303244111886706,
+   "off_over_on_speedup": 0.8127937565945358,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_alloc_init_ms": {
+   "base_off_median": 79.257,
+   "opt_on_median": 94.022,
+   "delta_on_minus_off": 14.765,
+   "pct_on_vs_off": 18.62926933898583,
+   "ratio_on_over_off": 1.1862926933898583,
+   "off_over_on_speedup": 0.8429622854225607,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_input_load_ms": {
+   "base_off_median": 111.847,
+   "opt_on_median": 114.243,
+   "delta_on_minus_off": 2.396000000000001,
+   "pct_on_vs_off": 2.1422121290691756,
+   "ratio_on_over_off": 1.0214221212906918,
+   "off_over_on_speedup": 0.9790271614015739,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_module_load_ms": {
+   "base_off_median": 1.983,
+   "opt_on_median": 2.613,
+   "delta_on_minus_off": 0.6299999999999999,
+   "pct_on_vs_off": 31.770045385779117,
+   "ratio_on_over_off": 1.3177004538577912,
+   "off_over_on_speedup": 0.7588978185993112,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_build_ms": {
+   "base_off_median": 93.845,
+   "opt_on_median": 105.967,
+   "delta_on_minus_off": 12.122,
+   "pct_on_vs_off": 12.917044062017155,
+   "ratio_on_over_off": 1.1291704406201715,
+   "off_over_on_speedup": 0.8856058961752243,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_inspect_ms": {
+   "base_off_median": 0.014,
+   "opt_on_median": 0.015,
+   "delta_on_minus_off": 0.0009999999999999992,
+   "pct_on_vs_off": 7.142857142857137,
+   "ratio_on_over_off": 1.0714285714285714,
+   "off_over_on_speedup": 0.9333333333333333,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_instantiate_ms": {
+   "base_off_median": 750.131,
+   "opt_on_median": 745.397,
+   "delta_on_minus_off": -4.733999999999924,
+   "pct_on_vs_off": -0.631089769653557,
+   "ratio_on_over_off": 0.9936891023034644,
+   "off_over_on_speedup": 1.0063509780694044,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_launch_ms": {
+   "base_off_median": 0.491,
+   "opt_on_median": 0.475,
+   "delta_on_minus_off": -0.016000000000000014,
+   "pct_on_vs_off": -3.258655804480655,
+   "ratio_on_over_off": 0.9674134419551934,
+   "off_over_on_speedup": 1.0336842105263158,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_stream_sync_ms": {
+   "base_off_median": 186.723,
+   "opt_on_median": 187.289,
+   "delta_on_minus_off": 0.5659999999999741,
+   "pct_on_vs_off": 0.3031228075812696,
+   "ratio_on_over_off": 1.0030312280758127,
+   "off_over_on_speedup": 0.9969779325000402,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_device_sync_ms": {
+   "base_off_median": 0.544,
+   "opt_on_median": 0.264,
+   "delta_on_minus_off": -0.28,
+   "pct_on_vs_off": -51.47058823529412,
+   "ratio_on_over_off": 0.4852941176470588,
+   "off_over_on_speedup": 2.0606060606060606,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_post_fnv_ms": {
+   "base_off_median": 1477.341,
+   "opt_on_median": 1463.71,
+   "delta_on_minus_off": -13.630999999999858,
+   "pct_on_vs_off": -0.9226712045492448,
+   "ratio_on_over_off": 0.9907732879545076,
+   "off_over_on_speedup": 1.0093126370660854,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_dump_ms": {
+   "base_off_median": 0.0,
+   "opt_on_median": 0.0,
+   "delta_on_minus_off": 0.0,
+   "pct_on_vs_off": null,
+   "ratio_on_over_off": null,
+   "off_over_on_speedup": null,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_write_ms": {
+   "base_off_median": 0.254,
+   "opt_on_median": 0.245,
+   "delta_on_minus_off": -0.009000000000000008,
+   "pct_on_vs_off": -3.5433070866141767,
+   "ratio_on_over_off": 0.9645669291338582,
+   "off_over_on_speedup": 1.036734693877551,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_graph_destroy_ms": {
+   "base_off_median": 1327.031,
+   "opt_on_median": 1322.675,
+   "delta_on_minus_off": -4.3559999999999945,
+   "pct_on_vs_off": -0.32825156307576797,
+   "ratio_on_over_off": 0.9967174843692423,
+   "off_over_on_speedup": 1.0032933260249117,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_buffer_free_ms": {
+   "base_off_median": 146.24,
+   "opt_on_median": 144.133,
+   "delta_on_minus_off": -2.1069999999999993,
+   "pct_on_vs_off": -1.440782275711159,
+   "ratio_on_over_off": 0.9855921772428884,
+   "off_over_on_speedup": 1.0146184426883504,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  },
+  "phase_mod_unload_ms": {
+   "base_off_median": 0.092,
+   "opt_on_median": 0.109,
+   "delta_on_minus_off": 0.017,
+   "pct_on_vs_off": 18.47826086956522,
+   "ratio_on_over_off": 1.184782608695652,
+   "off_over_on_speedup": 0.8440366972477064,
+   "note": "positive pct/ratio>1 means on slower; negative pct/ratio<1 means on faster"
+  }
+ },
+ "pairs": {
+  "pair1_off_first": {
+   "off_run": "p1_off",
+   "on_run": "p1_on",
+   "off_arm": "off",
+   "on_arm": "tileir",
+   "total_ms": {
+    "off": 4738.29,
+    "on": 4732.074,
+    "delta": -6.216000000000349,
+    "ratio_on_over_off": 0.9986881343269407
+   },
+   "launch_sync_ms": {
+    "off": 187.788,
+    "on": 188.282,
+    "delta": 0.4939999999999998
+   },
+   "teardown_ms": {
+    "off": 1473.102,
+    "on": 1471.717,
+    "delta": -1.384999999999991
+   },
+   "instantiate_ms": {
+    "off": 750.131,
+    "on": 750.829,
+    "delta": 0.6979999999999791
+   },
+   "device_elapsed_s": {
+    "off": 4.852,
+    "on": 4.839,
+    "delta": -0.0129999999999999
+   },
+   "host_wall_ms": {
+    "off": 82773,
+    "on": 82489,
+    "delta": -284
+   }
+  },
+  "pair2_on_first_then_off": {
+   "off_run": "p2_off",
+   "on_run": "p2_on",
+   "off_arm": "off",
+   "on_arm": "tileir",
+   "total_ms": {
+    "off": 4556.363,
+    "on": 4607.652,
+    "delta": 51.28899999999976,
+    "ratio_on_over_off": 1.011256565817956
+   },
+   "launch_sync_ms": {
+    "off": 188.39,
+    "on": 187.116,
+    "delta": -1.2739999999999725
+   },
+   "teardown_ms": {
+    "off": 1472.08,
+    "on": 1456.2,
+    "delta": -15.879999999999882
+   },
+   "instantiate_ms": {
+    "off": 763.335,
+    "on": 738.664,
+    "delta": -24.67100000000005
+   },
+   "device_elapsed_s": {
+    "off": 4.669,
+    "on": 4.722,
+    "delta": 0.053000000000000824
+   },
+   "host_wall_ms": {
+    "off": 79902,
+    "on": 82220,
+    "delta": 2318
+   }
+  },
+  "pair3_off_first": {
+   "off_run": "p3_off",
+   "on_run": "p3_on",
+   "off_arm": "off",
+   "on_arm": "tileir",
+   "total_ms": {
+    "off": 4592.996,
+    "on": 4743.639,
+    "delta": 150.64300000000003,
+    "ratio_on_over_off": 1.0327984174164315
+   },
+   "launch_sync_ms": {
+    "off": 186.955,
+    "on": 188.63,
+    "delta": 1.674999999999983
+   },
+   "teardown_ms": {
+    "off": 1486.039,
+    "on": 1478.232,
+    "delta": -7.807000000000016
+   },
+   "instantiate_ms": {
+    "off": 749.779,
+    "on": 745.397,
+    "delta": -4.381999999999948
+   },
+   "device_elapsed_s": {
+    "off": 4.711,
+    "on": 4.869,
+    "delta": 0.15799999999999947
+   },
+   "host_wall_ms": {
+    "off": 81323,
+    "on": 82187,
+    "delta": 864
+   }
+  }
+ }
+}

@@ -1,9 +1,9 @@
-# xmnpu v1.0 D7 小体积证据 JSON 归档（AB2b 窗）
+# xmnpu v1.0 D7 小体积证据 JSON 归档（AB2b 窗 + D3 A/B 小报告）
 
 > 基线 main `ad708ec`（branch `qwen/v1-d7-archive`）；用户 m06165 D7 决定：提交小体积报告 JSON，其余保持 ignored。
 > 提案：`notes/xmnpu-v1-evidence-archive-proposal.md`（Q80）。本任务主机只读/复制，未触设备/adb/NPU、未改代码/工具/guard/阈值/AGENTS/roadmap/验收/SDK、未 push、未改 `.gitignore`。
 
-## 选入清单（9 个 result.json，共 67,860 字节，均 cmp 与主仓一致、SHA 三方核对一致）
+## AB2b 选入清单（9 个 result.json，共 67,860 字节，均 cmp 与主仓一致、SHA 三方核对一致）
 
 | id | 字节 | evidence_time | state（摘自 result.json，未改写） |
 |---|---|---|---|
@@ -27,9 +27,11 @@
 - lead 提示中的 `ab2b_p0b2_evidence_20261229_163747` 目录名不存在；实际路径为 `artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_p0b2_20261229_163747`（已核对并选入）。
 - 其他 artifacts（device_rerun、gemm_oc、flatten/batch、QA results.json、tma_probe_a）：不属本次 AB2b 小报告范围，保持 ignored。
 
-## A/B 待补
+## D3 A/B 小报告（R155 补入；5 个 JSON，共 133,015 字节）
 
-`artifacts/xmnpu/perf_ab_d3_window/` 的同精度设备 A/B 小结果 JSON 由 lead 后续补入（验收3 PARTIAL 根因之一）；本 manifest 未含 A/B 项，不伪造设备结论。
+- 来源 `artifacts/xmnpu/perf_ab_d3_window/reports/`（ds `9b67a7f` 单窗，ignored）：归档到 `models/reports/evidence_archive_20261229/perf_ab_d3/`：`d3_window_summary.json`(28,779B)、`d3_stats.json`(52,326B)、`pair1.json`(17,301B)、`pair2.json`(17,274B)、`pair3.json`(17,335B)。
+- manifest 追加 5 项（SHA-256/bytes/source/archived/state）；总计 14 项、200,875 字节；其余原始日志/out/expected/设备二进制仍 ignored。
+- 状态：PASS（8 run；输出 sha 全同；median total +3.03% 噪声级；验收 3 仍 PARTIAL，不改判）；A/B 结果以 `notes/xmnpu-v1-perf-ab-d3-window-result.md` 为准。
 
 ## 复现命令
 

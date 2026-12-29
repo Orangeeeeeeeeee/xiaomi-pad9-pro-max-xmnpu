@@ -1,4 +1,4 @@
-# Q139 — v1-perf D3 单窗 A/B runbook（主机只读审计；命令均未执行）
+# Q139 — v1-perf D3 单窗 A/B runbook（主机只读审计；已于 2026-12-29 由 ds 单窗执行，结果见 `notes/xmnpu-v1-perf-ab-d3-window-result.md`）
 
 > 基线 main `4a1c3a4`（R152）；worktree `qwen/v1-perf-window-prep`。依据：Q22 协议、Q31/32 host-prep、Q34 结果审计、Q75 证据终审计、Q137 就绪。用户 m06165 已批准 D3；执行仍需 lead GO + ds 子代理（AGENTS §5 设备探针分工）。本文件是计划模板，不是结果。
 

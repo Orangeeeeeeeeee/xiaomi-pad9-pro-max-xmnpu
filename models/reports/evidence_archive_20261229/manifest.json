@@ -4,7 +4,7 @@
   "baseline_main": "ad708ec",
   "decision": "D7（用户 m06165）：提交小体积报告 JSON，其余保持 ignored",
   "proposal": "notes/xmnpu-v1-evidence-archive-proposal.md（Q80）",
-  "note": "D7 小报告 JSON；原始证据/大二进制（ELF/bin/input/out/expected/日志/整 evidence 目录）仍 ignored；artifacts/xmnpu/perf_ab_d3_window/ 的 A/B 小结果由 lead 后续补入。",
+  "note": "D7 小报告 JSON；AB2b 9 项 + D3 A/B 5 项（d3_window_summary/d3_stats/perf_ab pair1-3）；原始证据/大二进制（ELF/bin/input/out/expected/日志/整 evidence 目录）仍 ignored。",
   "items": [
     {
       "id": "ab2b_b8_evidence_20261228_225426",
@@ -86,6 +86,52 @@
       "bytes": 11854,
       "evidence_time": "20261229_163747",
       "state": "ok=false, match=false, classification=box2_spill, failed_at=compare"
+    },
+    {
+      "id": "d3_window_summary",
+      "source_path": "artifacts/xmnpu/perf_ab_d3_window/reports/d3_window_summary.json",
+      "archived_path": "models/reports/evidence_archive_20261229/perf_ab_d3/d3_window_summary.json",
+      "sha256": "83aedad21ae8eb7029c6e62da40934c1934360828075c5594c67f1f8f7957abd",
+      "bytes": 28779,
+      "evidence_time": "20261229_2118",
+      "state": "status=PASS; googlenet f16 tileir off/on; 2 warmup+6 timed (n=3/arm); output sha 0ee0d6f4…; median total +3.03% noise-level"
+    },
+    {
+      "id": "d3_stats",
+      "source_path": "artifacts/xmnpu/perf_ab_d3_window/reports/d3_stats.json",
+      "archived_path": "models/reports/evidence_archive_20261229/perf_ab_d3/d3_stats.json",
+      "sha256": "7580494f6886a5868f25e89c67e07d4424921a122d634a131f989f2f4c7622c9",
+      "bytes": 52326,
+      "evidence_time": "20261229_2118",
+      "state": "per-run/per-metric stats (raw JSON; PASS window)"
+    },
+    {
+      "id": "pair1",
+      "source_path": "artifacts/xmnpu/perf_ab_d3_window/reports/perf_ab/pair1.json",
+      "archived_path": "models/reports/evidence_archive_20261229/perf_ab_d3/pair1.json",
+      "sha256": "3f7449a1f38a2fb868a0d955112a362b6c89f81c8994342b48f8df61ceb5c47b",
+      "bytes": 17301,
+      "evidence_time": "20261229_2118",
+      "state": "paired diff report (base=off/opt=on; no thresholds, verdict not_evaluated)"
+    },
+    {
+      "id": "pair2",
+      "source_path": "artifacts/xmnpu/perf_ab_d3_window/reports/perf_ab/pair2.json",
+      "archived_path": "models/reports/evidence_archive_20261229/perf_ab_d3/pair2.json",
+      "sha256": "432c320bf261a621f07d0f865ccdac987d01f4f969b621c3df7cdb3fa31bff08",
+      "bytes": 17274,
+      "evidence_time": "20261229_2118",
+      "state": "paired diff report (base=off/opt=on; no thresholds, verdict not_evaluated)"
+    },
+    {
+      "id": "pair3",
+      "source_path": "artifacts/xmnpu/perf_ab_d3_window/reports/perf_ab/pair3.json",
+      "archived_path": "models/reports/evidence_archive_20261229/perf_ab_d3/pair3.json",
+      "sha256": "1fb8f34d682d07036183d84104261cf18871fdf7bdfbdfcc95bb5a5e5bd54f11",
+      "bytes": 17335,
+      "evidence_time": "20261229_2118",
+      "state": "paired diff report (base=off/opt=on; no thresholds, verdict not_evaluated)"
     }
-  ]
+  ],
+  "updated_for": "D3 A/B window (ds 9b67a7f / R155, 2026-12-29)"
 }

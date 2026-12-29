@@ -3558,3 +3558,10 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **Q140/D7 `d557d22`**：9 个 AB2b 小 `result.json`（67,860B）+ `manifest.json` + 笔记入 `models/reports/evidence_archive_20261229/`；SHA/bytes/cmp 三方一致；大二进制/非 JSON 保持 ignored；A/B 小结果待 ds 后补入 manifest。
 - **Q141 `168a14b`（26 行）**：发布前复核通过：D7 9 JSON/manifest 无伪造 PASS/FAIL；R153 AGENTS/roadmap/决策记录与用户 m06165 一致、无过度宣称、SDK 同步；无 P0 硬阻塞；剩余=D3 A/B 结果+最终发布/push 授权；本批已修 release-notes:74 过时 ULP 注、acceptance 头、决策记录行号、README notes 计数（611/614）；Q139/Q140/Q141 笔记入 SDK。
 - 不改变验收判定/阈值/AGENTS/角色；不触设备/不 push（ds 单窗另计）；最终发布仍为草案。
+
+## §R155 D3 同精度设备 A/B 单窗结果与 D7 补档（2026-12-29，host+1 device window）
+
+- **ds `9b67a7f`（29 行）**：googlenet f16 tileir off/on 单窗 PASS（2 warmup+6 timed=n=3/臂，交替、ambient 440MHz 不控频、R1c runner `e3fd69a2…`）；8 run 输出 sha 全 `0ee0d6f4…`、max_abs 4.986e-4/6ULP/fail0；median total 4592.996→4732.074 ms（+3.03%，pair 符号不一致/组内极差≥中位差→噪声级）；tileir 57 ops/fallback0（1.08% 节点）；健康/root/boot_id/清理全过；单窗 n=3/ambient 不控频/无手写/ORT GPU/xnnl 基线；**验收 3 仍 PARTIAL**（D3/D5）。
+- **D7 补档**：`models/reports/evidence_archive_20261229/perf_ab_d3/` 5 JSON（133,015B）；manifest 14 项共 200,875B；大二进制/日志仍 ignored；无伪造 PASS/FAIL。
+- **文档**：acceptance R155 注（不改 PARTIAL）、release-notes 验收3 行+D3 节、D7 笔记、Q139 runbook 执行状态、README notes 612/615、SDK 同步；Q139 runbook 入 main。
+- 不改变验收判定/阈值/AGENTS；不触设备（除 ds 单窗）/不 push；最终发布仍需用户授权。

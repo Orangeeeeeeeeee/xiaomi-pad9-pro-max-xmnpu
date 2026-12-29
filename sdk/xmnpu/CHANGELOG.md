@@ -1,5 +1,10 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 155（D3 同精度 A/B 单窗结果 + D7 A/B 补档，host+1 device window）
+
+- **R155**：ds `9b67a7f` D3 结果；D7 5 JSON（133,015B）补入，manifest 14 项/200,875B；acceptance/release-notes/Q139 runbook/toolchain/README 同步；SDK notes/docs 同字节。
+- **D3**：googlenet f16 off/on n=3/臂，输出 sha 全同、max_abs 4.986e-4/6ULP/fail0；median total +3.03% 噪声级（pair 符号不一致）；单窗/ambient 不控频/无手写/ORT GPU/xnnl 基线；验收 3 仍 PARTIAL；不改变默认 runner；不触设备（除 ds 单窗）/不 push。
+
 ## 2026-12-29 Round 154（D7 归档/Q139 runbook/Q141 发布前复核，host-only）
 
 - **R154**：Q139 `375eaf7` 单窗 runbook；Q140 `d557d22` D7 9 个 AB2b result.json（67,860B）+manifest+笔记；Q141 `168a14b` 发布前复核；笔记入 SDK；修 release-notes:74/acceptance 头/决策记录行号/README 计数（611/614）。

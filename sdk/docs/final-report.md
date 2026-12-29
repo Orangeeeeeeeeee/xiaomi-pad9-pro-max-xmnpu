@@ -457,6 +457,14 @@ tools/mlvenv/bin/python tools/fsr4/run_full.py --ref tools/fsr4/tests/fsr4_ref_6
 - **不能据此称"不存在"**（设备端样本、部分大文件、缺失 `.tmp_device_queue/run/work/efficientnet_lite4/plan.xkg` 仍为盲区）；**主机静态侧已穷尽，无更多可挖**。
 - 状态不变：P0-B C box2 **维持暂缓**；P0-C 维持原状态；V3 暂不批准；V2 deferred/禁排窗；W4b-lite 不运行；P0-D-safe PASS 完成（ts `20261229_120000`）；P0-A V1 FAIL（fail-closed FROZEN，ts `20261229_120500`）；M2 未达成；验收 3/4 PARTIAL 不变；D1–D9 待决。若解阻 P0-B 需设备端探针/厂商 AINR 样本，须按 AGENTS §5 交 ds 子代理并经 lead/用户批准。不改 AGENTS/roadmap/.gitignore/阈值/验收判定/guard/代码/CLI/默认行为；不触设备/不 push。
 
+## R137–R155 最终阶段事实（2026-12-29，host + 1 device window）
+
+- **AB2b（固定 M8N 口径，Q136/R149/R150）**：核心语义+固定 M8N 8 行生产+通用部署（限 M8N）+异常诊断四维完成；设备 8 行 bit-exact 证据 `20261229_004200` 经 SHA 迁移；探针1（dispatch4）单窗 PASS 仅证 4 行/G3（n=1）。C box2/f10/窗口上限/通用 GEMM 仍未证、非固定 M8N 所需、非阻断；已按用户 m06044 纳入 v1.x 计划（R151 `e154164`，不阻断 v1.0）。
+- **用户 m06165 决策**：D1 浮点验收统一 Path C（严格 ≤2 ULP 仅诊断）；D2 QA 26→30；D3 批准 v1-perf 单窗 A/B；D4/D5 接受验收 1/2 PASS、3/4 PARTIAL、M2 未达（M2 延后 v1.x）；D6 R1c opt-in/默认 R2；D7 小体积报告 JSON 入库；D8 固定 M8N 入 v1.0；D9 “Z 支持”=诊断并入验收 4。
+- **D3 同精度 A/B（R155，ds `9b67a7f`）**：googlenet f16 tileir off/on 单窗 PASS（n=3/臂，2 warmup+6 timed）；输出 sha 全同 `0ee0d6f4…`、max_abs 4.986e-4/6ULP/fail0；median total 4592.996→4732.074 ms（+3.03%），pair 符号不一致/组内极差≥中位差→噪声级；tileir 57 ops/1.08% 节点；单窗/ambient 不控频/无手写/ORT GPU/xnnl 基线；**验收 3 仍 PARTIAL**；不改变默认 runner。
+- **D7 归档**：`models/reports/evidence_archive_20261229/` 14 个 JSON（AB2b 9 + D3 A/B 5，共 200,875B）+ manifest；大二进制/日志仍 ignored。
+- **最终状态**：验收 1/2 PASS、3/4 PARTIAL；M0/M1 PASS、M2 未达、M3/M4 部分；QA 30/30；最终发布/push 需用户授权；文档/SDK/决策记录已同步。
+
 ## R137–R152 集成事实（2026-12-29，host-only 文档同步）
 
 - **AB2b（固定 M8N 口径）**：R145 集成 ONNX opt-in `gemm_f32_m8k8_ab2b`；R149 完成 M8N 主机生产闭环（CLI 真实 A/B、`input.bin`、NaN/Inf/B 不一致/conv 守卫、57/57+16/16+QA30；冻结 plan `4293a675…`/ELF `fa430f55…`/expected `6a421aa8…` 不变）；Q136 `0a902b2` 判定四维完成、限制=固定 M=8/K=8/N=512 f32 非任意 GEMM；C box2/f10/窗口上限/通用 GEMM 未证且非固定 M8N 所需（未证非阻断）；设备证据经 SHA 迁移（20261229_004200），生产 runner 经 CLI out_dir 未实跑（仅文件名适配缺口）。

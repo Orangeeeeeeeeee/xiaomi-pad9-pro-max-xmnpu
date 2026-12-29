@@ -1,4 +1,4 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main ad708ec/R153，R154 待 ff，2026-12-29）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main bf9f900/R154，R155 待 ff，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
@@ -11,6 +11,11 @@
 
 
 
+
+## 近期更新（2026-12-29 Round 155 D3 同精度设备 A/B 单窗结果与 D7 A/B 补档；host+1 device window）
+
+- **R155（`.worktrees/ice_batch_r155` / `ice/batch-r155` @bf9f900；待 ff）**：ds `9b67a7f` 结果笔记；D7 补入 `perf_ab_d3` 5 JSON（133,015B，manifest 14 项/200,875B）；acceptance/R155 注、release-notes 验收3 行+D3 节、Q139 runbook 状态、toolchain/README notes 612/615。
+- **D3 结果**：googlenet f16 tileir off/on 单窗 PASS；8 run 输出 sha 全 `0ee0d6f4…`、max_abs 4.986e-4/6ULP/fail0；median total +3.03% 但 pair 符号不一致/组内极差≥中位差→噪声级；tileir 57 ops/1.08% 节点；n=3、ambient 不控频；**验收 3 维持 PARTIAL**；单窗/无手写/ORT GPU/xnnl 基线；不改变默认 runner（R1c opt-in）；不触设备（除 ds 单窗）/不 push。
 
 ## 近期更新（2026-12-29 Round 154 D7 小报告 JSON 归档/Q139 runbook/Q141 发布前复核；host-only）
 

@@ -72,7 +72,7 @@
 |---|---|---|---|
 | 验收 1：≥15 真实模型编译+真机 | **PASS** | 15 f16 模型 2026-12-28 真机 **15/15 PASS**（基线 main `260e716`，证据提交 `ba8f929`，16:20:04–16:30:22，`notes/xmnpu-p4-device-rerun-20261228.md`）；2 int8 整模型 diff=0/max_abs=0（2026-12-23，`models/reports/e2e_evidence_20261223/`）；真实模型合计 **17=15 f16+2 int8**；5 合成非 CNN 单列；tinyyolov3 非目标（Loop→`E_UNSUPPORTED_OP`） | 复跑 JSON 在 `artifacts/`（gitignore 未提交）；复跑仅覆盖 15 f16，不含 int8/合成 |
 | 验收 2：浮点容差 | **PASS（Path C 口径）** | 声明 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 特例）；15 f16 fail_count=0；FSR4 1080p R2/R1c 14/14 逐位；int8 逐位一致；非 CNN 真机 5/5（0.02/0.02）。Path C 为用户 2026-12-28 裁定（m27439 授权） | strict ≤2 ULP 仅诊断且**全量 Fail**（Path A 列 v1.x）；**AGENTS.md:14/:79 已按用户 m06165 批准统一 Path C（严格 ≤2 ULP 仅诊断参考）** |
-| 验收 3：性能不退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段 R2/R2M/R1c 真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；ORT CPU 单线程 f32 基线 23/23 ok（仅诊断）；`models/reports/p4_bench.json` 15 模型 plan 88,092,436 B / nodes 147,889 | **缺同精度设备 A/B**（Q22 协议为设计稿未执行）；ORT CPU f32 与设备 f16 不可直接比；缺 ORT GPU/xnnl 基线；手写 FSR4 链无同图同精度可复现基线 |
+| 验收 3：性能不退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段 R2/R2M/R1c 真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；ORT CPU 单线程 f32 基线 23/23 ok（仅诊断）；`models/reports/p4_bench.json` 15 模型 plan 88,092,436 B / nodes 147,889；**D3 同精度 A/B 单窗完成**（Q139 runbook/ds `9b67a7f`：googlenet f16 tileir off/on，n=3/臂，median total +3.03% 噪声级、pair 符号不一致、输出 sha 全同/max_abs 4.99e-4/6ULP；tileir 57 ops/1.08% 节点；单窗/ambient 不控频） | **仍缺**手写 FSR4 链同图同精度可复现基线、ORT GPU/xnnl 基线；单窗 A/B 不足以改判；**验收 3 维持 PARTIAL**（D3/D5 已接受） |
 | 验收 4：通用性/诊断 | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 5/5）；robustness 40/40（25 定向负例+15 fuzz，seed 0x584D4E5055）；tinyyolov3 Loop 清晰报 `E_UNSUPPORTED_OP` | 通用 GEMM/Scatter 缺口仍在；P2 生成式覆盖不全；fuzz 仅 ONNX 变异 |
 
 **15 个 f16 模型真机结果（12-28 复跑，全部 device pass / fail_count=0；容差除标注外均 0.02/0.02）**：
@@ -273,6 +273,13 @@ _草案生成：2026-12-28，Q30（local-qwen4-release-notes-update），worktre
 - §3 主机回归数字更新为 R112（QA 26/26、guard 214/214、preflight 65/65、候选 A probe 17/17 + runner 12/12 + AB2a 269/269 + QA 预检 44/44）；验收 1/2 PASS、验收 3/4 PARTIAL、Gate M0/M1 PASS、M2 未达、M3 部分、M4 项1 PASS 其余 PARTIAL **判定不变**；保留 AGENTS.md:14/:78 ULP 措辞冲突待用户授权。
 - 候选 A TMA 单窗 PASS 仅证明「3 描述符 B box rows=2 + dispatch=1」最小组合，AB2b/B box8 仍阻塞，**未写成 M2 达成或泛化 device proven**。
 - 发布批准状态与待用户裁决事项**未变**（仍为草案，未获最终发布批准）。
+
+## R155 D3 同精度设备 A/B 单窗（2026-12-29，ds `9b67a7f`；host+1 device window）
+
+- **执行**：googlenet f16 `tileir off/on`，2 warmup + 6 timed（n=3/臂），交替顺序 off/on、on/off、off/on；Q139 runbook `375eaf7`；显式 R1c timing runner sha `e3fd69a2…`；ambient 频点 440MHz 不控频；单窗/单设备/持锁；boot_id/root/健康/清理全过；8/8 run rc=0、精度门通过。
+- **结果**：8 run 输出 sha 全为期望 `0ee0d6f4…`；max_abs 4.986e-4/6ULP/fail_count=0；median total 4592.996（off）→4732.074 ms（on），+139.078 ms（+3.03%）；pair 差值为 −6.216 / +51.289 / +150.643 ms，符号不一致、组内极差≥中位差 → 噪声级，**不宣称退化或提升**；tileir 臂 57 ops/57 nodes/fallback 0（约 1.08% 节点）。
+- **结论/限制**：验收 3 仍 **PARTIAL**（D3/D5）；单窗 n=3、ambient 不控频、无手写/ORT GPU/xnnl 同图同精度基线；不改变默认 runner（R1c opt-in，D6）。
+- **D7 归档补入**：`models/reports/evidence_archive_20261229/perf_ab_d3/` 5 个 JSON（summary/stats/pair1–3，133,015B；manifest 14 项共 200,875B）；大二进制/日志仍 ignored；见 `notes/xmnpu-v1-perf-ab-d3-window-result.md`。
 
 ## R136 集成事实（2026-12-29，host-only，不改验收判定/阈值/AGENTS/roadmap/.gitignore）
 
