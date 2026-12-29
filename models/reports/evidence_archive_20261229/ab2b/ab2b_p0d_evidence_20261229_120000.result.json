@@ -1,0 +1,180 @@
+{
+  "ok": true,
+  "variant": "tma_probe_ab2b_p0d_b8",
+  "timestamp": "20261229_120000",
+  "remote_dir": "/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_p0d_b8_20261229_120000",
+  "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/.worktrees/ds_ab2b_p0a_p0d/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_p0d_b8_20261229_120000",
+  "attempts": 1,
+  "retry": false,
+  "variant_switch": false,
+  "guard_strict_required": true,
+  "approved_boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+  "remote_runner_path": "/data/local/tmp/fsr4_npu/xmnpu/xmnpu_kgraph_run",
+  "remote_runner_sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986",
+  "remote_runner_sha_verified": true,
+  "remote_runner_sha_recorded_only": false,
+  "pins": {
+    "probe_ProbeAb2bW4bLiteD2K2N512F32_9bda4e7d3d.elf": "9bda4e7d3d0dddd23f96795f0eb0af49af82275febf8e1c37f2bf7a0c43f3c40",
+    "tma_ab2b_p0d_b8_d2k2n512.xkg": "b1ac99dee0e07c891909b0a6a1599f97c54684dc89df971118714caeacec3d20",
+    "tma_ab2b_p0d_b8_d2k2n512.input.bin": "ed13298534e49ca7734f94bb4524255bf89ac5a9f4cebc79cdd3e341119fcb4f",
+    "tma_ab2b_p0d_b8_d2k2n512.expected.bin": "a3521e7ec334ef541c0ed2d1ea6f4105fe817cc8273d1eae5b7bf2de4f553eba",
+    "meta.json": "7899e996d920fd67c2292a5decb32c077db2988deb0c4f993ef6780ccf2b463d",
+    "SHA256SUMS": "4f2abf7f7d98c39594ee85b2128883d2807edd1b0ab61dc41d4c8235395f11c5"
+  },
+  "output_bytes": 16384,
+  "compare_bytes": 4096,
+  "compare_range": "out[0:4096]",
+  "undefined_rows": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "rows": [
+    {
+      "row": 0,
+      "lane0": 3.358025074005127,
+      "lane1": 1.449074149131775,
+      "L": 3.358025074005127,
+      "R": 0.4315257084734807,
+      "pair": [
+        3.358025074005127,
+        0.4315257084734807
+      ],
+      "row_hypotheses": [
+        "h1",
+        "a_off0",
+        "a_off2",
+        "b_off2",
+        "b_off0",
+        "vmem_fixed_tma",
+        "dbl_tma_vmem",
+        "c_off2"
+      ],
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 512,
+      "sha256": "c208da86bd1f24e399e744b64d45ee9e59e309026781698c018a1ed598265e0d",
+      "match_expected": true,
+      "classification": "h1_exact"
+    },
+    {
+      "row": 1,
+      "lane0": 3.7160496711730957,
+      "lane1": 2.0462963581085205,
+      "L": 3.7160496711730957,
+      "R": 0.5506644257159615,
+      "pair": [
+        3.7160496711730957,
+        0.5506644257159615
+      ],
+      "row_hypotheses": [
+        "h1"
+      ],
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 512,
+      "sha256": "e2e97c9eb316e38bd0cbda423456cfcaaf73274b279a40f04dbcf00c230843be",
+      "match_expected": true,
+      "classification": "h1_exact"
+    }
+  ],
+  "classification": "h1_exact",
+  "result_matrix": [
+    {
+      "observation": "out[0:4096] byte-identical to H1 expected (row0/row1 = exact-Fraction H1 rows; lanes 0..7 = [3.358..., 1.449..., ...])",
+      "classification": "h1_exact",
+      "interpretation": "H1 confirmed: block d consumes A row d, B rows d..d+1 (k stride 1), writes C row d; K=2 two-round two-step f32 (no FMA), nonzero init 1.0f, order k0 then k1",
+      "next_step": "single-node dispatch=2 K=2 mechanism confirmed; W4b-lite closes the dispatch/K=2 offset+rounding question"
+    },
+    {
+      "observation": "out[0:4096] byte-identical to a non-H1 hypothesis row pair (hyp_* classification in result.json)",
+      "classification": "hyp_<name>",
+      "interpretation": "see hypotheses table: FMA/order/single-rounding, init, A/B/C row offset, or TMA-vs-VMEM offset difference",
+      "next_step": "stop; record FROZEN with that hypothesis; no retry"
+    },
+    {
+      "observation": "row0 matches H1 but row1 differs (or vice versa)",
+      "classification": "row_mismatch",
+      "interpretation": "dispatch=2 row offset partly wrong (A/B/C offset for block1) or undefined row content",
+      "next_step": "fail-stop FROZEN; offline triage; no retry"
+    },
+    {
+      "observation": "NaN / inf present in out[0:4096]",
+      "classification": "garbage_or_nan",
+      "interpretation": "illegal read/OOB or wrong row producer; B max consumed row under H1 is 2 (<8) so an OOB read implies an offset hypothesis",
+      "next_step": "fail-stop FROZEN; offline triage"
+    },
+    {
+      "observation": "row0 and/or row1 all +0.0f",
+      "classification": "zero_row",
+      "interpretation": "C row not written (C offset wrong) or zero operands (window unloaded); see c_off0/c_off2",
+      "next_step": "fail-stop FROZEN; offline triage"
+    },
+    {
+      "observation": "out shorter than 4096 B (or missing)",
+      "classification": "short_output / missing_row",
+      "interpretation": "C window/box or runner output path wrong",
+      "next_step": "fail-stop FROZEN; no retry"
+    },
+    {
+      "observation": "runner timeout / non-zero rc / hang",
+      "classification": "oob_hang",
+      "interpretation": "hardware does not tolerate this K=2/dispatch=2 configuration (unexpected: B rows are in-bounds)",
+      "next_step": "stop; write FROZEN; no retry"
+    }
+  ],
+  "expected_sha256": "a3521e7ec334ef541c0ed2d1ea6f4105fe817cc8273d1eae5b7bf2de4f553eba",
+  "out_sha256": "a3521e7ec334ef541c0ed2d1ea6f4105fe817cc8273d1eae5b7bf2de4f553eba",
+  "out_full_sha256": "99208cc8f0248687b2f84fa9c3daeb5aa933aa90b3e3a99e737ee0def7f9e436",
+  "out_bytes": 16384,
+  "output_size_ok": true,
+  "match": true,
+  "started": "2026-12-29 11:59:33",
+  "finished": "2026-12-29 11:59:35",
+  "health_before": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "979750.88 7200416.32",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "health_after": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "979752.21 7200428.93",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "transition_problems": [],
+  "runner": {
+    "adb_rc": 0,
+    "rc": 0,
+    "elapsed_s": 0.138,
+    "lock_acquired": true,
+    "remote_runner_sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986",
+    "remote_runner_sha_ok": true,
+    "remote_runner_sha_mismatch": false,
+    "remote_runner_sha_missing": false,
+    "output": "LOCK_ACQUIRED=1\nRUNNER_SHA256=6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986\nRUNNER_SHA_VERIFIED=1\nmidaDeviceGet -> 0 dev=0xb400007690e07c00\nmidaStreamCreate -> 0 stream=0xb4000076d0e0b060\nalloc ab         req=32768 alloc=32768 va=0x1000 init=0\nalloc c          req=16384 alloc=16384 va=0x9000 init=0\nplan: tma_ab2b_p0d_b8_d2k2n512.xkg nodes=1 edges=0 bufs=4\nelf file: ./probe_ProbeAb2bW4bLiteD2K2N512F32_9bda4e7d3d.elf size=2696 magic=7f 45 4c 46\nmidaModuleLoadData -> 0 mod=0xb400007530e06fd0\nmidaModuleGetFunction(./probe_ProbeAb2bW4bLiteD2K2N512F32_9bda4e7d3d.elf:ProbeAb2bW4bLiteD2K2N512F32) -> 0 fn=0xb400007550e034b0\nnode n0   kernel=ProbeAb2bW4bLiteD2K2N512F32 fn=0xb400007550e034b0 args=6 dispatch=2,1,1 block=512,1,1 shared=131072 il=1 tr=0\nmidaGraphCreate -> 0 graph=0xb4000075c0e04c90 (segment 0..0)\nmidaGraphAddKernelNode[n0] -> 0 node=0xb400007530e06490 deps=0\ngraph roots(1) rc=0: n0\ngraph edges(0) rc=0:\ninstantiate: graph nodes=1 (segment 0..0)\nmidaGraphInstantiate -> 0 exec=0xb4000075c0e04d50 (0.317 ms)\nLaunchGraphAsync=0 StreamSync=0 DeviceSync=0 (1.053 ms)\ngraph-launch nodes=1 iters=1 avg=1.053 ms\nbuf ab         va=0x1000 size=32768 fnv64=ab46f0be14776cf8 changed_vs_0x55=32752\nbuf c          va=0x9000 size=16384 fnv64=e26eb77764c96012 changed_vs_0x55=16368\nwrote out_tma_probe_ab2b_p0d_b8.bin <- buf c (16384 bytes)\nRUNNER_RC=0\n",
+    "ok": true
+  },
+  "pull": {
+    "rc": 0,
+    "ok": true,
+    "bytes": 16384,
+    "sha256": "99208cc8f0248687b2f84fa9c3daeb5aa933aa90b3e3a99e737ee0def7f9e436"
+  },
+  "cleanup": {
+    "skipped": false,
+    "ok": true,
+    "rc": 0,
+    "output": ""
+  },
+  "failed_at": null,
+  "error": null
+}

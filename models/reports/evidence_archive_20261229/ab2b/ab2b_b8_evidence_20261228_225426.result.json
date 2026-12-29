@@ -1,0 +1,75 @@
+{
+  "ok": true,
+  "variant": "tma_probe_ab2b_b8",
+  "timestamp": "20261228_225426",
+  "remote_dir": "/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_b8_20261228_225426",
+  "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/.worktrees/ds_ab2b_b8/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_b8_20261228_225426",
+  "attempts": 1,
+  "retry": false,
+  "variant_switch": false,
+  "guard_strict_required": true,
+  "pins": {
+    "probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf": "2c789098ea1b94cd174f97aa15aa2fc6bd6bbe73ae1b1461511c4b09fec50018",
+    "tma_ab2b_b8_m8k8n512.xkg": "97540bcba0c7f26afab24a744e83b062365fa7d88028f216866a5037f18c84fd",
+    "tma_ab2b_b8_m8k8n512.input.bin": "b1e6cee6d7284a089a82b41896b34fd351e2f2af513752c9bf73343051d613b0",
+    "tma_ab2b_b8_m8k8n512.expected.bin": "0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2",
+    "meta.json": "8a0975057e35a4d738f8500dd993829632a62492dd2940af756bc3a66e2d1b42",
+    "SHA256SUMS": "2048a9ce786a551263af44b769ecc0551368214ae8ad5b4a607b33a6fb948184"
+  },
+  "output_bytes": 16384,
+  "compare_bytes": 2048,
+  "compare_range": "out[0:2048]",
+  "undefined_rows": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7"
+  ],
+  "expected_sha256": "0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2",
+  "out_sha256": "0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2",
+  "out_full_sha256": "0fac0d4ac5141c73bc05f9e667ee6ce088582996217a3208796dd7c07f3613af",
+  "out_bytes": 16384,
+  "output_size_ok": true,
+  "match": true,
+  "started": "2026-12-28 22:54:26",
+  "finished": "2026-12-28 22:54:27",
+  "health_before": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "932643.35 6738992.76",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "health_after": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "932643.78 6738996.53",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "transition_problems": [],
+  "runner": {
+    "adb_rc": 0,
+    "rc": 0,
+    "elapsed_s": 0.13,
+    "ok": true,
+    "output": "midaDeviceGet -> 0 dev=0xb400007af6810e50\nmidaStreamCreate -> 0 stream=0xb400007b96804d90\nalloc ab         req=32768 alloc=32768 va=0x1000 init=0\nalloc c          req=16384 alloc=16384 va=0x9000 init=0\nplan: tma_ab2b_b8_m8k8n512.xkg nodes=1 edges=0 bufs=4\nelf file: ./probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf size=3168 magic=7f 45 4c 46\nmidaModuleLoadData -> 0 mod=0xb400007c3680a850\nmidaModuleGetFunction(./probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf:ProbeAb2bB8M8K8N512F32) -> 0 fn=0xb400007b2680b850\nnode n0   kernel=ProbeAb2bB8M8K8N512F32 fn=0xb400007b2680b850 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nmidaGraphCreate -> 0 graph=0xb400007ad6812410 (segment 0..0)\nmidaGraphAddKernelNode[n0] -> 0 node=0xb400007c36807fd0 deps=0\ngraph roots(1) rc=0: n0\ngraph edges(0) rc=0:\ninstantiate: graph nodes=1 (segment 0..0)\nmidaGraphInstantiate -> 0 exec=0xb400007ad68115d0 (0.269 ms)\nLaunchGraphAsync=0 StreamSync=0 DeviceSync=0 (1.058 ms)\ngraph-launch nodes=1 iters=1 avg=1.058 ms\nbuf ab         va=0x1000 size=32768 fnv64=d7daabebf5f184a4 changed_vs_0x55=32736\nbuf c          va=0x9000 size=16384 fnv64=7938802d3f7f3e89 changed_vs_0x55=16376\nwrote out_tma_probe_ab2b_b8.bin <- buf c (16384 bytes)\nRUNNER_RC=0\n"
+  },
+  "pull": {
+    "rc": 0,
+    "ok": true,
+    "bytes": 16384,
+    "sha256": "0fac0d4ac5141c73bc05f9e667ee6ce088582996217a3208796dd7c07f3613af"
+  },
+  "cleanup": {
+    "skipped": false,
+    "ok": true,
+    "rc": 0,
+    "output": ""
+  },
+  "failed_at": null,
+  "error": null
+}

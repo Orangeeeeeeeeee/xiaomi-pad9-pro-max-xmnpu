@@ -1,0 +1,149 @@
+{
+  "ok": true,
+  "variant": "tma_probe_ab2b_w3",
+  "timestamp": "20261229_020500",
+  "remote_dir": "/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_w3_20261229_020500",
+  "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/.worktrees/ds_ab2b_w3/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_w3_20261229_020500",
+  "attempts": 1,
+  "retry": false,
+  "variant_switch": false,
+  "guard_strict_required": true,
+  "remote_runner_sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986",
+  "remote_runner_sha_recorded_only": true,
+  "pins": {
+    "probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf": "1b34824c652308daf280cb72bca5183ac94d4768bf518ed68ccb3b79dd2aa91b",
+    "tma_ab2b_w3_d2k1n512.xkg": "c0cedf23a79a9054149d3be2e8feccb5f0f98d65b34873b7df281e5c4a93900e",
+    "tma_ab2b_w3_d2k1n512.input.bin": "379fd6984b1cd456082b03f483d5bb79c3cc880b9c11b74d3187ccb4de8db27c",
+    "tma_ab2b_w3_d2k1n512.expected.bin": "8d77a91b9d90a46700b2a465ce277d100a96a93b91f710abdf6bdbb0d7ef3a8b",
+    "meta.json": "17211d0af93b7e590a2279d7915e90dd830cdff58a6a62255820231b69aa6528",
+    "SHA256SUMS": "0dc3dfc720c755ab33187d708024d528a3723d95ee2496e98f5dbb329f02b1e4"
+  },
+  "output_bytes": 16384,
+  "compare_bytes": 4096,
+  "compare_range": "out[0:4096]",
+  "undefined_rows": [
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7"
+  ],
+  "row_diagnostic": {
+    "row0_sha256": "2acae342570c846cca0b1a2705ecb7dd956423170d6a66b74cfdc21970f7abce",
+    "row1_sha256": "956328b15e2f26c903bb7960a3db9c319ded6a265bd8da4e768480cb25e63d59",
+    "row0_lane0": 2.0,
+    "row0_lane1": 4.0,
+    "row1_lane0": 4.0,
+    "row1_lane1": 12.0,
+    "row1_pair": [
+      4.0,
+      12.0
+    ],
+    "row1_ratio_lane1_over_lane0": 3.0,
+    "row0_match_expected": true,
+    "row1_match_expected": true,
+    "row0_all_zero": false,
+    "row1_all_zero": false,
+    "row0_nan_count": 0,
+    "row1_nan_count": 0,
+    "row0_inf_count": 0,
+    "row1_inf_count": 0,
+    "classification": "both_shift_plus1"
+  },
+  "classification": "both_shift_plus1",
+  "result_matrix": [
+    {
+      "row1_observation": "row0 = H1 row0 (L=2, R=2) and row1 L=4, R=3",
+      "classification": "both_shift_plus1",
+      "interpretation": "H1 confirmed: A/B/C each offset +1 row per block (block b uses A row b and B row b)",
+      "next_step": "W4a dispatch=8 K=1 nonlinear validation of d=0..7"
+    },
+    {
+      "row1_observation": "row1 L=2, R=3",
+      "classification": "A_no_shift_B_plus1",
+      "interpretation": "A not shifted, B offset +1 row",
+      "next_step": "evaluate A no-shift compensation / per-node scheme"
+    },
+    {
+      "row1_observation": "row1 L=2, R=4",
+      "classification": "A_no_shift_B_plus2",
+      "interpretation": "A not shifted, B offset +2 rows (resolves W2 ambiguity)",
+      "next_step": "B stride 2; single-node dispatch=8 K=8 may be OOB; prefer 8-node M8N"
+    },
+    {
+      "row1_observation": "row1 L=4, R=2",
+      "classification": "A_plus1_B_no_shift",
+      "interpretation": "A offset +1, B not shifted (B shares row0)",
+      "next_step": "B shared row0; W4 decides whether K=8 single-node is viable"
+    },
+    {
+      "row1_observation": "row1 L=4, R=5",
+      "classification": "A_plus1_B_plus2",
+      "interpretation": "mixed strides (A +1, B +2)",
+      "next_step": "W4 per-d validation required"
+    },
+    {
+      "row1_observation": "NaN / inf / garbage or row0 != H1 row0",
+      "classification": "garbage_or_nan",
+      "interpretation": "OOB or illegal read (possibly d x box_rows)",
+      "next_step": "stop, no retry, move to 8-node M8N"
+    },
+    {
+      "row1_observation": "row1 all zero (or both rows all zero)",
+      "classification": "zero_row",
+      "interpretation": "C not written / zero offset",
+      "next_step": "check C offset and node scheduling, no retry"
+    },
+    {
+      "row1_observation": "hang / timeout / runner failure / insufficient output",
+      "classification": "oob_hang",
+      "interpretation": "hardware does not tolerate offset/OOB",
+      "next_step": "stop, write FROZEN, resolve offline"
+    }
+  ],
+  "expected_sha256": "8d77a91b9d90a46700b2a465ce277d100a96a93b91f710abdf6bdbb0d7ef3a8b",
+  "out_sha256": "8d77a91b9d90a46700b2a465ce277d100a96a93b91f710abdf6bdbb0d7ef3a8b",
+  "out_full_sha256": "a4d6b2c1e237e7554a511c99818bb8f3efc8834557f769f345efd4b41f696d56",
+  "out_bytes": 16384,
+  "output_size_ok": true,
+  "match": true,
+  "started": "2026-12-29 02:00:24",
+  "finished": "2026-12-29 02:00:25",
+  "health_before": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "943801.24 6848687.23",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "health_after": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "943801.64 6848690.78",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "transition_problems": [],
+  "runner": {
+    "adb_rc": 0,
+    "rc": 0,
+    "elapsed_s": 0.132,
+    "ok": true,
+    "output": "midaDeviceGet -> 0 dev=0xb400006ea2c11730\nmidaStreamCreate -> 0 stream=0xb400006f52c0d4e0\nalloc ab         req=32768 alloc=32768 va=0x1000 init=0\nalloc c          req=16384 alloc=16384 va=0x9000 init=0\nplan: tma_ab2b_w3_d2k1n512.xkg nodes=1 edges=0 bufs=4\nelf file: ./probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf size=2656 magic=7f 45 4c 46\nmidaModuleLoadData -> 0 mod=0xb400006eb2c0a970\nmidaModuleGetFunction(./probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf:ProbeAb2bW2D2K1N512F32) -> 0 fn=0xb400006fb2c07b10\nnode n0   kernel=ProbeAb2bW2D2K1N512F32 fn=0xb400006fb2c07b10 args=6 dispatch=2,1,1 block=512,1,1 shared=131072 il=1 tr=0\nmidaGraphCreate -> 0 graph=0xb400006f02c0a250 (segment 0..0)\nmidaGraphAddKernelNode[n0] -> 0 node=0xb400006eb2c075b0 deps=0\ngraph roots(1) rc=0: n0\ngraph edges(0) rc=0:\ninstantiate: graph nodes=1 (segment 0..0)\nmidaGraphInstantiate -> 0 exec=0xb400006f02c0a9d0 (0.292 ms)\nLaunchGraphAsync=0 StreamSync=0 DeviceSync=0 (1.037 ms)\ngraph-launch nodes=1 iters=1 avg=1.037 ms\nbuf ab         va=0x1000 size=32768 fnv64=b9715976565ee333 changed_vs_0x55=32768\nbuf c          va=0x9000 size=16384 fnv64=b7ef3b8e43661170 changed_vs_0x55=16384\nwrote out_tma_probe_ab2b_w3.bin <- buf c (16384 bytes)\nRUNNER_RC=0\n"
+  },
+  "pull": {
+    "rc": 0,
+    "ok": true,
+    "bytes": 16384,
+    "sha256": "a4d6b2c1e237e7554a511c99818bb8f3efc8834557f769f345efd4b41f696d56"
+  },
+  "cleanup": {
+    "skipped": false,
+    "ok": true,
+    "rc": 0,
+    "output": ""
+  },
+  "failed_at": null,
+  "error": null
+}

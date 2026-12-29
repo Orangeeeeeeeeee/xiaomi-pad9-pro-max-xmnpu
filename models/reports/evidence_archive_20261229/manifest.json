@@ -1,0 +1,91 @@
+{
+  "schema": "xmnpu-v1-evidence-archive/manifest@1",
+  "snapshot_date": "2026-12-29",
+  "baseline_main": "ad708ec",
+  "decision": "D7（用户 m06165）：提交小体积报告 JSON，其余保持 ignored",
+  "proposal": "notes/xmnpu-v1-evidence-archive-proposal.md（Q80）",
+  "note": "D7 小报告 JSON；原始证据/大二进制（ELF/bin/input/out/expected/日志/整 evidence 目录）仍 ignored；artifacts/xmnpu/perf_ab_d3_window/ 的 A/B 小结果由 lead 后续补入。",
+  "items": [
+    {
+      "id": "ab2b_b8_evidence_20261228_225426",
+      "source_path": "artifacts/xmnpu/qa/ab2b_b8_evidence_20261228_225426/result.json",
+      "archived_path": "models/reports/evidence_archive_20261229/ab2b/ab2b_b8_evidence_20261228_225426.result.json",
+      "sha256": "b75df0245753ee9ee15a87f0b740504fd4bcede7a4d87c177990b62c9e390c46",
+      "bytes": 4138,
+      "evidence_time": "20261228_225426",
+      "state": "ok=true, match=true（result 无 classification 字段）"
+    },
+    {
+      "id": "ab2b_m8n_evidence_20261229_004200",
+      "source_path": "artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/result.json",
+      "archived_path": "models/reports/evidence_archive_20261229/ab2b/ab2b_m8n_evidence_20261229_004200.result.json",
+      "sha256": "21d05b28441bf5a30c429aa7407ef6f70bdfd8e724a2e060648f2ca35da43cdb",
+      "bytes": 5392,
+      "evidence_time": "20261229_004200",
+      "state": "ok=true, match=true（result 无 classification 字段）"
+    },
+    {
+      "id": "ab2b_w2_evidence_20261229_011000",
+      "source_path": "artifacts/xmnpu/qa/ab2b_w2_evidence_20261229_011000/result.json",
+      "archived_path": "models/reports/evidence_archive_20261229/ab2b/ab2b_w2_evidence_20261229_011000.result.json",
+      "sha256": "260f7758bf38e61c78f851b2cec62a45ecb5b76052298ec1837ce13131e9ce19",
+      "bytes": 5909,
+      "evidence_time": "20261229_011000",
+      "state": "ok=false, match=false, failed_at=compare（output mismatch；result 无 classification 字段）"
+    },
+    {
+      "id": "ab2b_w3_evidence_20261229_020500",
+      "source_path": "artifacts/xmnpu/qa/ab2b_w3_evidence_20261229_020500/result.json",
+      "archived_path": "models/reports/evidence_archive_20261229/ab2b/ab2b_w3_evidence_20261229_020500.result.json",
+      "sha256": "dff2b964e772ff3f003bd2f7d861b0db838021cd7ce9199a4c4951449b93ed41",
+      "bytes": 6993,
+      "evidence_time": "20261229_020500",
+      "state": "ok=true, match=true, classification=both_shift_plus1"
+    },
+    {
+      "id": "ab2b_w4a_evidence_20261229_031000",
+      "source_path": "artifacts/xmnpu/qa/ab2b_w4a_evidence_20261229_031000/result.json",
+      "archived_path": "models/reports/evidence_archive_20261229/ab2b/ab2b_w4a_evidence_20261229_031000.result.json",
+      "sha256": "0ff698547fe712a0dbc5723686be691420791451f1ac330645c0a3b1c1fc6929",
+      "bytes": 9958,
+      "evidence_time": "20261229_031000",
+      "state": "ok=true, match=true, classification=h1_exact"
+    },
+    {
+      "id": "ab2b_p0d_evidence_20261229_120000",
+      "source_path": "artifacts/xmnpu/qa/ab2b_p0d_evidence_20261229_120000/result.json",
+      "archived_path": "models/reports/evidence_archive_20261229/ab2b/ab2b_p0d_evidence_20261229_120000.result.json",
+      "sha256": "6e4d32859e75f339fa41a5eb8c2ca2b58f2083171814b459e5996b6ba70362c7",
+      "bytes": 8424,
+      "evidence_time": "20261229_120000",
+      "state": "ok=true, match=true, classification=h1_exact"
+    },
+    {
+      "id": "ab2b_p0a_v1_evidence_20261229_120500",
+      "source_path": "artifacts/xmnpu/qa/ab2b_p0a_v1_evidence_20261229_120500/result.json",
+      "archived_path": "models/reports/evidence_archive_20261229/ab2b/ab2b_p0a_v1_evidence_20261229_120500.result.json",
+      "sha256": "88aea08054ed06e2801900161cc27242b51bb0d769ebb1faf78b474984fcf579",
+      "bytes": 9816,
+      "evidence_time": "20261229_120500",
+      "state": "ok=false, match=false, classification=garbage_or_nan, failed_at=compare"
+    },
+    {
+      "id": "ab2b_dispatch4_evidence_20261229_191956",
+      "source_path": "artifacts/xmnpu/qa/ab2b_dispatch4_evidence_20261229_191956/result.json",
+      "archived_path": "models/reports/evidence_archive_20261229/ab2b/ab2b_dispatch4_evidence_20261229_191956.result.json",
+      "sha256": "c0fd25f3e4c6a72d09acd811bcd11653af1800a94b477c6702d366b49de411f3",
+      "bytes": 5376,
+      "evidence_time": "20261229_191956",
+      "state": "classification=dispatch_rows_ok, all_match=true（result 无 ok/timestamp 字段，时间取目录名）"
+    },
+    {
+      "id": "evidence_tma_probe_ab2b_p0b2_20261229_163747",
+      "source_path": "artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_p0b2_20261229_163747/result.json",
+      "archived_path": "models/reports/evidence_archive_20261229/ab2b/evidence_tma_probe_ab2b_p0b2_20261229_163747.result.json",
+      "sha256": "a30fc378dc1af905945680d2d8db02f4b7602123484ad0d16a9ff507a7fd7eb4",
+      "bytes": 11854,
+      "evidence_time": "20261229_163747",
+      "state": "ok=false, match=false, classification=box2_spill, failed_at=compare"
+    }
+  ]
+}

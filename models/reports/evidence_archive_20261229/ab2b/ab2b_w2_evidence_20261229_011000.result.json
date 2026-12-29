@@ -1,0 +1,109 @@
+{
+  "ok": false,
+  "variant": "tma_probe_ab2b_w2",
+  "timestamp": "20261229_011000",
+  "remote_dir": "/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_w2_20261229_011000",
+  "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/.worktrees/ds_ab2b_w2/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_w2_20261229_011000",
+  "attempts": 1,
+  "retry": false,
+  "variant_switch": false,
+  "guard_strict_required": true,
+  "pins": {
+    "probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf": "1b34824c652308daf280cb72bca5183ac94d4768bf518ed68ccb3b79dd2aa91b",
+    "tma_ab2b_w2_d2k1n512.xkg": "2b82b539aa21e5373e925104c0682960893a0542646df9cbada1dc2a95f5e61c",
+    "tma_ab2b_w2_d2k1n512.input.bin": "e7a0f11f84551d2e63ff971d6c01bf3709858e5969f6d220b8c62ff3f6c7668c",
+    "tma_ab2b_w2_d2k1n512.expected.bin": "ecb216656c6900406b1058fa566f8970e836d2cc0546586450cc8c5d9f53033e",
+    "meta.json": "302730844572cfe081695fbed8bc7b90d3d8000410c802435baad0bc67372dc2",
+    "SHA256SUMS": "cf793a1ebece12f1020eaf0d3175c34b1498aa22fa4d9c5435fad557bf303c75"
+  },
+  "output_bytes": 16384,
+  "compare_bytes": 4096,
+  "compare_range": "out[0:4096]",
+  "undefined_rows": [
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7"
+  ],
+  "row1_diagnostic": {
+    "row1_sha256": "43e7765b7a96f7532548f92a8a95e6c1ebee96e95873799ac2c5159276bfd6ea",
+    "row1_match_expected": false,
+    "row1_all_zero": false,
+    "row1_nan_count": 0,
+    "row1_match_canary_b7": false,
+    "classification": "garbage_or_other"
+  },
+  "result_matrix": [
+    {
+      "row1_observation": "row1 == 3.0*B0 (expected, exact)",
+      "interpretation": "dispatch does not offset B across the 8-row tensor (at least for this geometry); row1 also not wrapped",
+      "next_step": "may proceed to dispatch=8 x B box8 or M8K8"
+    },
+    {
+      "row1_observation": "row1 == 3.0*B7 (canary last tensor row)",
+      "interpretation": "dispatch offsets B by 8 rows and clamps to last row",
+      "next_step": "B needs stride/row selection or per-row nodes"
+    },
+    {
+      "row1_observation": "row1 == 3.0*B0 but cannot rule out wrap",
+      "interpretation": "no offset OR hardware wrap to row0; residual ambiguity",
+      "next_step": "needs 16-row W2' or memory canary to distinguish"
+    },
+    {
+      "row1_observation": "row1 is 0 / NaN / garbage (not expected/canary)",
+      "interpretation": "dispatch offsets B and OOB reads non-B0 data",
+      "next_step": "do not use dispatch with B offset; stop and triage offline"
+    },
+    {
+      "row1_observation": "runner error / timeout / hang / health anomaly",
+      "interpretation": "dispatch offset caused illegal read or unhealthy run",
+      "next_step": "stop device work, triage offline, consider per-row nodes"
+    }
+  ],
+  "expected_sha256": "ecb216656c6900406b1058fa566f8970e836d2cc0546586450cc8c5d9f53033e",
+  "out_sha256": "be5f395d8725659ec703ff8e98978d46e99b375d65a77cdd2541d8d72dc0f197",
+  "out_full_sha256": "61b974a5fa714f8e5441be6758d797eba2f84a53f1ea9d94af37aeb026bcfd4e",
+  "out_bytes": 16384,
+  "output_size_ok": true,
+  "match": false,
+  "started": "2026-12-29 01:06:53",
+  "finished": "2026-12-29 01:06:54",
+  "health_before": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "940589.96 6817098.00",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "health_after": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "940590.43 6817102.18",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "transition_problems": [],
+  "runner": {
+    "adb_rc": 0,
+    "rc": 0,
+    "elapsed_s": 0.126,
+    "ok": true,
+    "output": "midaDeviceGet -> 0 dev=0xb40000784660c790\nmidaStreamCreate -> 0 stream=0xb400007746607840\nalloc ab         req=32768 alloc=32768 va=0x1000 init=0\nalloc c          req=16384 alloc=16384 va=0x9000 init=0\nplan: tma_ab2b_w2_d2k1n512.xkg nodes=1 edges=0 bufs=4\nelf file: ./probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf size=2656 magic=7f 45 4c 46\nmidaModuleLoadData -> 0 mod=0xb40000771660fc30\nmidaModuleGetFunction(./probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf:ProbeAb2bW2D2K1N512F32) -> 0 fn=0xb40000785660ddd0\nnode n0   kernel=ProbeAb2bW2D2K1N512F32 fn=0xb40000785660ddd0 args=6 dispatch=2,1,1 block=512,1,1 shared=131072 il=1 tr=0\nmidaGraphCreate -> 0 graph=0xb40000773660ccd0 (segment 0..0)\nmidaGraphAddKernelNode[n0] -> 0 node=0xb40000771660ed90 deps=0\ngraph roots(1) rc=0: n0\ngraph edges(0) rc=0:\ninstantiate: graph nodes=1 (segment 0..0)\nmidaGraphInstantiate -> 0 exec=0xb40000773660cfd0 (0.311 ms)\nLaunchGraphAsync=0 StreamSync=0 DeviceSync=0 (1.054 ms)\ngraph-launch nodes=1 iters=1 avg=1.054 ms\nbuf ab         va=0x1000 size=32768 fnv64=f8e1eb2821eaf543 changed_vs_0x55=32768\nbuf c          va=0x9000 size=16384 fnv64=24b24447f36f9f83 changed_vs_0x55=16384\nwrote out_tma_probe_ab2b_w2.bin <- buf c (16384 bytes)\nRUNNER_RC=0\n"
+  },
+  "pull": {
+    "rc": 0,
+    "ok": true,
+    "bytes": 16384,
+    "sha256": "61b974a5fa714f8e5441be6758d797eba2f84a53f1ea9d94af37aeb026bcfd4e"
+  },
+  "cleanup": {
+    "skipped": false,
+    "ok": true,
+    "rc": 0,
+    "output": ""
+  },
+  "failed_at": "compare",
+  "error": "output mismatch: got out[0:4096] sha be5f395d8725659ec703ff8e98978d46e99b375d65a77cdd2541d8d72dc0f197 (16384 B), want ecb216656c6900406b1058fa566f8970e836d2cc0546586450cc8c5d9f53033e; full C buffer 16384 B (output_size_ok=True); C rows 2..7 uncompared"
+}

@@ -1,0 +1,234 @@
+{
+  "ok": false,
+  "variant": "tma_probe_ab2b_p0a_v1",
+  "p0a_variant": "V1",
+  "word_change": {
+    "dir": "ab2b_p0a_v1",
+    "marker": "P2-AB2b-P0A-V1",
+    "contract": "tma_probe_ab2b_p0a_v1_f32",
+    "plan_contract": "tma_probe_ab2b_p0a_v1_f32_plan",
+    "word": 49,
+    "old": 17293822569102704656,
+    "new": 17293822569102815248,
+    "field": "B f00 (bits17:16 etc. role/type encoding)",
+    "elf_sha256": "71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e",
+    "plan_name": "tma_ab2b_p0a_v1_m8k8n512.xkg",
+    "plan_sha256": "20c0c45d74cf8f8f8ffe6fb31579076db6ef3f5f109f5d7e17c5de7ab4024bdd",
+    "deferred": false,
+    "status": "offline_only_pending_lead_approval"
+  },
+  "timestamp": "20261229_120500",
+  "remote_dir": "/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_p0a_v1_20261229_120500",
+  "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/.worktrees/ds_ab2b_p0a_p0d/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_p0a_v1_20261229_120500",
+  "attempts": 1,
+  "retry": false,
+  "variant_switch": false,
+  "guard_strict_required": true,
+  "approved_boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+  "remote_runner_path": "/data/local/tmp/fsr4_npu/xmnpu/xmnpu_kgraph_run",
+  "remote_runner_sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986",
+  "remote_runner_sha_verified": true,
+  "remote_runner_sha_recorded_only": false,
+  "pins": {
+    "probe_ProbeAb2bB8M8K8N512F32_71789d7c80.elf": "71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e",
+    "tma_ab2b_p0a_v1_m8k8n512.xkg": "20c0c45d74cf8f8f8ffe6fb31579076db6ef3f5f109f5d7e17c5de7ab4024bdd",
+    "tma_ab2b_b8_m8k8n512.input.bin": "b1e6cee6d7284a089a82b41896b34fd351e2f2af513752c9bf73343051d613b0",
+    "tma_ab2b_b8_m8k8n512.expected.bin": "0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2",
+    "meta.json": "966442e2d389286eb8fc42c100b78ac47a30a2d80f146bd19c7b757d53362440",
+    "SHA256SUMS": "b378033b8cd411158b58b82e0b604c39c9074106ca8c4fcfa601b8808707ca1e"
+  },
+  "output_bytes": 16384,
+  "compare_bytes": 2048,
+  "compare_range": "out[0:2048]",
+  "contract_rows": [
+    0
+  ],
+  "undefined_rows": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "expected_zero_rows": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "rows": [
+    {
+      "row": 0,
+      "all_zero": false,
+      "nan_count": 20,
+      "inf_count": 5,
+      "nonzero_count": 512,
+      "sha256": "87cf8dd71148169ae3b233e766614b035f6007d8a3ca2cdbe4e6e4bfe1d9391e",
+      "match_expected": false,
+      "classification": "garbage_or_nan"
+    },
+    {
+      "row": 1,
+      "all_zero": true,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 0,
+      "sha256": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "match_expected": true,
+      "classification": "zero_row"
+    },
+    {
+      "row": 2,
+      "all_zero": true,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 0,
+      "sha256": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "match_expected": true,
+      "classification": "zero_row"
+    },
+    {
+      "row": 3,
+      "all_zero": true,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 0,
+      "sha256": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "match_expected": true,
+      "classification": "zero_row"
+    },
+    {
+      "row": 4,
+      "all_zero": true,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 0,
+      "sha256": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "match_expected": true,
+      "classification": "zero_row"
+    },
+    {
+      "row": 5,
+      "all_zero": true,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 0,
+      "sha256": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "match_expected": true,
+      "classification": "zero_row"
+    },
+    {
+      "row": 6,
+      "all_zero": true,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 0,
+      "sha256": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "match_expected": true,
+      "classification": "zero_row"
+    },
+    {
+      "row": 7,
+      "all_zero": true,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 0,
+      "sha256": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "match_expected": true,
+      "classification": "zero_row"
+    }
+  ],
+  "classification": "garbage_or_nan",
+  "result_matrix": [
+    {
+      "observation": "row0_exact_rows1_7_zero",
+      "interpretation": "B f00 high bits 0x00->0x1b did not change the row0 result: B f00 high bits are not required for the 3-descriptor B path (or ignored); B window/box8/geometry still apply",
+      "next_step": "stop; offline analyze B descriptor decode (Q88/Q89); no retry"
+    },
+    {
+      "observation": "row0_mismatch",
+      "interpretation": "B f00 high bits altered the B descriptor/result: high bits are functional (role/type/field), so B f00 is critical",
+      "next_step": "stop; no retry; offline analyze word[49]; contract review"
+    },
+    {
+      "observation": "nonzero_rows1_7",
+      "interpretation": "B f00 change wrote C rows1..7 (descriptor/box mismatch); contract now invalid",
+      "next_step": "stop; preserve evidence; no retry; offline analyze"
+    },
+    {
+      "observation": "garbage_or_nan",
+      "interpretation": "NaN/Inf/garbage in C output (B f00 change made the B descriptor illegal)",
+      "next_step": "stop; no retry; offline analyze; device health check"
+    },
+    {
+      "observation": "short_output",
+      "interpretation": "out.bin shorter than the full 16 KiB C buffer",
+      "next_step": "stop; fail-closed; no retry"
+    },
+    {
+      "observation": "oob_hang",
+      "interpretation": "runner rc!=0/timeout/no output: B f00 high-bit change unsupported or kernel hang",
+      "next_step": "stop; no retry; offline analyze; device health check"
+    }
+  ],
+  "expected_sha256": "0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2",
+  "out_sha256": "87cf8dd71148169ae3b233e766614b035f6007d8a3ca2cdbe4e6e4bfe1d9391e",
+  "out_full_sha256": "76709ec896da99488aef88e784ecbbc63e2927caa23f5583ad4054a7864a873c",
+  "out_bytes": 16384,
+  "output_size_ok": true,
+  "contract_row0_exact": false,
+  "rows1_7_zero": true,
+  "match": false,
+  "started": "2026-12-29 12:06:54",
+  "finished": "2026-12-29 12:06:55",
+  "health_before": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "980191.61 7204729.09",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "health_after": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "980192.05 7204732.96",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "transition_problems": [],
+  "runner": {
+    "adb_rc": 0,
+    "rc": 0,
+    "elapsed_s": 0.147,
+    "lock_acquired": true,
+    "remote_runner_sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986",
+    "remote_runner_sha_ok": true,
+    "remote_runner_sha_mismatch": false,
+    "remote_runner_sha_missing": false,
+    "output": "LOCK_ACQUIRED=1\nRUNNER_SHA256=6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986\nRUNNER_SHA_VERIFIED=1\nmidaDeviceGet -> 0 dev=0xb400007cc1e0abd0\nmidaStreamCreate -> 0 stream=0xb400007b61e0aac0\nalloc ab         req=32768 alloc=32768 va=0x1000 init=0\nalloc c          req=16384 alloc=16384 va=0x9000 init=0\nplan: tma_ab2b_p0a_v1_m8k8n512.xkg nodes=1 edges=0 bufs=4\nelf file: ./probe_ProbeAb2bB8M8K8N512F32_71789d7c80.elf size=3168 magic=7f 45 4c 46\nmidaModuleLoadData -> 0 mod=0xb400007c91e02a30\nmidaModuleGetFunction(./probe_ProbeAb2bB8M8K8N512F32_71789d7c80.elf:ProbeAb2bB8M8K8N512F32) -> 0 fn=0xb400007ca1e0e4b0\nnode n0   kernel=ProbeAb2bB8M8K8N512F32 fn=0xb400007ca1e0e4b0 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nmidaGraphCreate -> 0 graph=0xb400007c41e0b990 (segment 0..0)\nmidaGraphAddKernelNode[n0] -> 0 node=0xb400007c91e03d50 deps=0\ngraph roots(1) rc=0: n0\ngraph edges(0) rc=0:\ninstantiate: graph nodes=1 (segment 0..0)\nmidaGraphInstantiate -> 0 exec=0xb400007c41e0c1d0 (0.393 ms)\nLaunchGraphAsync=0 StreamSync=0 DeviceSync=0 (1.061 ms)\ngraph-launch nodes=1 iters=1 avg=1.061 ms\nbuf ab         va=0x1000 size=32768 fnv64=d7daabebf5f184a4 changed_vs_0x55=32736\nbuf c          va=0x9000 size=16384 fnv64=b7196fd4d1a9adbf changed_vs_0x55=16376\nwrote out_tma_probe_ab2b_p0a.bin <- buf c (16384 bytes)\nRUNNER_RC=0\n",
+    "ok": true
+  },
+  "pull": {
+    "rc": 0,
+    "ok": true,
+    "bytes": 16384,
+    "sha256": "76709ec896da99488aef88e784ecbbc63e2927caa23f5583ad4054a7864a873c"
+  },
+  "cleanup": {
+    "skipped": false,
+    "ok": true,
+    "rc": 0,
+    "output": "",
+    "verify_rc": 0,
+    "verify_output": "",
+    "remote_gone": true,
+    "verify_status": "REMOTE_GONE"
+  },
+  "failed_at": "compare",
+  "error": "output mismatch: row0 out[0:2048] sha 87cf8dd71148169ae3b233e766614b035f6007d8a3ca2cdbe4e6e4bfe1d9391e (16384 B), want 0f858de63d1e6c7cd0c4294899d6afb66ebd4ce7bfd36e3b058c5d39871173f2; full C buffer 16384 B (output_size_ok=True); rows1..7 expected zero/unwritten (rows1_7_zero=True); classification='garbage_or_nan'; single-word P0-A ELF edit"
+}

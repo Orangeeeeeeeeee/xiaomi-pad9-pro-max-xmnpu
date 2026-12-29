@@ -1,0 +1,270 @@
+{
+  "ok": true,
+  "variant": "tma_probe_ab2b_w4a",
+  "timestamp": "20261229_031000",
+  "remote_dir": "/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_w4a_20261229_031000",
+  "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/.worktrees/ds_ab2b_w4a/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_w4a_20261229_031000",
+  "attempts": 1,
+  "retry": false,
+  "variant_switch": false,
+  "guard_strict_required": true,
+  "approved_boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+  "remote_runner_path": "/data/local/tmp/fsr4_npu/xmnpu/xmnpu_kgraph_run",
+  "remote_runner_sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986",
+  "remote_runner_sha_verified": true,
+  "remote_runner_sha_recorded_only": false,
+  "pins": {
+    "probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf": "1b34824c652308daf280cb72bca5183ac94d4768bf518ed68ccb3b79dd2aa91b",
+    "tma_ab2b_w4a_d8k1n512.xkg": "c1a9897517c63a294377ad9fcf6ebb851a519d9256f87840a5c61a425f46dfb9",
+    "tma_ab2b_w4a_d8k1n512.input.bin": "379fd6984b1cd456082b03f483d5bb79c3cc880b9c11b74d3187ccb4de8db27c",
+    "tma_ab2b_w4a_d8k1n512.expected.bin": "66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2",
+    "meta.json": "3d7a8973ae4db770159d9dc0d382c22459e5b6c6d9116835bf76e1ce82835d43",
+    "SHA256SUMS": "f462add70b102c1dfb7b7513fe9106500ed0d6f4294fb83202d41971e677d0be"
+  },
+  "output_bytes": 16384,
+  "compare_bytes": 16384,
+  "compare_range": "out[0:16384]",
+  "undefined_rows": [],
+  "rows": [
+    {
+      "row": 0,
+      "lane0": 2.0,
+      "lane1": 4.0,
+      "L": 2.0,
+      "R": 2.0,
+      "pair": [
+        2.0,
+        2.0
+      ],
+      "observed_h1_pair": "h1_row_0",
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 2,
+      "sha256": "2acae342570c846cca0b1a2705ecb7dd956423170d6a66b74cfdc21970f7abce",
+      "match_expected": true,
+      "classification": "h1_exact"
+    },
+    {
+      "row": 1,
+      "lane0": 4.0,
+      "lane1": 12.0,
+      "L": 4.0,
+      "R": 3.0,
+      "pair": [
+        4.0,
+        3.0
+      ],
+      "observed_h1_pair": "h1_row_1",
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 2,
+      "sha256": "956328b15e2f26c903bb7960a3db9c319ded6a265bd8da4e768480cb25e63d59",
+      "match_expected": true,
+      "classification": "h1_exact"
+    },
+    {
+      "row": 2,
+      "lane0": 8.0,
+      "lane1": 32.0,
+      "L": 8.0,
+      "R": 4.0,
+      "pair": [
+        8.0,
+        4.0
+      ],
+      "observed_h1_pair": "h1_row_2",
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 2,
+      "sha256": "faf67d8d02c832962ce525c8fbefaec5edacb797733a148c8d306e705ae7c580",
+      "match_expected": true,
+      "classification": "h1_exact"
+    },
+    {
+      "row": 3,
+      "lane0": 16.0,
+      "lane1": 80.0,
+      "L": 16.0,
+      "R": 5.0,
+      "pair": [
+        16.0,
+        5.0
+      ],
+      "observed_h1_pair": "h1_row_3",
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 2,
+      "sha256": "f37e1b9ca504cfd3cb978c2dab62aad70afc16e8b43edde5556c720c4f0064b3",
+      "match_expected": true,
+      "classification": "h1_exact"
+    },
+    {
+      "row": 4,
+      "lane0": 32.0,
+      "lane1": 192.0,
+      "L": 32.0,
+      "R": 6.0,
+      "pair": [
+        32.0,
+        6.0
+      ],
+      "observed_h1_pair": "h1_row_4",
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 2,
+      "sha256": "989f2fb4262758049476b4f966fc263f23c7389e939a210492547c599659032d",
+      "match_expected": true,
+      "classification": "h1_exact"
+    },
+    {
+      "row": 5,
+      "lane0": 64.0,
+      "lane1": 448.0,
+      "L": 64.0,
+      "R": 7.0,
+      "pair": [
+        64.0,
+        7.0
+      ],
+      "observed_h1_pair": "h1_row_5",
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 2,
+      "sha256": "e7e3009f1631d7661675b18bb70f1fcaf86d7bb03438cc9e6f93ec92c3035e92",
+      "match_expected": true,
+      "classification": "h1_exact"
+    },
+    {
+      "row": 6,
+      "lane0": 128.0,
+      "lane1": 1024.0,
+      "L": 128.0,
+      "R": 8.0,
+      "pair": [
+        128.0,
+        8.0
+      ],
+      "observed_h1_pair": "h1_row_6",
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 2,
+      "sha256": "749f1672d2ec9d7ce26d6bff728f921bd0dd018c4e8c55133de6ce5e5787dc9f",
+      "match_expected": true,
+      "classification": "h1_exact"
+    },
+    {
+      "row": 7,
+      "lane0": 256.0,
+      "lane1": 2304.0,
+      "L": 256.0,
+      "R": 9.0,
+      "pair": [
+        256.0,
+        9.0
+      ],
+      "observed_h1_pair": "h1_row_7",
+      "all_zero": false,
+      "nan_count": 0,
+      "inf_count": 0,
+      "nonzero_count": 2,
+      "sha256": "0d8693d6f7495c4fe6dae94c3739faf7f466a4f5693ac33e89958b0582727ba1",
+      "match_expected": true,
+      "classification": "h1_exact"
+    }
+  ],
+  "classification": "h1_exact",
+  "result_matrix": [
+    {
+      "observation": "all 8 rows byte-identical to H1 expected (row d: L=2**(d+1), R=d+2; d=7=(256,2304))",
+      "classification": "h1_exact",
+      "interpretation": "H1 confirmed at dispatch=8: block d uses A row d, B row d, writes C row d; d=7 does not fault",
+      "next_step": "single-node dispatch=8 K=1 is structurally validated; W4b may investigate K=8"
+    },
+    {
+      "observation": "row d lane0 != 2**(d+1) (or row missing/short)",
+      "classification": "row_mismatch",
+      "interpretation": "A offset != d or C write skipped for some block",
+      "next_step": "fail-stop; offline triage, no retry"
+    },
+    {
+      "observation": "row d R=lane1/lane0 != d+2",
+      "classification": "row_mismatch",
+      "interpretation": "B offset != d for some block",
+      "next_step": "fail-stop; offline triage, no retry"
+    },
+    {
+      "observation": "rows 1..7 all zero while row0 holds block7 value",
+      "classification": "zero_row",
+      "interpretation": "C not offset per block (all blocks write C row0)",
+      "next_step": "fail-stop; conflicts with AB2a/W3, no retry"
+    },
+    {
+      "observation": "NaN / inf / garbage lane values",
+      "classification": "garbage_or_nan",
+      "interpretation": "OOB or illegal read (P1 row 7..14 is 14336 B OOB)",
+      "next_step": "fail-stop; write FROZEN, resolve offline"
+    },
+    {
+      "observation": "hang / timeout / runner failure / insufficient output",
+      "classification": "oob_hang",
+      "interpretation": "hardware does not tolerate offset/OOB at dispatch=8",
+      "next_step": "stop, write FROZEN, no retry, prepare W4b"
+    }
+  ],
+  "expected_sha256": "66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2",
+  "out_sha256": "66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2",
+  "out_full_sha256": "66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2",
+  "out_bytes": 16384,
+  "output_size_ok": true,
+  "match": true,
+  "started": "2026-12-29 03:06:21",
+  "finished": "2026-12-29 03:06:22",
+  "health_before": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "947758.22 6887623.10",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "health_after": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "947758.66 6887627.01",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "transition_problems": [],
+  "runner": {
+    "adb_rc": 0,
+    "rc": 0,
+    "elapsed_s": 0.14,
+    "lock_acquired": true,
+    "remote_runner_sha256": "6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986",
+    "remote_runner_sha_ok": true,
+    "remote_runner_sha_mismatch": false,
+    "remote_runner_sha_missing": false,
+    "output": "LOCK_ACQUIRED=1\nRUNNER_SHA256=6cccfb7a793bb13130bb0d677662bb0c5d35f2ced6a30366e5c13cfad6713986\nRUNNER_SHA_VERIFIED=1\nmidaDeviceGet -> 0 dev=0xb400007a48208010\nmidaStreamCreate -> 0 stream=0xb400007a3820cc70\nalloc ab         req=32768 alloc=32768 va=0x1000 init=0\nalloc c          req=16384 alloc=16384 va=0x9000 init=0\nplan: tma_ab2b_w4a_d8k1n512.xkg nodes=1 edges=0 bufs=4\nelf file: ./probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf size=2656 magic=7f 45 4c 46\nmidaModuleLoadData -> 0 mod=0xb400007bf8204650\nmidaModuleGetFunction(./probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf:ProbeAb2bW2D2K1N512F32) -> 0 fn=0xb400007af82042d0\nnode n0   kernel=ProbeAb2bW2D2K1N512F32 fn=0xb400007af82042d0 args=6 dispatch=8,1,1 block=512,1,1 shared=131072 il=1 tr=0\nmidaGraphCreate -> 0 graph=0xb400007b28207050 (segment 0..0)\nmidaGraphAddKernelNode[n0] -> 0 node=0xb400007bf8202490 deps=0\ngraph roots(1) rc=0: n0\ngraph edges(0) rc=0:\ninstantiate: graph nodes=1 (segment 0..0)\nmidaGraphInstantiate -> 0 exec=0xb400007b28206f90 (0.326 ms)\nLaunchGraphAsync=0 StreamSync=0 DeviceSync=0 (1.354 ms)\ngraph-launch nodes=1 iters=1 avg=1.354 ms\nbuf ab         va=0x1000 size=32768 fnv64=b9715976565ee333 changed_vs_0x55=32768\nbuf c          va=0x9000 size=16384 fnv64=f259b9af35aaa073 changed_vs_0x55=16384\nwrote out_tma_probe_ab2b_w4a.bin <- buf c (16384 bytes)\nRUNNER_RC=0\n",
+    "ok": true
+  },
+  "pull": {
+    "rc": 0,
+    "ok": true,
+    "bytes": 16384,
+    "sha256": "66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2"
+  },
+  "cleanup": {
+    "skipped": false,
+    "ok": true,
+    "rc": 0,
+    "output": ""
+  },
+  "failed_at": null,
+  "error": null
+}

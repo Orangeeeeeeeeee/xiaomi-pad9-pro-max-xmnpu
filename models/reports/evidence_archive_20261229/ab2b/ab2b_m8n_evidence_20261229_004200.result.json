@@ -1,0 +1,67 @@
+{
+  "ok": true,
+  "variant": "tma_probe_ab2b_m8n",
+  "timestamp": "20261229_004200",
+  "remote_dir": "/data/local/tmp/fsr4_npu/xmnpu/p2gemm_tma_probe_ab2b_m8n_20261229_004200",
+  "evidence_dir": "/vol1/1000/DeepSeek 工作区/小米Pad项目/.worktrees/ds_ab2b_m8n/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_m8n_20261229_004200",
+  "attempts": 1,
+  "retry": false,
+  "variant_switch": false,
+  "guard_strict_required": true,
+  "pins": {
+    "probe_ProbeAb2bM8K8N512F32_fa430f5545.elf": "fa430f55455a38d7edcec9c1e3f64982593b36ff13f710eeb6b13f945ea5ceda",
+    "tma_ab2b_m8n_m8k8n512.xkg": "4293a6750d4421b7ee368d6cf87bf7e2bea829434bb46cbac8461d93f8c41ff5",
+    "tma_ab2b_m8n_m8k8n512.input.bin": "b762a11cd095b10cbd441e01152cf7637fc858eedb95291306d4f2d5f5212a3b",
+    "tma_ab2b_m8n_m8k8n512.expected.bin": "6a421aa867a253e59a2b82d7ad8e97a5f8501a5304f6d1ab547049703e382b19",
+    "meta.json": "3a8f870fe58296fd9c1f414c20b7153b3460e97c81b918e69c193812d97cddef",
+    "SHA256SUMS": "8ac1242ba949c2cbded741947b1fbe0dab1d37f8e25d4ab58af2b1cf585a265d"
+  },
+  "output_bytes": 16384,
+  "compare_bytes": 16384,
+  "compare_range": "out[0:16384]",
+  "undefined_rows": [],
+  "expected_sha256": "6a421aa867a253e59a2b82d7ad8e97a5f8501a5304f6d1ab547049703e382b19",
+  "out_sha256": "6a421aa867a253e59a2b82d7ad8e97a5f8501a5304f6d1ab547049703e382b19",
+  "out_full_sha256": "6a421aa867a253e59a2b82d7ad8e97a5f8501a5304f6d1ab547049703e382b19",
+  "out_bytes": 16384,
+  "output_size_ok": true,
+  "match": true,
+  "started": "2026-12-29 00:39:25",
+  "finished": "2026-12-29 00:39:26",
+  "health_before": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "938942.53 6800890.12",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "health_after": {
+    "ok": true,
+    "boot_id": "26dedf3e-08ea-45fa-84f7-a615a0c1101a",
+    "uptime": "938942.98 6800894.16",
+    "id": "uid=0(root) gid=0(root) groups=0(root),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),1078(ext_data_rw),1079(ext_obb_rw),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid),3012(readtracefs) context=u:r:ksu:s0",
+    "problems": []
+  },
+  "transition_problems": [],
+  "runner": {
+    "adb_rc": 0,
+    "rc": 0,
+    "elapsed_s": 0.124,
+    "ok": true,
+    "output": "midaDeviceGet -> 0 dev=0xb40000724d808290\nmidaStreamCreate -> 0 stream=0xb40000720d80e2a0\nalloc ab         req=32768 alloc=32768 va=0x1000 init=0\nalloc c          req=16384 alloc=16384 va=0x9000 init=0\nplan: tma_ab2b_m8n_m8k8n512.xkg nodes=8 edges=0 bufs=19\nelf file: ./probe_ProbeAb2bM8K8N512F32_fa430f5545.elf size=3160 magic=7f 45 4c 46\nmidaModuleLoadData -> 0 mod=0xb40000718d804770\nmidaModuleGetFunction(./probe_ProbeAb2bM8K8N512F32_fa430f5545.elf:ProbeAb2bM8K8N512F32) -> 0 fn=0xb4000070bd802c70\nnode n0   kernel=ProbeAb2bM8K8N512F32 fn=0xb4000070bd802c70 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nnode n1   kernel=ProbeAb2bM8K8N512F32 fn=0xb4000070bd802c70 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nnode n2   kernel=ProbeAb2bM8K8N512F32 fn=0xb4000070bd802c70 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nnode n3   kernel=ProbeAb2bM8K8N512F32 fn=0xb4000070bd802c70 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nnode n4   kernel=ProbeAb2bM8K8N512F32 fn=0xb4000070bd802c70 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nnode n5   kernel=ProbeAb2bM8K8N512F32 fn=0xb4000070bd802c70 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nnode n6   kernel=ProbeAb2bM8K8N512F32 fn=0xb4000070bd802c70 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nnode n7   kernel=ProbeAb2bM8K8N512F32 fn=0xb4000070bd802c70 args=6 dispatch=1,1,1 block=512,1,1 shared=131072 il=1 tr=0\nmidaGraphCreate -> 0 graph=0xb40000725d80d790 (segment 0..7)\nmidaGraphAddKernelNode[n0] -> 0 node=0xb40000718d804bf0 deps=0\nmidaGraphAddKernelNode[n1] -> 0 node=0xb40000718d802a30 deps=0\nmidaGraphAddKernelNode[n2] -> 0 node=0xb40000718d803e70 deps=0\nmidaGraphAddKernelNode[n3] -> 0 node=0xb40000718d802fd0 deps=0\nmidaGraphAddKernelNode[n4] -> 0 node=0xb40000718d802370 deps=0\nmidaGraphAddKernelNode[n5] -> 0 node=0xb40000718d805730 deps=0\nmidaGraphAddKernelNode[n6] -> 0 node=0xb40000718d804890 deps=0\nmidaGraphAddKernelNode[n7] -> 0 node=0xb40000718d803570 deps=0\ngraph roots(8) rc=0: n0 n1 n2 n3 n4 n5 n6 n7\ngraph edges(0) rc=0:\ninstantiate: graph nodes=8 (segment 0..7)\nmidaGraphInstantiate -> 0 exec=0xb40000725d80ec90 (1.324 ms)\nLaunchGraphAsync=0 StreamSync=0 DeviceSync=0 (1.144 ms)\ngraph-launch nodes=8 iters=1 avg=1.144 ms\nbuf ab         va=0x1000 size=32768 fnv64=5ca97ab760046df8 changed_vs_0x55=32736\nbuf c          va=0x9000 size=16384 fnv64=90320048b946bf1f changed_vs_0x55=16320\nwrote out_tma_probe_ab2b_m8n.bin <- buf c (16384 bytes)\nRUNNER_RC=0\n"
+  },
+  "pull": {
+    "rc": 0,
+    "ok": true,
+    "bytes": 16384,
+    "sha256": "6a421aa867a253e59a2b82d7ad8e97a5f8501a5304f6d1ab547049703e382b19"
+  },
+  "cleanup": {
+    "skipped": false,
+    "ok": true,
+    "rc": 0,
+    "output": ""
+  },
+  "failed_at": null,
+  "error": null
+}
