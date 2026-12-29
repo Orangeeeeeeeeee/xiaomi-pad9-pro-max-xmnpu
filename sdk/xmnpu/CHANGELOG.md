@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 128（M1 + ds flatten/batch 结果 + Q70/Q71/Q72/Q73 集成，host-only）
+
+- **R128（`.worktrees/ice_batch_r128` / `ice/batch-r128`，基线 main `f0c8ac2`=R127；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 6 提交（无冲突）`1bef634`→`38cdf1e`（M1 guard 文案/QA 硬化）+ `a74e462`→`6c5b403`（ds flatten/batch 单窗结果）+ `afa7914`→`7776172`（Q70 精度/CLI 契约备忘）+ `200e707`→`dfd2056`（Q71 复核 PASS）+ `8e7fe2c`→`e1e702f`（Q72 M1 复核 PASS）+ `d717da5`→`4079952`（Q73 QA runner 版本化方案，仅审计不实施）。
+- **事实/边界**：M1 仅 guard 文案/测试硬化与 QA 入册；不改合同名/SHA/waiver 结构/`--no-waiver`/阈值/验收口径；不解码 f00/f10；不宣称 M8N/W2/W3/W4a 生产化/新设备证据（引用既有 notes：M8N PASS 20261229_004200、W2 FAIL 20261229_011000、W3 PASS 20261229_020500、W4a PASS 20261229_031000、B8 PASS 20261228_225426）。ds 两窗 exit 0 `SINGLE-WINDOW DEV VERIFY: PASS`（runner lock/sha 门通过 `6cccfb7a…`/179896B，boot_id `26dedf3e…` 前后一致，cleanup ok/REMOTE_GONE，无 FROZEN/BLOCKED/重试/变体切换/单窗双执行）：batch `20261229_063500` B=2,M=4,K=64,N=128 Path C max_abs 0.0013804435729980469/limit 0.08001679420471192 raw 4096B/payload 2048B y.bin `bf2fe968…` payload `26439981…`；flatten C32 `20261229_063600` C=32,H=4,W=4,K=512,N=128 Path C max_abs 0.000881195068359375/limit 0.082644624710083 raw 4096B/payload 256B y.bin `fad93e87…` payload `1a3ac572…`。**C64 未执行**。Q70 P1-1/P1-2/P2-1 待用户/lead 裁决（本批不改 AGENTS/CLI 默认；P2-1 修复不在本批）。Q73 只出方案未实施：runner 仍 ignored、不提交 runner、不改 `.gitignore`；`tools/xmnpu_qa_repro.py` 26→30 与 runner 入库待决。单窗/非多窗统计/非性能 A/B/非生产化/未达 Gate M2/验收 3 仍 PARTIAL；P1-1/P1-2 未决；C64/K≥8177/M2 等限制保留。
+- **验证（主机/离线）**：guard 214/214；M8N 16/16、W2 18/18、W3 30/30、W4a 46/46、AB2a 269/269；`run_local_tests.py` 30/30 PASS（38.5s，FAILS: []）；`git diff --check` 通过。
+- **待决/未改**：`AGENTS.md`、`notes/xmnpu-general-compiler-roadmap.md`（+SDK 镜像）、`.gitignore`、`tools/xmnpu_qa_repro.py`（+SDK 镜像）；Q70 P1-1/P1-2/P2-1；R129 `f37a0d0`/`17cc6dd`/beam 评审/Q75 未并入。
+
 ## 2026-12-29 Round 127：Q66/Q67/Q68/M8N 方案/ds flatten+batch 工具/Q69 集成（worktree 本地，host-only）
 
 - **基线/分支**：main `6a118e5`（R126）；worktree `.worktrees/ice_batch_r127` / `ice/batch-r127`；不 push / 未触设备 / 未改验收判定。

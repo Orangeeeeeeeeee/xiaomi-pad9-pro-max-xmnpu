@@ -855,29 +855,29 @@ REVIEWED_P1_ELF_SHA256: Dict[str, str] = {
     # syncs) = 18 waived; the +7 over AB2a's 11 are the seven extra sync4
     # occurrences in the 8-round body (same known unverified form, no new
     # variant).  --no-waiver still FAIL 18.  No old waiver/SHA entry or
-    # guard logic was changed.  device NOT RUN.
+    # guard logic was changed.  device PASS 20261228_225426.
     '2c789098ea1b94cd174f97aa15aa2fc6bd6bbe73ae1b1461511c4b09fec50018':
-        'artifacts/xmnpu/p2gemm_static/ab2b_b8/probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf (P2-AB2b-B8: 3-descriptor DemoAdd, B box rows=8 / 0x4000 B, B window 0x8000, A/C windows and geometry + f00/f10 unchanged, K=8 static unroll 192 words, dispatch=1, C row0 2048 B; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-b8-implementation.md; guard §9.65a)',
-    # P2-AB2b-M8N (2026-12-29; device NOT RUN): 8 dispatch=1 nodes on one
+        'artifacts/xmnpu/p2gemm_static/ab2b_b8/probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf (P2-AB2b-B8: 3-descriptor DemoAdd, B box rows=8 / 0x4000 B, B window 0x8000, A/C windows and geometry + f00/f10 unchanged, K=8 static unroll 192 words, dispatch=1, C row0 2048 B; waived=18 policy findings; device PASS 20261228_225426; review notes/xmnpu-p2-ab2b-b8-implementation.md; guard §9.65a)',
+    # P2-AB2b-M8N (2026-12-29; device PASS 20261229_004200): 8 dispatch=1 nodes on one
     # ELF, same 192-word kernel body as AB2b-B8, node d binds A/C row
     # subbuffers (a<d>/c<d> at ab+d*2048 / c+d*2048), all share B box8 at
     # ab+16384; all 8 C rows 16384 B compared.  Same 18 policy findings
     # (2x d4c/06 + 16x d60) as B8 -> new exact-SHA reviewed P1 addition;
     # --no-waiver still FAIL 18.  No old waiver/SHA entry changed.
     'fa430f55455a38d7edcec9c1e3f64982593b36ff13f710eeb6b13f945ea5ceda':
-        'artifacts/xmnpu/p2gemm_static/ab2b_m8n/probe_ProbeAb2bM8K8N512F32_fa430f5545.elf (P2-AB2b-M8N: 8 dispatch=1 nodes n0..n7 on one ELF, each A/C box 512x1 with tensor rows 8, node d A/C subbuf ab+d*2048 / c+d*2048, shared B box8 at ab+16384 (0x4000 B), B window 0x8000, A/C windows + f00/f10 unchanged, K=8 static unroll 192 words, all 8 C rows 16384 B compared; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-m8n.md; guard §9.66)',
+        'artifacts/xmnpu/p2gemm_static/ab2b_m8n/probe_ProbeAb2bM8K8N512F32_fa430f5545.elf (P2-AB2b-M8N: 8 dispatch=1 nodes n0..n7 on one ELF, each A/C box 512x1 with tensor rows 8, node d A/C subbuf ab+d*2048 / c+d*2048, shared B box8 at ab+16384 (0x4000 B), B window 0x8000, A/C windows + f00/f10 unchanged, K=8 static unroll 192 words, all 8 C rows 16384 B compared; waived=18 policy findings; device PASS 20261229_004200; review notes/xmnpu-p2-ab2b-m8n.md; guard §9.66)',
     # 2026-12-29 (offline AB2b-W2 implementation; new exact-SHA reviewed P1
     # entry): P2-AB2b-W2 single-variable isolation probe.  B box rows=8
     # (0x4000 B), B window 0x8000, K=1 single round, 128 words, 6 args
-    # (3 TMA + 3 u32:0), dispatch=2 (single window, lead approval pending),
-    # compare C row0+row1 4096 B (rows 2..7 undefined).  Policy-only findings:
+    # (3 TMA + 3 u32:0), dispatch=2.  Policy-only findings:
     # ISA_CTRL_UNVERIFIED(d4c/06 x2) + ISA_SYNC_UNVERIFIED x9 (sync4 x1 +
     # sync7 + sync3 + six stock suffix syncs) = 11 waived (same count as
     # AB2a: one sync4 only, unlike B8's eight).  --no-waiver still FAIL 11.
     # No old waiver/SHA/contract entry or guard threshold was changed.
-    # Device NOT RUN.
+    # Device: W2 FAIL 20261229_011000 (row-shift); W3 PASS 20261229_020500
+    # (H1 both_shift_plus1); W4a PASS 20261229_031000 (dispatch=8).  Same ELF.
     '1b34824c652308daf280cb72bca5183ac94d4768bf518ed68ccb3b79dd2aa91b':
-        'artifacts/xmnpu/p2gemm_static/ab2b_w2/probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf (P2-AB2b-W2: 3-descriptor DemoAdd, B box rows=8 / 0x4000 B, B window 0x8000, A/C windows and geometry + f00/f10 unchanged, K=1 single round 128 words, dispatch=2, C row0+row1 4096 B; waived=11 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-w2.md; guard §9.65b)',    "5b6e4d8716639b80f82175ed87b7053b02f7722eed84237cf4ba732136d8fa7f":
+        'artifacts/xmnpu/p2gemm_static/ab2b_w2/probe_ProbeAb2bW2D2K1N512F32_1b34824c65.elf (P2-AB2b-W2/W3/W4a shared ELF: 3-descriptor DemoAdd, B box rows=8 / 0x4000 B, B window 0x8000, A/C windows and geometry + f00/f10 unchanged, K=1 128 words; W2 dispatch=2 row0+row1 4096 B device FAIL 20261229_011000; W3 dispatch=2 sentinel device PASS 20261229_020500; W4a dispatch=8 all-8-rows 16384 B device PASS 20261229_031000; waived=11 policy findings; review notes/xmnpu-p2-ab2b-w2.md/w3.md/w4a.md; guard §9.65b)',    "5b6e4d8716639b80f82175ed87b7053b02f7722eed84237cf4ba732136d8fa7f":
         "artifacts/xmnpu/kernels/bcast_f16.elf (tools/xmnpu_kernels_bcast.py "
         "rebuilt: stock DemoAdd template + pre_prologue + s6/s7 restore "
         "(movi_s 6,0 / 7,0 + sync) after scalar transfer; 3 kernels; policy-only "
