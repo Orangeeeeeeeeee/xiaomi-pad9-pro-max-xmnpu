@@ -1,4 +1,4 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 0cd1035/R155，R156 待 ff，2026-12-29）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 334fd8d/R156，R157 待 ff，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
@@ -11,6 +11,10 @@
 
 
 
+
+## 近期更新（2026-12-29 Round 157 最终发布（用户 m06383 授权））
+
+- **R157（`.worktrees/ice_batch_r157` / `ice/batch-r157` @334fd8d；待 ff）**：用户 m06383 批准 push 并完成发布；发布说明转最终发布口径（受限：验收 1/2 PASS、3/4 PARTIAL、M2 延后 v1.x，C box2/通用 GEMM 未证非阻断）；推送 main 与 tag `xmnpu-v1.0`；SDK notes/docs/README/CHANGELOG 同步；不改变验收判定/阈值。
 
 ## 近期更新（2026-12-29 Round 156 Q142 最终发布审计；host-only）
 

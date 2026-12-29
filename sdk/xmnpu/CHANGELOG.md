@@ -1,5 +1,9 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 157（最终发布，用户 m06383 授权）
+
+- **R157**：发布说明转最终发布口径（受限：验收 1/2 PASS、3/4 PARTIAL、M2 延后 v1.x；C box2/通用 GEMM 未证非阻断）；D3 单窗 n=3 噪声级、验收3 仍 PARTIAL；D7 14 JSON/200,875B；QA 30/30；推送 main 与 tag `xmnpu-v1.0`；SDK 同步。
+
 ## 2026-12-29 Round 156（Q142 最终发布审计，host-only）
 
 - **R156**：Q142 `9371d83` 最终审计；全部 PASS/无文档需修/无 blocker；D3/归档一致性、D7 manifest 14 项/200,875B、最终文档与用户 m06165 一致、无过度宣称、SDK 同步、README notes 613/616、QA 30/30。

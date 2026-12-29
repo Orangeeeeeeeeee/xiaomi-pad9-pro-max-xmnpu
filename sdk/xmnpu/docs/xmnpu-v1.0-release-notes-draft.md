@@ -1,6 +1,7 @@
-# xmnpu 通用 NPU 编译器 v1.0 发布说明（草案）
+# xmnpu 通用 NPU 编译器 v1.0 发布说明（最终发布 2026-12-29）
 
-> **状态：草案，未获最终发布批准。** 本文档由只读审计生成（Q30 事实更新，2026-12-28），经 R115 主机/离线事实同步，并于 R116（worktree 本地集成，未 ff main）/R117（worktree 本地集成，未 ff main）补充事实同步；供 lead/用户裁决。
+> **状态：最终发布（2026-12-29 用户 m06383 授权；R157 状态同步）。** 本文档由只读审计生成（Q30 事实更新，2026-12-28），经 R115 主机/离线事实同步，并于 R116（worktree 本地集成，未 ff main）/R117（worktree 本地集成，未 ff main）补充事实同步；R157 经用户批准转为最终发布口径。
+> **R157 发布范围与限制**：验收 1/2 PASS、3/4 PARTIAL、M2 延后 v1.x；固定 M8N 口径完成，C box2/f10/窗口上限/通用 GEMM 未证且非阻断；D1–D9 按用户 m06165 落实；D3 单窗 A/B 为 n=3、噪声级、验收3 仍 PARTIAL；D7 14 JSON/200,875B 归档；发布动作=推送 main 与 tag `xmnpu-v1.0`；已知限制与未决项按原文保留。
 > 基于 main R115 基线 `52bde77` + R116 worktree 本地集成 + R117 worktree 本地集成（见 §7）与截至 2026-12-28 的仓库证据；未触设备、未改代码/阈值/guard、未 push。
 > R116 同步仅做事实更新：纳入 AB2b-B8 受控单窗探针证据记录（B box8 下 K=8 八行参与、C row0 逐字节匹配、C row1..7 未定义、f00/f10 语义仍未解码、**M2 仍未达成**）、Q34 golden 复现审计事实（27 npz 均由已跟踪脚本逐位复现；缺口为版本钉住/文档）、Q35 MiMo 资产清单（独立研究记录，**不纳入编译器验收结论**）。
 > R117 同步仅做事实更新：按序纳入 7 篇笔记（Q36 VoiceAssist 触发链、beam MiMo/Taiyi 运行时、beam loader/下载/mimoVlm 深挖、ds MiMo 设备状态只读核查、Q37 P2 TMA 生产化差距、Q38 验收 3 性能 A/B 证据审计、Q39 MiMo 综合报告）；**MiMo 分析（Q35/Q36/beam/ds/Q39）为独立研究，不纳入 xmnpu 编译器验收**。Q37 为审计缺口清单（不改变 M2 未达成/验收 3 PARTIAL）。Q38 审计确认 mnist/googlenet 两窗为协议验证（非受控 A/B，googlenet off/on 差异在噪声内、未控频），**验收 3 仍 PARTIAL**；并指出 e2e timing/iters 透传陈旧表述（本批已在 docs/tools/notes 同步修正：e2e 已于 Q25/main 3ad1cb4 支持 `--runner-*` 透传，`p4_queue` 仍不透传）。
