@@ -151,3 +151,10 @@ worktree 默认缺 ignored fixtures（`artifacts/` 未入库）；本次以“�
 等待 lead 复制/整合入 main；旧合同与 guard 规则未变，不新增 waiver.
 
 > 证据路径说明（R118 集成核对）：本次单窗 result.json 内 `evidence_dir` 为执行时 worktree 路径（`.../.worktrees/ds_ab2b_m8n/artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_m8n_20261229_004200`），不改写历史字段；主仓副本位于 `artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/`，产物位于 `artifacts/xmnpu/p2gemm_static/ab2b_m8n/`。
+
+## 9. R145 生产化集成（host-only；2026-12-29）
+
+- 集成：Q123/Q124/Q125/Q126 设计/复核/合同/验收笔记 + beam M8N opt-in 生产化实现（`gemm_f32_m8k8_ab2b`，`--gemm-backend ab2b-m8n`；默认 conv/Route A 不变，不自动路由/不静默回退）已按批次落入本 worktree；Q127 仅应用 guard 纯注释/状态文案修正（不改 guard 逻辑/waiver/合同/阈值）。
+- 证据（冻结，逐位迁移，不触设备/不新增设备窗）：`artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/`（8 文件；`result.json` 为准，`guard_summary.txt` dc49b303… 为旧文案留存）；产物 `artifacts/xmnpu/p2gemm_static/ab2b_m8n/`。plan `4293a675…` / ELF `fa430f55…` / expected `6a421aa8…` / token `probe_ProbeAb2bM8K8N512F32_fa430f5545.elf`。
+- guard：strict waived=18（`ISA_CTRL_UNVERIFIED x2 + ISA_SYNC_UNVERIFIED x16`）/ `--no-waiver` FAIL 18；合同/waiver/证据 `guard_summary.txt` 未改。
+- 限制：固定 shape M=8,K=8,N=512 f32 单 MatMul/Gemm、B 常量、无 batch/转置/bias/激活；仅 host-only 验证（未触设备/未 push）；不声称 AB2b 完整/M2 达成/生产默认；用户待决 8 项仍未决。

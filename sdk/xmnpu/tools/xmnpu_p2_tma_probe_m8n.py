@@ -71,6 +71,7 @@ AB2B_CONTRACT_NAME = "tma_probe_ab2b_m8k8_f32_plan"
 AB2B_KERNEL = "ProbeAb2bM8K8N512F32"
 AB2B_MODULE = "probe_p2_ab2b_m8n.mida"
 AB2B_STEM = "tma_ab2b_m8n_m8k8n512"
+AB2B_ELF_TOKEN = "probe_ProbeAb2bM8K8N512F32_fa430f5545.elf"
 
 # Pinned once the reviewed generator is frozen (collision-checked below).
 AB2B_ELF_SHA256 = (

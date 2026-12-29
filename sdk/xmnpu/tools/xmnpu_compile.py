@@ -42,6 +42,104 @@ from xmnpu_onnx_importer import (  # noqa: E402
 VALID_PRECISIONS = ("auto", "f32", "f16", "i8", "u8")
 VALID_LOWERING = ("auto", "p0", "p1")
 VALID_TILE_BACKENDS = ("off", "tileir")
+VALID_GEMM_BACKENDS = ("conv", "ab2b-m8n")
+
+def _apply_ab2b_m8n_conversion(graph: Any, backend: str) -> bool:
+    """Opt-in rewrite of a precise f32 MatMul/Gemm into gemm_f32_m8k8_ab2b.
+
+    Returns True when the graph was rewritten.  Raises XmnpuError with the
+    Q125 diagnostic codes when backend='ab2b-m8n' but the graph is not an
+    exact match (no silent fallback to conv).  backend != 'ab2b-m8n' is a
+    no-op.
+    """
+    if backend != "ab2b-m8n":
+        return False
+    nodes = list(getattr(graph, "nodes", []) or [])
+    if len(nodes) != 1:
+        raise XmnpuError("E_GEMM_M8N_BACKEND_REQUIRED",
+                         "ab2b-m8n requires a single qualifying MatMul/Gemm node "
+                         "(got %d node(s))" % len(nodes),
+                         hint="only a one-node graph MatMul/Gemm A[8,8] x B[8,512] "
+                              "f32 with B a constant initializer and A a runtime "
+                              "input can be converted")
+    node = nodes[0]
+    if node.op not in ("MatMul", "Gemm"):
+        raise XmnpuError("E_GEMM_M8N_BACKEND_REQUIRED",
+                         "ab2b-m8n requires a MatMul or Gemm node (got %r)" % (node.op,),
+                         hint="only MatMul/Gemm of exact geometry can be converted")
+    vals = getattr(graph, "values", {}) or {}
+    if len(node.inputs) < 2 or len(node.outputs) < 1:
+        raise XmnpuError("E_GEMM_M8N_BACKEND_REQUIRED",
+                         "ab2b-m8n requires two inputs and one output",
+                         hint="MatMul/Gemm must have A, B (and optional C for Gemm)")
+    a_val = vals.get(node.inputs[0])
+    b_val = vals.get(node.inputs[1])
+    out_val = vals.get(node.outputs[0])
+    if a_val is None or b_val is None or out_val is None:
+        raise XmnpuError("E_GEMM_M8N_BACKEND_REQUIRED",
+                         "ab2b-m8n could not resolve A/B/output values",
+                         hint="ensure A is a graph input and B is a constant initializer")
+    # dtype: E_DTYPE (not geometry) per Q125
+    if not (str(a_val.dtype).lower() == "f32" and str(b_val.dtype).lower() == "f32"
+            and str(out_val.dtype).lower() == "f32"):
+        raise XmnpuError("E_DTYPE",
+                         "gemm_f32_m8k8_ab2b requires f32 inputs/outputs "
+                         "(A=%s, B=%s, C=%s)" % (a_val.dtype, b_val.dtype, out_val.dtype),
+                         node=getattr(node, "name", None), op=node.op,
+                         hint="use f32 MatMul/Gemm (f16/f64 are not supported)")
+    # structural contract: A runtime input, B const initializer, output graph output
+    inputs = list(getattr(graph, "inputs", []) or [])
+    outputs = list(getattr(graph, "outputs", []) or [])
+    if node.inputs[0] not in inputs:
+        raise XmnpuError("E_GEMM_M8N_BACKEND_REQUIRED",
+                         "ab2b-m8n requires A to be a runtime graph input "
+                         "(got %r)" % (node.inputs[0],),
+                         hint="A must be a runtime input; constant-folded A has no node to convert")
+    if getattr(b_val, "const", None) is None:
+        raise XmnpuError("E_GEMM_M8N_BACKEND_REQUIRED",
+                         "ab2b-m8n requires B to be a constant initializer",
+                         hint="B must be an initializer (non-constant B cannot be packed)")
+    if node.outputs[0] not in outputs:
+        raise XmnpuError("E_GEMM_M8N_BACKEND_REQUIRED",
+                         "ab2b-m8n requires the node output to be a graph output",
+                         hint="the MatMul/Gemm result must be the graph output")
+    # geometry / attributes
+    if not (len(a_val.shape) == 2 and len(b_val.shape) == 2 and len(out_val.shape) == 2):
+        raise XmnpuError("E_GEMM_M8N_GEOMETRY",
+                         "gemm_f32_m8k8_ab2b requires rank-2 A/B/C "
+                         "(got %r, %r, %r)" % (tuple(a_val.shape), tuple(b_val.shape),
+                                                tuple(out_val.shape)),
+                         node=getattr(node, "name", None), op=node.op)
+    if not (tuple(a_val.shape) == (8, 8) and tuple(b_val.shape) == (8, 512)
+            and tuple(out_val.shape) == (8, 512)):
+        raise XmnpuError("E_GEMM_M8N_GEOMETRY",
+                         "gemm_f32_m8k8_ab2b requires A[8,8] x B[8,512] -> C[8,512] "
+                         "(got %r x %r -> %r)" % (tuple(a_val.shape), tuple(b_val.shape),
+                                                  tuple(out_val.shape)),
+                         node=getattr(node, "name", None), op=node.op)
+    if node.op == "Gemm":
+        attrs = node.attrs or {}
+        alpha = attrs.get("alpha", 1.0)
+        beta = attrs.get("beta", 1.0)
+        transA = bool(attrs.get("transA", 0))
+        transB = bool(attrs.get("transB", 0))
+        has_c = len(node.inputs) >= 3
+        if transA or transB:
+            raise XmnpuError("E_GEMM_M8N_GEOMETRY",
+                             "gemm_f32_m8k8_ab2b does not support transpose "
+                             "(transA=%s, transB=%s)" % (transA, transB),
+                             node=getattr(node, "name", None), op=node.op)
+        if alpha != 1.0:
+            raise XmnpuError("E_GEMM_M8N_GEOMETRY",
+                             "gemm_f32_m8k8_ab2b requires alpha=1 (got %r)" % (alpha,),
+                             node=getattr(node, "name", None), op=node.op)
+        if has_c and beta != 0.0:
+            raise XmnpuError("E_GEMM_M8N_GEOMETRY",
+                             "gemm_f32_m8k8_ab2b does not support bias "
+                             "(beta=%r)" % (beta,),
+                             node=getattr(node, "name", None), op=node.op)
+    node.op = "gemm_f32_m8k8_ab2b"
+    return True
 P1_PRECISIONS = ("auto", "f16")
 TOOL_VERSION = "0.2-p1"
 EXIT_OK = 0
@@ -421,6 +519,7 @@ def compile_model(
     bundle_dir: Optional[str] = None,
     bundle_preflight: bool = True,
     tile_backend: str = "off",
+    gemm_backend: str = "conv",
     reduce_anyd: str = "off",
     optimize: bool = False,
     passes: Optional[Sequence[str]] = None,
@@ -474,6 +573,9 @@ def compile_model(
     if tile_backend not in VALID_TILE_BACKENDS:
         raise XmnpuError("E_LOWERING", f"unsupported tile_backend {tile_backend!r}",
                          hint="valid: " + ", ".join(VALID_TILE_BACKENDS))
+    if gemm_backend not in VALID_GEMM_BACKENDS:
+        raise XmnpuError("E_LOWERING", f"unsupported gemm_backend {gemm_backend!r}",
+                         hint="valid: " + ", ".join(VALID_GEMM_BACKENDS))
 
     _reduce_anyd_norm = str(reduce_anyd).strip().lower()
     if _reduce_anyd_norm not in ("", "off", "none", "0", "false", "disabled",
@@ -502,6 +604,7 @@ def compile_model(
         fold_constants=fold_constants,
         verify=True,
     )
+
     optimization_report: Optional[Dict[str, Any]] = None
     if optimize:
         from xmnpu_passes import (  # late import: opt-in path only
@@ -518,6 +621,16 @@ def compile_model(
             graph = expanded
         else:
             graph = opt_res.graph
+    # Opt-in ONNX -> M8N conversion (gemm_backend="ab2b-m8n" only).  Run after
+    # the optional optimizer so constant folding / graph cleanup happen first;
+    # a single qualifying f32 MatMul/Gemm of exact geometry A[8,8] x B[8,512]
+    # is then rewritten to the frozen gemm_f32_m8k8_ab2b legacy IR op.  Default
+    # (conv) never converts, so existing MatMul/Gemm/f32 behaviour is unchanged.
+    _m8n_converted = False
+    try:
+        _m8n_converted = _apply_ab2b_m8n_conversion(graph, gemm_backend)
+    except XmnpuError:
+        raise
     # int8/u8 quantized graphs (QDQ/QLinear*/com.microsoft ops) run the P1
     # lowering route at precision="f32" (f32 external boundary, quantized
     # compute inside; see tools/xmnpu_onnx_int8.py + notes/xmnpu-int8-lowering.md).
@@ -540,7 +653,7 @@ def compile_model(
     # P0 legacy xmnpu_onnx_min only recognizes its own lowerable subset; the P1
     # lowering engine (xmnpu_lowering.lower_graph) covers the full P1 op set, so
     # do not gate the P1 path on the P0 lowerable diagnostics.
-    diags = [] if use_p1 else lowerable_diagnostics(graph)
+    diags = [] if (use_p1 or _m8n_converted) else lowerable_diagnostics(graph)
     result = CompileResult(
         model=model_path,
         status="analyze_only" if analyze_only else "ok",
@@ -592,7 +705,7 @@ def compile_model(
         result.report["elapsed_s"] = round(time.time() - t0, 4)
         return result
 
-    if diags:
+    if (not _m8n_converted) and diags:
         if strict_lowering:
             raise XmnpuError.from_diagnostics(
                 diags, f"graph has {len(diags)} op(s) without P0 lowering")
@@ -616,7 +729,16 @@ def compile_model(
     lowering_notes: List[str] = []
     io_layout: Optional[Dict[str, Any]] = None
 
-    if use_p1:
+    if _m8n_converted:
+        lowering_stats = {"engine": "m8n-optin", "converted": 1}
+        lowering_notes = ["opt-in M8N conversion: qualifying f32 MatMul/Gemm -> gemm_f32_m8k8_ab2b"]
+        ir = {"inputs": [{"name": "ab", "bytes": 32768, "init": "zero"}],
+              "nodes": [{"op": "gemm_f32_m8k8_ab2b", "in": ["ab"], "out": "c",
+                         "M": 8, "K": 8, "N": 512, "dtype": "f32"}],
+              "outputs": ["c"]}
+        # skip the normal lowering branches
+        use_p1 = False
+    elif use_p1:
         # P1 generic lowering: IR v2 -> legacy xkg graph (tools/xmnpu_lowering.py)
         from xmnpu_lowering import lower_graph  # late import
         try:
@@ -694,6 +816,16 @@ def compile_model(
         except Exception as exc:
             raise XmnpuError("E_LOWERING", f"legacy lowering failed: {type(exc).__name__}: {exc}") from exc
 
+    # Opt-in M8N backend enforcement (fail-closed): the legacy IR op
+    # gemm_f32_m8k8_ab2b may only be compiled when gemm_backend=ab2b-m8n.
+    # Default (conv) must not silently change behaviour.
+    _has_m8n_op = any(str(n.get("op")) == "gemm_f32_m8k8_ab2b"
+                      for n in (ir.get("nodes", []) if isinstance(ir, dict) else []))
+    if _has_m8n_op and gemm_backend != "ab2b-m8n":
+        raise XmnpuError("E_GEMM_M8N_BACKEND_REQUIRED",
+                         "gemm_f32_m8k8_ab2b requires --gemm-backend ab2b-m8n "
+                         "(default is conv); refusing to lower with conv backend",
+                         hint="pass gemm_backend='ab2b-m8n' (CLI --gemm-backend ab2b-m8n)")
     from xmnpu_graph_compiler import compile_graph, interpret  # late import
 
     try:
@@ -707,7 +839,9 @@ def compile_model(
         # Keep typed int8/semantic refusals from the graph compiler (e.g.
         # E_INT8_COMPILE_NOTIMPL from direct compile_node use) instead of
         # wrapping them as E_LOWERING.
-        if str(exc.code).startswith("E_INT8_"):
+        if (str(exc.code).startswith("E_INT8_")
+                or str(exc.code).startswith("E_GEMM_M8N_")
+                or exc.code in ("E_UNSUPPORTED_ATTR",)):
             raise
         raise XmnpuError("E_LOWERING", f"graph compile failed: {type(exc).__name__}: {exc}") from exc
     except Exception as exc:
@@ -803,6 +937,29 @@ def compile_model(
             result.plan_path = os.path.join(out_dir, "plan.xkg")
             with open(result.plan_path, "w", encoding="utf-8") as f:
                 f.write(plan_text)
+            # M8N opt-in frozen probe ELF: materialize the exact reviewed ELF/token
+            # next to the frozen plan so runner/preflight can resolve the plan's
+            # probe_ProbeAb2bM8K8N512F32_fa430f5545.elf reference (Q124/Q128).
+            if _m8n_converted:
+                try:
+                    from xmnpu_p2_tma_probe_m8n import build_probe_ab2b_elf, AB2B_ELF_TOKEN
+                    elf_bytes, _words = build_probe_ab2b_elf()
+                    elf_path = os.path.join(out_dir, AB2B_ELF_TOKEN)
+                    with open(elf_path, "wb") as f:
+                        f.write(elf_bytes)
+                    result.elem_elf_path = elf_path
+                    result.elem_elf_sha256 = hashlib.sha256(elf_bytes).hexdigest()
+                    report.setdefault("artifacts", {})["m8n_elf"] = {
+                        "name": AB2B_ELF_TOKEN,
+                        "path": elf_path,
+                        "bytes": len(elf_bytes),
+                        "sha256": result.elem_elf_sha256,
+                    }
+                except Exception as exc:
+                    raise XmnpuError(
+                        "E_LOWERING",
+                        f"M8N frozen ELF materialization failed: {type(exc).__name__}: {exc}",
+                        hint="retry with a writable --out directory; M8N opt-in requires the frozen probe ELF") from exc
         if comp.get("tile_funcs"):
             # P2 TileIR：plan 引用的动态 tile_<12hex>.elf 必须与 plan 一起物化，
             # 否则 runner/preflight 无法解析（镜像元素/phase 动态 ELF 的约定）。
@@ -1017,6 +1174,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="lowering 引擎：auto（precision=f16 用 P1，否则 P0）/ p0 / p1")
     ap.add_argument("--tile-backend", default="off", choices=VALID_TILE_BACKENDS,
                     help="P2 tile backend（默认 off=旧 P1 plan 不变；tileir=逐点/Relu/Clip/Exp 走 TileIR）")
+    ap.add_argument("--gemm-backend", default="conv", choices=VALID_GEMM_BACKENDS,
+                    help="GEMM backend（默认 conv；ab2b-m8n 时，单节点 f32 MatMul/Gemm A[8,8]x"
+                         "B[8,512] 且 A 为运行时输入、B 为常量 initializer 的 ONNX 图会被 opt-in 转换为"
+                         " gemm_f32_m8k8_ab2b 并下降到冻结 M8N 配方；不满足则报 E_GEMM_M8N_BACKEND_REQUIRED")
     ap.add_argument("--reduce-anyd", default="off", choices=["off", "on", "reduce_anyd_v1"],
                     help="P2 reduce_anyd_v1 图级组合 reduce 显式 opt-in（默认 off=旧路径/plan 不变）")
     ap.add_argument("--out", metavar="DIR",
@@ -1105,6 +1266,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             fold_constants=not args.no_fold,
             lowering=args.lowering,
             tile_backend=args.tile_backend,
+            gemm_backend=args.gemm_backend,
             bundle_dir=args.bundle_dir,
             bundle_preflight=not args.no_bundle_preflight,
             optimize=args.optimize,

@@ -937,6 +937,29 @@ def compile_model(
             result.plan_path = os.path.join(out_dir, "plan.xkg")
             with open(result.plan_path, "w", encoding="utf-8") as f:
                 f.write(plan_text)
+            # M8N opt-in frozen probe ELF: materialize the exact reviewed ELF/token
+            # next to the frozen plan so runner/preflight can resolve the plan's
+            # probe_ProbeAb2bM8K8N512F32_fa430f5545.elf reference (Q124/Q128).
+            if _m8n_converted:
+                try:
+                    from xmnpu_p2_tma_probe_m8n import build_probe_ab2b_elf, AB2B_ELF_TOKEN
+                    elf_bytes, _words = build_probe_ab2b_elf()
+                    elf_path = os.path.join(out_dir, AB2B_ELF_TOKEN)
+                    with open(elf_path, "wb") as f:
+                        f.write(elf_bytes)
+                    result.elem_elf_path = elf_path
+                    result.elem_elf_sha256 = hashlib.sha256(elf_bytes).hexdigest()
+                    report.setdefault("artifacts", {})["m8n_elf"] = {
+                        "name": AB2B_ELF_TOKEN,
+                        "path": elf_path,
+                        "bytes": len(elf_bytes),
+                        "sha256": result.elem_elf_sha256,
+                    }
+                except Exception as exc:
+                    raise XmnpuError(
+                        "E_LOWERING",
+                        f"M8N frozen ELF materialization failed: {type(exc).__name__}: {exc}",
+                        hint="retry with a writable --out directory; M8N opt-in requires the frozen probe ELF") from exc
         if comp.get("tile_funcs"):
             # P2 TileIR：plan 引用的动态 tile_<12hex>.elf 必须与 plan 一起物化，
             # 否则 runner/preflight 无法解析（镜像元素/phase 动态 ELF 的约定）。

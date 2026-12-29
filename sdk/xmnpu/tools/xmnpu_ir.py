@@ -558,8 +558,14 @@ EXTRA_OPS: Tuple[str, ...] = (
 COM_MICROSOFT_DOMAIN = "com.microsoft"
 COM_MICROSOFT_OPS: Tuple[str, ...] = ("QLinearAdd", "QLinearGlobalAveragePool")
 
+# Internal fixed-geometry AB2b-M8N probe op (opt-in only; not ONNX-imported).
+# Registered so emitted/validated IRv2 can carry it; lowering is handled by the
+# dedicated M8N compile path, not the generic lowerer.
+M8N_INTERNAL_OPS: Tuple[str, ...] = ("gemm_f32_m8k8_ab2b",)
+
 #: category used for documentation / reporting
 OP_CATEGORY: Dict[str, str] = {
+    "gemm_f32_m8k8_ab2b": "matmul",
     "Conv": "conv",
     "ConvTranspose": "conv",
     "QLinearConv": "quant",
@@ -650,7 +656,7 @@ OP_CATEGORY: Dict[str, str] = {
 }
 
 IR_OPS: Dict[str, Dict[str, Any]] = {}
-for _op in REQUIRED_OPS + EXTRA_OPS:
+for _op in REQUIRED_OPS + EXTRA_OPS + M8N_INTERNAL_OPS:
     IR_OPS[_op] = {
         "lowerable": _op in P0_LOWERABLE_OPS,
         "category": OP_CATEGORY.get(_op, "misc"),
