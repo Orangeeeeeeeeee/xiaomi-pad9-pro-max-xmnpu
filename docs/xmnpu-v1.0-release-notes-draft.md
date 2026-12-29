@@ -131,7 +131,7 @@
 
 ```bash
 cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
-tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py      # 本地 QA 26 项（~36s）
+tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py      # 本地 QA 30 项（~36s）
 tools/mlvenv/bin/python tools/xmnpu_conv_ops.py --check-tpl        # conv 模板 17/17
 tools/mlvenv/bin/python tools/test_xmnpu_exactconv.py --full       # exactconv 仿真
 tools/mlvenv/bin/python tools/test_xmnpu_dense_cvt.py --local-only # dense/quant 本地
@@ -280,3 +280,10 @@ _草案生成：2026-12-28，Q30（local-qwen4-release-notes-update），worktre
 - 主机静态扫描零命中：Q98 扫描 262,477 文本文件（22,919 含 TMA 标记、5,549,696 node 行）+ 厂商库/ELF：3-desc C box>1 非探针 0 例（仅 P0-B 探针 2 例）；3-desc C_SETUP f10 bits3:1≠3 变体 0 例。Q99：18 .bell OMDL、2 APK、8 截断 mida、3 完整 mida、>20MB 代表样本有界扫描；精确描述符计数全 0，零命中。
 - **不能据此称"不存在"**（设备端样本、部分大文件、缺失 `.tmp_device_queue/run/work/efficientnet_lite4/plan.xkg` 仍为盲区）；**主机静态侧已穷尽，无更多可挖**。
 - 状态不变：P0-B C box2 维持暂缓；P0-C 维持原状态；V3 暂不批准；V2 deferred/禁排窗；W4b-lite 不运行；P0-D-safe PASS 完成（ts `20261229_120000`）；P0-A V1 FAIL（fail-closed FROZEN，ts `20261229_120500`）；M2 未达成；验收 3/4 PARTIAL 不变；D1–D9 待决。若解阻 P0-B 需设备端探针/厂商 AINR 样本，须按 AGENTS §5 交 ds 子代理并经 lead/用户批准。不改 AGENTS/roadmap/.gitignore/阈值/验收判定/guard/代码/CLI/默认行为；不触设备/不 push。
+
+## R137–R152 集成事实（2026-12-29；host-only 文档同步，不改验收判定/阈值）
+
+- **AB2b 收口（固定 M8N 口径）**：R145 集成 M8N opt-in（ONNX 单节点 `gemm_f32_m8k8_ab2b`）；R149 完成主机闭环（CLI `--m8n-ab/--m8n-a/--m8n-b/--m8n-allow-synthetic`、真实非合成输入原子写 `out_dir/input.bin`、NaN/Inf→`E_M8N_INPUT_NONFINITE`、B 不一致→`E_M8M_B_MISMATCH`、conv 守卫、57/57+16/16+QA 30/30；冻结 SHA 不变）。Q136 `0a902b2` 判定按四维+固定 M8N 口径“完成”，限制=固定几何 M=8,K=8,N=512 f32、非任意 GEMM；设备证据经 SHA 迁移（20261229_004200），生产 runner 经 CLI out_dir 未实跑仅文件名适配缺口；C box2/f10/窗口上限/通用 GEMM 未证且非固定 M8N 所需（保留未证非阻断）。
+- **探针1**：C box1+dispatch4 单窗 PASS 仅证 4 行/G3（n=1），不证 8 行/C box2/窗口 size/生产；8 行目标已由固定 M8N 达成。
+- **v1.0 恢复**：用户 m06037 选择“接受固定 M8N 口径（AB2b 完成，C box2/通用 GEMM 延后未证非阻断），恢复 v1.0 收尾”；Q137 `aeee739` 就绪审计：q101 文档项、D1–D9 待用户、v1-perf 设备窗待 D3、push 需新授权；本轮 R152 修复 QA 26→30、README 计数、验收/最终报告事实注、ledger 尾与 SDK 同步。验收 1/2 PASS、3/4 PARTIAL、M2 未达/M3/M4 部分不变；发布措辞仍为草案+已知限制，未获最终发布批准。
+- **v1.x**：用户 m06044 要求将广义 AB2 纳入后续 1.x 更新计划；R151 `e154164` 新增 `notes/xmnpu-v1x-ab2b-plan.md` 与路线图 §5（C box2/f10/窗口上限/通用 GEMM 等；X0–X4；仅立项未排期/未开新窗，不阻断 v1.0）。不触设备/不 push（本批 docs-only）。

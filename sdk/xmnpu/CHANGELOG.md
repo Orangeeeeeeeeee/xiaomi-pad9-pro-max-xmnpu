@@ -1,5 +1,10 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 152（Q137 恢复就绪审计与文档修正，host-only）
+
+- **R152**：cherry-pick Q137 `aeee739`（18 行）；release-notes QA 26→30；README QA 30/30 与 notes 计数 606/609；acceptance/README 头；final-report 历史标注与 R137–R152 事实节；ledger 尾；SDK notes/tools 同步。
+- **Q137 结论**：固定 M8N 口径与 C box2/通用 GEMM 延后已由用户 m06037 接受，v1.0 恢复收尾；D1–D9 仍待用户、v1-perf 设备窗待 D3、push 需新授权；ab2b 未证项入 v1.x（R151）；验收 1/2 PASS、3/4 PARTIAL、M2 未达/M3/M4 部分不变；发布仍为草案；不触设备/不 push。
+
 ## 2026-12-29 Round 151（v1.x 更新计划：广义 AB2 纳入，host-only）
 
 - **R151**：用户 m06044 要求将广义 AB2 纳入后续 1.x 更新计划；新增 `notes/xmnpu-v1x-ab2b-plan.md`，路线图追加 §5 v1.x 计划，SDK/notes/toolchain 同步。

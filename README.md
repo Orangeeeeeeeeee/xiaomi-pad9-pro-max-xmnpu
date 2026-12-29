@@ -354,7 +354,7 @@
 
 ## 目录结构
 
-- `notes/`：397 篇 `.md`（notes/ 共 400 文件，Round 100 worktree 实测；main ff 后实测校准磁盘口径）逆向、设计与测试笔记（建议从 `notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-generality-audit.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-fsr402-full-chain.md`、`notes/xmnpu-general-compiler-roadmap.md` 开始）。
+- `notes/`：606 篇 `.md`（notes/ 共 609 文件，R152 实测；数量持续增长）逆向、设计与测试笔记（建议从 `notes/xmnpu-v1-acceptance.md`、`notes/xmnpu-generality-audit.md`、`notes/xmnpu-toolchain-status.md`、`notes/xmnpu-fsr402-full-chain.md`、`notes/xmnpu-general-compiler-roadmap.md` 开始）。
 - `docs/final-report.md`：阶段总报告；`sdk/final-report.md` 为带 SDK 路径的副本。
 - `models/`：模型库与基准（18 个基线 + 5 个 P4 非 CNN/异形状；`models/README.md`、`models/models.json`、`models/sources.json`、`models/reports/`；`onnx/`、`prepared/`、`golden/` 等大文件按仓库策略不随库保存，导出/下载命令见 README 与 `models/download_models.py`）。
 - `.github/workflows/`：`xmnpu-local-ci.yml` Linux runner 本地回归骨架（覆盖无设备/无私有工具链的 guard/preflight/QA 与 `test_xmnpu_e2e_registry.py` **5/5** 子集（e2e 证据 JSON 入库）；2026-12-24 18:05 起 self-contained 主机回归扩为 **9 项**，2026-12-25 02:45 起扩为 **10 项**（新增 passes `--self-contained` 23/23），2026-12-25 06:25 起扩为 **17 项**（新增 layout_ops 30/30、convtranspose 22/0、pool 13、bcast 16、ops_kernels 8/8、tileir_loop 15/15、p2_tmaloop 237，并修复 ops_kernels 过期 prod 拒绝用例）；`git archive 2039c6f` 干净树无 artifacts/prepared/golden 覆盖两修改文件 17 项 rc=0，PyYAML 通过，未远端触发；完整 e2e 仅在基线模型资产存在时条件运行；真机步骤标注需设备/NDK，默认不跑）；2026-12-25 09:25 起自包含步骤再扩为 **21 项**（新增 phase 37/37、kgraph_runner_cli 19/19、p3_queue、p4_queue）；HEAD da5cea2 干净树 + 覆盖 workflow 修改 21 项 rc=0。
@@ -371,7 +371,7 @@
 ```bash
 cd "小米Pad项目"   # 仓库根目录
 python3 tools/xmnpu_conv_ops.py --check-tpl          # conv raw 模板校验（17/17）
-python3 artifacts/xmnpu/qa/run_local_tests.py        # 本地 QA（26/26，约 40s）
+python3 artifacts/xmnpu/qa/run_local_tests.py        # 本地 QA（30/30，约 40s）
 python3 tools/xmnpu_compile.py models/prepared/mnist.onnx --precision f16   # CLI 烟雾（11 nodes）
 tools/mlvenv/bin/python tools/test_xmnpu_noncnn.py   # P4 非 CNN 5 模型 compile+interpret（52/52，主机；需本地模型与 ORT）
 tools/mlvenv/bin/python tools/test_xmnpu_noncnn_device.py   # P4 真机门禁 mock（13/13，主机）

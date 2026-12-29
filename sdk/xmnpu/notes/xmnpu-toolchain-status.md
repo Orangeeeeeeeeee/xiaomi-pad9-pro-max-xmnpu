@@ -3541,3 +3541,8 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - 用户 m06044 要求将广义 AB2 纳入后续 1.x 更新计划；已新增 `notes/xmnpu-v1x-ab2b-plan.md` 并在路线图追加“§5 v1.x 更新计划（后续，不阻断 v1.0）”。
 - 范围：C box2/C box>1、f10/C_SETUP、窗口 word size/base/上限（G2）、dispatch×box 写行映射（G3）、V3/高风险变体，及解除固定 M=8/K=8/N=512/f32 的通用 GEMM/MatMul、通用 lowering/生产/性能/诊断；Path A 通用 f32 累加 conv 一并列为 v1.x backlog。
 - 状态：**仅立项/未排期/未开始新探针/未排设备窗**；X0 需权威模板/oracle/新 ELF 设计，X1 合同/guard，X2 离线验证+单窗（仅批准后），X3 通用 lowering，X4 生产/性能/诊断。入口条件与安全红线见计划；不阻断 v1.0，不重走 C box2 盲探。
+
+## §R152 文档批（2026-12-29，Q137 恢复就绪审计与 R137–R152 收口；docs/SDK-only）
+
+- **Q137 `aeee739`（18 行）**：固定 M8N 口径与 C box2/通用 GEMM 延后已由用户 m06037 接受，v1.0 可恢复收尾；D1–D9 仍待用户（D3 v1-perf 设备窗、D7 归档、D8 更新、D9 Z 支持等）、push 需新授权；本轮已修 release-notes QA26→30、README 快速自检与 notes 计数 606/609、acceptance/README 头、final-report 历史标注/R137–R152 事实节、ledger 尾、SDK 同步。
+- **验收口径不变**：1/2 PASS、3/4 PARTIAL、Gate M2 未达/M3/M4 部分；AB2b 未证项（C box2/f10/窗口上限/通用 GEMM）入 v1.x（R151，不阻断 v1.0）；探针1 只证 4 行/G3；不触设备/不 push。
