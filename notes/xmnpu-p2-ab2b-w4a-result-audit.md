@@ -54,6 +54,6 @@
 - **性能**：仅单 graph-launch avg=1.354ms，无吞吐/基准/多窗重复性统计。
 - **health 型号/版本**：`device_health` 无型号/版本断言（Q53 P1②）；boot_id 已钉扎、lead 预检确认 M367FC/CP2A.260605.016；建议后续补 `ro.product.model`/build 断言。
 - **runner SHA 仅此 pin**：SHA 门依赖单一 pin `6cccfb7a…`（179896B）；runner 升级须同步更新 pin，否则 fail-closed。
-- **对生产化/M8N 影响**：W4a 为结构探针（单节点 dispatch=8/K=1/B box8），非生产路径；M8N 默认路径不受本探针影响（Q53 确认 M8N waived=18 无回归）。生产化仍需 W4b、C box>1/C_SETUP、性能、多窗、型号/版本断言并融入通用编译器（非手写 plan）。若 P1 风险不可接受，Q53 §5 替代：保留 M8N 默认 / dispatch=4 分步 / W4b 机制探针。
+- **对生产化/M8N 影响**：W4a 为结构探针（单节点 dispatch=8/K=1/B box8），非生产路径；M8N 默认路径不受本探针影响（Q53 确认 M8N waived=18 无回归）。生产化仍需 W4b、C box>1/C_SETUP、性能、多窗、型号/版本断言并融入通用编译器（非手写 plan）。若 P1 风险不可接受，Q53 §5 替代：保留 M8N 默认 / dispatch=4 分步 / W4b 机制探针。**（2026-12-29 R140/Q114 口径更正）**：“M8N 默认路径/保留 M8N 默认”仅指本次探针不改变 M8N 现有受控基线；M8N 为探针专用/opt-in 候选、非生产默认，通用 GEMM 默认 Route A（Q105/Q110/Q111）。
 
 _复核完成：2026-12-29；只读、主机离线、无设备接触、无代码改动、不 push。仅新增本笔记。_
