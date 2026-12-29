@@ -1,4 +1,4 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 96e31f1/R130，2026-12-29）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main ca87331/R146，R147 待 ff，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
@@ -11,6 +11,13 @@
 
 
 
+
+## 近期更新（2026-12-29 Round 147 AB2b 探针1 设备单窗 PASS + M8N 输入闭合集成，host-only 集成 + ds 单窗）
+
+- **R147（`.worktrees/ice_batch_r147` / `ice/batch-r147`，基线 main `ca87331`=R146；本批待 ff-only 入 main）**：cherry-pick `5556838`（探针1 设备单窗结果）、`a96daae`（M8N 真实输入打包/参考闭合）、`b4484c4`（Q132 主机复核）；同步 SDK notes/tools/README/CHANGELOG 与 toolchain-status。未改 guard/阈值/合同/验收判定；不触设备（除 ds 既有单窗）/不 push。
+- **探针1 单窗 PASS**：唯一 `dispatch_rows_ok`；rows0..3 = H1 外推（rows0..1 `a3521e7e…`，rows2..3 `4470f7ce…`），rows4..7 全 0x55，NaN/Inf=0；out 16384B sha `2dff356e…`、expected `7dc64e4a…`；RUNNER_RC=0、attempts=1、FROZEN=false、boot/root/runner 正常；证据 `artifacts/xmnpu/qa/ab2b_dispatch4_evidence_20261229_191956/`。限制：n=1；C 窗超 0x1800 未 fault 不证 G2/窗口上限；不证 C box2/f10/M8N 8 行/生产就绪；dispatch=8/多轮禁止。
+- **M8N 输入闭合（主机侧）**：真实 A/B → 32768B `ab`、`m8n_input` 元数据、真实 `run_reference`（`hex:`）、无输入 fail-closed `E_M8N_INPUT_REQUIRED`、显式 `allow_synthetic`；冻结 plan/ELF/expected/input SHA 不变（`4293a675…`/`fa430f55…`/`6a421aa8…`/`b762a11c…`）；`test_xmnpu_m8n_production.py` 49/49、probe 16/16。缺口：CLI 无真实 A/B 参数（API-only）、不写 `input.bin`、`m8n_inputs`/`m8n_allow_synthetic` 覆盖不足、非有限值未检查、Q130 4 项建议；**不宣称设备生产闭环**。
+- **文档/SDK**：新增/更新 `notes/xmnpu-p2-ab2b-dispatch4-device-result.md`、`notes/xmnpu-p2-ab2b-m8n-input-review.md`、`notes/xmnpu-p2-ab2b-m8n-production-impl.md`、`notes/xmnpu-ab2b-probe-ledger.md` §10.8、`notes/xmnpu-toolchain-status.md`；同步 `sdk/xmnpu/tools/{xmnpu_compile.py,xmnpu_p2_tma_probe_m8n.py,test_xmnpu_m8n_production.py}` 与 notes 镜像。
 
 ## 近期更新（2026-12-29 Round 146 AB2b 探针1（C box1+dispatch4）主机实现/复核集成，host-only）
 

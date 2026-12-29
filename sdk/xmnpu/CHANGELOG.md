@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 147（探针1 设备单窗 PASS + M8N 输入闭合集成，host-only 集成 + ds 单窗）
+
+- **R147**：cherry-pick `5556838`（探针1 单窗结果）、`a96daae`（M8N 输入打包/参考闭合）、`b4484c4`（Q132 复核）；同步 notes/tools/README/CHANGELOG/toolchain-status。
+- **探针1 设备结果**：单窗 PASS `dispatch_rows_ok`；rows0..3=H1 外推（rows0..1 `a3521e7e…`，rows2..3 `4470f7ce…`），rows4..7 sentinel，NaN/Inf=0；out `2dff356e…`；RUNNER_RC=0、attempts=1、FROZEN=false；证据 `artifacts/xmnpu/qa/ab2b_dispatch4_evidence_20261229_191956/`（主仓 ignored，不入 SDK）。限制：n=1；不证 C box2/f10/G2/M8N 8 行/生产就绪；dispatch=8/多轮禁止。
+- **M8N 输入闭合（主机侧）**：真实 A/B→32768B `ab`、真实 `run_reference`、无输入 fail-closed、allow_synthetic；冻结 SHA 不变；M8N 生产 49/49 + probe 16/16；缺口：CLI 无真实 A/B 参数、不写 `input.bin`、部分测试空缺、非有限值未检查、Q130 建议；不宣称设备闭环。
+- **测试/边界**：本批实跑 49/49、16/16、12/12、44/44、QA 30/30；不改 guard/阈值/合同/验收；不触设备（除既有单窗）/不 push；v1.0 暂停。
+
 ## 2026-12-29 Round 136（Q98/Q99 静态扫描零命中 + 台账/文档/SDK 同步，host-only）
 
 - **R136（`.worktrees/beam_batch_r136` / `beam/batch-r136`，基线 main `d939d0d`=R135；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序 cherry-pick 2 提交无冲突：`fda382c`（Q98 `notes/xmnpu-p2-tma-cbox-gt1-repo-scan.md` 60 行）+ `ab1f6e6`（Q99 `notes/xmnpu-p2-ab2b-bell-apk-npu-scan.md` 47 行）；更新 `notes/xmnpu-ab2b-probe-ledger.md` §10；新增 `notes/xmnpu-p3-sdk-sync-20261229-r136.md`（根+SDK）。
