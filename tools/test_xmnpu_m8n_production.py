@@ -34,6 +34,7 @@ import xmnpu_graph_compiler as GC  # noqa: E402
 import xmnpu_guard as G  # noqa: E402
 import xmnpu_p2_tma_probe_m8n as P8  # noqa: E402
 from xmnpu_ir import XmnpuError  # noqa: E402
+from xmnpu_onnx_importer import import_onnx  # noqa: E402
 
 PY = sys.executable
 PROBE_PLAN_SHA = "4293a6750d4421b7ee368d6cf87bf7e2bea829434bb46cbac8461d93f8c41ff5"
@@ -224,6 +225,272 @@ class TestM8nNoAutoConversion(_TmpCase):
             ops = [n.get("op") for n in res.legacy_ir.get("nodes", [])]
         self.assertNotIn("gemm_f32_m8k8_ab2b", ops)
 
+
+
+def _make_onnx_model(path, node, inputs, outputs, initializers=None):
+    graph = helper.make_graph([node], "g", inputs, outputs, initializers or [])
+    m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+    m.ir_version = 8
+    onnx.checker.check_model(m)
+    onnx.save(m, path)
+
+
+def _matmul_variant(path, a_shape, b_shape, out_shape, *,
+                    a_input=True, b_input=False,
+                    a_const=None, b_const=None,
+                    dtype=TensorProto.FLOAT, np_dtype=np.float32):
+    inputs = []
+    if a_input:
+        inputs.append(helper.make_tensor_value_info("a", dtype, list(a_shape)))
+    if b_input:
+        inputs.append(helper.make_tensor_value_info("b", dtype, list(b_shape)))
+    outputs = [helper.make_tensor_value_info("y", dtype, list(out_shape))]
+    inits = []
+    if a_const is not None:
+        inits.append(numpy_helper.from_array(a_const, "a"))
+    if b_const is not None:
+        inits.append(numpy_helper.from_array(b_const, "b"))
+    node = helper.make_node("MatMul", ["a", "b"], "y")
+    _make_onnx_model(path, node, inputs, outputs, inits)
+
+
+def _gemm_variant(path, a_shape, b_shape, out_shape, *,
+                   transA=0, transB=0, alpha=1.0, beta=0.0, has_c=False,
+                   b_input=False):
+    inputs = [helper.make_tensor_value_info("a", TensorProto.FLOAT, list(a_shape))]
+    if b_input:
+        inputs.append(helper.make_tensor_value_info("b", TensorProto.FLOAT, list(b_shape)))
+    outputs = [helper.make_tensor_value_info("y", TensorProto.FLOAT, list(out_shape))]
+    inits = [numpy_helper.from_array(np.zeros(b_shape, dtype=np.float32), "b")]
+    node_inputs = ["a", "b"]
+    if has_c:
+        c_shape = (a_shape[0], b_shape[1])
+        inits.append(numpy_helper.from_array(np.zeros(c_shape, dtype=np.float32), "c"))
+        node_inputs.append("c")
+    node = helper.make_node("Gemm", node_inputs, "y",
+                            transA=transA, transB=transB, alpha=alpha, beta=beta)
+    _make_onnx_model(path, node, inputs, outputs, inits)
+
+
+class TestM8nConversionDiagnostics(_TmpCase):
+    def _conv(self, make_model, backend="ab2b-m8n"):
+        model = os.path.join(self.tmp, "m.onnx")
+        make_model(model)
+        graph = import_onnx(model, verify=True)
+        return graph, backend
+
+    def test_default_backend_noop(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _make_matmul_model(model)
+        graph = import_onnx(model, verify=True)
+        self.assertFalse(XC._apply_ab2b_m8n_conversion(graph, "conv"))
+
+    def test_backend_required_multi_node(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        # MatMul then Relu
+        A = np.zeros((8, 8), dtype=np.float32)
+        B = np.zeros((8, 512), dtype=np.float32)
+        graph = helper.make_graph(
+            [helper.make_node("MatMul", ["a", "b"], "t"),
+             helper.make_node("Relu", ["t"], "y")],
+            "g",
+            [helper.make_tensor_value_info("a", TensorProto.FLOAT, [8, 8])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [8, 512])],
+            [numpy_helper.from_array(B, "b")],
+        )
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        m.ir_version = 8
+        onnx.checker.check_model(m)
+        onnx.save(m, model)
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_BACKEND_REQUIRED")
+
+    def test_backend_required_both_constants_folded(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        A = np.zeros((8, 8), dtype=np.float32)
+        B = np.zeros((8, 512), dtype=np.float32)
+        graph = helper.make_graph(
+            [helper.make_node("MatMul", ["a", "b"], "y")],
+            "g", [], [helper.make_tensor_value_info("y", TensorProto.FLOAT, [8, 512])],
+            [numpy_helper.from_array(A, "a"), numpy_helper.from_array(B, "b")],
+        )
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        m.ir_version = 8
+        onnx.checker.check_model(m)
+        onnx.save(m, model)
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_BACKEND_REQUIRED")
+
+    def test_backend_required_b_runtime(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _matmul_variant(model, (8, 8), (8, 512), (8, 512),
+                        a_input=True, b_input=True, b_const=None)
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_BACKEND_REQUIRED")
+
+    def test_backend_required_output_not_graph_output(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _make_matmul_model(model)
+        g = import_onnx(model, verify=True)
+        g.outputs = []
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_BACKEND_REQUIRED")
+
+    def test_geometry_m(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _matmul_variant(model, (4, 8), (8, 512), (4, 512), b_const=np.zeros((8, 512), dtype=np.float32))
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_GEOMETRY")
+
+    def test_geometry_k(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _matmul_variant(model, (8, 4), (4, 512), (8, 512), b_const=np.zeros((4, 512), dtype=np.float32))
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_GEOMETRY")
+
+    def test_geometry_n(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _matmul_variant(model, (8, 8), (8, 256), (8, 256), b_const=np.zeros((8, 256), dtype=np.float32))
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_GEOMETRY")
+
+    def test_dtype_f16(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _matmul_variant(model, (8, 8), (8, 512), (8, 512),
+                        dtype=TensorProto.FLOAT16, np_dtype=np.float16,
+                        a_const=None, b_const=np.zeros((8, 512), dtype=np.float16))
+        # make A runtime input of f16 by adjusting helper? _matmul_variant uses dtype param for inputs
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_DTYPE")
+
+    def test_dtype_f64(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _matmul_variant(model, (8, 8), (8, 512), (8, 512),
+                        dtype=TensorProto.DOUBLE, np_dtype=np.float64,
+                        b_const=np.zeros((8, 512), dtype=np.float64))
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_DTYPE")
+
+    def test_rank3_geometry(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _matmul_variant(model, (1, 8, 8), (1, 8, 512), (1, 8, 512), b_const=np.zeros((1, 8, 512), dtype=np.float32))
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_GEOMETRY")
+
+    def test_gemm_transpose(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _gemm_variant(model, (8, 8), (8, 512), (8, 512), transA=1)
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_GEOMETRY")
+
+    def test_gemm_bias(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _gemm_variant(model, (8, 8), (8, 512), (8, 512), has_c=True, beta=1.0)
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_GEOMETRY")
+
+    def test_gemm_alpha(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _gemm_variant(model, (8, 8), (8, 512), (8, 512), alpha=2.0)
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_GEOMETRY")
+
+    def test_compile_model_backend_required_no_match(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        # two-node graph: no conversion -> compile_model should not produce M8N plan
+        # but ab2b-m8n on non-match raises during conversion
+        model2 = os.path.join(self.tmp, "m2.onnx")
+        # reuse multi-node builder
+        A = np.zeros((8, 8), dtype=np.float32)
+        B = np.zeros((8, 512), dtype=np.float32)
+        graph = helper.make_graph(
+            [helper.make_node("MatMul", ["a", "b"], "t"),
+             helper.make_node("Relu", ["t"], "y")],
+            "g",
+            [helper.make_tensor_value_info("a", TensorProto.FLOAT, [8, 8])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [8, 512])],
+            [numpy_helper.from_array(B, "b")],
+        )
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        m.ir_version = 8
+        onnx.checker.check_model(m)
+        onnx.save(m, model2)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC.compile_model(model2, precision="f32", gemm_backend="ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_BACKEND_REQUIRED")
+
+    def test_cli_ab2b_no_match_fails(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        A = np.zeros((8, 8), dtype=np.float32)
+        B = np.zeros((8, 512), dtype=np.float32)
+        graph = helper.make_graph(
+            [helper.make_node("MatMul", ["a", "b"], "t"),
+             helper.make_node("Relu", ["t"], "y")],
+            "g",
+            [helper.make_tensor_value_info("a", TensorProto.FLOAT, [8, 8])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [8, 512])],
+            [numpy_helper.from_array(B, "b")],
+        )
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        m.ir_version = 8
+        onnx.checker.check_model(m)
+        onnx.save(m, model)
+        out = os.path.join(self.tmp, "out")
+        cp = subprocess.run([PY, os.path.join(HERE, "xmnpu_compile.py"), model,
+                            "--precision", "f32", "--gemm-backend", "ab2b-m8n",
+                            "--out", out], capture_output=True, text=True)
+        self.assertNotEqual(cp.returncode, 0)
+        self.assertIn("E_GEMM_M8N_BACKEND_REQUIRED", cp.stderr + cp.stdout)
+
+    def test_gemm_beta_zero_success(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _gemm_variant(model, (8, 8), (8, 512), (8, 512), has_c=True, beta=0.0)
+        res = XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n")
+        self.assertEqual(res.status, "ok")
+        plan = res.compiled["plan"]
+        self.assertEqual(hashlib.sha256(plan.encode()).hexdigest(), PROBE_PLAN_SHA)
+
+    def test_no_fold_double_constant(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        A = np.zeros((8, 8), dtype=np.float32)
+        B = np.zeros((8, 512), dtype=np.float32)
+        graph = helper.make_graph(
+            [helper.make_node("MatMul", ["a", "b"], "y")],
+            "g", [], [helper.make_tensor_value_info("y", TensorProto.FLOAT, [8, 512])],
+            [numpy_helper.from_array(A, "a"), numpy_helper.from_array(B, "b")],
+        )
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        m.ir_version = 8
+        onnx.checker.check_model(m)
+        onnx.save(m, model)
+        with self.assertRaises(XmnpuError):
+            XC.compile_model(model, precision="f32", fold_constants=False,
+                            gemm_backend="ab2b-m8n")
 
 if __name__ == "__main__":
     unittest.main()

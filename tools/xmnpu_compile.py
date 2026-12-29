@@ -605,18 +605,8 @@ def compile_model(
         verify=True,
     )
 
-    # Opt-in ONNX -> M8N conversion (gemm_backend="ab2b-m8n" only).
-    # A single qualifying f32 MatMul/Gemm of exact geometry A[8,8] x B[8,512]
-    # is rewritten to the frozen gemm_f32_m8k8_ab2b legacy IR op.  Default
-    # (conv) never converts, so existing MatMul/Gemm/f32 behaviour is unchanged.
-    _m8n_converted = False
-    try:
-        _m8n_converted = _apply_ab2b_m8n_conversion(graph, gemm_backend)
-    except XmnpuError:
-        raise
-
     optimization_report: Optional[Dict[str, Any]] = None
-    if optimize and not _m8n_converted:
+    if optimize:
         from xmnpu_passes import (  # late import: opt-in path only
             expand_fused_with_stats,
             has_fused_nodes,
@@ -631,6 +621,16 @@ def compile_model(
             graph = expanded
         else:
             graph = opt_res.graph
+    # Opt-in ONNX -> M8N conversion (gemm_backend="ab2b-m8n" only).  Run after
+    # the optional optimizer so constant folding / graph cleanup happen first;
+    # a single qualifying f32 MatMul/Gemm of exact geometry A[8,8] x B[8,512]
+    # is then rewritten to the frozen gemm_f32_m8k8_ab2b legacy IR op.  Default
+    # (conv) never converts, so existing MatMul/Gemm/f32 behaviour is unchanged.
+    _m8n_converted = False
+    try:
+        _m8n_converted = _apply_ab2b_m8n_conversion(graph, gemm_backend)
+    except XmnpuError:
+        raise
     # int8/u8 quantized graphs (QDQ/QLinear*/com.microsoft ops) run the P1
     # lowering route at precision="f32" (f32 external boundary, quantized
     # compute inside; see tools/xmnpu_onnx_int8.py + notes/xmnpu-int8-lowering.md).
@@ -1152,7 +1152,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--tile-backend", default="off", choices=VALID_TILE_BACKENDS,
                     help="P2 tile backend（默认 off=旧 P1 plan 不变；tileir=逐点/Relu/Clip/Exp 走 TileIR）")
     ap.add_argument("--gemm-backend", default="conv", choices=VALID_GEMM_BACKENDS,
-                    help="GEMM backend（默认 conv；ab2b-m8n 仅允许已显式含 gemm_f32_m8k8_ab2b op 的图下降到冻结 M8N 配方）")
+                    help="GEMM backend（默认 conv；ab2b-m8n 时，单节点 f32 MatMul/Gemm A[8,8]x"
+                         "B[8,512] 且 A 为运行时输入、B 为常量 initializer 的 ONNX 图会被 opt-in 转换为"
+                         " gemm_f32_m8k8_ab2b 并下降到冻结 M8N 配方；不满足则报 E_GEMM_M8N_BACKEND_REQUIRED")
     ap.add_argument("--reduce-anyd", default="off", choices=["off", "on", "reduce_anyd_v1"],
                     help="P2 reduce_anyd_v1 图级组合 reduce 显式 opt-in（默认 off=旧路径/plan 不变）")
     ap.add_argument("--out", metavar="DIR",
@@ -1195,7 +1197,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--no-bundle-preflight", action="store_true",
                     help="bundle 导出时跳过 xmnpu_preflight 守卫（仍校验 consts/elfs 完整性）")
     args = ap.parse_args(argv)
-    print("DEBUG gemm_backend=", repr(args.gemm_backend), file=sys.stderr)
     if args.bundle_only and not args.bundle_dir:
         print(XmnpuError("E_BUNDLE", "--bundle-only requires --bundle-dir").format(),
               file=sys.stderr)

@@ -20,7 +20,7 @@
 - 直接 import 纯函数 `build_probe_ab2b_elf()` / `gen_probe_ab2b_plan()`（内存纯函数，无 subprocess/env/文件写），与探针模块耦合；未重构探针，未改 guard 合同。
 
 ## 测试证据
-- `tools/test_xmnpu_m8n_production.py`：10 项 PASS（IR 负例、interpret bit-exact、frozen plan/ELF SHA、guard strict waived=18 + no-waiver FAIL 18、API/CLI default vs ab2b-m8n、无自动转换）。
+- `tools/test_xmnpu_m8n_production.py`：28 项 PASS（IR 负例、interpret bit-exact、frozen plan/ELF SHA、guard strict waived=18 + no-waiver FAIL 18、API/CLI default vs ab2b-m8n、无自动转换）。
 - `tools/test_xmnpu_p2_tma_probe_m8n.py`：16 项不退化（未修改）。
 - QA：`artifacts/xmnpu/qa/run_local_tests.py` 30/30 PASS。
 
@@ -29,3 +29,11 @@
 - 不声称 AB2b 全链完成；C box2 未证；f10 未解码；v1.0 仍暂停。
 - 已 waived=18 为 opt-in 生产继承（严格合同+显式 waiver 文档；最终用户确认）。
 - 需要后续确认是否接入 importer/更通用转换与生产 CLI 设备冒烟；本实现不触设备。
+
+## ONNX opt-in 入口与诊断（Q125/Q126 收尾）
+- 入口：`compile_model(..., gemm_backend='ab2b-m8n')` 在 `import_onnx` 与可选 `optimize` 之后、lowering 之前执行 `_apply_ab2b_m8n_conversion(graph, backend)`。CLI `--gemm-backend {conv,ab2b-m8n}` 默认 conv。
+- 转换条件：单节点 f32 MatMul/Gemm，A[8,8]×B[8,512]→C[8,512]，rank2，无 batch/广播；Gemm transA=transB=0、alpha=1、C 缺省或 beta=0；A 为运行时 graph input、B 为常量 initializer；节点输出为 graph output。转换为 `gemm_f32_m8k8_ab2b`。
+- 诊断：backend 不匹配/无精确匹配 `E_GEMM_M8N_BACKEND_REQUIRED`；几何/属性不符 `E_GEMM_M8N_GEOMETRY`；dtype 不符 `E_DTYPE`。默认 conv 不转换、不改变既有 f32 MatMul/Gemm fail-closed 行为；无静默回退。
+- 转换位置说明：放在 optimize 之后，因为单节点精确图下 optimizer 仅做常量折叠/清理；A 为运行时输入阻止 MatMul 被折叠，转换前置条件稳定。`--no-fold` 或双常量情形下 A 非运行时输入，转换失败，不产生 M8N plan。
+- CLI help 已更新为 ONNX opt-in 语义。
+- 测试：`tools/test_xmnpu_m8n_production.py` 28 项 PASS；`tools/test_xmnpu_p2_tma_probe_m8n.py` 16 项；QA 30/30。
