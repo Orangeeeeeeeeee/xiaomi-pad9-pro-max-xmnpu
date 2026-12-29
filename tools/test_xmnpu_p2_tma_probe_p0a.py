@@ -644,6 +644,43 @@ class TestP0ARunner(P0ABase):
                         and c[1].startswith("rm -rf")]
             self.assertEqual(len(rm_calls), 1)
             self.assertIn(res["remote_dir"], rm_calls[0][1])
+            verify_calls = [c for c in calls if c[0] == "shell"
+                            and c[1].startswith("test ! -e")]
+            self.assertEqual(len(verify_calls), 1)
+            self.assertIn(res["remote_dir"], verify_calls[0][1])
+            self.assertTrue(res["cleanup"]["remote_gone"])
+            self.assertEqual(res["cleanup"]["verify_status"], "REMOTE_GONE")
+
+    def test_cleanup_verify_failure_is_frozen(self):
+        calls = []
+
+        def adb(*args, **kwargs):
+            calls.append(args)
+            if args[0] == "push":
+                return 0, ""
+            if args[0] == "pull":
+                Path(args[2]).write_bytes(self._expected_out())
+                return 0, ""
+            if args[0] == "shell":
+                cmd = args[1]
+                if cmd.startswith("mkdir"):
+                    return 0, ""
+                if cmd.startswith("rm -rf"):
+                    return 0, ""
+                if cmd.startswith("test ! -e"):
+                    return 1, ""
+                if "su -c" in cmd:
+                    return 0, self._verified_runner_out(0)
+            return 0, ""
+
+        res, _ = self._run_mocked(adb)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["failed_at"], "cleanup")
+        self.assertFalse(res["cleanup"]["ok"])
+        self.assertFalse(res["cleanup"]["remote_gone"])
+        self.assertEqual(res["cleanup"]["verify_status"],
+                         "REMOTE_STILL_PRESENT")
+        self.assertTrue((Path(res["evidence_dir"]) / "FROZEN.json").is_file())
 
     def test_fail_closed_on_nonzero_rows1_7(self):
         out = bytearray(self._expected_out())

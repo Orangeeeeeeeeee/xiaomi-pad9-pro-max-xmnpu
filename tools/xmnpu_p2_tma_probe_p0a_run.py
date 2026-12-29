@@ -23,7 +23,8 @@ window has been executed.  The only allowed device path is one lead-approved
     failure as fail-closed FROZEN (no retry, no second variant);
   * writes result.json/out.bin/runner.txt/health_*.json/guard_summary.txt/
     sha256sums.txt/run script, plus FROZEN.json on any failure;
-  * removes only this round's remote timestamp directory.
+  * removes only this round's remote timestamp directory and confirms its
+    absence with a read-only ``test ! -e`` check (REMOTE_GONE; else FROZEN).
 """
 
 from __future__ import annotations
@@ -913,14 +914,25 @@ def run_once(variant: str, timestamp: str | None = None,
                                        % remote_dir)
                 crc, cout = SD.adb(
                     "shell", "rm -rf " + shlex.quote(remote_dir), timeout=60)
-                result["cleanup"] = {"skipped": False, "ok": crc == 0,
-                                     "rc": crc, "output": cout.strip()}
-                if crc != 0:
+                vrc, vout = SD.adb(
+                    "shell", "test ! -e " + shlex.quote(remote_dir),
+                    timeout=60)
+                gone = vrc == 0
+                result["cleanup"] = {
+                    "skipped": False, "ok": crc == 0 and gone,
+                    "rc": crc, "output": cout.strip(),
+                    "verify_rc": vrc, "verify_output": vout.strip(),
+                    "remote_gone": gone,
+                    "verify_status": (
+                        "REMOTE_GONE" if gone else "REMOTE_STILL_PRESENT"),
+                }
+                if not result["cleanup"]["ok"]:
                     if result["ok"]:
                         result["ok"] = False
                         result["failed_at"] = "cleanup"
                     result["cleanup"]["error"] = (
-                        "cleanup failed rc=%d: %s" % (crc, cout.strip()))
+                        "cleanup failed rc=%d verify_rc=%d: %s"
+                        % (crc, vrc, (cout.strip() or vout.strip())))
             except Exception as e:  # noqa: BLE001
                 result["cleanup"] = {"skipped": False, "ok": False,
                                      "error": str(e)}
@@ -998,7 +1010,8 @@ def _dry_run(variant: str, timestamp: str, art_dir: str | None,
           "[ELF, plan, input, run script] -> su -c sh %s "
           "(flock .devlock + runner SHA256 gate, timeout %d) -> pull out.bin "
           "(%d B, compare row0 2048 B + rows1..7 zero) -> "
-          "health_after/boot_id/root/transition -> rm -rf remote dir -> "
+             "health_after/boot_id/root/transition -> rm -rf remote dir -> "
+             "test ! -e remote dir (REMOTE_GONE) -> "
           "evidence files"
           % (remote_dir, remote_dir + "/" + RUN_SCRIPT_NAME,
              TIMEOUT_S, OUTPUT_BYTES))
