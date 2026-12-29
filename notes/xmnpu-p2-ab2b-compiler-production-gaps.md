@@ -1,5 +1,7 @@
 # Q47：AB2b 探针硬件语义 → xmnpu 通用编译器/内核生产化路径差距审计
 
+> **2026-12-29 更正注（Q105/Q110/Q111，R139 集成）**：本笔记含历史阶段判断；其中“M8N 生产默认/安全默认/推荐 M8N 生产化”等表述以 Q105/Q110 为准更正为：M8N 为已设备验证的**探针专用/opt-in 生产替代候选**（未接 IR/lowering/CLI，非当前生产默认）；通用 GEMM 默认仍 **Route A**。AB2b 全解/P0-B2' 未验证；Gate M2 未达成不变。
+
 - 任务：Q47 只读离线审计（主机侧，不触设备、不改代码、不 push）。基线 main `cf7dcee`，分支 `qwen/p2-ab2b-compiler-gap`。
 - 输入：AB2b-B8/M8N 真机 PASS、W2 单窗 FAIL 与 Q46 复核、W3 设计（beam `4cd20e6`）、各 AB2b 笔记与主仓 `notes/xmnpu-p2-tma-production-gap.md`、roadmap、toolchain status；代码库 `tools/xmnpu_*.py` 与 `tools/npu/`。
 - 结论范围：仅离线代码/笔记审计，**未触设备、未新增真机证据**；所有设备结论引用既有笔记/分支记录。
@@ -53,7 +55,9 @@
 | G-P2-1 | 性能无受控 A/B | 无 K=8 静态展开 vs dispatch=8×box1 vs conv 路径对比；验收 3 PARTIAL | 受控频率/多次/同精度 A/B | P2 |
 | G-P2-2 | 文档/SDK 入册 | M8N/W2 笔记与合同未同步 main/sdk/roadmap | 同步入册 | P2 |
 
-## §3 安全默认路径 M8N 接入方案
+## §3 M8N opt-in 替代候选接入方案（非生产默认）
+
+> 2026-12-29 口径更正（Q105/Q110/Q111）：M8N 为已设备验证的探针专用/opt-in 生产替代候选（无 IR/lowering/CLI），**非当前生产默认**；通用 GEMM 默认仍 Route A。下文“M8N 安全默认/生产默认”表述均按此更正理解。
 
 **Route A（推荐，最小增量）——复用现有设备验证 conv GEMM 路径**：MatMul/Gemm rank-2 → `xmnpu_lowering._lower_gemm`→`convgen.lower_gemm(rows=True)`→1×1 stock conv（f16）。已有 dev-verify 单窗 PASS + `test_xmnpu_gemm_chunking` 67 项 + `test_xmnpu_onnx_matmul_rank2_m`（主机 interpret）。**无需 AB2b**。落地步骤：ONNX MatMul/Gemm→importer（`xmnpu_onnx_importer.py:3293/3337`）→lowering→compile_model(precision=f16)→plan/ELF。最小可验证增量：离线测试 + 可选单窗（复用 `xmnpu_dev_verify_gemm_conv.py` 框架），验收口径不变（f16 atol/rtol Path C）。风险：exec MACs≈16–16.1× 逻辑 MAC（1×1 conv 宽度对齐固有开销），性能未宣称。
 
@@ -69,7 +73,7 @@
   - W3 row1 L=2,R=3/4（A 不偏移、B +1/+2）→B 步长语义不同；单节点 dispatch=8 K=8 可能 OOB；优先 M8N。
   - W3 NaN/0/hang→OOB 或非法读取；停止，保留 M8N。
   - W4a（dispatch=8 K=1）证明 B 行在范围且 K 循环不越界→W4b（dispatch=8 K=8，192 词 B8 ELF）可考虑；否则保留 M8N。
-- **关键**：单节点 dispatch=8/K=8 目前不安全（若 dispatch 对 B 施加 +1 行偏移，K=8 内部 B 行 d..d+7 越界）。生产默认仍为 M8N。W3 不能区分偏移施加位置（TMA 源 vs VMEM 读地址，两机制对单行读取预言相同输出）；K≥2 或多行读取探针才能区分。W3 K=1 acc=0 时 FMA 与两步舍入数学不可区分（同 W2 限制）。
+- **关键**：单节点 dispatch=8/K=8 目前不安全（若 dispatch 对 B 施加 +1 行偏移，K=8 内部 B 行 d..d+7 越界）。M8N 仅为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）。W3 不能区分偏移施加位置（TMA 源 vs VMEM 读地址，两机制对单行读取预言相同输出）；K≥2 或多行读取探针才能区分。W3 K=1 acc=0 时 FMA 与两步舍入数学不可区分（同 W2 限制）。
 
 ## §5 未决阻塞与所需权威证据/最小探针
 
@@ -86,15 +90,15 @@
 
 - W4a（dispatch=8、K=1、B box8，复用 W2 ELF）于 `20261229_031000` 单窗 PASS：`h1_exact` 全 8 行 16384B 逐字节一致（`out_full_sha256=66878cb4…`），attempts=1、cleanup ok、无 FROZEN。Q53 安全审计有条件批准、无 P0（P1 残余：d=7 14336B OOB 读、health 无型号/版本；P2 三项非阻断待修）；Q54 独立复核无 P0/P1（低-1 归档路径已在 W4a 笔记 §10 补注；低-2 静态产物为跑前态非矛盾）。
 - 语义收敛（有界）：W2 FAIL → W3 PASS（H1）→ W4a PASS（dispatch=8/K=1 全 8 行，行偏移=d 单位步长，d=0..7 不 fault），但**不外推** K=8、其它几何/dispatch、f00/f10 真语义或通用 GEMM；W4b（dispatch=8、K=8）未做。
-- 生产化阻塞未变：M8N 仍安全默认；C8 仍阻塞（`c8_blocked=true`，无 3-desc C box8 合同/实例）；B box8 描述符/窗口 0x8000 无生产 lowerer（`tools/xmnpu_tileir.py` 硬限 box_rows=1/box1）、8 节点共享 B 布局无 lowerer、oracle/interpret 不覆盖 AB2b 3-desc f32、测试未入 QA、文档/SDK 入册本批推进；Gate M2 未达成，v1.0 验收 3/4 PARTIAL。
+- 生产化阻塞未变：M8N 仍为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）；C8 仍阻塞（`c8_blocked=true`，无 3-desc C box8 合同/实例）；B box8 描述符/窗口 0x8000 无生产 lowerer（`tools/xmnpu_tileir.py` 硬限 box_rows=1/box1）、8 节点共享 B 布局无 lowerer、oracle/interpret 不覆盖 AB2b 3-desc f32、测试未入 QA、文档/SDK 入册本批推进；Gate M2 未达成，v1.0 验收 3/4 PARTIAL。
 - 后续：Q53 P2 三项（runner 91/92/93 回显 RUNNER_RC、`classify_output` 死参数、健康/boot_id 负例落测试）建议 W4b 前一并修；W4b/性能/生产路径需另行批准与设计；C box>1/C_SETUP、型号/版本断言、单一 runner pin 为残余风险。
 
 ---
 ## §7 R121 补记（2026-12-29）：W4b 决策与 Q55 字段结论
 
-- **Q55《TMA 字段假设》结论被采信**：B box8 f00=0x10 已被设备验证（与 box1 相同）；f00/f10 语义未解码；f00/f10 低字段不是 box 行数编码（行数由 plan P3[1] 承载）；C box>1/C_SETUP 零样本（2-desc C_SETUP 不可照搬）；dispatch 行偏移=box 起点行=blockIdx 单位步长（W3/W4a 支持，泛化未证）；H0 已否证、H1/H3 待证；生产默认 M8N。
-- **W4b 设计结论**：不建议 W4b-full（单节点 dispatch=8+K=8；H1 下 d≥1 越 8 行 B tensor，d=7 读 14336B 超，无安全 oracle）；推荐 M8N 生产化（K-loop+C box1）；W4b-lite（dispatch=2+K=2）仅可选机制探针，需新 K=2 ELF/合同与 lead 单独批准，不阻塞生产。
+- **Q55《TMA 字段假设》结论被采信**：B box8 f00=0x10 已被设备验证（与 box1 相同）；f00/f10 语义未解码；f00/f10 低字段不是 box 行数编码（行数由 plan P3[1] 承载）；C box>1/C_SETUP 零样本（2-desc C_SETUP 不可照搬）；dispatch 行偏移=box 起点行=blockIdx 单位步长（W3/W4a 支持，泛化未证）；H0 已否证、H1/H3 待证；M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）。
+- **W4b 设计结论**：不建议 W4b-full（单节点 dispatch=8+K=8；H1 下 d≥1 越 8 行 B tensor，d=7 读 14336B 超，无安全 oracle）；M8N（8 节点×dispatch=1×K=8）为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111），后续可泛化 K-loop+C box1；W4b-lite（dispatch=2+K=2）仅可选机制探针，需新 K=2 ELF/合同与 lead 单独批准，不阻塞生产。
 - **W4a Q53-P2 三项修复已落地**（runner exit 91/92/93 标签与 RUNNER_RC 回显、删 VALID_OUTPUT_BYTES/classify_output 死参数、测试 34→46）；合同/SHA/waiver 不变；Q53 P1 残余（d=7 14336B OOB 读可接受、device_health 无型号/版本检查）仍在，未升格为验收 PASS。
-- **能力边界不变**：W4a 仅单窗受控探针（非生产），M8N 安全默认；W3 PASS、W2 FAIL（K=2）、C8 阻塞；f00/f10 真语义、C box>1、K=8、C 多行、AINR 几何仍缺；2-desc C_SETUP 不可照搬；验收 3/4 仍 PARTIAL、Gate M2 未达成。详见 `notes/xmnpu-toolchain-status.md` §175 与 `notes/xmnpu-p3-sdk-sync-20261229-r121.md`。
+- **能力边界不变**：W4a 仅单窗受控探针（非生产），M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）；W3 PASS、W2 FAIL（K=2）、C8 阻塞；f00/f10 真语义、C box>1、K=8、C 多行、AINR 几何仍缺；2-desc C_SETUP 不可照搬；验收 3/4 仍 PARTIAL、Gate M2 未达成。详见 `notes/xmnpu-toolchain-status.md` §175 与 `notes/xmnpu-p3-sdk-sync-20261229-r121.md`。
 
 _最后更新：2026-12-29（R121 补记 W4a Q53-P2 修复、W4b 决策与 Q55 字段结论；基线 c45838b）。_

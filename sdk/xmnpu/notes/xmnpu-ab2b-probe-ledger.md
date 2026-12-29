@@ -231,10 +231,10 @@
 
 ## 7. R121 补记（2026-12-29）：W4b 决策与 Q55 字段结论
 
-- **W4b（单节点 dispatch=8+K=8）设计结论（离线，未上机）**：**不建议 W4b-full**。H1 下 block d 消费 B 行 d..d+7，d≥1 即越 8 行 B tensor（d=7 读 14336B 超），当前无安全 oracle；建议 **M8N 生产化**（8 节点×dispatch=1×K=8，16384/16384 bit-exact）泛化为 K-loop+C box1；**W4b-lite**（dispatch=2+K=2，B 行 d..d+1，d=1 行 1..2 在界内）仅可选机制探针，需新 K=2 ELF/合同与 lead 单独批准，不阻塞生产。笔记：`notes/xmnpu-p2-ab2b-w4b-design.md`。
-- **Q55 字段结论（离线证据整理）**：B box8 f00=0x10 已被设备验证（与 box1 相同：B0=0x00000010，P3[1]=0x00100000）；f00/f10 低字段不是 box 行数编码，行数由 plan P3[1] 承载；f00/f10 语义未解码；C box>1/C_SETUP 零样本（2-desc C_SETUP 不可照搬）；dispatch 行偏移=box 起点行=blockIdx 单位步长（c29 先验+W3+W4a 支持，泛化未证）；H0 已否证，H1（高位编码角色/家族）中低置信、H2 低置信猜测、H3（d200* 窗口字低32位=窗口基址，上16位角色常量）中置信；生产默认 M8N。笔记：`notes/xmnpu-p2-tma-field-hypotheses.md`。
+- **W4b（单节点 dispatch=8+K=8）设计结论（离线，未上机）**：**不建议 W4b-full**。H1 下 block d 消费 B 行 d..d+7，d≥1 即越 8 行 B tensor（d=7 读 14336B 超），当前无安全 oracle；M8N（8 节点×dispatch=1×K=8，16384/16384 bit-exact）为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111；后续可泛化为 K-loop+C box1）；**W4b-lite**（dispatch=2+K=2，B 行 d..d+1，d=1 行 1..2 在界内）仅可选机制探针，需新 K=2 ELF/合同与 lead 单独批准，不阻塞生产。笔记：`notes/xmnpu-p2-ab2b-w4b-design.md`。
+- **Q55 字段结论（离线证据整理）**：B box8 f00=0x10 已被设备验证（与 box1 相同：B0=0x00000010，P3[1]=0x00100000）；f00/f10 低字段不是 box 行数编码，行数由 plan P3[1] 承载；f00/f10 语义未解码；C box>1/C_SETUP 零样本（2-desc C_SETUP 不可照搬）；dispatch 行偏移=box 起点行=blockIdx 单位步长（c29 先验+W3+W4a 支持，泛化未证）；H0 已否证，H1（高位编码角色/家族）中低置信、H2 低置信猜测、H3（d200* 窗口字低32位=窗口基址，上16位角色常量）中置信；M8N 为已设备验证的探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）。笔记：`notes/xmnpu-p2-tma-field-hypotheses.md`。
 - **W4a Q53-P2 修复**：runner exit 91/92/93 前置失败回显 `RUNNER_RC` 并区分标签（91→`failed_at=lock`、93→`precheck`、无 RUNNER_RC 且无 LOCK_ACQUIRED→lock；94/95 仍 `remote_runner_sha`；124 超时仍 `runner`/`oob_hang`）；删 `VALID_OUTPUT_BYTES` 与 `classify_output(short_ok)` 死参数；W4a 测试 34→46。合同/SHA/waiver 不变。验证：W4a 46/46、W3 30/30、W2 18/18、M8N 16/16、guard 214/214、AB2a 269/269、QA 26/26；生成器 `--check` PASS strict waived=11 且内部 `--no-waiver` FAIL 11；旧合同 waiver 未回归；6 SHA 未变。笔记：`notes/xmnpu-p2-ab2b-w4a-p2fix.md`。
-- **边界**：W4b-lite 需新 K=2 ELF/合同与 lead 单独批准；W4b-full 不建议；生产默认 M8N；W4a 仅单窗受控探针，非生产；不改验收判定；本轮未触设备/未 push。详见 `notes/xmnpu-toolchain-status.md` §175 与 `notes/xmnpu-p3-sdk-sync-20261229-r121.md`。
+- **边界**：W4b-lite 需新 K=2 ELF/合同与 lead 单独批准；W4b-full 不建议；M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）；W4a 仅单窗受控探针，非生产；不改验收判定；本轮未触设备/未 push。详见 `notes/xmnpu-toolchain-status.md` §175 与 `notes/xmnpu-p3-sdk-sync-20261229-r121.md`。
 
 ## 8. Q91 核对补记（2026-12-29 10:50 基线，只读离线）
 

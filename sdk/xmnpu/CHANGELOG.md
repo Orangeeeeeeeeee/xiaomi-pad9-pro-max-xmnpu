@@ -104,11 +104,11 @@
 
 - 基线：`c45838b`（R120 本地集成 / `ice/batch-r121` worktree）。按序 cherry-pick 3 提交（无冲突）：`ffb068f`（W4a Q53 P2 三项修复，runner/test + `notes/xmnpu-p2-ab2b-w4a-p2fix.md`）→`444b187`、`117de46`（W4b 设计笔记 `notes/xmnpu-p2-ab2b-w4b-design.md`）→`f94d561`、`4be3a1f`（Q55 字段假设 `notes/xmnpu-p2-tma-field-hypotheses.md`）→`e85869f`。
 - W4a Q53-P2：runner exit 91/92/93 前置失败回显 `RUNNER_RC` 并区分标签（91→`failed_at=lock`、93→`precheck`、无 RUNNER_RC 且无 LOCK_ACQUIRED→lock；94/95 仍 `remote_runner_sha`；124 超时仍 `runner`/`oob_hang`）；删 `VALID_OUTPUT_BYTES` 与 `classify_output(short_ok)` 死参数；W4a 单测 34→46（健康/boot_id/transition/SHA/锁负例）；不改冻结合同/SHA/waiver。
-- W4b 设计：不建议 W4b-full（单节点 dispatch=8+K=8；H1 下 block d 消费 B 行 d..d+7，d≥1 越 8 行 tensor，d=7 读 14336B 超出，无安全 oracle）；推荐 M8N 生产化；W4b-lite（dispatch=2+K=2）仅可选机制探针（需新 K=2 ELF/合同、lead 单独批准、不阻塞生产）。
-- Q55 字段：B box8 f00=0x10 已被设备验证（与 box1 相同），f00/f10 低字段非 box 行数编码（行数由 plan P3[1] 承载）；f00/f10 语义未解码；C box>1/C_SETUP 零样本；dispatch 行偏移=box 起点行=blockIdx（单位步长，W3/W4a 支持，泛化未证）；H0 已否证、H1/H3 待证；生产默认 M8N。
+- W4b 设计：不建议 W4b-full（单节点 dispatch=8+K=8；H1 下 block d 消费 B 行 d..d+7，d≥1 越 8 行 tensor，d=7 读 14336B 超出，无安全 oracle）；M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）；W4b-lite（dispatch=2+K=2）仅可选机制探针（需新 K=2 ELF/合同、lead 单独批准、不阻塞生产）。
+- Q55 字段：B box8 f00=0x10 已被设备验证（与 box1 相同），f00/f10 低字段非 box 行数编码（行数由 plan P3[1] 承载）；f00/f10 语义未解码；C box>1/C_SETUP 零样本；dispatch 行偏移=box 起点行=blockIdx（单位步长，W3/W4a 支持，泛化未证）；H0 已否证、H1/H3 待证；M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）。
 - 验证（主机/离线）：W4a 46/46、W3 30/30、W2 18/18、M8N 16/16、guard 214/214、AB2a 269/269、本地 QA 26/26（FAILS: []）；W4a 生成器 `--check` PASS strict waived=11 且内部 `--no-waiver` 负向 FAIL 11；runner `--check` PASS；旧合同 waiver 未回归（AB2a 11/B8 18/M8N 18/W2 11/W3 11/W4a 11）；W4a 冻结 6 SHA 未变；`git diff --check` 通过。
 - SDK/文档：镜像 `sdk/xmnpu/tools/xmnpu_p2_tma_probe_w4a_run.py`、`sdk/xmnpu/tools/test_xmnpu_p2_tma_probe_w4a.py` 与 3 篇新笔记；同步根/SDK README、CHANGELOG、`docs/final-report.md`、`docs/xmnpu-v1.0-release-notes-draft.md`、`notes/xmnpu-toolchain-status.md` §175、`notes/xmnpu-ab2b-probe-ledger.md` §7、`notes/xmnpu-p2-ab2b-compiler-production-gaps.md` §7、`notes/xmnpu-p3-sdk-sync-20261229-r121.md`；校准计数。
-- 边界：**W4a PASS ≠ 生产可用 ≠ Gate M2**；M8N 仍安全默认；W4b-full 不建议；W3 PASS/W2 FAIL/C8 仍阻塞；f00-f10 真语义、C box>1、K=8 仍未解；验收 3/4 仍 PARTIAL；未 push/未改验收判定。详见 `notes/xmnpu-toolchain-status.md` §175。
+- 边界：**W4a PASS ≠ 生产可用 ≠ Gate M2**；M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）；W4b-full 不建议；W3 PASS/W2 FAIL/C8 仍阻塞；f00-f10 真语义、C box>1、K=8 仍未解；验收 3/4 仍 PARTIAL；未 push/未改验收判定。详见 `notes/xmnpu-toolchain-status.md` §175。
 
 ## 2026-12-29 Round 120：AB2b-W4a（dispatch=8、K=1、B box8）实现 + 设备唯一单窗 PASS + Q53 审计 批次集成（worktree 本地，host-only）
 
@@ -118,7 +118,7 @@
 - Q54 复核：无 P0/P1，证据 8 文件+静态产物 6 文件全对、out.bin 独立主机复算逐位一致；低-1 归档路径已在 W4a 笔记 §10 补注，低-2 静态产物为跑前态（非矛盾），Q53 P2 沿用。
 - 验证（主机/离线）：W4a 34/34、W2 18/18、W3 30/30、guard 214/214、AB2a 269/269、本地 QA 26/26（49.1s，FAILS: []）；生成器/runner `--check` PASS；旧合同 waiver 未回归（AB2a 11/B8 18/M8N 18/W2 11/W3 11）。
 - SDK/文档：新增 `notes/xmnpu-p2-ab2b-w4a.md`（§10 补注归档路径）、`notes/xmnpu-p2-ab2b-w4a-safety-audit.md`、`notes/xmnpu-p2-ab2b-w4a-result-audit.md`、`notes/xmnpu-p3-sdk-sync-20261229-r120.md`，同步 `tools/xmnpu_p2_tma_probe_w4a.py`、`tools/xmnpu_p2_tma_probe_w4a_run.py`、`tools/test_xmnpu_p2_tma_probe_w4a.py`、`tools/xmnpu_guard.py`，并镜像更新 `README.md`、`CHANGELOG.md`（本条）、`docs/final-report.md`、`docs/xmnpu-v1.0-release-notes-draft.md`、`notes/xmnpu-toolchain-status.md`（§174）、`notes/xmnpu-ab2b-probe-ledger.md`（§1.8）、`notes/xmnpu-p2-ab2b-compiler-production-gaps.md`（§6 补记）；计数（commit 前实测）：`tools_top_level_py=350`、`notes_md=479`、`notes_top_level_files=482`；`sdk_xmnpu.tracked count=976 file_bytes=24053942`、`du_bytes=24103118`。
-- 边界：**W4a PASS ≠ 生产可用 ≠ Gate M2**；M8N 仍安全默认；W3 PASS/W2 FAIL/C8 仍阻塞；f00-f10/C box>1/K=8（W4b）未解；验收 3/4 仍 PARTIAL；未 push/未改验收判定。详见 `notes/xmnpu-toolchain-status.md` §174。
+- 边界：**W4a PASS ≠ 生产可用 ≠ Gate M2**；M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）；W3 PASS/W2 FAIL/C8 仍阻塞；f00-f10/C box>1/K=8（W4b）未解；验收 3/4 仍 PARTIAL；未 push/未改验收判定。详见 `notes/xmnpu-toolchain-status.md` §174。
 
 ## 2026-12-28 Round 117：MiMo/TMA/perf 研究笔记集成 + e2e 透传表述同步（worktree 本地，host-only）
 

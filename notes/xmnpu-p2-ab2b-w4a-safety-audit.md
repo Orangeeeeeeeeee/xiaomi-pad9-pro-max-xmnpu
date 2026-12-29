@@ -1,5 +1,7 @@
 # Q53：AB2b-W4a 单窗前独立安全审计
 
+> **2026-12-29 更正注（Q105/Q110/Q111，R139 集成）**：本笔记含历史阶段判断；其中“M8N 生产默认/安全默认/推荐 M8N 生产化”等表述以 Q105/Q110 为准更正为：M8N 为已设备验证的**探针专用/opt-in 生产替代候选**（未接 IR/lowering/CLI，非当前生产默认）；通用 GEMM 默认仍 **Route A**。AB2b 全解/P0-B2' 未验证；Gate M2 未达成不变。
+
 - 审计：本地 Qwen 子代理（只读、主机离线、不触设备、不改代码、不 push）
 - 工作树 `.worktrees/qwen_ab2b_w4a_audit`，分支 `qwen/p2-ab2b-w4a-safety-audit`，基线 `5965ffb`
 - 依据：Q52 预审 `b1d8b5c` §6 十二条；W4a 设计 `9805ad4`；Q50 `d617f5b`；Q51 `8efbfd2`
@@ -55,7 +57,7 @@
 
 ## 5. 残余风险与接受条件
 
-- 14336B OOB 读（P1）：接受条件＝timeout 30 + flock + FROZEN + 无重试 + boot_id 钉扎 + lead 批准；若 P1 风险不可接受，替代方案（设计 §42）：保留 M8N 生产默认 / dispatch=4 分步（最大越界 6144B）/ W4b 机制探针解 P1/P2。
+- 14336B OOB 读（P1）：接受条件＝timeout 30 + flock + FROZEN + 无重试 + boot_id 钉扎 + lead 批准；若 P1 风险不可接受，替代方案（设计 §42）：保留 M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）/ dispatch=4 分步（最大越界 6144B）/ W4b 机制探针解 P1/P2。
 - health 无型号/版本：接受条件＝boot_id 钉扎 + lead 预检确认型号；后续补断言。
 - 单测健康路径缺口：接受条件＝本审计独立探针已验 fail-closed；建议补测试。
 

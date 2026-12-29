@@ -1,5 +1,7 @@
 # P2-AB2b P0-B C box2 下一步设计建议（主机离线）
 
+> **2026-12-29 更正注（Q105/Q110/Q111，R139 集成）**：本笔记含历史阶段判断；其中“M8N 生产默认/安全默认/推荐 M8N 生产化”等表述以 Q105/Q110 为准更正为：M8N 为已设备验证的**探针专用/opt-in 生产替代候选**（未接 IR/lowering/CLI，非当前生产默认）；通用 GEMM 默认仍 **Route A**。AB2b 全解/P0-B2' 未验证；Gate M2 未达成不变。
+
 > 日期 2026-12-29；执行：beam-p0b-design；分支 `beam/p2-ab2b-p0b-next-design`，基线 `c370a42`。
 > 仅新增本笔记；不触设备、不改代码/工具/guard/阈值/合同、不 push。≤90 行。
 
@@ -39,7 +41,7 @@ P0-D-safe 能排除：纯 ELF/输入破坏、B 区污染（几何不重叠）、
 - 最小改动：在 P0-B ELF 中把 C_SETUP 从 23 词扩到支持 2 行（或显式初始化 row1），并给 f10 新值（bits3:1 3→6 对应 24 词，V2 语义）；新 ELF SHA、新合同、新 plan；guard 新码；本地 `--local-only`/静态/负例全过。可行性：2-desc unary 有 8 行 C_SETUP 先例（24 词/f10 0x100c/窗 0x10000），但 3-desc C_SETUP 与之 21/21 前置词不同，不可直接搬；需权威 3-desc C box>1 样本或 f10 解码（G1/G4），目前缺。故标“阻塞，待证据”。
 
 候选 C：改用 dispatch=2 + C box1 的 M=2 路线作为生产替代（P0-D-safe 已证）。
-- P0-D-safe 已证 dispatch=2 在 C box1 下 row0+row1 正确；可作为“两行输出”生产替代，避免 C box>1。但 AB2b 完成定义是否仍需 C box>1？结论：不必为生产 GEMM 依赖 C box>1；M8N（8 节点×dispatch=1×K=8）已是全 8 行 bit-exact f32 证据；Route A（MatMul→1×1 conv f16）为通用 GEMM 路线。C box>1 仅用于“单节点多行 C”的生成式内核探索，属 Gate M2 之后的优化，不是 v1.0 验收前置。建议：把 C box>1 从“必须项”降为“后续研究项”，生产默认 M8N/Route A。
+- P0-D-safe 已证 dispatch=2 在 C box1 下 row0+row1 正确；可作为“两行输出”生产替代，避免 C box>1。但 AB2b 完成定义是否仍需 C box>1？结论：不必为生产 GEMM 依赖 C box>1；M8N（8 节点×dispatch=1×K=8）已是全 8 行 bit-exact f32 证据；Route A（MatMul→1×1 conv f16）为通用 GEMM 路线。C box>1 仅用于“单节点多行 C”的生成式内核探索，属 Gate M2 之后的优化，不是 v1.0 验收前置。建议：把 C box>1 从“必须项”降为“后续研究项”；M8N 为探针专用/opt-in 生产替代候选（非生产默认），通用 GEMM 默认 Route A（Q105/Q110/Q111）。
 
 候选 D：先做只读设备 dump MIBoxTmaLsArgs/f10 静态解码（设备任务，本笔记不执行）。
 - 目标：解出 f00/f10 位域、窗口字 hi32/lo32、C_SETUP 长度/内容、box 行数承载位置；需 lead 批准、ds 子代理、持锁、只读、单窗/超时/失败即停、证据落盘；不改 guard SHA/waiver/合同。这是根因路径，优先级高于新 ELF。

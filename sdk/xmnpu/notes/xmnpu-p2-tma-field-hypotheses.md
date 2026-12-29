@@ -1,5 +1,7 @@
 # P2 AB2b/TMA 描述符字段离线证据整理与可检验假设（Q55）
 
+> **2026-12-29 更正注（Q105/Q110/Q111，R139 集成）**：本笔记含历史阶段判断；其中“M8N 生产默认/安全默认/推荐 M8N 生产化”等表述以 Q105/Q110 为准更正为：M8N 为已设备验证的**探针专用/opt-in 生产替代候选**（未接 IR/lowering/CLI，非当前生产默认）；通用 GEMM 默认仍 **Route A**。AB2b 全解/P0-B2' 未验证；Gate M2 未达成不变。
+
 > 日期 2026-12-29；执行：本地 Qwen 子代理（只读/主机离线；不触设备、不改代码、不 push）。
 > 工作树 `.worktrees/qwen_tma_fields`，分支 `qwen/p2-tma-field-hypotheses`，基线 `b280dff`。
 > 证据分级：[L1]=设备单窗已验证；[L2]=字节级/主机静态证明；[推断]=数值相关无字段解码；[猜测]=不可写成结论。
@@ -8,7 +10,7 @@
 - **B box8 的 f00 值已被设备验证为 `0x10`（与 box1 相同）**：B8/M8N 仅搬 B 窗口（word48 立即数 `0x2000→0x8000`）+ body B 基址，f00(word49)=`0x10` 不变即 PASS。故 **f00/f10 低字段不是 box 行数编码**；行数由 plan `P3[1]` 承载。
 - **f00/f10 位域语义仍未解码**（G1 高）；AINR 样本只扩展值域、无配对真值，不可外推。C box>1/C_SETUP 仍零样本（G4 高），2-desc C_SETUP 不可搬。
 - **dispatch 行偏移 = box 起点行 = blockIdx（单位步长）**：c29 先验（tileir.py:574-590）+ W3（dispatch=2,H1）+ W4a（dispatch=8,d=0..7 全 h1_exact）一致；但泛化到其它几何/dispatch 未证（L3）。
-- **W4b-full（单节点 dispatch=8+K=8）不建议**：H1 下 block d 消费 B 行 d..d+7，d≥1 越 8 行 tensor（d=7 读 14336B 超），W4a 只证 K=1 行 0 消费；无安全 oracle。生产默认仍 **M8N**（8 节点×dispatch=1×K=8，16384B bit-exact）。
+- **W4b-full（单节点 dispatch=8+K=8）不建议**：H1 下 block d 消费 B 行 d..d+7，d≥1 越 8 行 tensor（d=7 读 14336B 超），W4a 只证 K=1 行 0 消费；无安全 oracle。M8N（8 节点×dispatch=1×K=8，16384B bit-exact）为已设备验证的探针专用/opt-in 生产替代候选（非生产默认）；通用 GEMM 默认仍 **Route A**（Q105/Q110/Q111）。
 
 ## 1. 描述符截面证据表（值→来源）
 | 探针/合同 | desc | A/B/C box | f00/f10 | 窗口(A/B/C) | dispatch | K | 结果 | 来源 |
@@ -45,7 +47,7 @@
 **最小探针序列（仅设计，不执行）**：① 取得权威样本或 f10 解码（G1/G7 根因）→ ② 离线设计 C_SETUP 8 行（窗口字/f10/cfg/bind、与 B box8 不重叠校验、192+ 词设计稿与 8 行 expected，不生成 ELF）→ ③ 新增独立 guard 合同（新模板名/SHA/plan 合同，`--no-waiver` 语义不变，本地 `--local-only`/静态全过）→ ④ lead 批准唯一单窗（持锁/timeout/boot_id 钉扎/失败即停/证据落盘）。**预期/判别**：C box8 全 8 行 bit-exact→C_SETUP 8 行在该几何合法；若 f10 须变→解码 f10；若窗口重叠→搬迁。**风险**：OOB（C box8 16KiB 窗口重叠）、窗口重叠、未知 f10 字段、挂死。**前置**：权威样本或解码 + guard 合同 + 静态检查齐备。
 
 ## 5. 现在能安全做 / 必须等 / 禁止猜测
-**能安全做（离线）**：本证据整理；探针序列设计；guard 只读清单；M8N 作生产默认（dispatch=1 避开未解 dispatch 偏移）；conv GEMM 路线（Route A，设备验证 f16）。
+**能安全做（离线）**：本证据整理；探针序列设计；guard 只读清单；M8N 作为探针专用/opt-in 生产替代候选（dispatch=1 避开未解 dispatch 偏移，非生产默认；Q105/Q110/Q111）；conv GEMM 路线（Route A，通用 GEMM 默认，设备验证 f16）。
 **必须等**：权威 3-desc B box8/C box>1 样本或 f00/f10 解码；lead 批准设备单窗；窗前沿持锁重测 runner SHA（Q45 G1，当前 pin `6cccfb7a…`/179896B）。
 **禁止猜测**：B/C box8 的 f00/f10 低字段值；搬 stock 2-desc setup 到 3-desc；设备盲扫字段；把「dispatch 行偏移」写成已完全证明的硬件规律（泛化未证 L3）；把 W4a PASS 当生产/Gate M2；假设 C box8 f10=`0x1006`/`0x100c`。
 

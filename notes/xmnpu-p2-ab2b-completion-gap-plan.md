@@ -1,5 +1,7 @@
 # P2 AB2b 完成定义/剩余缺口与推进顺序（Q102，主机只读）
 
+> **2026-12-29 更正注（Q105/Q110/Q111，R139 集成）**：本笔记含历史阶段判断；其中“M8N 生产默认/安全默认/推荐 M8N 生产化”等表述以 Q105/Q110 为准更正为：M8N 为已设备验证的**探针专用/opt-in 生产替代候选**（未接 IR/lowering/CLI，非当前生产默认）；通用 GEMM 默认仍 **Route A**。AB2b 全解/P0-B2' 未验证；Gate M2 未达成不变。
+
 > 2026-12-29；本地 Qwen 子代理，主机只读/离线；不触设备、不改代码/工具/阈值/判定、不 push；仅新增本笔记。
 > 工作树 `.worktrees/qwen_ab2b_completion_plan`，分支 `qwen/p2-ab2b-completion-plan`，基线 main `102a874`（R136）。
 > 背景：用户要求“AB2 完整实现后再 v1.0”（m04387），并批准 P0-B C box2 单窗（m04376）；ds4.1 在另一工作树并发执行 P0-B 单窗——本笔记不预判其结果、不读/改其工作树。
@@ -38,7 +40,7 @@
 
 ## 4. 生产化/验收关系
 
-- AB2b 为固定几何手写探针，不能作通用生产 GEMM；生产默认 M8N（dispatch=1 避开未解语义）；Route A（MatMul→1×1 conv f16）为通用 GEMM 路线。
+- AB2b 为固定几何手写探针，不能作通用生产 GEMM；M8N 为探针专用/opt-in 生产替代候选（dispatch=1 避开未解语义，非生产默认；Q105/Q110/Q111）；Route A（MatMul→1×1 conv f16）为通用 GEMM 默认路线。
 - Gate M2 未达成：GEMM/Transpose/通用 Conv 生成式代码生成缺失；TMA 探针不构成 GEMM 生成覆盖；v1.0 验收 3 PARTIAL 维持。
 - “AB2b 全解”必须项：G1/G4/G2/G3 + runner SHA 门 + G8 入册；G6/G7/K>8/FMA 可列后续。
 - 不夸大：单窗 PASS 为受控事实，非生产可用；不写入验收口径。

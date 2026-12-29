@@ -65,5 +65,5 @@
 ## 6. 限制 / 未做 / 需 lead 裁决
 
 - 未触设备/adb/su/NPU；未重启设备；不 push；不改变验收 PASS/PARTIAL 判定/门禁/阈值/waiver。
-- W4a 仅证明单节点 dispatch=8/K=1/B box8 的 H1 全 8 行结构正确（行偏移单位步长 d=0..7），**W4a PASS ≠ 生产可用 ≠ Gate M2**；M8N 仍安全默认；W3 PASS（受控探针）/W2 FAIL（负语义）/C8 仍阻塞；f00/f10 真语义、C box>1、K=8（W4b）未解；P2 生产化阻塞未变（见 production-gaps §6）。
+- W4a 仅证明单节点 dispatch=8/K=1/B box8 的 H1 全 8 行结构正确（行偏移单位步长 d=0..7），**W4a PASS ≠ 生产可用 ≠ Gate M2**；M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）；W3 PASS（受控探针）/W2 FAIL（负语义）/C8 仍阻塞；f00/f10 真语义、C box>1、K=8（W4b）未解；P2 生产化阻塞未变（见 production-gaps §6）。
 - 需 lead 裁决：Q53 P2 三项是否在 W4b 前一并修（建议修）；P1 残余是否接受为单窗风险；W4b（K=8）/生产路径是否另行批准。

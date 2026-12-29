@@ -1,5 +1,7 @@
 # P2-AB2b-W4a 前置可行性与安全审计（Q50，主机侧只读）
 
+> **2026-12-29 更正注（Q105/Q110/Q111，R139 集成）**：本笔记含历史阶段判断；其中“M8N 生产默认/安全默认/推荐 M8N 生产化”等表述以 Q105/Q110 为准更正为：M8N 为已设备验证的**探针专用/opt-in 生产替代候选**（未接 IR/lowering/CLI，非当前生产默认）；通用 GEMM 默认仍 **Route A**。AB2b 全解/P0-B2' 未验证；Gate M2 未达成不变。
+
 > 审计代理：local-qwen4-w4a-prereq（Qwen4，主机离线；未触设备/未改代码/未 push）。
 > 工作树 `.worktrees/qwen_ab2b_w4a_prereq`，分支 `qwen/p2-ab2b-w4a-prereq`，基线 main `7d0ac58`。
 > 输入：W2/W3 笔记与设计（ds_ab2b_w3 @fd9a73b）、Q46/Q47/Q48/Q49 审计、W3 产物与单窗证据（主仓）。
@@ -84,7 +86,7 @@ H1 期望（16384 B，全 8 行）：row d lane0=2^(d+1)、lane1=2^(d+1)×(d+2)�
 
 前置（排窗前）：beam 产新 plan（dispatch=8）/合同 `tma_probe_ab2b_w4a_f32(_plan)`/marker `P2-AB2b-W4a`/新 expected（16384 B）/runner+单测；guard 注册新不可豁免码 `PLAN_AB2B_W4A_*`(8)+精确 plan SHA 门+dispatch=8 钉扎（ELF→W2 模板映射不变、input.bin 复用）；lead 批准单窗+新合同安全审计；Q45 G1 窗前沿持锁重测设备 runner SHA。
 
-若 lead 判 P1 OOB 读风险不可接受：不排 W4a；替代——(a) 保留 M8N 为生产默认（已 PASS，避开 dispatch 偏移语义）；(b) 分步 dispatch（dispatch=4→8）减半最大 OOB 规模（d=3→3 行=6144 B 越界）；(c) W4b 条件探针（K≥2 或多行读取）解 P1/P2 机制——但属更大设计，非 W4a。
+若 lead 判 P1 OOB 读风险不可接受：不排 W4a；替代——(a) 保留 M8N 为探针专用/opt-in 生产替代候选（已 PASS，避开 dispatch 偏移语义；非生产默认，通用 GEMM 默认 Route A，Q105/Q110/Q111）；(b) 分步 dispatch（dispatch=4→8）减半最大 OOB 规模（d=3→3 行=6144 B 越界）；(c) W4b 条件探针（K≥2 或多行读取）解 P1/P2 机制——但属更大设计，非 W4a。
 
 给 beam 的精确问题清单：
 1. W4a plan 是否新合同（marker/plan SHA/dispatch=8 钉扎）还是复用 W3 plan？→需新 plan（guard 钉 W3 dispatch=2）。

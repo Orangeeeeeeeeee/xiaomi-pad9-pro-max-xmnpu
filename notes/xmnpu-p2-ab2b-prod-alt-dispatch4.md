@@ -15,7 +15,7 @@
 - `simulate_probe_w4b` 仅产 rows0,1（4096B，expected `a3521e7e`；`w4b_lite.py:669-685`，`COMPARE_ROWS=(0,1)` `:126`，`EXPECTED_BYTES=4096` `:129`）。公开公式对 d=0..3 可用（d=3 需 B[4]，B 有 8 行 `:625`；A 行0..3 存在 `:253-256,642-644`）。`_predict_row(name,d)` 已参数化 d（`:772`）。输入 `ed132985`（32768B，A/B 行0..7）不变且足。→ oracle 循环扩至 d=0..3（expected 8192B），rows4..7 留 sentinel/undefined。**可得但需改代码（oracle/expected/compare 范围），非 plan-only**。
 
 ## (d) 生产价值：有限，非 M8N 替代
-- 本候选为 K=2 机制探针（dispatch 偏移泛化 G3 + K=2 舍入），非 M8N（K=8）。M8N（8 节点×dispatch=1×K=8、共享 B）为已证生产默认（Q105），不被本候选替代。
+- 本候选为 K=2 机制探针（dispatch 偏移泛化 G3 + K=2 舍入），非 M8N（K=8）。M8N（8 节点×dispatch=1×K=8、共享 B，单窗 16384B bit-exact）为已设备验证的**探针专用/opt-in 生产替代候选**（未接 IR/lowering/CLI、非当前生产默认；通用 GEMM 默认仍 Route A；Q105 `ae40a12` §1/§3/§5，Q110 复核纠正），不被本候选替代。
 - "两节点覆盖 M8N 8 行"不成立：节点2 需 A 行4..7（需改 A subbuf 偏移，类 M8N 逐节点 subbuf）但 B 行4..8 → B 行8 越窗/越 tensor（B 仅 8 行）；且 K=2≠K=8。
 - 与 C box2 路线（P0-B2'，测 G4/C_SETUP）比：dispatch=4 测 G3（dispatch×box 泛化），缺口不同。作 P0-B2' 失败后 next probe 价值：可验 dispatch 偏移泛化（d=2,3），但生产价值有限（K=2、单节点 4 行），**不应声称生产 M8N 路径**。
 

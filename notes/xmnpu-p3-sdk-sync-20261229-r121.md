@@ -20,8 +20,8 @@
 
 ## 3. W4b 设计结论与 Q55 字段结论（离线，未上机）
 
-- **W4b（单节点 dispatch=8+K=8）设计结论**：**不建议 W4b-full**——H1 下 block d 消费 B 行 d..d+7，d≥1 即越 8 行 B tensor（d=7 读 14336B 超），无安全 oracle；**推荐 M8N 生产化**（8 节点×dispatch=1×K=8，16384/16384 bit-exact）泛化为 K-loop+C box1；**W4b-lite**（dispatch=2+K=2，B 行 d..d+1，d=1 行 1..2 在界内）仅可选机制探针，需新 K=2 ELF/合同与 lead 单独批准，不阻塞生产。笔记：`notes/xmnpu-p2-ab2b-w4b-design.md`。
-- **Q55 字段结论**：B box8 f00=0x10 已被设备验证（与 box1 相同）；f00/f10 低字段不是 box 行数编码（行数由 plan P3[1] 承载）；f00/f10 语义未解码；C box>1/C_SETUP 零样本（2-desc C_SETUP 不可照搬）；dispatch 行偏移=box 起点行=blockIdx 单位步长（c29 先验+W3+W4a 支持，泛化未证）；H0 已否证，H1/H3 待证；生产默认 M8N。笔记：`notes/xmnpu-p2-tma-field-hypotheses.md`。
+- **W4b（单节点 dispatch=8+K=8）设计结论**：**不建议 W4b-full**——H1 下 block d 消费 B 行 d..d+7，d≥1 即越 8 行 B tensor（d=7 读 14336B 超），无安全 oracle；M8N（8 节点×dispatch=1×K=8，16384/16384 bit-exact）可作为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111），后续可泛化为 K-loop+C box1；**W4b-lite**（dispatch=2+K=2，B 行 d..d+1，d=1 行 1..2 在界内）仅可选机制探针，需新 K=2 ELF/合同与 lead 单独批准，不阻塞生产。笔记：`notes/xmnpu-p2-ab2b-w4b-design.md`。
+- **Q55 字段结论**：B box8 f00=0x10 已被设备验证（与 box1 相同）；f00/f10 低字段不是 box 行数编码（行数由 plan P3[1] 承载）；f00/f10 语义未解码；C box>1/C_SETUP 零样本（2-desc C_SETUP 不可照搬）；dispatch 行偏移=box 起点行=blockIdx 单位步长（c29 先验+W3+W4a 支持，泛化未证）；H0 已否证，H1/H3 待证；M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）。笔记：`notes/xmnpu-p2-tma-field-hypotheses.md`。
 
 ## 4. 文档/SDK/计数同步
 
@@ -57,6 +57,6 @@
 ## 6. 限制 / 未做 / 需 lead 裁决
 
 - 未触设备/adb/su/NPU；未重启设备；不 push；不改验收 PASS/PARTIAL 判定/门禁/阈值/waiver。
-- **W4a PASS ≠ 生产可用 ≠ Gate M2**；M8N 仍安全默认；W4b-full 不建议；W4b-lite 需 lead 单独批准；W3 PASS（受控探针）/W2 FAIL（负语义）/C8 仍阻塞；f00/f10 真语义、C box>1、K=8、C 多行、AINR 几何未解；2-desc C_SETUP 不可照搬；QA 26/26 仅为本地。
+- **W4a PASS ≠ 生产可用 ≠ Gate M2**；M8N 为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）；W4b-full 不建议；W4b-lite 需 lead 单独批准；W3 PASS（受控探针）/W2 FAIL（负语义）/C8 仍阻塞；f00/f10 真语义、C box>1、K=8、C 多行、AINR 几何未解；2-desc C_SETUP 不可照搬；QA 26/26 仅为本地。
 - Q53 P1 残余未变：d=7 14336B OOB 读可接受（timeout+flock+FROZEN+无重试+boot_id 钉扎）、`device_health` 无型号/版本检查。
 - 需 lead 裁决：W4b-lite（新 K=2 ELF/合同）是否单独立项；P1 残余是否继续接受；验收 3/4 仍 PARTIAL，M2 未达成。

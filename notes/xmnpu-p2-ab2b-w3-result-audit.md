@@ -1,5 +1,7 @@
 # P2-AB2b-W3 唯一单窗 PASS 结果独立主机侧复核（Q49）
 
+> **2026-12-29 更正注（Q105/Q110/Q111，R139 集成）**：本笔记含历史阶段判断；其中“M8N 生产默认/安全默认/推荐 M8N 生产化”等表述以 Q105/Q110 为准更正为：M8N 为已设备验证的**探针专用/opt-in 生产替代候选**（未接 IR/lowering/CLI，非当前生产默认）；通用 GEMM 默认仍 **Route A**。AB2b 全解/P0-B2' 未验证；Gate M2 未达成不变。
+
 > 复核日期 2026-12-29；复核者：本地 Qwen 子代理（只读离线；不改代码、不触设备、不 push）。
 > 工作树 `.worktrees/qwen_ab2b_w3_result_audit`，分支 `qwen/p2-ab2b-w3-result-audit`，基线 `fd9a73b`。
 > 证据：主仓副本 `artifacts/xmnpu/qa/ab2b_w3_evidence_20261229_020500/`；ds worktree 原件
@@ -77,7 +79,7 @@
 
 - **证据可信**：提交范围、证据齐全性、主仓/原件逐字节一致、SHA 验证、数据判读、
   result/health/runner/cleanup 一致性全部复核通过；**未发现 P0/P1 问题**。
-- **AB2b 后续判定**：M8N 仍是生产默认（单窗 PASS 为受控事实，Gate M2 未达成）；
+- **AB2b 后续判定**：M8N 仍为探针专用/opt-in 生产替代候选（非生产默认，通用 GEMM 默认 Route A；Q105/Q110/Q111）；W3 单窗 PASS 为受控事实，Gate M2 未达成；
   W3 只确认 H1 行偏移（dispatch=2、K=1 单窗）；f00/f10 语义未解码（G1 高）、
   C box>1 3-desc 无样本（C8 负证据）**仍阻塞**；W4a（dispatch=8 K=1 非线性验证
   d=0..7）需 lead 另行批准。
