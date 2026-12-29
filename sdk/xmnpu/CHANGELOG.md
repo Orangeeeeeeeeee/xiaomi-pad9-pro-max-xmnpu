@@ -1,5 +1,10 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 148（Q133 复核与 R147 文档修正，host-only）
+
+- **R148**：cherry-pick Q133 `cd96551`（M8N 8 行路线/探针1 定位/探针2-3 结论）；修正探针1 证据清单（10 文件含 `artifact_SHA256SUMS.txt`；RUNNER_RC/attempts/FROZEN 来源 device_run/commands）；修正 Q130/Q132 建议归属；同步 notes/ledger/toolchain/SDK。
+- **结论**：固定 M8N 8 行 bit-exact 已证；探针1 仅证 dispatch4 4 行/G3，非 8 行目标；探针2 前置不具备、不重试；探针3 价值低；下一步 M8N CLI/input.bin/非有限值/测试闭合。核心语义+固定 M8N 生产达成，通用部署/异常诊断未闭环；v1.0 暂停；不触设备/不 push。
+
 ## 2026-12-29 Round 147（探针1 设备单窗 PASS + M8N 输入闭合集成，host-only 集成 + ds 单窗）
 
 - **R147**：cherry-pick `5556838`（探针1 单窗结果）、`a96daae`（M8N 输入打包/参考闭合）、`b4484c4`（Q132 复核）；同步 notes/tools/README/CHANGELOG/toolchain-status。

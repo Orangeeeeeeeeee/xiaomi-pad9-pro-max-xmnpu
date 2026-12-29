@@ -20,5 +20,5 @@
 - G3 假设检验：rows2..3 已写且与 H1 外推一致 → **G3 未被否证**（非 `rows23_mismatch`）；本窗支持 dispatch=4 产生 4 行（rows0..3）且不越写 rows4..7。
 
 ## 4. 证据与限制
-- 证据：`artifacts/xmnpu/qa/ab2b_dispatch4_evidence_20261229_191956/`（result.json/out.bin/expected.bin/health_before/health_after/device_run.txt/commands.txt/sha256sums.txt/run_dispatch4.sh）；artifacts 目录为共享工作区（worktree 符号链接），不入库。FROZEN=false（PASS 无需冻结）。
+- 证据：`artifacts/xmnpu/qa/ab2b_dispatch4_evidence_20261229_191956/`（result.json/out.bin/expected.bin/health_before/health_after/device_run.txt/commands.txt/sha256sums.txt/run_dispatch4.sh/artifact_SHA256SUMS.txt，共 10 文件）；artifacts 目录为共享工作区（worktree 符号链接），不入库。RUNNER_RC/attempts/FROZEN 记录在 device_run.txt/commands.txt（非 result.json）；FROZEN=false（PASS 无需冻结）。
 - 限制：单窗/单形状/单 ELF（复用 W4b）n=1。C 声明窗 [0x4000,0x4800) 超 0x1800 本窗未 fault，但**不能**证明 G2 硬件窗口 size 上限或外推 0x1800；不能声称 C box2、f10 语义、M8N 8 行/8 节点、生产就绪；dispatch=8/多轮未做且禁止。

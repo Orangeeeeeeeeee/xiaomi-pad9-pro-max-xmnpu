@@ -1,4 +1,4 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main ca87331/R146，R147 待 ff，2026-12-29）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main fa9ee27/R147，R148 待 ff，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
@@ -11,6 +11,11 @@
 
 
 
+
+## 近期更新（2026-12-29 Round 148 Q133 复核与 R147 文档修正，host-only）
+
+- **R148（`.worktrees/ice_batch_r148` / `ice/batch-r148` @fa9ee27；待 ff）**：cherry-pick Q133 `cd96551`（`notes/xmnpu-p2-ab2b-completion-gap.md`，30 行）；修正探针1 证据清单为 10 文件（含 `artifact_SHA256SUMS.txt`）并注明 `RUNNER_RC/attempts/FROZEN` 在 `device_run.txt/commands.txt`（非 `result.json`）；修正“Q130 4 项建议”归属（M8N 闭合建议属 Q132；Q130 建议属 dispatch4 工具）；同步 ledger/toolchain/SDK。
+- **Q133 结论**：M8N 固定 8 行 bit-exact 路线已证（8 节点×dispatch=1×K=8、共享 B box8；设备证据 `20261229_004200`）；探针1（dispatch=4）仅证 4 行/G3，非 8 行目标；探针2（C box2 新 ELF/权威 oracle）前置不具备且暂缓不重试；探针3（row2 确定性）价值低；下一步为 M8N CLI 真实 A/B、`input.bin`、非有限值、测试闭合。核心计算语义+固定 M8N 生产达成，通用部署路径/异常诊断未闭环；不证 C box2/f10/窗口上限；v1.0 仍暂停。不触设备/不 push。
 
 ## 近期更新（2026-12-29 Round 147 AB2b 探针1 设备单窗 PASS + M8N 输入闭合集成，host-only 集成 + ds 单窗）
 

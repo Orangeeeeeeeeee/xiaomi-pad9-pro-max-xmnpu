@@ -28,7 +28,7 @@
 ## 限制
 - 仅固定几何 M=8,K=8,N=512 f32，不推广任意 GEMM；不声称 AB2b 全链完成；C box2 未证；f10 未解码；v1.0 仍暂停。
 - 已 waived=18 为 opt-in 生产继承（严格合同+显式 waiver 文档；最终用户确认）。
-- 后续：CLI 真实 A/B 参数、设备侧 `input.bin`/32768B `ab` 交付、非有限值策略、`m8n_inputs`/`m8n_allow_synthetic` 测试、Q130 4 项建议；本实现不触设备。
+- 后续：CLI 真实 A/B 参数、设备侧 `input.bin`/32768B `ab` 交付、非有限值策略、`m8n_inputs`/`m8n_allow_synthetic` 测试、Q132 建议（`notes/xmnpu-p2-ab2b-m8n-input-review.md`）；本实现不触设备。
 
 ## ONNX opt-in 入口与诊断（Q125/Q126 收尾）
 - 入口：`compile_model(..., gemm_backend='ab2b-m8n')` 在 `import_onnx` 与可选 `optimize` 之后、lowering 之前执行 `_apply_ab2b_m8n_conversion(graph, backend)`。CLI `--gemm-backend {conv,ab2b-m8n}` 默认 conv。
