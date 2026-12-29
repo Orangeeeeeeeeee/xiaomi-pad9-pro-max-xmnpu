@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 129（P2-1 lower_graph f32 fail-closed + Q74/beam 评审 + Q75 性能证据审计集成，host-only）
+
+- **R129（`.worktrees/ice_batch_r129` / `ice/batch-r129`，基线 main `434805e`=R128；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 4 提交（无冲突）`f37a0d0`→`71cf162`（P2-1 lower_graph f32 fail-closed）+ `17cc6dd`→`4858e3d`（Q74 memo 独立复核）+ `711043d`→`b3637b9`（beam P2-1 评审 PASS）+ `078f186`→`1245fef`（Q75 性能证据最终审计）。
+- **事实/边界**：P2-1 仅使直接 API `lower_graph(precision='f32')` 对非量化 MatMul/Gemm fail-closed（E_DTYPE），与 `compile_model/CLI` f32 不可用口径一致；**不新增 f32 计算路径**；既有 f16/量化/conv/Route A/AB2b 路径不变；quant f32 路由（`needs_int8_lowering`/int8 路径）不变。Q74 无 P0/P1；P1-1/P1-2/P2-1 实测复现核对通过，P2-1 已收口，P1-1/P1-2 仍待用户/lead 裁决（本批不改 AGENTS/CLI 默认/验收口径）。beam 评审 PASS（无 P0/P1）。Q75 结论：验收 3 仍 **PARTIAL（不得写 PASS）**，无同精度设备 A/B/手写同图基线/ORT GPU-xnnl；M2 不能由此项单独关闭；不构成 Gate M2/M3/验收 3 达成。不得并入 Q76–Q80/Q78 决策（R130 处理）；Q73 runner 版本化/26→30 同步仍待裁决。
+- **验证（主机/离线）**：`test_xmnpu_lower_graph_f32_failclosed.py` 6/6；`test_xmnpu_gemm_chunking.py` 67/67；`test_xmnpu_onnx_matmul_rank2_m.py` 24/24；`test_xmnpu_guard.py` 214/214；`test_xmnpu_p3_compat.py` 6/6；`run_local_tests.py` 30/30 PASS（37.7s，FAILS: []）；`git diff --check` 通过。
+- **待决/未改**：`AGENTS.md`、`notes/xmnpu-general-compiler-roadmap.md`（+SDK 镜像）、`.gitignore`、`tools/xmnpu_qa_repro.py`（+SDK 镜像）、CLI 默认、guard/阈值/合同/waiver/验收判定；Q76–Q80/Q78 未并入。
+
 ## 2026-12-29 Round 128（M1 + ds flatten/batch 结果 + Q70/Q71/Q72/Q73 集成，host-only）
 
 - **R128（`.worktrees/ice_batch_r128` / `ice/batch-r128`，基线 main `f0c8ac2`=R127；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 6 提交（无冲突）`1bef634`→`38cdf1e`（M1 guard 文案/QA 硬化）+ `a74e462`→`6c5b403`（ds flatten/batch 单窗结果）+ `afa7914`→`7776172`（Q70 精度/CLI 契约备忘）+ `200e707`→`dfd2056`（Q71 复核 PASS）+ `8e7fe2c`→`e1e702f`（Q72 M1 复核 PASS）+ `d717da5`→`4079952`（Q73 QA runner 版本化方案，仅审计不实施）。

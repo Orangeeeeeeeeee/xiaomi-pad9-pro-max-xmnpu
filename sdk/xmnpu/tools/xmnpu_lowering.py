@@ -7366,6 +7366,17 @@ class Lowerer:
     def _lower_gemm(self, idx: int, node: Node) -> None:
         out = node.outputs[0]
         out_shape = self._shape_of(out)
+        if self.precision == "f32":
+            raise _err(
+                "E_DTYPE",
+                "%s %r: P1 lowering computes in f16 only; "
+                "precision='f32' for a non-quantized MatMul/Gemm would silently fall back to f16 conv"
+                % (node.op, node.name or out),
+                node=node.name or out,
+                op=node.op,
+                hint="use precision='f16' (or lowering='p1' with --precision f16); "
+                     "a P1 f32 compute path is not implemented yet — use a quantized (QDQ/QLinear*) model for the f32 quant route")
+
         if len(out_shape) == 3:
             # Batched MatMul: A rank-3 [B,M,K] x B-const rank-2 [K,N] -> [B,M,N].
             self._lower_matmul_batch(node, out, out_shape)
