@@ -1,5 +1,10 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 130（文档/SDK/证据声明同步，host-only）
+
+- **R130（`.worktrees/ice_batch_r130` / `ice/batch-r130`，基线 main `6568c9f`=R129；本批待 ff-only 入 main，R130 hash 待定）**：按序集成 Q76–Q81 笔记（`b71bb42`/`8dad804`/`a761d0f`/`983fcaa`/`37b5f84`/`0c1c930`，仅 notes）并应用 Q81 `[可立即应用]` 文档替换/同步：根+SDK README/CHANGELOG/final-report/release-notes/acceptance/toolchain-status 当前事实与镜像对齐；新增 `notes/xmnpu-p3-sdk-sync-20261229-r130.md`（根+SDK）；镜像 Q76–Q81 笔记到 `sdk/xmnpu/notes/`。
+- **事实/边界**：R129 已入 main（`6568c9f`，P2-1 f32 fail-closed/Q74/beam 评审/Q75；本地 QA 30/30 37.3s）。QA runner `artifacts/xmnpu/qa/run_local_tests.py` 被 `.gitignore` 忽略（未入库）；复现需主工作区（Q73 待裁决，本批不实施）。证据（12-28 复跑 JSON/候选 A/AB2b/M8N/W2/W3/W4a/QA runner）均在 gitignored `artifacts/`，不随仓分发；以 manifest（SHA+快照日期+生成命令）为索引（Q80 方案 A），D7 批准前不宣称“已归档/随仓分发”。P1-1/P1-2/D1–D9 仍待用户/lead 决策（见 `notes/xmnpu-v1-release-decision-brief.md`），本批不写成已决。未触设备/未 push。
+
 ## 2026-12-29 Round 129（P2-1 lower_graph f32 fail-closed + Q74/beam 评审 + Q75 性能证据审计集成，host-only）
 
 - **R129（`.worktrees/ice_batch_r129` / `ice/batch-r129`，基线 main `434805e`=R128；仅本地集成，不 push / 未触设备）**：按序 cherry-pick 4 提交（无冲突）`f37a0d0`→`71cf162`（P2-1 lower_graph f32 fail-closed）+ `17cc6dd`→`4858e3d`（Q74 memo 独立复核）+ `711043d`→`b3637b9`（beam P2-1 评审 PASS）+ `078f186`→`1245fef`（Q75 性能证据最终审计）。

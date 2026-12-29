@@ -5,6 +5,8 @@
 > R116 同步仅做事实更新：纳入 AB2b-B8 受控单窗探针证据记录（B box8 下 K=8 八行参与、C row0 逐字节匹配、C row1..7 未定义、f00/f10 语义仍未解码、**M2 仍未达成**）、Q34 golden 复现审计事实（27 npz 均由已跟踪脚本逐位复现；缺口为版本钉住/文档）、Q35 MiMo 资产清单（独立研究记录，**不纳入编译器验收结论**）。
 > R117 同步仅做事实更新：按序纳入 7 篇笔记（Q36 VoiceAssist 触发链、beam MiMo/Taiyi 运行时、beam loader/下载/mimoVlm 深挖、ds MiMo 设备状态只读核查、Q37 P2 TMA 生产化差距、Q38 验收 3 性能 A/B 证据审计、Q39 MiMo 综合报告）；**MiMo 分析（Q35/Q36/beam/ds/Q39）为独立研究，不纳入 xmnpu 编译器验收**。Q37 为审计缺口清单（不改变 M2 未达成/验收 3 PARTIAL）。Q38 审计确认 mnist/googlenet 两窗为协议验证（非受控 A/B，googlenet off/on 差异在噪声内、未控频），**验收 3 仍 PARTIAL**；并指出 e2e timing/iters 透传陈旧表述（本批已在 docs/tools/notes 同步修正：e2e 已于 Q25/main 3ad1cb4 支持 `--runner-*` 透传，`p4_queue` 仍不透传）。
 > R118 同步仅做事实更新：纳入 AB2b M8N/W2/C8 与 Q43/Q44/Q45 审计（13 唯一提交）。M8N 单窗 PASS（20261229_004200，全 8 行 16384B bit-exact，sha `6a421aa8…`）；W2 单窗 compare FAIL（20261229_011000，row0=`2*B0` 精确、row1=`3*B1`=`6*B0`、rows2..7 全零、dispatch 行偏移语义未解）——**负语义发现，不得写 PASS**。C8 仍阻塞（`c8_blocked=true`）。lead 2026-12-29 01:06:37 `.devlock` fd0 锁内确认 runner sha256 `6cccfb7a…`（179896B，boot_id 同 boot）；代码级 G1 缺口仍在。**不改变 M2 未达成/验收 3 PARTIAL/验收 4 PARTIAL/不宣称 C box>1 或生产化完成。**
+>
+> **2026-12-29 R129/R130 事实同步（本批 docs-only，R130 hash 待定）**：R127–R129 已入 main（`f0c8ac2`/`434805e`/`6568c9f`，见下方 Round 127–129 条目）；R130 为本批文档/SDK/证据声明同步（不改代码/验收判定/阈值/guard/默认行为）。证据分发当前状态（D7 未批准前默认）：证据目录默认 gitignored，最小归档/核验清单见 `notes/xmnpu-v1-evidence-archive-proposal.md`（Q80 提案，**非已归档**）。QA 运行器 `artifacts/xmnpu/qa/run_local_tests.py` 当前仍为未跟踪本地文件（Q73 仅方案未实施）；当前本地 QA 为 30/30（R128+）。未决事项 D1–D9 见 `notes/xmnpu-v1-release-decision-brief.md`。
 
 > R119 同步仅做事实更新：纳入 AB2b-W3（非线性哨兵）+ Q46/Q47/Q48/Q49/Q50/Q51（9 提交；guard 合同冲突保留 AB2a/Probe-A/B8/M8N/W2/W3 全部合同与旧 waived 数）。W3 单窗 PASS（20261229_020500，exit 0 attempts=1；`both_shift_plus1` H1 确认，row0=(2,4) row1=(4,12) (L,R)=(4,3)；out[0:4096]==expected，rows2..7 未判定；boot_id/清理正常；runner sha `6cccfb7a…` 仅记录，G1 仍在）。**W3 PASS ≠ 生产可用 ≠ Gate M2；M8N 仍安全默认；C8/f00-f10/C box>1 仍阻塞；不改变 M2 未达成/验收 3 PARTIAL/验收 4 PARTIAL。**
 > R120 同步仅做事实更新：纳入 AB2b-W4a（dispatch=8、K=1、B box8）主机实现、Q53 单窗前独立安全审计与设备唯一单窗结果（按序 cherry-pick `5965ffb`→`8cfcbb0`→`e8d6391`→`fe37512`，无冲突）。W4a 单窗 PASS（`20261229_031000`，exit 0，attempts=1、无重试/无变体切换；`classification=h1_exact`，H1 全 8 行 16384B 逐字节 == expected，`out_full_sha256=66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2`，cleanup ok、无 FROZEN；runner SHA 门锁内 fail-closed，runner `6cccfb7a…` 锁内 `sha256sum` 比对（`remote_runner_sha_ok=true`/`recorded_only=false`；单一 pin，升级须同步更新））。Q53 审计有条件批准、无 P0；P1 残余（d=7 14336B OOB 读、`device_health` 无型号/版本）与 P2 三项非阻断（91/92/93 未回显 RUNNER_RC 标签误导、`classify_output` 死参数、健康/boot_id 负例未落测试）待后续修复。Q54 复核无 P0/P1（证据 8 文件+静态产物 6 文件全对、out.bin 独立主机复算逐位一致；低-1 归档路径已在 W4a 笔记 §10 补注主仓归档目录；低-2 静态产物 `device_verified=false`/plan "device NOT RUN" 为跑前态、非矛盾）。**W4a PASS ≠ 生产可用 ≠ Gate M2；M8N 仍安全默认；W3 PASS/W2 FAIL（负语义）/C8 仍阻塞；f00-f10/C box>1/K=8（W4b）未解；不改变 M2 未达成/验收 3 PARTIAL/验收 4 PARTIAL。** 详见 `notes/xmnpu-toolchain-status.md` §174 与 `notes/xmnpu-p2-ab2b-w4a-safety-audit.md`、`notes/xmnpu-p2-ab2b-w4a-result-audit.md`。
@@ -240,6 +242,16 @@ R116 事实边界（本批）：AB2b-B8 仅记录单窗受控探针证据（B bo
 | `302b9fe` | Q39 超级小爱/MiMo 端侧模型综合报告（整合 Q35/Q36/beam/ds） | `0132423` |
 
 R117 事实边界（本批）：7 篇笔记均为离线研究/审计记录。MiMo 分析（Q35/Q36/beam runtime/beam loader/ds device/Q39）为独立研究，**不纳入 xmnpu 编译器验收结论**。Q37 为 P2 TMA 生产化缺口审计，**不改变 Gate M2 未达成/验收 3 PARTIAL**。Q38 确认 mnist/googlenet 两窗为协议验证（非受控 A/B；googlenet tileir off/on 差异在噪声内、未控频），**验收 3 仍 PARTIAL**；本批同步修正 e2e `--runner-*` 透传陈旧表述（docs/tools/notes）。
+
+**R118–R129 事实补注（已入 main；R130 本批 docs-only）**：
+
+| 批次 | main tip / 状态 | 事实（最小） |
+|---|---|---|
+| R118–R126 | 已入 main（见 `git log`；R126=`6a118e5`） | AB2b M8N/W2/W3/W4a 受控单窗证据与 P2 路线收敛（Route A 默认；M8N PASS 候选仅设计未实现；W2 FAIL 负语义/W4a PASS 仅单窗），Q56-Q65 主机审计/Route A OC>64 修复/单形状真机单窗等；**Gate M2 未达成，验收 3/4 仍 PARTIAL**。 |
+| R127 | `f0c8ac2` | Q66/Q67/Q68/beam M8N 方案/ds flatten+batch 工具/Q69；Q68 仅文档清理；M8N 方案未实现；ds flatten/batch 工具仅主机自测/host-offline precheck，**设备窗结果不写入本批**。 |
+| R128 | `434805e` | M1 guard 文案+QA 硬化（30/30）+ ds flatten/batch 设备单窗结果（batch/flatten C32 PASS；C64 未执行）+ Q70-Q73；P1-1/P1-2 待决；Q73 未实施。 |
+| R129 | `6568c9f` | P2-1 lower_graph(f32) 非量化 MatMul/Gemm fail-closed + Q74 复核 + beam 评审 PASS + Q75 验收 3 审计（仍 PARTIAL）；P1-1/P1-2 仍待决；未触设备。 |
+| R130 | 本批 docs-only（hash 待定） | Q76-Q81 文档/SDK/证据声明同步；不改代码/验收判定/阈值/guard/默认行为/AGENTS/roadmap；D1-D9 待用户决策。 |
 
 **待用户裁决与设备窗口事项**（见 §6）：受控同精度性能 A/B 真机窗口与口径（验收 3 仍 PARTIAL）、频点策略、AGENTS.md:14/:78 ULP 措辞统一授权、复跑/候选 A/AB2b-B8/性能证据归档、tinyyolov3 归属确认、SDK 6+3 镜像滞后已在 R115 补齐后的最终签收、`sdk/xmnpu/tools/README.md` 与 `CHANGELOG.md`（payload-dumper-go 无关文件）是否移除。候选 A / AB2b-B8 / Q32-Q33 / mnist+googlenet 协议验证均为受限证据：不触设备复跑，不得写 device proven。
 

@@ -46,7 +46,7 @@ tools/mlvenv/bin/python tools/xmnpu_kernels_tile.py build --out artifacts/xmnpu/
 tools/mlvenv/bin/python tools/xmnpu_graph_compiler.py ir.json --plan p.plan --expected e.json --print-plan
 tools/mlvenv/bin/python tools/xmnpu_kernels_alu.py --selftest                                 # host 侧自检
 tools/mlvenv/bin/python tools/xmnpu_conv_ops.py --check-tpl                                   # 模板一致
-tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py                                 # 全部本地 test_xmnpu_*（26 项，~35s）
+tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py                                 # 全部本地 test_xmnpu_*（30 项，~38s；R128+；历史轮次 26 项见各轮记录；runner gitignored，见 notes/xmnpu-v1-local-qa-versioning-proposal.md）
 
 # 1) 真机：tile 单/多 block 自测（脚本自动 push + 持锁）
 tools/mlvenv/bin/python tools/xmnpu_kernels_tile_test.py --serial 192.168.233.158:5555 --bench
@@ -3428,6 +3428,12 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档/SDK/计数（commit 前实测，`tools/xmnpu_doc_counts.py --json`）**：见 `notes/xmnpu-p3-sdk-sync-20261229-r127.md`（根+SDK 镜像）。同步根/SDK README、`sdk/xmnpu/CHANGELOG.md`、`docs/final-report.md`（+sdk）、`docs/xmnpu-v1.0-release-notes-draft.md`（+sdk，cmp 一致）、`notes/xmnpu-toolchain-status.md`（+sdk，本 §181）、`notes/xmnpu-p3-sdk-sync-20261229-r127.md`（+sdk）；Q66/Q67/Q68/M8N/ds-dev-verify/Q69 6 篇笔记 + ds 工具/测试镜像至 `sdk/xmnpu/`。
 - **限制**：本轮仅主机/离线集成，不 push；未触设备/adb/su/NPU/重启；不改验收 PASS/PARTIAL 判定/门禁/阈值/waiver/ULP 口径（`AGENTS.md`、`notes/xmnpu-general-compiler-roadmap.md` 未改）；不改编译器/guard/合同/waiver/阈值/验收判定；不得写 device proven（超出 R125 单形状单窗）/M2 达成/生产化完成。
 
+
+## §184 Round 130（2026-12-29）：Q76–Q81 文档/SDK/证据声明同步（worktree 本地，host-only）
+
+- **基线/分支**：main `6568c9f`（R129）；工作树 `.worktrees/ice_batch_r130` / 分支 `ice/batch-r130`。本批待 ff-only 入 main，R130 hash 待定（不写死）。
+- **内容**：按序集成 Q76–Q81 笔记（`b71bb42`/`8dad804`/`a761d0f`/`983fcaa`/`37b5f84`/`0c1c930`，仅 notes）并应用 Q81 `[可立即应用]` 文档替换/同步：根+SDK README/CHANGELOG/final-report/release-notes/acceptance/toolchain-status 当前事实与镜像对齐；新增 `notes/xmnpu-p3-sdk-sync-20261229-r130.md`（根+SDK）；镜像 Q76–Q81 笔记到 `sdk/xmnpu/notes/`。
+- **边界**：不改 AGENTS/roadmap/.gitignore/验收判定/阈值/guard/代码/CLI/默认行为。QA runner gitignored（Q73 待裁决，本批不实施）。证据 manifest 方案 A（Q80），D7 批准前不宣称“已归档/随仓分发”。P1-1/P1-2/D1–D9 待用户/lead 决策（见 `notes/xmnpu-v1-release-decision-brief.md`）。未触设备/未 push。
 
 ## §183 Round 129（2026-12-29）：P2-1 lower_graph(f32) fail-closed + Q74/beam 评审 + Q75 性能证据审计 批次集成（worktree 本地，host-only）
 

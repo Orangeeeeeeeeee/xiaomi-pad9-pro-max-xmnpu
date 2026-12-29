@@ -1,7 +1,21 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 快照 2026-12-25 · Round 65 ArgMax/ArgMin host MVP + R64/R63/R1c cache-flush/P4/ORT/P1 系列基线）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 6568c9f/R129，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
+> **SDK 定位（Q79，可立即应用）**：本 SDK 为**逐轮同步快照**（非单一最终快照），含 tools/notes/docs/src 镜像。模型、golden、QA runner 与设备证据在主仓 gitignored 的 `models/` 与 `artifacts/`，不随 SDK 分发。SDK 内单独可用 `tools/xmnpu_compile.py` 编译用户提供的 ONNX（opset 13–17 子集、静态 shape）；完整 e2e/guard/QA 复现需主仓工作区（`tools/mlvenv` + `models/prepared` + `models/golden` + `artifacts/xmnpu`）。打包用 `git archive` 或排除 `artifacts/`，避免带出 ignored 产物。
+
+## 快速开始（SDK 单独可用范围）
+
+- 编译 ONNX（用户自带模型，opset 13–17 静态 shape）：`python3 tools/xmnpu_compile.py <model.onnx> --out out/`（需本机 Python/numpy/onnx 环境；不含设备 runner/e2e/QA 夹具）。
+- 完整 e2e / guard / QA / 设备复现：需主仓工作区（`tools/mlvenv` + `models/prepared` + `models/golden` + `artifacts/xmnpu`），见根 README 与 `notes/xmnpu-qa-reproducibility.md`。
+
+
+
+
+## 近期更新（2026-12-29 Round 130 文档/SDK/证据声明同步，host-only）
+
+- **R130（worktree `.worktrees/ice_batch_r130` / `ice/batch-r130`，基线 main `6568c9f` = R129；本批待 ff-only 入 main，R130 hash 待定）**：按序集成 Q76–Q81 笔记（`b71bb42`/`8dad804`/`a761d0f`/`983fcaa`/`37b5f84`/`0c1c930`，仅 notes）并应用 Q81 `[可立即应用]` 文档替换/同步：根+SDK README/CHANGELOG/final-report/release-notes/acceptance/toolchain-status 当前事实与镜像对齐；新增 `notes/xmnpu-p3-sdk-sync-20261229-r130.md`（根+SDK）；镜像 Q76–Q81 笔记到 `sdk/xmnpu/notes/`。不改 AGENTS/roadmap/.gitignore/验收判定/阈值/guard/代码/CLI/默认行为。
+- **事实/边界**：R129 已入 main（`6568c9f`，P2-1 f32 fail-closed/Q74/beam 评审/Q75；本地 QA 30/30 37.3s）。当前 QA runner `artifacts/xmnpu/qa/run_local_tests.py` 被 `.gitignore` 忽略（未入库）；复现需主工作区（Q73 待裁决，本批不实施）。证据（12-28 复跑 JSON/候选 A/AB2b/M8N/W2/W3/W4a/QA runner）均在 gitignored `artifacts/`，不随仓分发；以 manifest（SHA+快照日期+生成命令）为索引（Q80 方案 A），原始产物需设备重跑复原；**D7 批准前不宣称“已归档/随仓分发”**。P1-1/P1-2/D1–D9 仍待用户/lead 决策（见 `notes/xmnpu-v1-release-decision-brief.md`），本批不写成已决。未触设备/未 push。
 
 ## 近期更新（2026-12-29 Round 129 P2-1 lower_graph(f32) fail-closed + Q74/beam 评审 + Q75 性能证据审计集成，host-only）
 
@@ -110,7 +124,7 @@
 >
 > **性能状态（仅协议验证，非验收 3 PASS）**：mnist R1c runner base-vs-base 单窗协议验证完成（`notes/xmnpu-v1-perf-ab-mnist.md`）；googlenet f16 tileir off/on 单窗完成（8 runs 全 exit0、输出 sha 相同；timed n=3 中位 total off 4658.4ms vs on 4705.6ms，+1.01%，范围重叠、未控频，**不构成退化/提升或验收 3 PASS**，`notes/xmnpu-v1-perf-ab-googlenet.md`）。证据在 ignored artifacts，本轮未触设备/未复跑，**不得写 device proven**。
 >
-> **Q33 dry-run 结论纳入（P1）**：SDK 镜像滞后 6+3（`sdk/xmnpu/tools/xmnpu_compile.py`、`xmnpu_lowering.py` 未同步 b67f330；4 个测试未同步 a2355e1；缺失 `notes/xmnpu-p2-reduce-anyd-optin.md`、`notes/xmnpu-p2-tma-loop-decision.md`、`notes/xmnpu-p4-device-rerun-20261228.md`，最后一篇被发布草案引为验收 1 证据）已在本批补齐并同步 SDK。`sdk/xmnpu/tools/README.md` 与 `sdk/xmnpu/tools/CHANGELOG.md` 为 payload-dumper-go 无关文件，**本批不删除**，仅记录待决。
+> **Q33 dry-run 结论纳入（P1）**：SDK 镜像滞后 6+3（`sdk/xmnpu/tools/xmnpu_compile.py`、`xmnpu_lowering.py` 未同步 b67f330；4 个测试未同步 a2355e1；缺失 `notes/xmnpu-p2-reduce-anyd-optin.md`、`notes/xmnpu-p2-tma-loop-decision.md`、`notes/xmnpu-p4-device-rerun-20261228.md`，最后一篇被发布草案引为验收 1 证据）已在本批补齐并同步 SDK。`sdk/xmnpu/tools/README.md` 与 `sdk/xmnpu/tools/CHANGELOG.md` 为 payload-dumper-go 无关文件，**非 xmnpu SDK 主线交付物，仅保留历史，不属 xmnpu SDK 交付**；是否移除待 lead/用户决定，本批不删除。
 >
 > **测试（主机/离线）**：`artifacts/xmnpu/qa/run_local_tests.py` **26/26 PASS, FAILS: []**（worktree 缺夹具用只读临时 symlink+临时补丁副本，跑后清理）；`git diff --check` 通过。**未触设备/adb/su/NPU/重启；不 push**；不改 `AGENTS.md`；不改验收 PASS/PARTIAL 判定/门禁/阈值/AGENTS ULP 口径。详见 `notes/xmnpu-p3-sdk-sync-20261228-r115.md`。
 
