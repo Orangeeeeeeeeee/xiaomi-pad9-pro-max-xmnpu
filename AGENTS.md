@@ -11,7 +11,8 @@
 
 - 输入 ONNX（opset 13–17 子集，**静态 shape**），输出可加载执行的 `.mida` plan/ELF，经真机 runner 运行；
 - 交付 `xmnpu_compile` CLI + Python API、通用算子与形状、生成式 tile 内核后端、通用图优化/内存/调度；
-- 验收口径以 `notes/xmnpu-general-compiler-roadmap.md` §0 为准：≥15 个真实模型真机通过、浮点 ≤1–2 ULP、
+- 验收口径以 `notes/xmnpu-general-compiler-roadmap.md` §0 为准：≥15 个真实模型真机通过、浮点满足 roadmap §0 容差口径
+  （默认 atol/rtol 0.02/0.02；mobilenetv2 0.05；candy/mosaic 0.6 特例；严格 ≤2 ULP 仅诊断参考）、
   量化按约定逐位一致、性能不退化于当前手写 FSR4 链、缺算子/形状时清晰诊断而非崩溃。
 - 非目标（v1.0 以外）：训练/反向、任意动态 shape、控制流算子（If/Loop/Scan）、多 NPU 并行、4K 实时性能。
 
@@ -44,8 +45,8 @@
   `sdk/xmnpu/`（工具/笔记/内核快照，体积控制）、`sdk/npu/`（FSR4 Lite 交付）。
 - 当前能力基线见 `notes/xmnpu-toolchain-status.md` §16：ELF/ISA/ABI、汇编器、自研内核库、图编译器、
   ONNX 子集前端（Conv/QLinearConv/Add/Sub/Mul/Relu/Neg/Abs/Identity/QuantizeLinear/DequantizeLinear/Gather/Slice）、
-  5 条真机验证的图链（FSR4 Lite、FSR4 4.0.2 exact/fast/fp8）、`artifacts/xmnpu/qa/run_local_tests.py` 本地 QA 26 项。
-- **回归底线**：修改图编译器/ONNX 前端/内核库后，本地 QA 26/26（或更新后的全量清单）必须通过；
+  5 条真机验证的图链（FSR4 Lite、FSR4 4.0.2 exact/fast/fp8）、`artifacts/xmnpu/qa/run_local_tests.py` 本地 QA 30 项。
+- **回归底线**：修改图编译器/ONNX 前端/内核库后，本地 QA 30/30（或更新后的全量清单）必须通过；
   真机已通过测试（conv_graph、onnx_conv、onnx_qconv、onnx_gather、onnx_slice、dense_cvt、elem、exactconv、
   fsr402 full/fast 等）不得退化。设备不可用则明确标注“仅本地通过，待真机验证”。
 
@@ -75,7 +76,7 @@
 
 - **通用性优先**：新模型只写 ONNX，不写“专用手写 plan/配方”；所有算子必须先进 IR/图编译器（带 `interpret` 参考与校验），
   再进入 lowering/后端；禁止静默降级/忽略不支持的属性。
-- **精度约定**：浮点对比 ONNX Runtime/NumPy 参考需声明累加顺序与容差（f16 目标 ≤1–2 ULP）；
+- **精度约定**：浮点对比 ONNX Runtime/NumPy 参考需声明累加顺序与容差（f16 容差按 roadmap §0：默认 atol/rtol 0.02/0.02，特例见 §0；严格 ULP 仅诊断）；
   int8/u8/fp8 量化按约定参考逐位一致；测试固定随机种子并写清 dtype/layout。
 - **先本地后真机**：任何内核/图先 `--local-only`/`interpret`/静态验证通过，再真机最小用例（持锁、超时），
   真机结果记录 md5/fnv64/误差表与耗时；设备不可用则保留可复现命令与阻塞说明。
@@ -111,7 +112,7 @@
 
 ```bash
 cd "/vol1/1000/DeepSeek 工作区/小米Pad项目"
-tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py      # 本地 QA（当前 26 项）
+tools/mlvenv/bin/python artifacts/xmnpu/qa/run_local_tests.py      # 本地 QA（当前 30 项）
 tools/mlvenv/bin/python tools/xmnpu_conv_ops.py --check-tpl         # conv 模板 17/17
 tools/mlvenv/bin/python tools/test_xmnpu_exactconv.py --full        # exactconv 仿真
 tools/mlvenv/bin/python tools/test_xmnpu_dense_cvt.py --local-only  # dense/quant 本地
@@ -129,4 +130,4 @@ tools/mlvenv/bin/python tools/test_xmnpu_onnx_qconv.py              # 自动持�
 - 任何可能修改系统/丢失 root/重启设备的操作一律拒绝执行；不确定时先问用户。
 
 ---
-_最后更新：2026-12-29（batch 集成分工恢复为 iceman 主责、beam 专注实现/备份，R139 起 20–30 分钟试点；ds 子代理默认批准 AB2/AB2b 探针、设备探针类任务交 ds4.1 并可获更宽泛灵活设备权限；2026-12-21 设备约束固化不变）。_
+_最后更新：2026-12-29（用户 m06165：D1 浮点验收统一 Path C、D2 QA 26→30；D3 批准 v1-perf 单窗 A/B；D4/D5 接受 v1.0 PARTIAL 草案、M2 延后 v1.x；D6 R1c 保持 opt-in/默认 R2；D7 小体积报告 JSON 入库；D8 固定 M8N 入 v1.0；D9 Z 支持=清晰诊断/错误处理并入验收 4、不单列。batch 集成分工保持 iceman 主责、beam 专注实现/备份；ds 探针口径不变；2026-12-21 设备约束固化不变）。_

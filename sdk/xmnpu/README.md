@@ -1,4 +1,4 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main e154164/R151，R152 待 ff，2026-12-29）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 4a1c3a4/R152，R153 待 ff，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
@@ -12,9 +12,14 @@
 
 
 
+## 近期更新（2026-12-29 Round 153 用户 m06165 发布决策落地（AGENTS/路线图/验收/发布说明/SDK）；host-only）
+
+- **R153（`.worktrees/ice_batch_r153` / `ice/batch-r153` @4a1c3a4；待 ff）**：cherry-pick Q138 `79bc11e`（`notes/xmnpu-v1-release-decision-brief-current.md`）；新增 `notes/xmnpu-v1-decisions-20261229.md`；更新 `AGENTS.md`（D1 Path C 容差、D2 QA 30、D6 R1c opt-in 裁定注）、roadmap（QA 30、v1.x 用户裁定）、acceptance/release-notes/toolchain；SDK notes 同步。
+- **用户决定**：D1 浮点验收统一 Path C（严格 ≤2 ULP 仅诊断）；D2 QA 26→30（runner 保持 ignored+命令文档化）；D3 批准 v1-perf 同设备同精度单窗 A/B（Q139 runbook→ds；结果未出前验收3仍 PARTIAL）；D4 接受 v1.0 草案+明确限制（验收 3/4 PARTIAL、M2 未达、M3/M4 部分）；D5 M2 延后 v1.x；D6 保持 R1c opt-in/默认 R2；D7 小体积报告 JSON 入 `models/reports/`；D8 固定 M8N 入 v1.0；D9 Z 支持=清晰诊断/错误处理，并入验收 4 不单列。发布仍为草案，最终发布/push 需另行授权；不触设备/不 push。
+
 ## 近期更新（2026-12-29 Round 152 Q137 恢复就绪审计与文档修正；host-only）
 
-- **R152（`.worktrees/ice_batch_r152` / `ice/batch-r152` @e154164；待 ff）**：cherry-pick Q137 `aeee739`（`notes/xmnpu-p2-v1-resume-readiness.md`，18 行）；同步 SDK；修正 release-notes QA 26→30、README 快速自检与 notes 计数（606/609）、acceptance/README 头与 R152 事实注、final-report 历史标注与 R137–R152 事实节、ledger 尾；不改变验收判定/阈值/AGENTS/roadmap/发布草案状态。
+- **R152（`.worktrees/ice_batch_r152` / `ice/batch-r152` @e154164；已合 main `4a1c3a4`）**：cherry-pick Q137 `aeee739`（`notes/xmnpu-p2-v1-resume-readiness.md`，18 行）；同步 SDK；修正 release-notes QA 26→30、README 快速自检与 notes 计数（606/609）、acceptance/README 头与 R152 事实注、final-report 历史标注与 R137–R152 事实节、ledger 尾；不改变验收判定/阈值/AGENTS/roadmap/发布草案状态。
 - **Q137 结论**：固定 M8N 口径与 C box2/通用 GEMM 延后已由用户 m06037 接受，v1.0 可恢复收尾；D1–D9 仍待用户（D3 v1-perf 设备窗、D7 归档、D8 更新、D9 Z 支持等）、push 需新授权；AB2b 未证项入 v1.x（R151）；本轮已完成文档/SDK 修正项。验收 1/2 PASS、3/4 PARTIAL、M2 未达/M3/M4 部分不变；不触设备/不 push。
 
 ## 近期更新（2026-12-29 Round 151 v1.x 更新计划：广义 AB2 纳入；host-only）

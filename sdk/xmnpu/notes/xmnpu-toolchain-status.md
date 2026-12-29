@@ -3546,3 +3546,8 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 
 - **Q137 `aeee739`（18 行）**：固定 M8N 口径与 C box2/通用 GEMM 延后已由用户 m06037 接受，v1.0 可恢复收尾；D1–D9 仍待用户（D3 v1-perf 设备窗、D7 归档、D8 更新、D9 Z 支持等）、push 需新授权；本轮已修 release-notes QA26→30、README 快速自检与 notes 计数 606/609、acceptance/README 头、final-report 历史标注/R137–R152 事实节、ledger 尾、SDK 同步。
 - **验收口径不变**：1/2 PASS、3/4 PARTIAL、Gate M2 未达/M3/M4 部分；AB2b 未证项（C box2/f10/窗口上限/通用 GEMM）入 v1.x（R151，不阻断 v1.0）；探针1 只证 4 行/G3；不触设备/不 push。
+
+## §R153 用户发布决策落地（m06165，2026-12-29）
+
+- **用户裁定**：D1 浮点验收统一 Path C（严格 ≤2 ULP 仅诊断）；D2 QA 26→30（runner 保持 ignored+命令文档化）；D3 批准 v1-perf 同设备同精度单窗 A/B（Q139 runbook→ds；结果未出前不写 PASS）；D4 接受 v1.0 草案+明确限制（验收 3/4 PARTIAL、M2 未达、M3/M4 部分）；D5 M2 延后 v1.x；D6 R1c 保持 opt-in/默认 R2；D7 小体积报告 JSON 入 `models/reports/`；D8 固定 M8N 入 v1.0；D9 Z 支持=清晰诊断/错误处理，并入验收 4 不单列。
+- **落地**：AGENTS.md:14/:78 统一 Path C，:47/:48/:114 与 roadmap:63 QA 30/30；新增 `notes/xmnpu-v1-decisions-20261229.md`；Q138 当前决策简报 `79bc11e` 入本批；release-notes 增用户决策节；SDK 同步。验收判定/阈值不变；发布仍为草案，最终发布/push 需另行授权。

@@ -1,5 +1,7 @@
 # v1.0 发布决策简报（当前刷新）— Q138
 
+> **后续（2026-12-29 20:48）**：用户 m06165 已就 D1/D2/D3/D4/D5/D7/D9 作出选择（见 `notes/xmnpu-v1-decisions-20261229.md`），本表为决策前审计与建议，最终以用户选择为准；D6 由 lead 决定保持 opt-in，D8 已由 m06037 解决。
+
 > 基线 main `4a1c3a4`（R152），刷新 Q78 简报 `notes/xmnpu-v1-release-decision-brief.md`（f0c8ac2）已过时部分。用户口径：m06037 接受固定 M8N 口径恢复 v1.0 收尾；m06044 广义 AB2 纳入 v1.x（R151 `e154164`，`notes/xmnpu-v1x-ab2b-plan.md`）。
 
 ## 1. 决策表（★=推荐）

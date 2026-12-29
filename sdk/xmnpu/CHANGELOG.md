@@ -1,5 +1,10 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 153（用户 m06165 发布决策落地，host-only）
+
+- **R153**：cherry-pick Q138 `79bc11e` 当前决策简报；新增 `notes/xmnpu-v1-decisions-20261229.md`；AGENTS D1 Path C/D2 QA30/D6 注；roadmap QA30 + v1.x 用户裁定；acceptance/release-notes/toolchain 记录；SDK notes 同步。
+- **用户决定**：D1 Path C 容差、严格 ULP 仅诊断；D2 QA 26→30；D3 批准 v1-perf 单窗 A/B（结果前不写 PASS）；D4/D5 接受 PARTIAL 草案+M2 延后 v1.x；D6 R1c opt-in/默认 R2；D7 小报告 JSON 入库；D8 固定 M8N 入 v1.0；D9 Z 并入验收 4 不单列；发布仍草案，最终发布/push 需授权；不触设备/不 push。
+
 ## 2026-12-29 Round 152（Q137 恢复就绪审计与文档修正，host-only）
 
 - **R152**：cherry-pick Q137 `aeee739`（18 行）；release-notes QA 26→30；README QA 30/30 与 notes 计数 606/609；acceptance/README 头；final-report 历史标注与 R137–R152 事实节；ledger 尾；SDK notes/tools 同步。

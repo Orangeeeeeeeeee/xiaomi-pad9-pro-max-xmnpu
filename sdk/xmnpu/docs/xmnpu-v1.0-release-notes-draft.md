@@ -287,3 +287,12 @@ _草案生成：2026-12-28，Q30（local-qwen4-release-notes-update），worktre
 - **探针1**：C box1+dispatch4 单窗 PASS 仅证 4 行/G3（n=1），不证 8 行/C box2/窗口 size/生产；8 行目标已由固定 M8N 达成。
 - **v1.0 恢复**：用户 m06037 选择“接受固定 M8N 口径（AB2b 完成，C box2/通用 GEMM 延后未证非阻断），恢复 v1.0 收尾”；Q137 `aeee739` 就绪审计：q101 文档项、D1–D9 待用户、v1-perf 设备窗待 D3、push 需新授权；本轮 R152 修复 QA 26→30、README 计数、验收/最终报告事实注、ledger 尾与 SDK 同步。验收 1/2 PASS、3/4 PARTIAL、M2 未达/M3/M4 部分不变；发布措辞仍为草案+已知限制，未获最终发布批准。
 - **v1.x**：用户 m06044 要求将广义 AB2 纳入后续 1.x 更新计划；R151 `e154164` 新增 `notes/xmnpu-v1x-ab2b-plan.md` 与路线图 §5（C box2/f10/窗口上限/通用 GEMM 等；X0–X4；仅立项未排期/未开新窗，不阻断 v1.0）。不触设备/不 push（本批 docs-only）。
+
+## 用户发布决策（m06165，2026-12-29）
+
+- **D1/D2**：批准 AGENTS/路线图统一 Path C 与 QA 30/30（严格 ≤2 ULP 仅诊断；runner 保持 ignored+文档化命令）。
+- **D3**：批准单窗同设备同精度 A/B（固定模型/频点；runbook `notes/xmnpu-v1-perf-d3-window-runbook.md` 待 Q139；结果未出前验收 3 仍 PARTIAL）。
+- **D4/D5**：接受 v1.0 草案+明确限制发布口径（验收 3/4 PARTIAL、M2 未达、M3/M4 部分）；M2 延后 v1.x。D6 保持 R1c opt-in/默认 R2。
+- **D7**：小体积报告 JSON 入 `models/reports/`，大二进制/其余证据保持 ignored；本批后执行并记录。
+- **D8/D9**：固定 M8N 入 v1.0（C box2/f10/窗口上限/通用 GEMM 未证非阻断）；“Z 支持”=清晰诊断/错误处理，并入验收 4，不再单列。
+- **发布状态**：仍未最终发布/未 push；待 D3 单窗结果、D7 报告 JSON 与最终文档复核后再出最终发布声明。
