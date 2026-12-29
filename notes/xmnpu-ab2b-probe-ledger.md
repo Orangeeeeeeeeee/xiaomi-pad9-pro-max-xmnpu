@@ -102,7 +102,7 @@
 - runner/健康/清理：runner adb_rc=0/rc=0、lock_acquired=True、remote_runner_sha_verified=True（`6cccfb7a…` 179896B）、elapsed 0.147s；boot_id `26dedf3e…` 未变；health before/after ok；cleanup ok/rc=0/remote_gone=True/verify_status=REMOTE_GONE。
 - 未验证字段：f00 全语义（仅单字单点编辑）；rows1..7 语义；V3/V2 未执行；泛化。
 - Guard：合同 `tma_probe_ab2b_p0a_v1_f32`/`_plan`；per-variant 新 ELF/plan SHA 绑定（`891500d`，不再复用 B8 plan SHA `97540bcb…`）；旧合同不变。
-- 边界：单窗、单形状/单字编辑；V3 未执行（待 lead/beam 复审后另批）；V2 deferred；P0-B/原 W4b-lite 仍暂缓；**不外推为 f00 全语义或通用 GEMM 结论**。
+- 边界：单窗、单形状/单字编辑；V3 未执行（暂不批准；beam 2fad531/bc9ab5e 复审建议；lead 批准仍需）；V2 deferred；P0-B/原 W4b-lite 仍暂缓；**不外推为 f00 全语义或通用 GEMM 结论**。
 
 ## 2. 关键 SHA256（只读核对）
 
@@ -265,7 +265,7 @@
 
 - **C8/C box>1 仍 blocked**（§1.4：3-desc C_SETUP 恒 23 词、f10=0x1006、C 恒 box1；无样本）。
 - **W4b-full 不建议**（§7：H1 下 block d 消费 B 行 d..d+7，d≥1 越 8 行 B tensor，无安全 oracle）。
-- **P0-B/W4b-lite 设备窗未批准**（Q90 后 beam 重排已存在 `e6723d7`/`43c3cb8`，等待 lead 批准）；历史上 W3/W4a 已按单窗纪律完成并清理。**[Q96 注 2026-12-29]**：现行窗口状态更新至 §9.3——P0-D-safe PASS 完成（ts `20261229_120000`，无需再窗）；P0-A V1 已执行并 **FAIL**（fail-closed FROZEN，ts `20261229_120500`，§1.10）；V3 未执行（待 lead/beam 复审后另批）；V2 deferred（禁排窗）；P0-B/原 W4b-lite 继续暂缓。
+- **P0-B/W4b-lite 设备窗未批准**（Q90 后 beam 重排已存在 `e6723d7`/`43c3cb8`，等待 lead 批准）；历史上 W3/W4a 已按单窗纪律完成并清理。**[Q96 注 2026-12-29]**：现行窗口状态更新至 §9.3——P0-D-safe PASS 完成（ts `20261229_120000`，无需再窗）；P0-A V1 已执行并 **FAIL**（fail-closed FROZEN，ts `20261229_120500`，§1.10）；V3 未执行（暂不批准；beam 2fad531/bc9ab5e 复审建议；lead 批准仍需）；V2 deferred（禁排窗）；P0-B/原 W4b-lite 继续暂缓。
 - **f00/f10 精确语义未解**；**B 窗低32=基址 [待证/推断]**（Q90 降级）；dispatch 泛化、K>8、FMA、模板 blob 位置、规划器代码定位、C box>1 patch（内核模板层）均未解（Q90 残余不确定性＋§3/§5）。
 
 ### 8.4 Route A 参考（GEMM 路线，非 AB2b 探针，本台账仅引用不入验收）
@@ -330,4 +330,4 @@
 - C8/C box>1 仍 blocked（§1.4）；W4b-full 不建议（§7）；G1 runner 代码级缺口（§8.5 第 6 条）；G7 AINR/独立复现仍无 plan/几何配对真值（§5）。
 - lo32=基址仍为 [推断] 而非 [直证]（Q90 降级状态未完全恢复；Q95 提供静态支持但硬件确认仍需）。
 
-_最后更新：2026-12-29（Q96 核对补记 §9：P0-D-safe 单窗 PASS（§1.9/§9.1，lead 已复核归档）、P0-A V1 单窗 FAIL（§1.10/§9.1，fail-closed FROZEN 负证据）、Q93/Q94/beam 安全复审与 ds `891500d` 修复（§9.2）、现行窗口状态 P0-A V1 FAIL/V3 pending/V2 deferred（§9.3）、Q95 窗口语义结论（§9.4）、未决问题更新（§9.5）；§2 新增 P0-D-safe/P0-A V1 SHA 行；§3 第 2 条修订与第 8 条窗口字结构新增；§5 Q96 追加；§8.2/§8.3/§8.5 Q96 注记；基线 main `82d8120`/R133）。历史：Q91 核对补记 §8（基线 main b79b873/R131）；R121 补记 W4a Q53-P2 修复、W4b 决策与 Q55 字段结论（基线 main c45838b）。_
+_最后更新：2026-12-29（Q96 核对补记 §9：P0-D-safe 单窗 PASS（§1.9/§9.1，lead 已复核归档）、P0-A V1 单窗 FAIL（§1.10/§9.1，fail-closed FROZEN 负证据）、Q93/Q94/beam 安全复审与 ds `891500d` 修复（§9.2）、现行窗口状态 P0-A V1 FAIL/V3 暂不批准/V2 deferred（§9.3）、Q95 窗口语义结论（§9.4）、未决问题更新（§9.5）；§2 新增 P0-D-safe/P0-A V1 SHA 行；§3 第 2 条修订与第 8 条窗口字结构新增；§5 Q96 追加；§8.2/§8.3/§8.5 Q96 注记；基线 main `82d8120`/R133）。历史：Q91 核对补记 §8（基线 main b79b873/R131）；R121 补记 W4a Q53-P2 修复、W4b 决策与 Q55 字段结论（基线 main c45838b）。_
