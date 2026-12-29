@@ -470,6 +470,102 @@ class TestW4BRunner(W4BBase):
         wrong[4095] ^= 0x01
         self.assertFalse(R4.compare_output(bytes(wrong), exp, True))
 
+    # ---- box2_spill / classification-priority coverage (Q115 §a) --------
+    def test_classify_output_box2_spill_single_byte(self):
+        # Q115 gap: with rows0..1 H1 and one non-sentinel byte in row2,
+        # the overall box2_spill branch (run.py:438-439) is reached.
+        exp = self._expected()
+        got = bytearray(exp) + bytearray([R4.SENTINEL_BYTE]) * 12288
+        got[4096] ^= 0x01  # first byte of row2 (offset 4096)
+        diag = R4.classify_output(bytes(got), exp)
+        self.assertEqual(diag["classification"], "box2_spill")
+        self.assertFalse(diag["all_match"])
+        self.assertEqual(diag["spill_rows"], [2])
+        self.assertFalse(diag["rows2_7_sentinel"])
+        self.assertTrue(diag["rows01_exact"])
+        self.assertEqual(diag["rows"][0]["classification"], "h1_exact")
+        self.assertEqual(diag["rows"][1]["classification"], "h1_exact")
+        self.assertEqual(diag["rows"][2]["classification"], "spill_byte")
+        for d in range(3, 8):
+            self.assertEqual(diag["rows"][d]["classification"],
+                             "sentinel_row")
+        # compare_output stays fail-closed: size OK but row2 not sentinel.
+        self.assertFalse(R4.compare_output(bytes(got), exp, True))
+
+    def test_run_once_fail_closed_on_box2_spill(self):
+        # Mocked end-to-end single-byte spill: fail-closed compare,
+        # cbox2_proven/production_ready stay False, FROZEN evidence.
+        got = bytearray(self._expected()) \
+            + bytearray([R4.SENTINEL_BYTE]) * 12288
+        got[4096] ^= 0x01
+        adb, _ = self._ok_adb(self._verified_runner_out(0),
+                              pulled=bytes(got))
+        res, _ = self._run_mocked(adb)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["failed_at"], "compare")
+        self.assertEqual(res["classification"], "box2_spill")
+        self.assertEqual(res["box2_effect"], "spill")
+        self.assertFalse(res["match"])
+        self.assertFalse(res["cbox2_proven"])
+        self.assertFalse(res["production_ready"])
+        ev = res["box2_evidence"]
+        self.assertIn(2, ev["spill_rows"])
+        self.assertTrue(ev["rows01_exact"])
+        self.assertFalse(ev["rows2_7_sentinel"])
+        self.assertTrue((Path(res["evidence_dir"]) / "FROZEN.json").is_file())
+
+    def test_classify_output_box2_spill_nan_row(self):
+        # NaN in row2 hits the spill_byte NaN/Inf sub-branch (run.py:352-353)
+        # and is still classified box2_spill overall.
+        exp = self._expected()
+        got = bytearray(exp) + bytearray([R4.SENTINEL_BYTE]) * 12288
+        struct.pack_into("<f", got, 4096, float("nan"))
+        diag = R4.classify_output(bytes(got), exp)
+        self.assertEqual(diag["classification"], "box2_spill")
+        self.assertEqual(diag["rows"][2]["nan_count"], 1)
+        self.assertEqual(diag["rows"][2]["classification"], "spill_byte")
+        self.assertEqual(diag["spill_rows"], [2])
+        self.assertFalse(diag["all_match"])
+        self.assertFalse(diag["rows2_7_sentinel"])
+        self.assertTrue(diag["rows01_exact"])
+        self.assertFalse(R4.compare_output(bytes(got), exp, True))
+
+    def test_classify_output_spill_priority(self):
+        # Priority (run.py:429-441): rows01_mismatch and short_output take
+        # precedence over box2_spill; spill_rows is still recorded.
+        exp = self._expected()
+        # rows0..1 non-H1 (row0 flipped) + row2 spill -> rows01_mismatch.
+        got = bytearray(exp) + bytearray([R4.SENTINEL_BYTE]) * 12288
+        got[2000] ^= 0x01
+        got[4096] ^= 0x01
+        diag = R4.classify_output(bytes(got), exp)
+        self.assertEqual(diag["classification"], "rows01_mismatch")
+        self.assertEqual(diag["spill_rows"], [2])
+        self.assertFalse(diag["rows01_exact"])
+        self.assertFalse(diag["all_match"])
+        # Truncated output (<16384 B) with a spilled row2 -> short_output.
+        short = exp + bytes([R4.SENTINEL_BYTE]) * 1024 + bytes(1024)
+        diag2 = R4.classify_output(short, exp)
+        self.assertEqual(diag2["classification"], "short_output")
+        self.assertTrue(diag2["short_output"])
+        self.assertEqual(diag2["spill_rows"], [2])
+        self.assertEqual(diag2["missing_rows"], [3, 4, 5, 6, 7])
+        self.assertFalse(diag2["all_match"])
+
+    def test_classify_output_rows01_sentinel_row(self):
+        # rows0..1 all sentinel -> sentinel_row (run.py:364-365); overall
+        # stays rows01_mismatch (fail-closed). all_match is diagnostic-only
+        # here (Q115 §b); match/ok stay False via compare_output.
+        exp = self._expected()
+        got = bytes([R4.SENTINEL_BYTE]) * R4.OUTPUT_BYTES
+        diag = R4.classify_output(got, exp)
+        self.assertEqual(diag["classification"], "rows01_mismatch")
+        self.assertEqual(diag["rows"][0]["classification"], "sentinel_row")
+        self.assertEqual(diag["rows"][1]["classification"], "sentinel_row")
+        self.assertFalse(diag["rows01_exact"])
+        self.assertTrue(diag["all_match"])  # diagnostic-only (Q115 §b)
+        self.assertFalse(R4.compare_output(got, exp, True))
+
     # ---- device failure paths via monkeypatched SD (no adb/su) ----------
     def _fake_health(self):
         return {"ok": True, "boot_id": R4.SD.EXPECTED_BOOT_ID,
