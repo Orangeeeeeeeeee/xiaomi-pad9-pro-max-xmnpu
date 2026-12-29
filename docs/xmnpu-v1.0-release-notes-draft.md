@@ -71,7 +71,7 @@
 | 项 | 状态 | 证据与数字 | 缺口 |
 |---|---|---|---|
 | 验收 1：≥15 真实模型编译+真机 | **PASS** | 15 f16 模型 2026-12-28 真机 **15/15 PASS**（基线 main `260e716`，证据提交 `ba8f929`，16:20:04–16:30:22，`notes/xmnpu-p4-device-rerun-20261228.md`）；2 int8 整模型 diff=0/max_abs=0（2026-12-23，`models/reports/e2e_evidence_20261223/`）；真实模型合计 **17=15 f16+2 int8**；5 合成非 CNN 单列；tinyyolov3 非目标（Loop→`E_UNSUPPORTED_OP`） | 复跑 JSON 在 `artifacts/`（gitignore 未提交）；复跑仅覆盖 15 f16，不含 int8/合成 |
-| 验收 2：浮点容差 | **PASS（Path C 口径）** | 声明 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 特例）；15 f16 fail_count=0；FSR4 1080p R2/R1c 14/14 逐位；int8 逐位一致；非 CNN 真机 5/5（0.02/0.02）。Path C 为用户 2026-12-28 裁定（m27439 授权） | strict ≤2 ULP 仅诊断且**全量 Fail**（Path A 列 v1.x）；**AGENTS.md:14/:78 仍写"浮点 ≤1–2 ULP"未同步 Path C（措辞冲突，需用户授权改文件）** |
+| 验收 2：浮点容差 | **PASS（Path C 口径）** | 声明 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 特例）；15 f16 fail_count=0；FSR4 1080p R2/R1c 14/14 逐位；int8 逐位一致；非 CNN 真机 5/5（0.02/0.02）。Path C 为用户 2026-12-28 裁定（m27439 授权） | strict ≤2 ULP 仅诊断且**全量 Fail**（Path A 列 v1.x）；**AGENTS.md:14/:79 已按用户 m06165 批准统一 Path C（严格 ≤2 ULP 仅诊断参考）** |
 | 验收 3：性能不退化于手写 FSR4 链 | **PARTIAL** | 1080p 自动 62 段 R2/R2M/R1c 真机 14/14；默认 memplan **4.11×**（6,093.2→1,482.3 MB，新默认真机抽验 6/6 PASS）；ORT CPU 单线程 f32 基线 23/23 ok（仅诊断）；`models/reports/p4_bench.json` 15 模型 plan 88,092,436 B / nodes 147,889 | **缺同精度设备 A/B**（Q22 协议为设计稿未执行）；ORT CPU f32 与设备 f16 不可直接比；缺 ORT GPU/xnnl 基线；手写 FSR4 链无同图同精度可复现基线 |
 | 验收 4：通用性/诊断 | **PARTIAL（覆盖子集内 PASS）** | 23 模型注册表/e2e/CI（e2e 29/29、registry 5/5）；robustness 40/40（25 定向负例+15 fuzz，seed 0x584D4E5055）；tinyyolov3 Loop 清晰报 `E_UNSUPPORTED_OP` | 通用 GEMM/Scatter 缺口仍在；P2 生成式覆盖不全；fuzz 仅 ONNX 变异 |
 

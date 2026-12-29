@@ -1,4 +1,4 @@
-# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main 4a1c3a4/R152，R153 待 ff，2026-12-29）
+# xmnpu 自研内核编译器 / 汇编器 / 图工具链（SDK 逐轮同步快照 · 当前 main ad708ec/R153，R154 待 ff，2026-12-29）
 
 > **2026-12-28 ULP 口径（Path C，用户 m27439 授权 lead 抉择）**：模型级 f16 验收采用声明的 atol/rtol（默认 0.02/0.02；mobilenetv2 0.05、candy/mosaic 0.6 已声明特例）；严格 ≤2 ULP 保留为诊断指标（`tools/xmnpu_ulp_report.py`；当前全量 strict Fail），不再作为 v1.0 发布阻断；Path A 通用 f32 累加 conv 列为 v1.x。验收 2 状态=**PASS（Path C 口径）**、验收 3/4 仍 PARTIAL；详见 `notes/xmnpu-p4-ulp-fix.md` §0。下文 2026-12-26 历史条目中“Path A/C 待确认”“验收 2 PARTIAL”为历史快照。AB2b 探针 D 单窗获用户 m27439 批准（先离线设计/guard 审查）。
 
@@ -11,6 +11,11 @@
 
 
 
+
+## 近期更新（2026-12-29 Round 154 D7 小报告 JSON 归档/Q139 runbook/Q141 发布前复核；host-only）
+
+- **R154（`.worktrees/ice_batch_r154` / `ice/batch-r154` @ad708ec；待 ff）**：cherry-pick Q139 `375eaf7`（D3 单窗 runbook）、Q140 `d557d22`（D7 9 个 AB2b `result.json` 67,860B + manifest + 笔记，入 `models/reports/evidence_archive_20261229/`）、Q141 `168a14b`（发布前复核 26 行）；Q139/Q140/Q141 笔记镜像 SDK；修 release-notes:74 过时 ULP 注、acceptance 头、决策记录行号、README notes 计数 611/614。
+- **Q141 复核**：D7 9 JSON/manifest SHA/bytes/state 逐项通过、无大二进制/无伪造 PASS/FAIL；R153 AGENTS/roadmap/决策记录/验收/发布说明与用户 m06165 一致、无过度宣称、SDK 同步；A/B JSON 仍缺、已注明待补。剩余阻塞=D3 A/B 结果（ds 单窗）与最终发布/push 用户授权；无 P0 硬阻塞。不触设备/不 push。
 
 ## 近期更新（2026-12-29 Round 153 用户 m06165 发布决策落地（AGENTS/路线图/验收/发布说明/SDK）；host-only）
 

@@ -3551,3 +3551,10 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 
 - **用户裁定**：D1 浮点验收统一 Path C（严格 ≤2 ULP 仅诊断）；D2 QA 26→30（runner 保持 ignored+命令文档化）；D3 批准 v1-perf 同设备同精度单窗 A/B（Q139 runbook→ds；结果未出前不写 PASS）；D4 接受 v1.0 草案+明确限制（验收 3/4 PARTIAL、M2 未达、M3/M4 部分）；D5 M2 延后 v1.x；D6 R1c 保持 opt-in/默认 R2；D7 小体积报告 JSON 入 `models/reports/`；D8 固定 M8N 入 v1.0；D9 Z 支持=清晰诊断/错误处理，并入验收 4 不单列。
 - **落地**：AGENTS.md:14/:78 统一 Path C，:47/:48/:114 与 roadmap:63 QA 30/30；新增 `notes/xmnpu-v1-decisions-20261229.md`；Q138 当前决策简报 `79bc11e` 入本批；release-notes 增用户决策节；SDK 同步。验收判定/阈值不变；发布仍为草案，最终发布/push 需另行授权。
+
+## §R154 D7 归档/Q139 runbook/Q141 发布前复核（2026-12-29，host-only）
+
+- **Q139 `375eaf7`（32 行）**：`notes/xmnpu-v1-perf-d3-window-runbook.md`；最小窗 googlenet f16 tileir off/on（2 warmup+3 timed 对=6 run、交替、ambient 记频点、显式 R1c runner e3fd69a2），验收3不能仅靠本窗改判 PASS；ds 正在按 runbook 执行单窗（D3 用户 m06165 已批准）。
+- **Q140/D7 `d557d22`**：9 个 AB2b 小 `result.json`（67,860B）+ `manifest.json` + 笔记入 `models/reports/evidence_archive_20261229/`；SHA/bytes/cmp 三方一致；大二进制/非 JSON 保持 ignored；A/B 小结果待 ds 后补入 manifest。
+- **Q141 `168a14b`（26 行）**：发布前复核通过：D7 9 JSON/manifest 无伪造 PASS/FAIL；R153 AGENTS/roadmap/决策记录与用户 m06165 一致、无过度宣称、SDK 同步；无 P0 硬阻塞；剩余=D3 A/B 结果+最终发布/push 授权；本批已修 release-notes:74 过时 ULP 注、acceptance 头、决策记录行号、README notes 计数（611/614）；Q139/Q140/Q141 笔记入 SDK。
+- 不改变验收判定/阈值/AGENTS/角色；不触设备/不 push（ds 单窗另计）；最终发布仍为草案。

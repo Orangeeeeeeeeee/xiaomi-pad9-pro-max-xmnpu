@@ -1,5 +1,10 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 154（D7 归档/Q139 runbook/Q141 发布前复核，host-only）
+
+- **R154**：Q139 `375eaf7` 单窗 runbook；Q140 `d557d22` D7 9 个 AB2b result.json（67,860B）+manifest+笔记；Q141 `168a14b` 发布前复核；笔记入 SDK；修 release-notes:74/acceptance 头/决策记录行号/README 计数（611/614）。
+- **Q141**：D7 核验通过、无伪造 PASS/FAIL；R153 决策一致、无过度宣称、SDK 同；剩余=D3 A/B 结果+最终发布/push 授权；A/B JSON 待补；无 P0 阻塞；不触设备/不 push。
+
 ## 2026-12-29 Round 153（用户 m06165 发布决策落地，host-only）
 
 - **R153**：cherry-pick Q138 `79bc11e` 当前决策简报；新增 `notes/xmnpu-v1-decisions-20261229.md`；AGENTS D1 Path C/D2 QA30/D6 注；roadmap QA30 + v1.x 用户裁定；acceptance/release-notes/toolchain 记录；SDK notes 同步。
