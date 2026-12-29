@@ -12,6 +12,12 @@
 
 
 
+## 近期更新（2026-12-29 Round 146 AB2b 探针1（C box1+dispatch4）主机实现/复核集成，host-only）
+
+- **R146（分支 `ice/batch-r146`，基线 main `522ee67` = R145；本批待 ff-only 入 main）**：按依赖集成 `0ff79cf`（剩余探针方案 v2）、`62243c9` + `42b641f`（探针1 C box1+dispatch4 主机实现/分类/guard 合同）、`c6cbbdd`（Q129 复核）、`159420e`（Q130 实现复核）、`2664e53`（Q131 设备单窗 runbook）；同步 5 篇笔记与探针1 工具/测试到 SDK；更新 ledger §10.7。不改冻结 plan/ELF/token/expected/guard 旧合同/阈值；不触设备、不 push。
+- **事实/边界**：探针1 为 plan-only 主机实现（工具仅 `--emit/--build/--check/--dry-run/--list`，无 `--run`）；复用 ELF `9bda4e7d…`、input `ed132985…`；plan `937eaa3b…`、expected rows0..3 `7dc64e4a…`（rows0..1 `a3521e7e…`）；dispatch=4、A/B/C box=[1,8,1]；B 读末 0xA800<0xC000、C 写末 0x6000<0x8000，但 C 声明窗 [0x4000,0x4800) 超 0x1800=KNOWN RISK；guard strict waived=12 / `--no-waiver` FAIL 12。Q129 明确 rows2..3 为 G3（H1 外推）假设检验，`rows23_mismatch` 显式 FROZEN（G3 否证）；不宣称 C box2/f10/窗口 size/M8N 8 行或生产就绪。Q130 结论可进设备前准备、无 blocker；4 项非阻断建议（词表/死码/陈旧文案/production_ready 字段）留待后续。Q131 仅给出单窗执行/证据 runbook；设备窗尚未执行，需 lead 派发 ds 并明确安全门；本批无设备结果。
+- **未解/暂缓**：C box2 需新 ELF/权威 oracle（探针2 暂缓）；窗口 G2/0x1800 未证；f10/f00 未完全解码；M8N 生产输入闭合另批；v1.0 按用户 m04387 暂缓；M2 未达、验收 3/4 PARTIAL 不变。
+
 ## 近期更新（2026-12-29 Round 136 Q98/Q99 静态扫描零命中 + 台账/文档/SDK 同步，host-only）
 
 - **R136（worktree `.worktrees/beam_batch_r136` / `beam/batch-r136`，基线 main `d939d0d` = R135；本批待 ff-only 入 main）**：按序 cherry-pick 2 提交（无冲突）：`fda382c`（Q98 全仓/可读工作区盲区扫描，`notes/xmnpu-p2-tma-cbox-gt1-repo-scan.md` 60 行）+ `ab1f6e6`（Q99 .bell/APK/截断 mida 主机只读静态扫描，`notes/xmnpu-p2-ab2b-bell-apk-npu-scan.md` 47 行）；更新 `notes/xmnpu-ab2b-probe-ledger.md` §10；新增 `notes/xmnpu-p3-sdk-sync-20261229-r136.md`（根+SDK）；镜像 Q98/Q99 两笔记与 §10 台账更新到 `sdk/xmnpu/notes/`；同步 README/CHANGELOG/docs/final-report/release-notes/acceptance/toolchain-status。

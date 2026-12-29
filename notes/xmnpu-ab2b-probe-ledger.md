@@ -395,3 +395,10 @@ _最后更新：2026-12-29（R136 集成：Q98/Q99 cherry-pick 入主仓，§10 
 - Q128 复核后小修：compile_model 物化冻结 probe ELF token（Q124）；`gemm_f32_m8k8_ab2b` 注册为内部 IR op（Q125，避免 emit_ir/verify 未注册）；impl 笔记/guard 文案校正。
 - **未闭环/限制（阻塞生产运行宣称）**：compile_model M8N 分支用合成 IR（ab 零初始化占位）产冻结 plan/ELF，不打包真实 A/B 输入；运行时需按冻结契约自行提供 32768B `ab`（A[8,8]+pad+B[8,512]）；`run_reference=True` 仅对合成 IR 计算。未触设备/未 push；不宣称 M8N 生产运行闭环/M2/通用 AB2b 完成。
 - 证据（冻结迁移）：`artifacts/xmnpu/qa/ab2b_m8n_evidence_20261229_004200/`（result.json 为准；guard_summary dc49b303… 旧文案留存）+ `artifacts/xmnpu/p2gemm_static/ab2b_m8n/`；guard strict waived=18 / `--no-waiver` FAIL 18。
+
+### 10.7 AB2b 探针1（C box1+dispatch4）主机实现与复核（R146，host-only）
+
+- 集成（`ice/batch-r146`，基线 main `522ee67`）：`0ff79cf` 剩余探针方案 v2、`62243c9` + `42b641f` 探针1 实现/分类/guard、`c6cbbdd` Q129、`159420e` Q130、`2664e53` Q131 runbook；SDK notes/tools 镜像。
+- 参数：dispatch=4、A/B/C box=[1,8,1]、复用 ELF `9bda4e7d…`/input `ed132985…`；plan `937eaa3b…`、expected rows0..3 `7dc64e4a…`（rows0..1 `a3521e7e…`）；guard strict waived=12 / `--no-waiver` FAIL 12。B 读末 0xA800<0xC000；C 写末 0x6000<0x8000；C 声明窗 [0x4000,0x4800) 超 0x1800=KNOWN RISK。
+- 解释：rows2..3 为 G3/H1 外推假设检验；`rows23_mismatch` 显式 FROZEN（G3 否证）；`dispatch_rows_ok` 仅 rows0..3 H1；不证 C box2/f10/窗口 size/M8N 8 行或生产就绪；探针1 plan-only（工具无 `--run`），设备单窗 **未执行/pending**（按 AGENTS 交 ds、lead 明确安全门；Q131 仅 runbook）。
+- 不触设备/不 push；不宣称 M2/验收变化/发布就绪；D1–D9 待用户。
