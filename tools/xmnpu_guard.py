@@ -876,6 +876,20 @@ REVIEWED_P1_ELF_SHA256: Dict[str, str] = {
     # waiver/SHA/contract entry was changed.  Device NOT RUN.
     '9bda4e7d3d0dddd23f96795f0eb0af49af82275febf8e1c37f2bf7a0c43f3c40':
         'artifacts/xmnpu/p2gemm_static/ab2b_w4b_lite/probe_ProbeAb2bW4bLiteD2K2N512F32_9bda4e7d3d.elf (P2-AB2b-W4bLite: new independent K=2 ELF, 128 words / body 24 = 2 rounds (acc init 1.0f), 3-descriptor DemoAdd, A/C box1/tensor8, B box2/tensor8 0x1000 B at window [0x8000,0x9000), C window/f10 unchanged, dispatch=2, K=2; waived=12 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-w4b-lite.md; guard §9.65e)',
+    # 2026-12-29 (offline AB2b-P0A implementation; new exact-SHA reviewed P1
+    # entries, ONE per variant): P2-AB2b-P0A V1/V3/V2 single-word f00/f10
+    # differential on the exact 192-word B8 ELF.  Each variant differs from
+    # B8 by exactly one descriptor word and has its own ELF SHA + template
+    # contract; plan/geometry/windows/input/expected are byte-identical to
+    # B8.  Same 18 policy findings as B8 (ISA_CTRL_UNVERIFIED d4c/06 x2 +
+    # ISA_SYNC_UNVERIFIED x16) -> waived=18 per variant; --no-waiver still
+    # FAIL 18.  No old waiver/SHA entry changed.  Device NOT RUN.
+    '71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e':
+        'artifacts/xmnpu/p2gemm_static/ab2b_p0a_v1/probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf (P2-AB2b-P0A-V1: B8 192-word ELF with only B f00 word[49] 0xF000000000000010->0xF00000000001B010, B box8 / window 0x8000, K=8, dispatch=1, plan = B8 plan 97540bcb…; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-p0a-p0d.md; guard §9.65f)',
+    '1e813f8274ffdd5315de0597b2445cab089e6073e0aa20e3114db4542de39592':
+        'artifacts/xmnpu/p2gemm_static/ab2b_p0a_v3/probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf (P2-AB2b-P0A-V3: B8 192-word ELF with only A f00 word[34] 0xF00000000001B010->0xF000000000000010, B box8 / window 0x8000, K=8, dispatch=1, plan = B8 plan 97540bcb…; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-p0a-p0d.md; guard §9.65f)',
+    '5a6cbdfc8e168309505d26bc37665c640a6367c3e2c734a6afd6d1431b8afcb4':
+        'artifacts/xmnpu/p2gemm_static/ab2b_p0a_v2/probe_ProbeAb2bB8M8K8N512F32_2c789098ea.elf (P2-AB2b-P0A-V2: B8 192-word ELF with only C f10 word[154] 0xF100000000001006->0xF10000000000100C (C_SETUP mode 3->6 per Q88), B box8 / window 0x8000, K=8, dispatch=1, plan = B8 plan 97540bcb…; waived=18 policy findings; device NOT RUN; review notes/xmnpu-p2-ab2b-p0a-p0d.md; guard §9.65f)',
     # 2026-12-29 (offline AB2b-W2 implementation; new exact-SHA reviewed P1
     # entry): P2-AB2b-W2 single-variable isolation probe.  B box rows=8
     # (0x4000 B), B window 0x8000, K=1 single round, 128 words, 6 args
@@ -1856,6 +1870,31 @@ NONWAIVABLE_CODES = frozenset({
     "PLAN_AB2B_W4B_BUFFER",
     "PLAN_AB2B_W4B_LAUNCH",
     "PLAN_AB2B_W4B_LAYOUT",
+    # 2026-12-29: P2-AB2b-P0A V1/V3/V2 single-word f00/f10 differential
+    # probes on the 192-word B8 ELF (B8 plan/geometry/windows/input/expected
+    # unchanged; device NOT RUN).  A plan-SHA waiver must never hide the
+    # 6-arg/3-TMA/B-box8/B-window/A-C-window/buffer/launch/ELF-SHA/
+    # single-block contract.
+    "PLAN_AB2B_P0A_SHA",
+    "PLAN_AB2B_P0A_ELF_SHA",
+    "PLAN_AB2B_P0A_ARGS",
+    "PLAN_AB2B_P0A_TMA",
+    "PLAN_AB2B_P0A_U32",
+    "PLAN_AB2B_P0A_BUFFER",
+    "PLAN_AB2B_P0A_LAUNCH",
+    "PLAN_AB2B_P0A_LAYOUT",
+    # 2026-12-29: P2-AB2b-P0D-B8 plan-only B box 2 -> 8 safe variant on the
+    # exact W4b-lite K=2 ELF (window [0x8000,0xC000); device NOT RUN).  A
+    # plan-SHA waiver must never hide the 6-arg/3-TMA/B-box8/B-window/
+    # A-C-window/buffer/launch/ELF-SHA/single-node contract.
+    "PLAN_AB2B_P0D_B8_SHA",
+    "PLAN_AB2B_P0D_B8_ELF_SHA",
+    "PLAN_AB2B_P0D_B8_ARGS",
+    "PLAN_AB2B_P0D_B8_TMA",
+    "PLAN_AB2B_P0D_B8_U32",
+    "PLAN_AB2B_P0D_B8_BUFFER",
+    "PLAN_AB2B_P0D_B8_LAUNCH",
+    "PLAN_AB2B_P0D_B8_LAYOUT",
     # kc-guard3 (2026-12-24): P2 E1 pure-VMEM counted-copy exact plan
     # whitelist/ELF binding; a (future) plan-SHA waiver must never hide a
     # non-whitelisted count/cap/truncated/wrong-order/TMA variant or a
@@ -4773,6 +4812,69 @@ TEMPLATE_CONTRACTS = {
                     "tools/xmnpu_p2_tma_probe_w4b_lite.py; "
                     "tools/xmnpu_guard.py:9.65e",
     },
+    "tma_probe_ab2b_p0a_v1_f32": {
+        "description": "P2-AB2b-P0A-V1 single-word f00 differential probe "
+                       "(exact SHA binding only): exact 192-word B8 ELF "
+                       "with only B f00 word[49] 0xF000000000000010 -> "
+                       "0xF00000000001B010; geometry/windows/f10/plan "
+                       "(B8 plan 97540bcb…, byte-identical)/input/expected "
+                       "row0 unchanged; B box rows=8 at [0x8000,0xC000), "
+                       "C [0x4000,0x4800), A [0x0000,0x0800); the new ELF "
+                       "carries its own SHA and this template contract; "
+                       "all PLAN_AB2B_P0A_* findings are non-waivable.",
+        "status": "offline-structural policy, exact SHA binding only; "
+                  "device NOT RUN; new exact-SHA reviewed P1 waiver covers "
+                  "the policy findings (count recorded in notes/"
+                  "xmnpu-p2-ab2b-p0a-p0d.md; --no-waiver still FAIL); "
+                  "review notes/xmnpu-p2-ab2b-p0a-p0d.md",
+        "evidence": "notes/xmnpu-p2-ab2b-p0-design-pack.md; "
+                    "notes/xmnpu-p2-ab2b-p0a-p0d.md; "
+                    "tools/xmnpu_p2_tma_probe_p0a.py; "
+                    "tools/xmnpu_guard.py:9.65f",
+    },
+    "tma_probe_ab2b_p0a_v3_f32": {
+        "description": "P2-AB2b-P0A-V3 single-word f00 differential probe "
+                       "(exact SHA binding only): exact 192-word B8 ELF "
+                       "with only A f00 word[34] 0xF00000000001B010 -> "
+                       "0xF000000000000010; geometry/windows/f10/plan "
+                       "(B8 plan 97540bcb…, byte-identical)/input/expected "
+                       "row0 unchanged; B box rows=8 at [0x8000,0xC000), "
+                       "C [0x4000,0x4800), A [0x0000,0x0800); the new ELF "
+                       "carries its own SHA and this template contract; "
+                       "all PLAN_AB2B_P0A_* findings are non-waivable.",
+        "status": "offline-structural policy, exact SHA binding only; "
+                  "device NOT RUN; new exact-SHA reviewed P1 waiver covers "
+                  "the policy findings (count recorded in notes/"
+                  "xmnpu-p2-ab2b-p0a-p0d.md; --no-waiver still FAIL); "
+                  "review notes/xmnpu-p2-ab2b-p0a-p0d.md",
+        "evidence": "notes/xmnpu-p2-ab2b-p0-design-pack.md; "
+                    "notes/xmnpu-p2-ab2b-p0a-p0d.md; "
+                    "tools/xmnpu_p2_tma_probe_p0a.py; "
+                    "tools/xmnpu_guard.py:9.65f",
+    },
+    "tma_probe_ab2b_p0a_v2_f32": {
+        "description": "P2-AB2b-P0A-V2 single-word f10 differential probe "
+                       "(exact SHA binding only): exact 192-word B8 ELF "
+                       "with only C f10 word[154] 0xF100000000001006 -> "
+                       "0xF10000000000100C (bits3:1 3 -> 6, C_SETUP mode "
+                       "3 -> 6 per Q88; mode interchangeability is "
+                       "declared pending-window); geometry/windows/f00/"
+                       "plan (B8 plan 97540bcb…, byte-identical)/input/"
+                       "expected row0 unchanged; B box rows=8 at "
+                       "[0x8000,0xC000), C [0x4000,0x4800), A "
+                       "[0x0000,0x0800); the new ELF carries its own SHA "
+                       "and this template contract; all PLAN_AB2B_P0A_* "
+                       "findings are non-waivable.",
+        "status": "offline-structural policy, exact SHA binding only; "
+                  "device NOT RUN; new exact-SHA reviewed P1 waiver covers "
+                  "the policy findings (count recorded in notes/"
+                  "xmnpu-p2-ab2b-p0a-p0d.md; --no-waiver still FAIL); "
+                  "review notes/xmnpu-p2-ab2b-p0a-p0d.md",
+        "evidence": "notes/xmnpu-p2-ab2b-p0-design-pack.md; "
+                    "notes/xmnpu-p2-ab2b-p0a-p0d.md; "
+                    "tools/xmnpu_p2_tma_probe_p0a.py; "
+                    "tools/xmnpu_guard.py:9.65f",
+    },
     # REVOKED 2026-12-23 08:24: the P-G1 gemm_probe_f32 ELF 9b1b771b… and
     # K=1/2/3 plans are recorded device-failure artifacts (K=1 run FAILED
     # 2026-12-23 08:14, rc=8/no output; K=2/3 never run but frozen with the
@@ -4872,6 +4974,15 @@ TEMPLATE_ELF_CONTRACTS: Dict[str, str] = {
     # RUN): NEW independent K=2 ELF; exact-SHA-only template contract.
     "9bda4e7d3d0dddd23f96795f0eb0af49af82275febf8e1c37f2bf7a0c43f3c40":
         "tma_probe_ab2b_w4b_lite_f32",
+    # P2-AB2b-P0A V1/V3/V2 single-word f00/f10 differential probes on the
+    # B8 192-word ELF (2026-12-29; device NOT RUN): each new ELF SHA maps to
+    # its own exact-SHA-only template contract.  The B8 plan/token is reused.
+    "71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e":
+        "tma_probe_ab2b_p0a_v1_f32",
+    "1e813f8274ffdd5315de0597b2445cab089e6073e0aa20e3114db4542de39592":
+        "tma_probe_ab2b_p0a_v3_f32",
+    "5a6cbdfc8e168309505d26bc37665c640a6367c3e2c734a6afd6d1431b8afcb4":
+        "tma_probe_ab2b_p0a_v2_f32",
     # P2 E1 pure-VMEM counted-copy probe (kc-elem; kc-guard3 review
     # 2026-12-24; device NOT RUN): exact-SHA-only; the 32-word text is
     # byte-identical to stock copyKernel.  No TEMPLATE_CONTRACTS addition:
@@ -8456,6 +8567,97 @@ AB2B_W4B_ARGS = (
 )
 AB2B_W4B_LAUNCH = "block=512 dispatch=2 traversal=0 shared=0x20000"
 
+# ---------------------------------------------------------------------------
+# P2-AB2b-P0A V1/V3/V2: single-word f00/f10 differential on the B8 ELF.
+# Device NOT RUN (offline 2026-12-29; notes/xmnpu-p2-ab2b-p0a-p0d.md;
+# design notes/xmnpu-p2-ab2b-p0-design-pack.md).  Plan bytes, geometry,
+# windows, input and expected row0 are byte-identical to B8 (B8 plan SHA
+# 97540bcb… reused); each variant changes exactly ONE word of the B8
+# 192-word ELF and gets its own ELF SHA + template contract.  The ELF file
+# name stays the B8 token because the plan is unchanged; the guard selects
+# the variant by the new ELF SHA.  All P0-A structural findings are hard
+# PLAN_AB2B_P0A_*; device NOT RUN.
+# ---------------------------------------------------------------------------
+AB2B_P0A_PLAN_CONTRACT = AB2B_B8_PLAN_CONTRACT
+AB2B_P0A_PLAN_SHA256 = AB2B_B8_PLAN_SHA256
+AB2B_P0A_KERNEL = AB2B_B8_KERNEL
+AB2B_P0A_ELF_TOKEN = AB2B_B8_ELF_TOKEN
+AB2B_P0A_VARIANT_NAMES = ("V1", "V3", "V2")
+AB2B_P0A_MARKERS = {
+    "V1": "P2-AB2b-P0A-V1",
+    "V3": "P2-AB2b-P0A-V3",
+    "V2": "P2-AB2b-P0A-V2",
+}
+AB2B_P0A_CONTRACTS = {
+    "V1": "tma_probe_ab2b_p0a_v1_f32",
+    "V3": "tma_probe_ab2b_p0a_v3_f32",
+    "V2": "tma_probe_ab2b_p0a_v2_f32",
+}
+AB2B_P0A_PLAN_CONTRACTS = {
+    "V1": "tma_probe_ab2b_p0a_v1_f32_plan",
+    "V3": "tma_probe_ab2b_p0a_v3_f32_plan",
+    "V2": "tma_probe_ab2b_p0a_v2_f32_plan",
+}
+AB2B_P0A_ELF_SHA256 = {
+    "V1": "71789d7c80abd8c792375f9365d161472fd8b300e9703fd032def86fd7108f4e",
+    "V3": "1e813f8274ffdd5315de0597b2445cab089e6073e0aa20e3114db4542de39592",
+    "V2": "5a6cbdfc8e168309505d26bc37665c640a6367c3e2c734a6afd6d1431b8afcb4",
+}
+AB2B_P0A_ELF_SHA_TO_VARIANT = {
+    v: k for k, v in AB2B_P0A_ELF_SHA256.items()
+}
+# variant -> (word index, B8 old word, P0-A new word)
+AB2B_P0A_WORD_CHANGES = {
+    "V1": (49, 0xF000000000000010, 0xF00000000001B010),
+    "V3": (34, 0xF00000000001B010, 0xF000000000000010),
+    "V2": (154, 0xF100000000001006, 0xF10000000000100C),
+}
+
+# ---------------------------------------------------------------------------
+# P2-AB2b-P0D-B8: plan-only B box rows 2 -> 8 on the exact W4b-lite ELF.
+# Device NOT RUN (offline 2026-12-29; notes/xmnpu-p2-ab2b-p0a-p0d.md;
+# design notes/xmnpu-p2-ab2b-p0-design-pack.md, Q90 revision).  The W4b-lite
+# ELF word[48] B window base stays 0x8000 and the body B movi immediates are
+# unchanged (0x9000 was only the box2-derived window end, never an ELF
+# immediate), so the exact W4b-lite 128-word ELF SHA 9bda4e7d… is reused and
+# its template contract / reviewed P1 waiver stay unique to W4b-lite.  P0-D
+# is selected by its new plan SHA + marker P2-AB2b-P0D-B8; all structural
+# findings are hard PLAN_AB2B_P0D_B8_*.
+# ---------------------------------------------------------------------------
+AB2B_P0D_B8_CONTRACT = "tma_probe_ab2b_p0d_b8_f32"
+AB2B_P0D_B8_CONTRACT_NAME = "tma_probe_ab2b_p0d_b8_f32_plan"
+AB2B_P0D_B8_TEMPLATE = AB2B_W4B_CONTRACT
+AB2B_P0D_B8_KERNEL = AB2B_W4B_KERNEL
+AB2B_P0D_B8_ELF_SHA256 = AB2B_W4B_ELF_SHA256
+AB2B_P0D_B8_ELF_TOKEN = AB2B_W4B_ELF_TOKEN
+AB2B_P0D_B8_PLAN_SHA256 = (
+    "b1ac99dee0e07c891909b0a6a1599f97c54684dc89df971118714caeacec3d20")
+AB2B_P0D_B8_MARKER = "P2-AB2b-P0D-B8"
+AB2B_P0D_B8_WORDS = AB2B_W4B_WORDS
+AB2B_P0D_B8_WIDTH = AB2B_W4B_WIDTH
+AB2B_P0D_B8_K = AB2B_W4B_K
+AB2B_P0D_B8_B_BOX_ROWS = 8
+AB2B_P0D_B8_B_TENSOR_ROWS = AB2B_W4B_B_TENSOR_ROWS
+AB2B_P0D_B8_B_BOX_BYTES = 0x4000
+AB2B_P0D_B8_B_WINDOW_START = 0x8000
+AB2B_P0D_B8_B_WINDOW_END = 0xC000
+AB2B_P0D_B8_A_WINDOW_START = AB2B_W4B_A_WINDOW_START
+AB2B_P0D_B8_A_WINDOW_END = AB2B_W4B_A_WINDOW_END
+AB2B_P0D_B8_C_WINDOW_START = AB2B_W4B_C_WINDOW_START
+AB2B_P0D_B8_C_WINDOW_END = AB2B_W4B_C_WINDOW_END
+AB2B_P0D_B8_A_C_ROWS = AB2B_W4B_A_C_ROWS
+AB2B_P0D_B8_DISPATCH = AB2B_W4B_DISPATCH
+AB2B_P0D_B8_SHARED = AB2B_W4B_SHARED
+AB2B_P0D_B8_ARGS = (
+    "arg=tma:a:3:0:512,1,1:512,8,1,1:512,1,1,1",
+    "arg=tma:b:3:1:512,8,1:512,8,1,1:512,8,1,1",
+    "arg=tma:c:3:2:512,1,1:512,8,1,1:512,1,1,1",
+    "arg=u32:0",
+    "arg=u32:0",
+    "arg=u32:0",
+)
+AB2B_P0D_B8_LAUNCH = "block=512 dispatch=2 traversal=0 shared=0x20000"
+
 
 def _ab2a_expected_words() -> Tuple[int, ...]:
     """Exact 128-word P-G1-AB2a probe (review 2026-12-24)."""
@@ -8784,6 +8986,40 @@ def _tp_check_gemm_ab2b_m8n(kernel: str, words: Sequence[int],
     _tp_check_gemm_ab2b_b8(
         kernel, words, raws, report, require_meta=require_meta,
         expected_kernel=AB2B_M8N_KERNEL, contract_name=AB2B_M8N_CONTRACT)
+
+
+def _tp_check_gemm_ab2b_p0a(kernel: str, words: Sequence[int],
+                            raws: Optional[Dict[str, Any]],
+                            report: Report,
+                            variant: str,
+                            require_meta: bool = True) -> None:
+    """Exact contract for P2-AB2b-P0A V1/V3/V2 (single-word B8 delta).
+
+    The 192-word B8 body is validated with the variant's own target word
+    restored to its B8 value (so every other word must equal B8 exactly),
+    then the one changed f00/f10 word is pinned to the design value.
+    """
+    idx, old, new = AB2B_P0A_WORD_CHANGES[variant]
+    contract = AB2B_P0A_CONTRACTS[variant]
+
+    def bad(code: str, msg: str, i: Optional[int] = None) -> None:
+        report.hard(code, "kernel %s: P0-A %s: %s" % (kernel, variant, msg),
+                    kernel=kernel, key=(contract, code, i))
+
+    ws = [int(w) & 0xFFFFFFFFFFFFFFFF for w in words]
+    if len(ws) != AB2B_B8_WORDS:
+        bad("TEMPLATE_LAYOUT", "word count %d != %d"
+            % (len(ws), AB2B_B8_WORDS))
+        return
+    b8_ws = list(ws)
+    b8_ws[idx] = old
+    _tp_check_gemm_ab2b_b8(kernel, b8_ws, raws, report,
+                           require_meta=require_meta,
+                           expected_kernel=AB2B_P0A_KERNEL,
+                           contract_name=contract)
+    if ws[idx] != new:
+        bad("TEMPLATE_BODY", "word[%d]=%s != target %s"
+            % (idx, _fmt_word(ws[idx]), _fmt_word(new)), idx)
 def _ab2b_w2_expected_words() -> Tuple[int, ...]:
     """Exact 128-word P2-AB2b-W2 probe (offline 2026-12-29; device NOT RUN).
 
@@ -10232,6 +10468,15 @@ def _tp_run_contract(contract: str, kernel: str, words: Sequence[int],
         _tp_check_gemm_ab2b_w4b_lite(kernel, words,
                                      raws if require_meta else None,
                                      report, require_meta=require_meta)
+    elif contract in AB2B_P0A_CONTRACTS.values():
+        # P2-AB2b-P0A V1/V3/V2: exact B8 ELF with one f00/f10 word changed
+        # per variant; each variant has its own ELF SHA and contract.
+        _variant = next(v for v, c in AB2B_P0A_CONTRACTS.items()
+                        if c == contract)
+        _tp_check_gemm_ab2b_p0a(kernel, words,
+                                raws if require_meta else None,
+                                report, _variant,
+                                require_meta=require_meta)
     else:
         report.add("ERROR", "TEMPLATE_CONTRACT_UNKNOWN",
                    "kernel %s: unknown template contract %r (known: %s)"
@@ -12994,6 +13239,418 @@ def _tma_ab2b_b8_plan_node_check(nd: PlanNode,
         fail("PLAN_AB2B_B8_LAYOUT", "; ".join(layout_problems), "layout")
 
 
+def _tma_ab2b_p0a_plan_node_check(nd: PlanNode,
+                                 parsed: Sequence[Optional[PlanArg]],
+                                 bufs: Dict[str, int],
+                                 report: Report,
+                                 plan_text: str, variant: str) -> None:
+    """Exact plan contract for P2-AB2b-P0A V1/V3/V2 (B8 plan unchanged).
+
+    Exact ELF/plan SHA binding is enforced by the caller (per-variant P0-A
+    ELF SHA, byte-identical B8 plan 97540bcb…).  This structural gate survives any plan-SHA
+    waiver: exactly 6 args (3 TMA descriptors + 3 u32:0 scalars); TMA gid
+    0/1/2; A/C boxes 512x1 with tensor rows 8 (unchanged); B box/tensor rows
+    8 (P1/P2/P3 = 512,8 / 512,8 / 512,8, box bytes 512*8*4 = 0x4000), B
+    window [0x8000,0xC000) non-overlapping and strictly after C [0x4000,
+    0x4800) and below shared 0x20000, A [0x0,0x800) unchanged; distinct
+    buffers >= 16384 B (ab >= 32768 B); launch block=[512,1,1],
+    dispatch/grid=[1,1,1], traversal=0, shared=0x20000; and exactly the five
+    reviewed semantic plan lines (byte-identical to B8).  Violations are
+    hard (PLAN_AB2B_P0A_*); device NOT RUN (2026-12-29).
+    """
+    def fail(code: str, msg: str, key: str) -> None:
+        report.hard(
+            code,
+            "node %s: tma_probe_ab2b_p0a_%s_f32_plan (variant %s) plan "
+            "contract: %s"
+            % (nd.id, variant, variant, msg),
+            line=nd.line, kernel=nd.kernel, key=(key, nd.id))
+
+    if len(nd.args) != 6:
+        fail("PLAN_AB2B_P0A_ARGS",
+             "kernel %s expects exactly 6 args (3 TMA descriptors + 3 u32 "
+             "scalars), got %d" % (nd.kernel, len(nd.args)), "args")
+
+    tma_problems: List[str] = []
+    names: List[str] = []
+    if len(parsed) < 6:
+        tma_problems.append("fewer than 6 parsed args")
+    for i in (0, 1, 2):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            tma_problems.append("arg[%d] failed to parse" % i)
+            names.append("")
+            continue
+        if pa.kind != 6 or not pa.tma:
+            tma_problems.append("arg[%d] %r is not a TMA descriptor (kind=6)"
+                                % (i, pa.spec))
+            names.append(pa.name if pa.kind == 6 else "")
+            continue
+        tm = pa.tma
+        names.append(pa.name)
+        if tm.get("fmt") != 3:
+            tma_problems.append("arg[%d] TMA fmt=%r != 3 (f32)"
+                                % (i, tm.get("fmt")))
+        if tm.get("gid") != i:
+            tma_problems.append("arg[%d] TMA gid=%r != %d"
+                                % (i, tm.get("gid"), i))
+        p1, p2, p3 = tm.get("p1"), tm.get("p2"), tm.get("p3")
+        if i == 1:
+            if p1 != [AB2B_B8_WIDTH, AB2B_B8_B_TENSOR_ROWS, 1]:
+                tma_problems.append("B arg[%d] P1=%r != [512,8,1]"
+                                    % (i, p1))
+            if p2 != [AB2B_B8_WIDTH, AB2B_B8_B_TENSOR_ROWS, 1, 1]:
+                tma_problems.append("B arg[%d] P2=%r != [512,8,1,1]"
+                                    % (i, p2))
+            if p3 != [AB2B_B8_WIDTH, AB2B_B8_B_BOX_ROWS, 1, 1]:
+                tma_problems.append("B arg[%d] P3=%r != [512,8,1,1]"
+                                    % (i, p3))
+            if isinstance(p3, list) and len(p3) >= 2:
+                b_box_bytes = p3[0] * p3[1] * 4
+                if b_box_bytes != AB2B_B8_B_BOX_BYTES:
+                    tma_problems.append(
+                        "B box bytes %d != 512*8*4 = 0x4000"
+                        % b_box_bytes)
+                b_end = AB2B_B8_B_WINDOW_START + b_box_bytes
+                if b_end != AB2B_B8_B_WINDOW_END:
+                    tma_problems.append(
+                        "B window end %#x != %#x"
+                        % (b_end, AB2B_B8_B_WINDOW_END))
+                if (AB2B_B8_B_WINDOW_START
+                        < AB2B_B8_C_WINDOW_END):
+                    tma_problems.append(
+                        "B window start %#x overlaps/precedes C window end %#x"
+                        % (AB2B_B8_B_WINDOW_START,
+                           AB2B_B8_C_WINDOW_END))
+                if (AB2B_B8_A_WINDOW_END > AB2B_B8_C_WINDOW_START
+                        or AB2B_B8_C_WINDOW_END > AB2B_B8_B_WINDOW_START):
+                    tma_problems.append(
+                        "window layout must be A [0x0,0x800), C [0x4000,"
+                        "0x4800), B [0x8000,0xC000)")
+                if b_end > AB2B_B8_SHARED:
+                    tma_problems.append(
+                        "B window end %#x exceeds shared %#x"
+                        % (b_end, AB2B_B8_SHARED))
+        else:
+            if p1 != [AB2B_B8_WIDTH, 1, 1]:
+                tma_problems.append("arg[%d] P1=%r != [512,1,1]"
+                                    % (i, p1))
+            if p2 != [AB2B_B8_WIDTH, AB2B_B8_A_C_ROWS, 1, 1]:
+                tma_problems.append("arg[%d] P2=%r != [512,8,1,1]"
+                                    % (i, p2))
+            if p3 != [AB2B_B8_WIDTH, 1, 1, 1]:
+                tma_problems.append("arg[%d] P3=%r != [512,1,1,1]"
+                                    % (i, p3))
+    if names != ["a", "b", "c"]:
+        tma_problems.append("TMA buffers %r != ['a','b','c']" % (names,))
+    if tma_problems:
+        fail("PLAN_AB2B_P0A_TMA", "; ".join(tma_problems), "tma")
+
+    u32_problems: List[str] = []
+    for i in (3, 4, 5):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            u32_problems.append("arg[%d] missing" % i)
+        elif pa.kind != 1 or pa.ptype != 0 or pa.size != 4:
+            u32_problems.append("arg[%d] %r is not a u32 scalar "
+                                "(kind=u32,size=4,ptype=0)"
+                                % (i, pa.spec))
+        elif pa.spec != "u32:0":
+            u32_problems.append("arg[%d] %r must be the literal u32:0"
+                                % (i, pa.spec))
+    if u32_problems:
+        fail("PLAN_AB2B_P0A_U32", "; ".join(u32_problems), "u32")
+
+    buf_problems: List[str] = []
+    if len(names) == 3 and len(set(names)) != 3:
+        buf_problems.append("TMA buffers %r must be distinct" % (names,))
+    for i, name in enumerate(names):
+        if not name:
+            continue
+        if name not in bufs:
+            buf_problems.append("arg[%d] buffer %r is not declared"
+                                % (i, name))
+        elif bufs[name] < AB2A_PLAN_BUFFER_BYTES:
+            buf_problems.append("buffer %r size=%d < required %d"
+                                % (name, bufs[name],
+                                   AB2A_PLAN_BUFFER_BYTES))
+    for name in ("ab", "c"):
+        need = (AB2A_PARENT_BUFFER_BYTES if name == "ab"
+                else AB2A_PLAN_BUFFER_BYTES)
+        if name not in bufs:
+            buf_problems.append("buffer %r is not declared" % name)
+        elif bufs[name] < need:
+            buf_problems.append("buffer %r size=%d < required %d"
+                                % (name, bufs[name], need))
+    if buf_problems:
+        fail("PLAN_AB2B_P0A_BUFFER", "; ".join(buf_problems), "buffer")
+
+    launch_problems: List[str] = []
+    if nd.block != (AB2B_B8_WIDTH, 1, 1):
+        launch_problems.append("block=%s != [512,1,1]"
+                               % (list(nd.block),))
+    if nd.dispatch != (AB2B_B8_DISPATCH, 1, 1):
+        launch_problems.append("dispatch=%s != [1,1,1]"
+                               % (list(nd.dispatch),))
+    if nd.grid != (1, 1, 1):
+        launch_problems.append("grid=%s != [1,1,1] (single launch)"
+                               % (list(nd.grid),))
+    if nd.traversal != 0:
+        launch_problems.append("traversal=%d != 0" % nd.traversal)
+    if nd.shared != AB2B_B8_SHARED:
+        launch_problems.append("shared=%#x != 0x20000"
+                               % (nd.shared,))
+    if launch_problems:
+        fail("PLAN_AB2B_P0A_LAUNCH", "; ".join(launch_problems), "launch")
+
+    lines = []
+    for raw in plan_text.splitlines():
+        s = raw.split("#", 1)[0].strip()
+        if s:
+            lines.append(s)
+    expected_lines = [
+        "buf ab %d zero" % AB2A_PARENT_BUFFER_BYTES,
+        "subbuf a ab 0 %d" % AB2A_PLAN_BUFFER_BYTES,
+        "subbuf b ab %d %d" % (AB2A_PLAN_BUFFER_BYTES,
+                               AB2A_PLAN_BUFFER_BYTES),
+        "buf c %d zero" % AB2A_PLAN_BUFFER_BYTES,
+        "node n0 %s %s %s %s"
+        % (AB2B_B8_ELF_TOKEN, AB2B_B8_KERNEL,
+           " ".join(AB2B_B8_ARGS), AB2B_B8_LAUNCH),
+    ]
+    layout_problems: List[str] = []
+    if lines != expected_lines:
+        layout_problems.append(
+            "plan semantic lines differ from the reviewed 5-line AB2b-P0A-%s "
+            "layout (byte-identical B8 plan: B box rows=8, B window 0x8000, "
+            "dispatch=1; got %d lines)" % (variant, len(lines)))
+    if nd.id != "n0":
+        layout_problems.append("node id %r != 'n0'" % nd.id)
+    if nd.elf != AB2B_B8_ELF_TOKEN:
+        layout_problems.append("node ELF token %r != %r"
+                               % (nd.elf, AB2B_B8_ELF_TOKEN))
+    if nd.deps:
+        layout_problems.append("node deps %r must be empty" % nd.deps)
+    if layout_problems:
+        fail("PLAN_AB2B_P0A_LAYOUT", "; ".join(layout_problems), "layout")
+
+
+def _tma_ab2b_p0d_b8_plan_node_check(
+        nd: PlanNode,
+        parsed: Sequence[Optional[PlanArg]],
+        bufs: Dict[str, int],
+        report: Report,
+        plan_text: str) -> None:
+    """Exact plan contract for P2-AB2b-P0D-B8 (dispatch=2, K=2, B box8).
+
+    Exact ELF/plan SHA binding is enforced by the caller (exact W4b-lite
+    ELF 9bda4e7d reused, new plan b1ac99de...).  This structural gate survives any
+    plan-SHA waiver: exactly 6 args (3 TMA descriptors + 3 u32:0 scalars);
+    TMA gid 0/1/2; A/C boxes 512x1 with tensor rows 8 (unchanged); B
+    P1/P2 = 512,8,1 / 512,8,1,1 and P3 = 512,8,1,1 (box bytes 512*8*4 =
+    0x4000), B window [0x8000,0xC000) non-overlapping after C [0x4000,
+    0x4800) and below shared 0x20000, A [0x0,0x800) unchanged; B max
+    consumed tensor row under H1 = (dispatch-1)+(K-1) = 2 < 8 (max read
+    end 0x9800 <= 0xC000); distinct
+    buffers >= 16384 B (ab >= 32768 B); launch block=[512,1,1],
+    dispatch=[2,1,1], grid=[1,1,1], traversal=0, shared=0x20000; and exactly
+    the five reviewed semantic plan lines.  Violations are hard
+    (PLAN_AB2B_P0D_B8_*); device NOT RUN (2026-12-29).
+    """
+    def fail(code: str, msg: str, key: str) -> None:
+        report.hard(
+            code,
+            "node %s: tma_probe_ab2b_p0d_b8_f32_plan plan contract: %s"
+            % (nd.id, msg),
+            line=nd.line, kernel=nd.kernel, key=(key, nd.id))
+
+    if len(nd.args) != 6:
+        fail("PLAN_AB2B_P0D_B8_ARGS",
+             "kernel %s expects exactly 6 args (3 TMA descriptors + 3 u32 "
+             "scalars), got %d" % (nd.kernel, len(nd.args)), "args")
+
+    tma_problems: List[str] = []
+    names: List[str] = []
+    if len(parsed) < 6:
+        tma_problems.append("fewer than 6 parsed args")
+    for i in (0, 1, 2):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            tma_problems.append("arg[%d] failed to parse" % i)
+            names.append("")
+            continue
+        if pa.kind != 6 or not pa.tma:
+            tma_problems.append("arg[%d] %r is not a TMA descriptor (kind=6)"
+                                % (i, pa.spec))
+            names.append(pa.name if pa.kind == 6 else "")
+            continue
+        tm = pa.tma
+        names.append(pa.name)
+        if tm.get("fmt") != 3:
+            tma_problems.append("arg[%d] TMA fmt=%r != 3 (f32)"
+                                % (i, tm.get("fmt")))
+        if tm.get("gid") != i:
+            tma_problems.append("arg[%d] TMA gid=%r != %d"
+                                % (i, tm.get("gid"), i))
+        p1, p2, p3 = tm.get("p1"), tm.get("p2"), tm.get("p3")
+        if i == 1:
+            if p1 != [AB2B_P0D_B8_WIDTH, AB2B_P0D_B8_B_TENSOR_ROWS, 1]:
+                tma_problems.append("B arg[%d] P1=%r != [512,8,1]"
+                                    % (i, p1))
+            if p2 != [AB2B_P0D_B8_WIDTH, AB2B_P0D_B8_B_TENSOR_ROWS, 1, 1]:
+                tma_problems.append("B arg[%d] P2=%r != [512,8,1,1]"
+                                    % (i, p2))
+            if p3 != [AB2B_P0D_B8_WIDTH, AB2B_P0D_B8_B_BOX_ROWS, 1, 1]:
+                tma_problems.append("B arg[%d] P3=%r != [512,8,1,1]"
+                                    % (i, p3))
+            if isinstance(p3, list) and len(p3) >= 2:
+                b_box_bytes = p3[0] * p3[1] * 4
+                if b_box_bytes != AB2B_P0D_B8_B_BOX_BYTES:
+                    tma_problems.append(
+                        "B box bytes %d != 512*8*4 = 0x4000"
+                        % b_box_bytes)
+                b_end = AB2B_P0D_B8_B_WINDOW_START + b_box_bytes
+                if b_end != AB2B_P0D_B8_B_WINDOW_END:
+                    tma_problems.append(
+                        "B window end %#x != %#x"
+                        % (b_end, AB2B_P0D_B8_B_WINDOW_END))
+                if (AB2B_P0D_B8_B_WINDOW_START
+                        < AB2B_P0D_B8_C_WINDOW_END):
+                    tma_problems.append(
+                        "B window start %#x overlaps/precedes C window end %#x"
+                        % (AB2B_P0D_B8_B_WINDOW_START,
+                           AB2B_P0D_B8_C_WINDOW_END))
+                if (AB2B_P0D_B8_A_WINDOW_END > AB2B_P0D_B8_C_WINDOW_START
+                        or AB2B_P0D_B8_C_WINDOW_END > AB2B_P0D_B8_B_WINDOW_START):
+                    tma_problems.append(
+                        "window layout must be A [0x0,0x800), C [0x4000,"
+                        "0x4800), B [0x8000,0xC000)")
+                if b_end > AB2B_P0D_B8_SHARED:
+                    tma_problems.append(
+                        "B window end %#x exceeds shared %#x"
+                        % (b_end, AB2B_P0D_B8_SHARED))
+                if (AB2B_P0D_B8_B_WINDOW_START
+                        + (AB2B_P0D_B8_B_BOX_ROWS - 1) * AB2B_P0D_B8_WIDTH * 4
+                        >= AB2B_P0D_B8_B_WINDOW_START
+                        + AB2B_P0D_B8_B_TENSOR_ROWS * AB2B_P0D_B8_WIDTH * 4):
+                    tma_problems.append(
+                        "B box window exceeds B tensor end")
+                h1_end = (AB2B_P0D_B8_B_WINDOW_START
+                          + ((AB2B_P0D_B8_DISPATCH - 1)
+                             + (AB2B_P0D_B8_K - 1)) * AB2B_P0D_B8_WIDTH * 4
+                          + AB2B_P0D_B8_WIDTH * 4)
+                if h1_end > AB2B_P0D_B8_B_WINDOW_END:
+                    tma_problems.append(
+                        "H1 max read end %#x exceeds B window end %#x"
+                        % (h1_end, AB2B_P0D_B8_B_WINDOW_END))
+                if AB2B_P0D_B8_B_BOX_ROWS != 8:
+                    tma_problems.append(
+                        "B box rows %d != 8 (P0-D-safe requires box8)"
+                        % AB2B_P0D_B8_B_BOX_ROWS)
+        else:
+            if p1 != [AB2B_P0D_B8_WIDTH, 1, 1]:
+                tma_problems.append("arg[%d] P1=%r != [512,1,1]"
+                                    % (i, p1))
+            if p2 != [AB2B_P0D_B8_WIDTH, AB2B_P0D_B8_A_C_ROWS, 1, 1]:
+                tma_problems.append("arg[%d] P2=%r != [512,8,1,1]"
+                                    % (i, p2))
+            if p3 != [AB2B_P0D_B8_WIDTH, 1, 1, 1]:
+                tma_problems.append("arg[%d] P3=%r != [512,1,1,1]"
+                                    % (i, p3))
+    if names != ["a", "b", "c"]:
+        tma_problems.append("TMA buffers %r != ['a','b','c']" % (names,))
+    if tma_problems:
+        fail("PLAN_AB2B_P0D_B8_TMA", "; ".join(tma_problems), "tma")
+
+    u32_problems: List[str] = []
+    for i in (3, 4, 5):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            u32_problems.append("arg[%d] missing" % i)
+        elif pa.kind != 1 or pa.ptype != 0 or pa.size != 4:
+            u32_problems.append("arg[%d] %r is not a u32 scalar "
+                                "(kind=u32,size=4,ptype=0)"
+                                % (i, pa.spec))
+        elif pa.spec != "u32:0":
+            u32_problems.append("arg[%d] %r must be the literal u32:0"
+                                % (i, pa.spec))
+    if u32_problems:
+        fail("PLAN_AB2B_P0D_B8_U32", "; ".join(u32_problems), "u32")
+
+    buf_problems: List[str] = []
+    if len(names) == 3 and len(set(names)) != 3:
+        buf_problems.append("TMA buffers %r must be distinct" % (names,))
+    for i, name in enumerate(names):
+        if not name:
+            continue
+        if name not in bufs:
+            buf_problems.append("arg[%d] buffer %r is not declared"
+                                % (i, name))
+        elif bufs[name] < AB2A_PLAN_BUFFER_BYTES:
+            buf_problems.append("buffer %r size=%d < required %d"
+                                % (name, bufs[name],
+                                   AB2A_PLAN_BUFFER_BYTES))
+    for name in ("ab", "c"):
+        need = (AB2A_PARENT_BUFFER_BYTES if name == "ab"
+                else AB2A_PLAN_BUFFER_BYTES)
+        if name not in bufs:
+            buf_problems.append("buffer %r is not declared" % name)
+        elif bufs[name] < need:
+            buf_problems.append("buffer %r size=%d < required %d"
+                                % (name, bufs[name], need))
+    if buf_problems:
+        fail("PLAN_AB2B_P0D_B8_BUFFER", "; ".join(buf_problems), "buffer")
+
+    launch_problems: List[str] = []
+    if nd.block != (AB2B_P0D_B8_WIDTH, 1, 1):
+        launch_problems.append("block=%s != [512,1,1]"
+                               % (list(nd.block),))
+    if nd.dispatch != (AB2B_P0D_B8_DISPATCH, 1, 1):
+        launch_problems.append("dispatch=%s != [2,1,1]"
+                               % (list(nd.dispatch),))
+    if nd.grid != (1, 1, 1):
+        launch_problems.append("grid=%s != [1,1,1] (single launch)"
+                               % (list(nd.grid),))
+    if nd.traversal != 0:
+        launch_problems.append("traversal=%d != 0" % nd.traversal)
+    if nd.shared != AB2B_P0D_B8_SHARED:
+        launch_problems.append("shared=%#x != 0x20000"
+                               % (nd.shared,))
+    if launch_problems:
+        fail("PLAN_AB2B_P0D_B8_LAUNCH", "; ".join(launch_problems), "launch")
+
+    lines = []
+    for raw in plan_text.splitlines():
+        s = raw.split("#", 1)[0].strip()
+        if s:
+            lines.append(s)
+    expected_lines = [
+        "buf ab %d zero" % AB2A_PARENT_BUFFER_BYTES,
+        "subbuf a ab 0 %d" % AB2A_PLAN_BUFFER_BYTES,
+        "subbuf b ab %d %d" % (AB2A_PLAN_BUFFER_BYTES,
+                               AB2A_PLAN_BUFFER_BYTES),
+        "buf c %d zero" % AB2A_PLAN_BUFFER_BYTES,
+        "node n0 %s %s %s %s"
+        % (AB2B_P0D_B8_ELF_TOKEN, AB2B_P0D_B8_KERNEL,
+           " ".join(AB2B_P0D_B8_ARGS), AB2B_P0D_B8_LAUNCH),
+    ]
+    layout_problems: List[str] = []
+    if lines != expected_lines:
+        layout_problems.append(
+            "plan semantic lines differ from the reviewed 5-line AB2b-P0D-B8 "
+            "layout (B box rows=8, B window 0x8000, K=2, dispatch=2; got %d "
+            "lines)" % len(lines))
+    if nd.id != "n0":
+        layout_problems.append("node id %r != 'n0'" % nd.id)
+    if nd.elf != AB2B_P0D_B8_ELF_TOKEN:
+        layout_problems.append("node ELF token %r != %r"
+                               % (nd.elf, AB2B_P0D_B8_ELF_TOKEN))
+    if nd.deps:
+        layout_problems.append("node deps %r must be empty" % nd.deps)
+    if layout_problems:
+        fail("PLAN_AB2B_P0D_B8_LAYOUT", "; ".join(layout_problems), "layout")
+
+
 def _tma_ab2b_w2_plan_node_check(nd: PlanNode,
                                  parsed: Sequence[Optional[PlanArg]],
                                  bufs: Dict[str, int],
@@ -14074,6 +14731,36 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                AB2B_W4B_ELF_SHA256[:8]),
             key=("plan_ab2b_w4b_sha_marker", plan_sha))
 
+    # 2026-12-29: P2-AB2b-P0A V1/V3/V2.  The plan is byte-identical to B8,
+    # so any P0-A marker in the text is by definition a mutated/foreign plan
+    # (the reviewed P0-A plan has no P0-A marker and SHA 97540bcb…).  The
+    # variant is selected later by the new ELF SHA; all PLAN_AB2B_P0A_*
+    # codes are non-waivable.  Device NOT RUN.
+    if (any(m in text for m in AB2B_P0A_MARKERS.values())
+            and plan_sha != AB2B_P0A_PLAN_SHA256):
+        report.hard(
+            "PLAN_AB2B_P0A_SHA",
+            "plan mentions a P2-AB2b-P0A marker but sha256=%s != pinned B8 "
+            "plan %r (P0-A plans are byte-identical to B8; only the ELF SHA "
+            "selects V1/V3/V2; device NOT RUN)"
+            % (plan_sha, AB2B_P0A_PLAN_SHA256),
+            key=("plan_ab2b_p0a_sha_marker", plan_sha))
+
+    # 2026-12-29: P2-AB2b-P0D-B8.  Plan-only B box rows 2 -> 8 on the exact
+    # W4b-lite ELF: marker/exact plan SHA discipline; all PLAN_AB2B_P0D_B8_*
+    # codes are non-waivable.  Device NOT RUN.
+    if (AB2B_P0D_B8_MARKER in text
+            and plan_sha != AB2B_P0D_B8_PLAN_SHA256):
+        report.hard(
+            "PLAN_AB2B_P0D_B8_SHA",
+            "plan mentions the P2-AB2b-P0D-B8 marker but sha256=%s != pinned "
+            "%r (only the exact reviewed P0-D plan for the reused W4b-lite "
+            "ELF %s… is allowed; B box rows=8, B window [0x8000,0xC000), "
+            "dispatch=2, K=2; device NOT RUN)"
+            % (plan_sha, AB2B_P0D_B8_PLAN_SHA256,
+               AB2B_P0D_B8_ELF_SHA256[:8]),
+            key=("plan_ab2b_p0d_b8_sha_marker", plan_sha))
+
     # ---- state -----------------------------------------------------------
     bufs: Dict[str, int] = {}
     nodes: List[PlanNode] = []
@@ -14858,6 +15545,92 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                     key=("plan_ab2b_p0b_elf_sha", nd.id))
             _tma_ab2b_p0b_plan_node_check(nd, parsed, bufs, report, text)
 
+        # ---- 2026-12-29: P2-AB2b-P0A V1/V3/V2 (single-word f00/f10 on the
+        # exact B8 192-word ELF; plan/geometry/input/expected unchanged) ----
+        # The reviewed P0-A plan has NO P0-A marker and its plan SHA is the
+        # B8 SHA 97540bcb…; the variant is selected by the NEW ELF SHA (each
+        # variant has its own SHA + template contract).  A P0-A-marked node
+        # or a P0-A ELF must never enter the B8 branch.  All P0-A findings
+        # are hard PLAN_AB2B_P0A_*; the shared B8 plan SHA is NOT waived,
+        # and each P0-A ELF carries its own reviewed exact-SHA P1 waiver.
+        ab2b_p0a_marker_variant = next(
+            (v for v in AB2B_P0A_VARIANT_NAMES
+             if AB2B_P0A_MARKERS[v] in text), None)
+        ab2b_p0a_elf_sha = _cached_sha(resolved)
+        ab2b_p0a_elf_variant = AB2B_P0A_ELF_SHA_TO_VARIANT.get(
+            ab2b_p0a_elf_sha)
+        ab2b_p0a_variant = (ab2b_p0a_marker_variant
+                            or ab2b_p0a_elf_variant)
+        ab2b_p0a_marked = (ab2b_p0a_variant is not None
+                           and not ab2b_p0b_marked)
+        if ab2b_p0a_marked:
+            ab2b_p0a_expected_elf_sha = AB2B_P0A_ELF_SHA256[
+                ab2b_p0a_variant]
+            if plan_sha != AB2B_P0A_PLAN_SHA256:
+                report.hard(
+                    "PLAN_AB2B_P0A_SHA",
+                    "node %s: P2-AB2b-P0A-%s plan must be byte-identical to "
+                    "the B8 plan (sha256=%s), got plan sha256=%s (device NOT "
+                    "RUN; single-word f00/f10 on the B8 ELF)"
+                    % (nd.id, ab2b_p0a_variant, AB2B_P0A_PLAN_SHA256,
+                       plan_sha),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_ab2b_p0a_sha", nd.id))
+            if (nd.kernel != AB2B_P0A_KERNEL
+                    or nd.elf != AB2B_P0A_ELF_TOKEN
+                    or ab2b_p0a_elf_sha != ab2b_p0a_expected_elf_sha):
+                report.hard(
+                    "PLAN_AB2B_P0A_ELF_SHA",
+                    "node %s: P2-AB2b-P0A-%s requires kernel %s + ELF token "
+                    "%s sha256=%s, got kernel %s ELF %s sha256=%s (device "
+                    "NOT RUN; B8 plan token reused, new ELF SHA selects the "
+                    "variant)"
+                    % (nd.id, ab2b_p0a_variant, AB2B_P0A_KERNEL,
+                       AB2B_P0A_ELF_TOKEN, ab2b_p0a_expected_elf_sha,
+                       nd.kernel, nd.elf, ab2b_p0a_elf_sha),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_ab2b_p0a_elf_sha", nd.id))
+            _tma_ab2b_p0a_plan_node_check(
+                nd, parsed, bufs, report, text, ab2b_p0a_variant)
+
+        # ---- 2026-12-29: P2-AB2b-P0D-B8 (plan-only B box 2 -> 8 on the
+        # exact W4b-lite K=2 ELF; B window [0x8000,0xC000)) ----------------
+        # Selected by exact plan SHA + marker P2-AB2b-P0D-B8; the ELF is the
+        # exact W4b-lite ELF (word[48]=0x8000 unchanged).  A P0-D-marked
+        # node must never enter the W4b/B8 branches.  All P0-D findings are
+        # hard PLAN_AB2B_P0D_B8_*; the shared W4b ELF keeps its W4b exact-SHA
+        # reviewed P1 waiver.
+        ab2b_p0d_marked = (not ab2b_p0b_marked
+                           and (plan_sha == AB2B_P0D_B8_PLAN_SHA256
+                                or AB2B_P0D_B8_MARKER in text))
+        if ab2b_p0d_marked:
+            ab2b_p0d_elf_sha = _cached_sha(resolved)
+            if plan_sha != AB2B_P0D_B8_PLAN_SHA256:
+                report.hard(
+                    "PLAN_AB2B_P0D_B8_SHA",
+                    "node %s: P2-AB2b-P0D-B8 plan requires sha256=%s, got %s "
+                    "(device NOT RUN; plan-only B box rows=8 on the reused "
+                    "W4b-lite ELF)"
+                    % (nd.id, AB2B_P0D_B8_PLAN_SHA256, plan_sha),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_ab2b_p0d_b8_sha", nd.id))
+            if (nd.kernel != AB2B_P0D_B8_KERNEL
+                    or nd.elf != AB2B_P0D_B8_ELF_TOKEN
+                    or ab2b_p0d_elf_sha != AB2B_P0D_B8_ELF_SHA256):
+                report.hard(
+                    "PLAN_AB2B_P0D_B8_ELF_SHA",
+                    "node %s: P2-AB2b-P0D-B8 requires kernel %s + ELF %s "
+                    "sha256=%s (exact W4b-lite ELF), got kernel %s ELF %s "
+                    "sha256=%s (device NOT RUN; B box rows=8, B window "
+                    "[0x8000,0xC000), dispatch=2, K=2)"
+                    % (nd.id, AB2B_P0D_B8_KERNEL, AB2B_P0D_B8_ELF_TOKEN,
+                       AB2B_P0D_B8_ELF_SHA256, nd.kernel, nd.elf,
+                       ab2b_p0d_elf_sha),
+                    line=nd.line, kernel=nd.kernel,
+                    key=("plan_ab2b_p0d_b8_elf_sha", nd.id))
+            _tma_ab2b_p0d_b8_plan_node_check(
+                nd, parsed, bufs, report, text)
+
         # ---- kc-elem (2026-12-28): P2-AB2b-B8 (B box rows=8, B window
         # 0x8000, K=8 static unroll) ---------------------------------------
         # Device NOT RUN.  New exact plan SHA and new exact ELF SHA; all
@@ -14865,6 +15638,8 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
         # policy-only sync/control findings are covered by a new exact-SHA
         # reviewed P1 waiver (waived=18; --no-waiver FAIL 18).
         ab2b_b8_marked = (not ab2b_p0b_marked
+                          and not ab2b_p0a_marked
+                          and not ab2b_p0d_marked
                           and (plan_sha == AB2B_B8_PLAN_SHA256
                           or AB2B_B8_MARKER in text
                           or nd.kernel == AB2B_B8_KERNEL
@@ -14938,8 +15713,10 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
         # marker; it has its own NEW ELF SHA and kernel name.  W4b findings
         # are hard PLAN_AB2B_W4B_*; a W4b-marked node must never enter the
         # W4a/W3/W2/AB2a branches.
-        ab2b_w4b_marked = (plan_sha == AB2B_W4B_PLAN_SHA256
+        ab2b_w4b_marked = (not ab2b_p0d_marked
+                           and (plan_sha == AB2B_W4B_PLAN_SHA256
                            or AB2B_W4B_MARKER in text)
+                           )
         if ab2b_w4b_marked:
             ab2b_w4b_elf_sha = _cached_sha(resolved)
             if (nd.kernel != AB2B_W4B_KERNEL
