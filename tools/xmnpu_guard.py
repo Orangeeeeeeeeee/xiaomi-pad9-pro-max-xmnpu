@@ -1882,6 +1882,16 @@ NONWAIVABLE_CODES = frozenset({
     "PLAN_AB2B_P0B2_BUFFER",
     "PLAN_AB2B_P0B2_LAUNCH",
     "PLAN_AB2B_P0B2_LAYOUT",
+    # 2026-12-29: P2-AB2b-Dispatch4 (C box1 + dispatch=4 plan-only on reused
+    # W4b ELF; non-waivable; waived=12 inherited).
+    "PLAN_AB2B_DISPATCH4_SHA",
+    "PLAN_AB2B_DISPATCH4_ELF_SHA",
+    "PLAN_AB2B_DISPATCH4_ARGS",
+    "PLAN_AB2B_DISPATCH4_TMA",
+    "PLAN_AB2B_DISPATCH4_U32",
+    "PLAN_AB2B_DISPATCH4_BUFFER",
+    "PLAN_AB2B_DISPATCH4_LAUNCH",
+    "PLAN_AB2B_DISPATCH4_LAYOUT",
     # 2026-12-29 (Q93): P2-AB2b-P0A V1/V3/V2 single-word f00/f10
     # differential probes on the 192-word B8 ELF (new per-variant ELF
     # filename/plan/marker; geometry/windows/input/expected unchanged;
@@ -8644,6 +8654,16 @@ AB2B_P0B2_C_ALLOC_END = 0x8000
 AB2B_P0B2_DECLARED_WINDOW_OVERRUN_BYTES = 0x1800
 
 # ---------------------------------------------------------------------------
+# P2-AB2b-Dispatch4: C box1 + dispatch=4 plan-only on reused W4b ELF.
+# ---------------------------------------------------------------------------
+AB2B_DISPATCH4_MARKER = "P2-AB2b-Dispatch4"
+AB2B_DISPATCH4_PLAN_SHA256 = (
+    "937eaa3bf29331e164cd645ed6e4c6073a53b3473aaf07a3aec670e990d47343")
+AB2B_DISPATCH4_ELF_SHA256 = AB2B_W4B_ELF_SHA256
+AB2B_DISPATCH4_ELF_TOKEN = AB2B_W4B_ELF_TOKEN
+AB2B_DISPATCH4_KERNEL = "ProbeAb2bW4bLiteD2K2N512F32"
+
+# ---------------------------------------------------------------------------
 # P2-AB2b-P0A V1/V3/V2: single-word f00/f10 differential on the B8 ELF.
 # Device NOT RUN (offline 2026-12-29; notes/xmnpu-p2-ab2b-p0a-p0d.md;
 # design notes/xmnpu-p2-ab2b-p0-design-pack.md; Q93 correction).  Each
@@ -14985,6 +15005,20 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
             % (plan_sha, AB2B_P0B2_PLAN_SHA256,
                AB2B_P0B2_ELF_SHA256[:8]),
             key=("plan_ab2b_p0b2_sha_marker", plan_sha))
+
+    # 2026-12-29: P2-AB2b-Dispatch4.  Plan-only C box1 + dispatch=4 on reused
+    # W4b ELF; marker/exact plan SHA discipline like P0B2.
+    if (AB2B_DISPATCH4_MARKER in text
+            and plan_sha != AB2B_DISPATCH4_PLAN_SHA256):
+        report.hard(
+            "PLAN_AB2B_DISPATCH4_SHA",
+            "plan mentions the P2-AB2b-Dispatch4 marker but sha256=%s != "
+            "pinned %r (only the exact reviewed Dispatch4 plan for the reused "
+            "W4b ELF %s… is allowed; C box rows=1, dispatch=4, K=2; device "
+            "NOT RUN)"
+            % (plan_sha, AB2B_DISPATCH4_PLAN_SHA256,
+               AB2B_DISPATCH4_ELF_SHA256[:8]),
+            key=("plan_ab2b_dispatch4_sha_marker", plan_sha))
 
     # P2-AB2b-M8N: same marker/exact-SHA discipline as B8.  The 8-node plan
     # (28 semantic lines) and all PLAN_AB2B_M8N_* codes are non-waivable.

@@ -1664,3 +1664,114 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ---------------------------------------------------------------------------
+# Classification helper (host-side; no device)
+# ---------------------------------------------------------------------------
+
+def _has_nan_inf(buf: bytes) -> int:
+    n = 0
+    for i in range(0, len(buf) - 3, 4):
+        v = struct.unpack("<f", buf[i:i + 4])[0]
+        if v != v or v in (float("inf"), float("-inf")):
+            n += 1
+    return n
+
+
+def classify_output(got, expected) -> dict:
+    """Classify a full 16384 B C-buffer against the 8192 B expected rows0..3.
+
+    Returns a dict with at least ``classification``.  Safety default: any
+    rows0..1 issue is fail-closed (rows01_mismatch / garbage_or_nan); rows2..3
+    written-but-wrong is ``rows23_mismatch`` (G3 hypothesis falsified);
+    rows2..3 all 0x55 is ``no_extra_rows``; full match + sentinel tail is
+    ``dispatch_rows_ok``; non-0x55 tail is ``sentinel_mismatch``.
+    """
+    sentinel = 0x55
+    out_bytes = 16384
+    exp_bytes = 8192
+    row_bytes = 2048
+    if got is None:
+        return {"classification": "oob_hang", "got_bytes": 0,
+                "rows": [], "rows01_exact": False,
+                "rows2_7_sentinel": False, "all_match": False,
+                "spill_rows": [], "short_output": True,
+                "missing_rows": list(range(8))}
+    g = bytes(got)
+    if len(g) != out_bytes:
+        missing = [d for d in range(8)
+                   if (d + 1) * row_bytes > len(g)]
+        return {"classification": "short_output", "got_bytes": len(g),
+                "rows": [], "rows01_exact": False,
+                "rows2_7_sentinel": False, "all_match": False,
+                "spill_rows": [], "short_output": True,
+                "missing_rows": missing}
+    exp = bytes(expected)
+    rows = []
+    # rows 0..3
+    for d in range(4):
+        chunk = g[d * row_bytes:(d + 1) * row_bytes]
+        exp_chunk = exp[d * row_bytes:(d + 1) * row_bytes] if d * row_bytes + row_bytes <= len(exp) else b""
+        nan = _has_nan_inf(chunk)
+        if d < 2:
+            exact = (chunk == exp_chunk) if exp_chunk else False
+            cls = "h1_exact" if exact else ("garbage_or_nan" if nan else "row_mismatch")
+        else:
+            exact = (chunk == exp_chunk) if exp_chunk else False
+            if all(b == sentinel for b in chunk):
+                cls = "sentinel_row"
+            elif nan:
+                cls = "spill_byte"
+            elif exact:
+                cls = "h1_exact"
+            else:
+                cls = "row_mismatch"
+        rows.append({"row": d, "classification": cls,
+                     "nan_count": nan, "exact": exact})
+    # rows 4..7 sentinel
+    for d in range(4, 8):
+        chunk = g[d * row_bytes:(d + 1) * row_bytes]
+        if all(b == sentinel for b in chunk):
+            cls = "sentinel_row"
+        else:
+            cls = "spill_byte"
+        rows.append({"row": d, "classification": cls, "nan_count": _has_nan_inf(chunk),
+                     "exact": False})
+    rows01_exact = all(rows[d]["classification"] == "h1_exact" for d in (0, 1))
+    # NaN in rows0..1 overrides
+    rows01_nan = any(rows[d]["nan_count"] > 0 for d in (0, 1))
+    if rows01_nan:
+        rows01_exact = False
+    rows23_chunk = g[2 * row_bytes:4 * row_bytes]  # rows2..3 = 4096 B
+    exp_rows23 = exp[2 * row_bytes:4 * row_bytes] if len(exp) >= 8192 else exp[4096:8192]
+    rows23_all_sentinel = all(b == sentinel for b in rows23_chunk)
+    rows23_exact = (rows23_chunk == exp_rows23)
+    sentinel_tail = g[8192:16384]
+    rows47_all_sentinel = all(b == sentinel for b in sentinel_tail)
+    if rows01_nan:
+        classification = "garbage_or_nan"
+    elif not rows01_exact:
+        classification = "rows01_mismatch"
+    elif rows23_all_sentinel:
+        classification = "no_extra_rows"
+    elif not rows23_exact:
+        classification = "rows23_mismatch"
+    elif rows47_all_sentinel:
+        classification = "dispatch_rows_ok"
+    else:
+        classification = "sentinel_mismatch"
+    return {
+        "classification": classification,
+        "got_bytes": len(g),
+        "rows": rows,
+        "rows01_exact": rows01_exact,
+        "rows23_exact": rows23_exact,
+        "rows23_all_sentinel": rows23_all_sentinel,
+        "rows2_7_sentinel": rows47_all_sentinel,
+        "rows47_all_sentinel": rows47_all_sentinel,
+        "all_match": (classification == "dispatch_rows_ok"),
+        "spill_rows": [d for d in range(2, 8) if rows[d]["classification"] == "spill_byte"],
+        "short_output": False,
+        "missing_rows": [],
+    }

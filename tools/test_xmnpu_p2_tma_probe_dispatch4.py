@@ -184,5 +184,56 @@ class TestD4Determinism(D4Base):
         self.assertIn("FAIL", out)
 
 
+
+
+class TestD4Classification(D4Base):
+    def test_classify_branches(self):
+        exp = Path(self.art, D4.D4_STEM + ".expected.bin").read_bytes()
+        # dispatch_rows_ok
+        got = exp + bytes([0x55]) * (16384 - 8192)
+        d = D4.classify_output(got, exp)
+        self.assertEqual(d["classification"], "dispatch_rows_ok")
+        self.assertTrue(d["all_match"])
+        self.assertTrue(d["rows47_all_sentinel"])
+        # no_extra_rows
+        got2 = exp[:4096] + bytes([0x55]) * 4096 + bytes([0x55]) * 8192
+        d2 = D4.classify_output(got2, exp)
+        self.assertEqual(d2["classification"], "no_extra_rows")
+        self.assertTrue(d2["rows23_all_sentinel"])
+        # rows23_mismatch
+        got3 = bytearray(exp) + bytes([0x55]) * 8192
+        got3[4096] ^= 0x01
+        d3 = D4.classify_output(bytes(got3), exp)
+        self.assertEqual(d3["classification"], "rows23_mismatch")
+        self.assertFalse(d3["rows23_exact"])
+        # sentinel_mismatch
+        got4 = exp + bytes([0x55]) * 4096 + bytes([0x00]) * 4096
+        d4 = D4.classify_output(got4, exp)
+        self.assertEqual(d4["classification"], "sentinel_mismatch")
+        # rows01 mismatch fail-closed
+        got5 = bytearray(exp) + bytes([0x55]) * 8192
+        got5[100] ^= 0x01
+        d5 = D4.classify_output(bytes(got5), exp)
+        self.assertEqual(d5["classification"], "rows01_mismatch")
+        # garbage nan
+        got6 = bytearray(exp) + bytes([0x55]) * 8192
+        struct.pack_into("<f", got6, 4, float("nan"))
+        d6 = D4.classify_output(bytes(got6), exp)
+        self.assertEqual(d6["classification"], "garbage_or_nan")
+        # short
+        d7 = D4.classify_output(exp[:1000], exp)
+        self.assertEqual(d7["classification"], "short_output")
+        # none
+        d8 = D4.classify_output(None, exp)
+        self.assertEqual(d8["classification"], "oob_hang")
+
+    def test_classify_rows23_records_row(self):
+        exp = Path(self.art, D4.D4_STEM + ".expected.bin").read_bytes()
+        got = bytearray(exp) + bytes([0x55]) * 8192
+        got[4096 + 10] ^= 0x01
+        d = D4.classify_output(bytes(got), exp)
+        self.assertEqual(d["classification"], "rows23_mismatch")
+        self.assertEqual(d["rows"][2]["classification"], "row_mismatch")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
