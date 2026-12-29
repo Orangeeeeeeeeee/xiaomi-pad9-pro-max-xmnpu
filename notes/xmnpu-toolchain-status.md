@@ -3429,6 +3429,16 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **限制**：本轮仅主机/离线集成，不 push；未触设备/adb/su/NPU/重启；不改验收 PASS/PARTIAL 判定/门禁/阈值/waiver/ULP 口径（`AGENTS.md`、`notes/xmnpu-general-compiler-roadmap.md` 未改）；不改编译器/guard/合同/waiver/阈值/验收判定；不得写 device proven（超出 R125 单形状单窗）/M2 达成/生产化完成。
 
 
+
+## §185 Round 131（2026-12-29）：Q82–Q87 发布卫生/手册/SDK 镜像审计集成 + 2 篇 notes 漂移修复（worktree 本地，host-only）
+
+- **基线/分支**：main `96e31f1`（R130）；工作树 `.worktrees/ice_batch_r131` / 分支 `ice/batch-r131`。本批待 ff-only 入 main，R131 hash 待本批提交后确定。
+- **cherry-pick（按序，无冲突）**：`bd4e749`→`a5f929e`（Q82 `notes/xmnpu-v1-release-hygiene-audit.md`）+ `24e5a9f`→`f876a80`（Q83 掩码 `sdk/docs/onfix_1063667.html` 两处会话级 CSRF token 为 `[REDACTED]`；同步 4 篇 SDK notes：`xmnpu-general-compiler-roadmap.md`、`xmnpu-mimo-xiaoai-assets-inventory.md`、`xmnpu-p3-sdk-sync-20261228-r109.md`、`xmnpu-v1-release-matrix.md`；新增 `notes/xmnpu-v1-release-hygiene-fixes.md`）+ `ff2e648`→`87d341a`（Q84 `notes/xmnpu-v1-release-runbook.md`）+ `a2846f7`→`dfe7d33`（Q85 `notes/xmnpu-v1-sdk-tools-mirror-audit.md`）+ `9d32588`→`1a05e21`（Q86 `notes/xmnpu-v1-release-runbook-validation.md`）+ `ae0cb8d`→`c95c340`（Q87 更新 `notes/xmnpu-v1-release-runbook.md`）。
+- **额外独立提交**：`2aaadae`（`docs/notes: R131 同步 2 篇 notes 漂移`）修复 root↔SDK 同名不一致（以 root `notes/` 为源，逐字节同步）：`notes/xmnpu-p1-sdk-sync-20261225-layernorm.md`、`notes/xmnpu-p1-sdk-sync-20261225-negabs-layouts.md`（SDK 侧多余历史头部已对齐 root）。其余同名 notes 经 cmp 已一致（DIFF_COUNT 0，排除 README）。
+- **Q83 安全核查**：仅 `sdk/docs/onfix_1063667.html` 存在且两处 token 已 `[REDACTED]`（meta csrf-token + JS `_token`）；root 无 `docs/onfix_1063667.html`；仓内敏感串检查命中均为 `[REDACTED]`/禁令文本/审计记录，无真实 token。
+- **B/C 决策标注（未纳入）**：B 类 `test_xmnpu_reduce_anyd_optin.py` 与 C 类 `tools/npu`/`tools/fsr412` **仍待用户/lead 决策**；本批不新增到 SDK、不改 guard/合同/waiver/CLI/验收/阈值；同步记录见 `notes/xmnpu-p3-sdk-sync-20261229-r131.md`。
+- **文档/SDK 同步**：根+SDK README/CHANGELOG/final-report/release-notes-draft/acceptance/toolchain-status 更新 R131 事实（R130 hash=96e31f1 补实；R131 hash 待定）；镜像 Q82–Q87 六篇笔记与 R131 同步记录到 `sdk/xmnpu/notes/`；root/SDK 同名 docs/notes（排除 README）cmp SAME。
+- **验证（主机/离线）**：`run_local_tests.py` 30/30 PASS（worktree 缺 gitignored 夹具时使用临时只读 symlink 指向 main，跑后清理）；`git diff --check` 通过；`git diff --name-only 96e31f1..HEAD` 无保护文件/代码改动（仅 docs/notes/sdk docs/notes/CHANGELOG/README/onfix 掩码）；`xmnpu_doc_counts.py --json` 计数写入同步记录。未触设备/未 push/未改 AGENTS/roadmap/.gitignore/代码/阈值/验收判定/默认行为。验收 3/4 仍 PARTIAL，M2 未达成，D1–D9 待决，不宣称发布就绪/已归档。
 ## §184 Round 130（2026-12-29）：Q76–Q81 文档/SDK/证据声明同步（worktree 本地，host-only）
 
 - **基线/分支**：main `6568c9f`（R129）；工作树 `.worktrees/ice_batch_r130` / 分支 `ice/batch-r130`。本批待 ff-only 入 main，R130 hash 待定（不写死）。

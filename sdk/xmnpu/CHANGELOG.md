@@ -1,8 +1,13 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 131（Q82–Q87 发布卫生/手册/SDK 镜像审计集成，host-only）
+
+- **R131（`.worktrees/ice_batch_r131` / `ice/batch-r131`，基线 main `96e31f1`=R130；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q82–Q87（`bd4e749`→`a5f929e` 发布卫生审计、`24e5a9f`→`f876a80` 掩码+4 篇 SDK notes 漂移修复、`ff2e648`→`87d341a` 发布手册、`a2846f7`→`dfe7d33` SDK tools 镜像审计、`9d32588`→`1a05e21` 手册实跑校验、`ae0cb8d`→`c95c340` 手册更新）+ 独立提交（`2aaadae`）修复 2 篇剩余 notes 漂移（`xmnpu-p1-sdk-sync-20261225-layernorm.md`、`xmnpu-p1-sdk-sync-20261225-negabs-layouts.md`，root↔SDK 同字节）。六篇 Q82–Q87 笔记入 root notes 与 `sdk/xmnpu/notes/`；新增 `notes/xmnpu-p3-sdk-sync-20261229-r131.md`（根+SDK）。
+- **事实/边界**：R130 已入 main（`96e31f1`，Q76–Q81 文档/SDK/证据声明同步）。Q83 仅掩码 `sdk/docs/onfix_1063667.html` 两处会话级 CSRF token 为 `[REDACTED]`（root 无同名 onfix html；仓内未见真实 token 残留）。Q84/Q87 手册/校验见 `notes/xmnpu-v1-release-runbook.md`、`notes/xmnpu-v1-release-runbook-validation.md`（仅手册/校验，不改 guard/合同/waiver/CLI/验收/阈值）。B 类 `test_xmnpu_reduce_anyd_optin.py` 与 C 类 `tools/npu`/`tools/fsr412` **仍待用户/lead 决策**（本批不纳入 SDK、不改 guard/合同/waiver/CLI/验收）。不改 AGENTS/roadmap/.gitignore/代码/阈值/验收判定/默认行为；未触设备/未 push。验收 3/4 仍 PARTIAL，M2 未达成，D1–D9 待决，不宣称发布就绪/已归档。
+
 ## 2026-12-29 Round 130（文档/SDK/证据声明同步，host-only）
 
-- **R130（`.worktrees/ice_batch_r130` / `ice/batch-r130`，基线 main `6568c9f`=R129；本批待 ff-only 入 main，R130 hash 待定）**：按序集成 Q76–Q81 笔记（`b71bb42`/`8dad804`/`a761d0f`/`983fcaa`/`37b5f84`/`0c1c930`，仅 notes）并应用 Q81 `[可立即应用]` 文档替换/同步：根+SDK README/CHANGELOG/final-report/release-notes/acceptance/toolchain-status 当前事实与镜像对齐；新增 `notes/xmnpu-p3-sdk-sync-20261229-r130.md`（根+SDK）；镜像 Q76–Q81 笔记到 `sdk/xmnpu/notes/`。
+- **R130（`.worktrees/ice_batch_r130` / `ice/batch-r130`，基线 main `6568c9f`=R129；已入 main `96e31f1`）**：按序集成 Q76–Q81 笔记（`b71bb42`/`8dad804`/`a761d0f`/`983fcaa`/`37b5f84`/`0c1c930`，仅 notes）并应用 Q81 `[可立即应用]` 文档替换/同步：根+SDK README/CHANGELOG/final-report/release-notes/acceptance/toolchain-status 当前事实与镜像对齐；新增 `notes/xmnpu-p3-sdk-sync-20261229-r130.md`（根+SDK）；镜像 Q76–Q81 笔记到 `sdk/xmnpu/notes/`。
 - **事实/边界**：R129 已入 main（`6568c9f`，P2-1 f32 fail-closed/Q74/beam 评审/Q75；本地 QA 30/30 37.3s）。QA runner `artifacts/xmnpu/qa/run_local_tests.py` 被 `.gitignore` 忽略（未入库）；复现需主工作区（Q73 待裁决，本批不实施）。证据（12-28 复跑 JSON/候选 A/AB2b/M8N/W2/W3/W4a/QA runner）均在 gitignored `artifacts/`，不随仓分发；以 manifest（SHA+快照日期+生成命令）为索引（Q80 方案 A），D7 批准前不宣称“已归档/随仓分发”。P1-1/P1-2/D1–D9 仍待用户/lead 决策（见 `notes/xmnpu-v1-release-decision-brief.md`），本批不写成已决。未触设备/未 push。
 
 ## 2026-12-29 Round 129（P2-1 lower_graph f32 fail-closed + Q74/beam 评审 + Q75 性能证据审计集成，host-only）
