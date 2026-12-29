@@ -1160,3 +1160,87 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ---------------------------------------------------------------------------
+# M8N real-input packing helpers (Q128 中3 closure)
+# ---------------------------------------------------------------------------
+
+M8N_INPUT_NAME = "ab"
+M8N_INPUT_BYTES = AB2B_INPUT_BYTES
+M8N_A_SHAPE = (AB2B_M_ROWS, AB2B_K)
+M8N_A_STORAGE_SHAPE = (AB2B_M_ROWS, AB2B_WIDTH)
+M8N_B_SHAPE = (AB2B_K, AB2B_WIDTH)
+M8N_PACK_RULE = (
+    "pack_m8n_ab(a[8,8] f32, b[8,512] f32) -> 32768 bytes: "
+    "A is written into the first 8 columns of each 512-wide row of the "
+    "16384-byte A zone (columns 8..511 are zero padding); B (8x512) follows "
+    "as 16384 bytes. Total 32768 bytes."
+)
+
+
+def _m8n_as_f32(x, name):
+    if isinstance(x, (list, tuple)):
+        arr = np.asarray(x, dtype=np.float32)
+    else:
+        arr = np.asarray(x)
+        if arr.dtype != np.float32:
+            raise ValueError("%s dtype must be float32 (got %s)" % (name, arr.dtype))
+    if not np.issubdtype(arr.dtype, np.floating):
+        raise ValueError("%s must be floating point (got %s)" % (name, arr.dtype))
+    return np.ascontiguousarray(arr, dtype=np.float32)
+
+
+def pack_m8n_ab(a, b):
+    a_arr = _m8n_as_f32(a, "A")
+    if a_arr.shape == M8N_A_SHAPE:
+        a_zone = np.zeros(M8N_A_STORAGE_SHAPE, dtype=np.float32)
+        a_zone[:, :AB2B_K] = a_arr
+    elif a_arr.shape == M8N_A_STORAGE_SHAPE:
+        a_zone = a_arr.copy()
+        if np.any(a_zone[:, AB2B_K:].view(np.uint32) != 0):
+            raise ValueError(
+                "A padding columns %d..%d must be exactly zero"
+                % (AB2B_K, AB2B_WIDTH - 1))
+    else:
+        raise ValueError(
+            "A shape must be %r or %r (got %r)"
+            % (M8N_A_SHAPE, M8N_A_STORAGE_SHAPE, a_arr.shape))
+    b_arr = _m8n_as_f32(b, "B")
+    if b_arr.shape != M8N_B_SHAPE:
+        raise ValueError(
+            "B shape must be %r (got %r)" % (M8N_B_SHAPE, b_arr.shape))
+    raw = (np.ascontiguousarray(a_zone, dtype="<f4").tobytes()
+           + np.ascontiguousarray(b_arr, dtype="<f4").tobytes())
+    if len(raw) != AB2B_INPUT_BYTES:
+        raise ValueError("packed ab bytes %d != %d"
+                         % (len(raw), AB2B_INPUT_BYTES))
+    return raw
+
+
+def unpack_m8n_ab(x):
+    a_zone, b = unpack_probe_ab2b(x)
+    a = a_zone[:, :AB2B_K].copy()
+    return a, a_zone, b
+
+
+def validate_m8n_ab(data):
+    if isinstance(data, np.ndarray):
+        if data.dtype == np.uint8:
+            raw = data.tobytes()
+        else:
+            raise ValueError("packed ab array must be uint8 bytes")
+    else:
+        raw = bytes(data)
+    if len(raw) != AB2B_INPUT_BYTES:
+        raise ValueError("ab length %d != %d" % (len(raw), AB2B_INPUT_BYTES))
+    a_zone = np.frombuffer(raw[:AB2B_A_BYTES], dtype="<f4").reshape(
+        AB2B_M_ROWS, AB2B_WIDTH)
+    if np.any(a_zone[:, AB2B_K:].view(np.uint32) != 0):
+        raise ValueError("A padding columns %d..%d are not zero"
+                         % (AB2B_K, AB2B_WIDTH - 1))
+    return True
+
+
+def simulate_m8n_ab(x):
+    return simulate_probe_ab2b(x)

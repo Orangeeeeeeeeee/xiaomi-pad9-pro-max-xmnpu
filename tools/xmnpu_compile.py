@@ -39,6 +39,18 @@ from xmnpu_onnx_importer import (  # noqa: E402
     to_legacy_ir,
 )
 
+# M8N real-input packing helpers (Q128 中3 closure); late-safe import.
+try:
+    from xmnpu_p2_tma_probe_m8n import (  # noqa: E402
+        pack_m8n_ab, unpack_m8n_ab, validate_m8n_ab,
+        M8N_INPUT_NAME, M8N_INPUT_BYTES, M8N_PACK_RULE,
+    )
+except Exception:  # pragma: no cover
+    pack_m8n_ab = unpack_m8n_ab = validate_m8n_ab = None  # type: ignore
+    M8N_INPUT_NAME = "ab"
+    M8N_INPUT_BYTES = 32768
+    M8N_PACK_RULE = "pack_m8n_ab(a[8,8], b[8,512]) -> 32768 bytes"
+
 VALID_PRECISIONS = ("auto", "f32", "f16", "i8", "u8")
 VALID_LOWERING = ("auto", "p0", "p1")
 VALID_TILE_BACKENDS = ("off", "tileir")
@@ -422,6 +434,10 @@ class CompileResult:
     # Filled when run_reference=True: {"outputs": {name: logical np.ndarray},
     # "outputs_fnv64": {name: hex}, "precision": dtype}; else None.
     interpret_result: Optional[Dict[str, Any]] = None
+    # M8N real-input packing metadata (Q128 中3 closure); None unless
+    # gemm_backend='ab2b-m8n' produced a converted graph.
+    m8n_ab: Optional[bytes] = None
+    m8n_input: Optional[Dict[str, Any]] = None
     # Filled when compile_model(..., bundle_dir=...) exported a runtime bundle
     # (tools/xmnpu_kgraph_bundle.py): manifest dict / directory / ok flag.
     runtime_bundle: Optional[Dict[str, Any]] = None
@@ -500,6 +516,149 @@ def _has_quantized_route(graph: Graph) -> bool:
     return any(nd.op in _QUANT_ROUTE_OPS for nd in graph.nodes)
 
 
+def _extract_m8n_b(graph: Any) -> "np.ndarray":
+    import numpy as np
+    vals = getattr(graph, "values", {}) or {}
+    nodes = list(getattr(graph, "nodes", []) or [])
+    if not nodes:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                         "cannot extract M8N B: graph has no node")
+    node = nodes[0]
+    b_val = vals.get(node.inputs[1])
+    if b_val is None or getattr(b_val, "const", None) is None:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                         "M8N B is not a constant initializer; provide m8n_b explicitly")
+    arr = np.frombuffer(b_val.const, dtype="<f4").reshape(-1)
+    try:
+        shape = tuple(int(v) for v in getattr(b_val, "shape", ()))
+    except Exception:
+        shape = ()
+    if shape and int(np.prod(shape)) != arr.size:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                         "M8N B initializer size mismatch")
+    if arr.size != 8 * 512:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                         "M8N B initializer must have 4096 f32 values (got %d)"
+                         % arr.size)
+    return arr.reshape(8, 512).astype(np.float32, copy=True)
+
+
+def _coerce_m8n_ab_bytes(x: Any) -> bytes:
+    if isinstance(x, (bytes, bytearray)):
+        raw = bytes(x)
+    elif isinstance(x, np.ndarray):
+        if x.dtype == np.uint8:
+            raw = x.tobytes()
+        else:
+            raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                             "packed ab array must be uint8 bytes")
+    else:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                         "packed ab must be bytes/bytearray/uint8 ndarray")
+    validate_m8n_ab(raw)
+    return raw
+
+
+def _resolve_m8n_ab_from_mapping(m: Any, graph: Any) -> "Optional[bytes]":
+    if not isinstance(m, dict):
+        return None
+    for key in ("ab", "packed", "ab_bytes", "data", "input"):
+        if key in m:
+            return _coerce_m8n_ab_bytes(m[key])
+    a = None
+    b = None
+    for ka in ("a", "A", "x", "input_a", "A_input", "lhs"):
+        if ka in m:
+            a = m[ka]
+            break
+    for kb in ("b", "B", "w", "weight", "input_b", "B_const", "rhs"):
+        if kb in m:
+            b = m[kb]
+            break
+    if a is None and b is None:
+        return None
+    if a is None:
+        raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                         "M8N input mapping has B but no A")
+    if b is None:
+        if graph is None:
+            raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                             "M8N input mapping has A but no B and no graph B")
+        b = _extract_m8n_b(graph)
+    packed = pack_m8n_ab(a, b)
+    validate_m8n_ab(packed)
+    return packed
+
+
+def _resolve_m8n_ab_input(*, m8n_ab: Any, m8n_a: Any, m8n_b: Any,
+                           m8n_inputs: Any, sample_inputs: Any,
+                           input_hex: Any, graph: Any,
+                           run_reference: bool, allow_synthetic: bool):
+    import numpy as np
+    packed = None
+    # 1. explicit packed ab
+    if m8n_ab is not None:
+        if isinstance(m8n_ab, dict):
+            packed = _resolve_m8n_ab_from_mapping(m8n_ab, graph)
+            if packed is None:
+                raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                                 "m8n_ab mapping did not contain A/B/ab")
+        else:
+            packed = _coerce_m8n_ab_bytes(m8n_ab)
+    # 2. explicit a/b
+    elif m8n_a is not None or m8n_b is not None:
+        a = m8n_a
+        b = m8n_b
+        if a is None:
+            raise XmnpuError("E_M8N_INPUT_REQUIRED", "m8n_a is required")
+        if b is None:
+            if graph is None:
+                raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                                 "m8n_b is required (no graph B available)")
+            b = _extract_m8n_b(graph)
+        packed = pack_m8n_ab(a, b)
+        validate_m8n_ab(packed)
+    # 3. m8n_inputs
+    elif m8n_inputs is not None:
+        if isinstance(m8n_inputs, dict):
+            packed = _resolve_m8n_ab_from_mapping(m8n_inputs, graph)
+            if packed is None:
+                raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                                 "m8n_inputs mapping did not contain A/B/ab")
+        else:
+            packed = _coerce_m8n_ab_bytes(m8n_inputs)
+    # 4. sample_inputs
+    elif sample_inputs is not None:
+        if isinstance(sample_inputs, dict):
+            packed = _resolve_m8n_ab_from_mapping(sample_inputs, graph)
+            if packed is None:
+                raise XmnpuError("E_M8N_INPUT_REQUIRED",
+                                 "sample_inputs mapping did not contain A/B/ab")
+        else:
+            packed = _coerce_m8n_ab_bytes(sample_inputs)
+    # 5. input_hex['ab']
+    elif isinstance(input_hex, dict) and "ab" in input_hex:
+        packed = bytes.fromhex(input_hex["ab"])
+        validate_m8n_ab(packed)
+    else:
+        packed = None
+
+    if packed is None:
+        if allow_synthetic or (not run_reference):
+            packed = bytes(M8N_INPUT_BYTES)
+            synthetic = True
+        else:
+            raise XmnpuError(
+                "E_M8N_INPUT_REQUIRED",
+                "M8N run_reference requires a real A/B input; pass m8n_a/m8n_b, "
+                "m8n_ab, m8n_inputs or sample_inputs (or m8n_allow_synthetic=True)",
+                hint=M8N_PACK_RULE)
+    else:
+        synthetic = False
+    validate_m8n_ab(packed)
+    return packed, synthetic
+
+
 def compile_model(
     model_path: str,
     *,
@@ -521,6 +680,12 @@ def compile_model(
     tile_backend: str = "off",
     gemm_backend: str = "conv",
     reduce_anyd: str = "off",
+    m8n_ab: Any = None,
+    m8n_a: Any = None,
+    m8n_b: Any = None,
+    m8n_inputs: Any = None,
+    sample_inputs: Any = None,
+    m8n_allow_synthetic: bool = False,
     optimize: bool = False,
     passes: Optional[Sequence[str]] = None,
     memplan: bool = False,
@@ -732,10 +897,47 @@ def compile_model(
     if _m8n_converted:
         lowering_stats = {"engine": "m8n-optin", "converted": 1}
         lowering_notes = ["opt-in M8N conversion: qualifying f32 MatMul/Gemm -> gemm_f32_m8k8_ab2b"]
-        ir = {"inputs": [{"name": "ab", "bytes": 32768, "init": "zero"}],
+        # Resolve real A/B input for the frozen M8N ab buffer (Q128 中3).  The
+        # frozen plan bytes stay unchanged (buf ab ... zero); only the host-side
+        # interpret/reference input and metadata reflect the packed bytes.
+        _m8n_ab_bytes, _m8n_synthetic = _resolve_m8n_ab_input(
+            m8n_ab=m8n_ab, m8n_a=m8n_a, m8n_b=m8n_b,
+            m8n_inputs=m8n_inputs, sample_inputs=sample_inputs,
+            input_hex=input_hex, graph=graph,
+            run_reference=run_reference,
+            allow_synthetic=m8n_allow_synthetic,
+        )
+        if _m8n_synthetic:
+            _ab_init = "zero"
+        else:
+            _ab_init = "hex:" + _m8n_ab_bytes.hex()
+        ir = {"inputs": [{"name": "ab", "bytes": 32768, "init": _ab_init}],
               "nodes": [{"op": "gemm_f32_m8k8_ab2b", "in": ["ab"], "out": "c",
                          "M": 8, "K": 8, "N": 512, "dtype": "f32"}],
               "outputs": ["c"]}
+        result.m8n_ab = _m8n_ab_bytes
+        result.m8n_input = {
+            "name": M8N_INPUT_NAME,
+            "bytes": M8N_INPUT_BYTES,
+            "pack": M8N_PACK_RULE,
+            "pack_helper": "xmnpu_compile.pack_m8n_ab",
+            "unpack_helper": "xmnpu_compile.unpack_m8n_ab",
+            "validate_helper": "xmnpu_compile.validate_m8n_ab",
+            "a_shape": [8, 8],
+            "b_shape": [8, 512],
+            "storage_a_shape": [8, 512],
+            "synthetic": bool(_m8n_synthetic),
+            "sha256": hashlib.sha256(_m8n_ab_bytes).hexdigest(),
+        }
+        if _m8n_synthetic:
+            result.m8n_input["synthetic_reason"] = (
+                "no real A/B supplied; zero-filled ab (explicit synthetic)")
+            lowering_notes.append(
+                "M8N reference uses synthetic zero-filled ab (marked synthetic)")
+        else:
+            lowering_notes.append(
+                "M8N reference uses real packed ab (sha256=%s)"
+                % result.m8n_input["sha256"])
         # skip the normal lowering branches
         use_p1 = False
     elif use_p1:

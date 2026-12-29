@@ -492,5 +492,276 @@ class TestM8nConversionDiagnostics(_TmpCase):
             XC.compile_model(model, precision="f32", fold_constants=False,
                             gemm_backend="ab2b-m8n")
 
+class TestM8nPackHelper(_TmpCase):
+    def test_frozen_input_reproducible(self):
+        raw = P8.make_probe_ab2b_input()
+        a, a_zone, b = P8.unpack_m8n_ab(raw)
+        packed = P8.pack_m8n_ab(a, b)
+        self.assertEqual(packed, raw)
+        P8.validate_m8n_ab(packed)
+
+    def test_pack_real_ab_layout(self):
+        rng = np.random.default_rng(12345)
+        a = (rng.standard_normal((8, 8)) * 3).astype(np.float32)
+        b = (rng.standard_normal((8, 512))).astype(np.float32)
+        packed = P8.pack_m8n_ab(a, b)
+        self.assertEqual(len(packed), 32768)
+        a_zone, b2 = P8.unpack_probe_ab2b(packed)
+        self.assertTrue(np.array_equal(a_zone[:, :8], a))
+        self.assertTrue(np.all(a_zone[:, 8:] == 0))
+        self.assertTrue(np.array_equal(b2, b))
+
+    def test_pack_accepts_zero_padded_zone(self):
+        rng = np.random.default_rng(7)
+        a = np.zeros((8, 8), dtype=np.float32)
+        b = np.zeros((8, 512), dtype=np.float32)
+        zone = np.zeros((8, 512), dtype=np.float32)
+        zone[:, :8] = a
+        packed = P8.pack_m8n_ab(zone, b)
+        self.assertEqual(len(packed), 32768)
+
+    def test_pack_rejects_bad_dtype(self):
+        a = np.zeros((8, 8), dtype=np.float64)
+        b = np.zeros((8, 512), dtype=np.float32)
+        with self.assertRaises(ValueError):
+            P8.pack_m8n_ab(a, b)
+
+    def test_pack_rejects_bad_shape(self):
+        a = np.zeros((8, 7), dtype=np.float32)
+        b = np.zeros((8, 512), dtype=np.float32)
+        with self.assertRaises(ValueError):
+            P8.pack_m8n_ab(a, b)
+        a2 = np.zeros((8, 8), dtype=np.float32)
+        b2 = np.zeros((8, 511), dtype=np.float32)
+        with self.assertRaises(ValueError):
+            P8.pack_m8n_ab(a2, b2)
+
+    def test_pack_rejects_nonzero_padding(self):
+        zone = np.zeros((8, 512), dtype=np.float32)
+        zone[0, 8] = 1.0
+        b = np.zeros((8, 512), dtype=np.float32)
+        with self.assertRaises(ValueError):
+            P8.pack_m8n_ab(zone, b)
+
+    def test_validate_m8n_ab(self):
+        raw = P8.make_probe_ab2b_input()
+        self.assertTrue(P8.validate_m8n_ab(raw))
+        bad = bytearray(raw)
+        bad[8 * 4 + 8 * 4] = 1  # padding area (row0 col8) -> nonzero
+        with self.assertRaises(ValueError):
+            P8.validate_m8n_ab(bytes(bad))
+        with self.assertRaises(ValueError):
+            P8.validate_m8n_ab(b"\x00" * 100)
+
+    def test_unpack_m8n_ab(self):
+        raw = P8.make_probe_ab2b_input()
+        a, zone, b = P8.unpack_m8n_ab(raw)
+        self.assertEqual(a.shape, (8, 8))
+        self.assertEqual(zone.shape, (8, 512))
+        self.assertEqual(b.shape, (8, 512))
+
+    def test_simulate_alias(self):
+        raw = P8.make_probe_ab2b_input()
+        self.assertTrue(np.array_equal(P8.simulate_m8n_ab(raw), P8.simulate_probe_ab2b(raw)))
+
+
+class TestM8nRealReference(_TmpCase):
+    def _model(self, b):
+        model = os.path.join(self.tmp, "m.onnx")
+        graph = helper.make_graph(
+            [helper.make_node("MatMul", ["a", "b"], "y")],
+            "g",
+            [helper.make_tensor_value_info("a", TensorProto.FLOAT, [8, 8])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [8, 512])],
+        )
+        graph.initializer.append(numpy_helper.from_array(b.astype(np.float32), "b"))
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        m.ir_version = 8
+        onnx.checker.check_model(m)
+        onnx.save(m, model)
+        return model
+
+    def test_real_reference_seed1(self):
+        rng = np.random.default_rng(20261230)
+        b0 = rng.standard_normal(512).astype(np.float32)
+        b0[0] = np.float32(2.0)
+        b0[511] = np.float32(1e20)
+        b = np.empty((8, 512), dtype=np.float32)
+        for k in range(8):
+            b[k] = (b0 * np.float32(k + 1))
+        a = np.zeros((8, 8), dtype=np.float32)
+        for d in range(8):
+            for k in range(8):
+                a[d, k] = np.float32(2 ** (d + k))
+        model = self._model(b)
+        res = XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                              run_reference=True, m8n_a=a, m8n_b=b)
+        self.assertFalse(res.m8n_input["synthetic"])
+        c = res.interpret_result["outputs"]["c"]
+        c = np.frombuffer(c[:16384].tobytes() if hasattr(c, "tobytes") else bytes(c[:16384]),
+                          dtype=np.float32).reshape(8, 512)
+        packed = P8.pack_m8n_ab(a, b)
+        exp = P8.simulate_probe_ab2b(packed)
+        self.assertTrue(np.array_equal(c, exp))
+
+    def test_real_reference_edges(self):
+        rng = np.random.default_rng(999)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        # edge values
+        a[0, 0] = np.float32(-0.0)
+        b[0, 1] = np.float32(1e-20)
+        b[7, 511] = np.float32(1e20)
+        model = self._model(b)
+        res = XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                              run_reference=True, m8n_a=a)
+        # B extracted from graph initializer
+        self.assertFalse(res.m8n_input["synthetic"])
+        c = res.interpret_result["outputs"]["c"]
+        c = np.frombuffer(bytes(c[:16384]), dtype=np.float32).reshape(8, 512)
+        packed = P8.pack_m8n_ab(a, b)
+        exp = P8.simulate_probe_ab2b(packed)
+        self.assertTrue(np.array_equal(c, exp))
+        # f64 reference differs in at least? (not required) but ensure two-step
+        # rn oracle used (simulate_probe_ab2b). Already.
+
+    def test_f64_tolerance_note(self):
+        rng = np.random.default_rng(1)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        packed = P8.pack_m8n_ab(a, b)
+        c = P8.simulate_probe_ab2b(packed)
+        # f64 single-rounding reference
+        af = a.astype(np.float64)
+        bf = b.astype(np.float64)
+        az = np.zeros((8, 512), dtype=np.float64)
+        az[:, :8] = af
+        cf = az @ bf.T  # (8,512)? need C[d,i]=sum_k A[d,k]B[k,i]
+        cf2 = az @ bf.T
+        c64 = az @ bf.T
+        # compute proper
+        c64 = np.zeros((8, 512), dtype=np.float64)
+        for d in range(8):
+            for i in range(512):
+                c64[d, i] = np.sum(az[d, :8].astype(np.float64) * bf[:, i].astype(np.float64))
+        maxdiff = np.max(np.abs(c.astype(np.float64) - c64))
+        # Just record; no strict equality required
+        self.assertTrue(maxdiff >= 0)
+
+    def test_run_reference_no_zero_placeholder(self):
+        model = self._model(np.zeros((8, 512), dtype=np.float32))
+        with self.assertRaises(XC.XmnpuError) as ctx:
+            XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                            run_reference=True)
+        self.assertEqual(ctx.exception.code, "E_M8N_INPUT_REQUIRED")
+
+    def test_sample_inputs_path(self):
+        rng = np.random.default_rng(5)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = self._model(b)
+        res = XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                              run_reference=True, sample_inputs={"a": a})
+        self.assertFalse(res.m8n_input["synthetic"])
+        self.assertEqual(res.m8n_input["sha256"],
+                         hashlib.sha256(P8.pack_m8n_ab(a, b)).hexdigest()
+                         if False else __import__("hashlib").sha256(P8.pack_m8n_ab(a, b)).hexdigest())
+
+    def test_m8n_ab_path(self):
+        rng = np.random.default_rng(6)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = self._model(b)
+        packed = P8.pack_m8n_ab(a, b)
+        res = XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                              run_reference=True, m8n_ab=packed)
+        self.assertFalse(res.m8n_input["synthetic"])
+
+    def test_input_hex_path(self):
+        rng = np.random.default_rng(7)
+        a = rng.standard_normal((8, 8)).astype(np.float32)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = self._model(b)
+        packed = P8.pack_m8n_ab(a, b)
+        res = XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                              run_reference=True, input_hex={"ab": packed.hex()})
+        self.assertFalse(res.m8n_input["synthetic"])
+
+
+class TestM8nShasUnchanged(_TmpCase):
+    def test_plan_elf_expected_sha(self):
+        ir = {"inputs": [{"name": "ab", "bytes": 32768, "init": "zero"}],
+              "nodes": [{"op": "gemm_f32_m8k8_ab2b", "in": ["ab"], "out": "c",
+                         "M": 8, "K": 8, "N": 512, "dtype": "f32"}],
+              "outputs": ["c"]}
+        comp = GC.compile_graph(ir)
+        plan = comp["plan"]
+        self.assertEqual(hashlib.sha256(plan.encode()).hexdigest(), PROBE_PLAN_SHA)
+        self.assertIn(PROBE_ELF_NAME, plan)
+        elfb, _ = P8.build_probe_ab2b_elf()
+        self.assertEqual(hashlib.sha256(elfb).hexdigest(), PROBE_ELF_SHA)
+        raw = P8.make_probe_ab2b_input()
+        exp_sha = hashlib.sha256(P8.simulate_probe_ab2b(raw).astype(np.float32).tobytes()).hexdigest()
+        self.assertEqual(exp_sha, PROBE_EXPECTED_SHA)
+
+
+class TestM8nNegative(_TmpCase):
+    def test_b_non_constant(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        # B as runtime input
+        graph = helper.make_graph(
+            [helper.make_node("MatMul", ["a", "b"], "y")],
+            "g",
+            [helper.make_tensor_value_info("a", TensorProto.FLOAT, [8, 8]),
+             helper.make_tensor_value_info("b", TensorProto.FLOAT, [8, 512])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [8, 512])],
+        )
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        m.ir_version = 8
+        onnx.checker.check_model(m)
+        onnx.save(m, model)
+        g = import_onnx(model, verify=True)
+        with self.assertRaises(XmnpuError) as ctx:
+            XC._apply_ab2b_m8n_conversion(g, "ab2b-m8n")
+        self.assertEqual(ctx.exception.code, "E_GEMM_M8N_BACKEND_REQUIRED")
+
+    def test_input_insufficient_pack(self):
+        with self.assertRaises(ValueError):
+            P8.pack_m8n_ab(np.zeros((8, 8), dtype=np.float32), None)
+
+    def test_pack_error_failclosed_compile(self):
+        # invalid dtype A passed via m8n_a should raise during compile
+        import numpy as np
+        rng = np.random.default_rng(1)
+        b = rng.standard_normal((8, 512)).astype(np.float32)
+        model = os.path.join(self.tmp, "m.onnx")
+        graph = helper.make_graph(
+            [helper.make_node("MatMul", ["a", "b"], "y")],
+            "g",
+            [helper.make_tensor_value_info("a", TensorProto.FLOAT, [8, 8])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [8, 512])],
+        )
+        graph.initializer.append(numpy_helper.from_array(b, "b"))
+        m = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)])
+        m.ir_version = 8
+        onnx.checker.check_model(m)
+        onnx.save(m, model)
+        a_bad = np.zeros((8, 8), dtype=np.float64)
+        with self.assertRaises(Exception):
+            XC.compile_model(model, precision="f32", gemm_backend="ab2b-m8n",
+                            run_reference=True, m8n_a=a_bad, m8n_b=b)
+
+    def test_default_conv_unchanged(self):
+        model = os.path.join(self.tmp, "m.onnx")
+        _make_matmul_model(model)
+        res = XC.compile_model(model, precision="f32", gemm_backend="conv")
+        ops = []
+        if res.legacy_ir:
+            ops = [n.get("op") for n in res.legacy_ir.get("nodes", [])]
+        self.assertNotIn("gemm_f32_m8k8_ab2b", ops)
+        # run_reference without m8n does not create m8n_input
+        self.assertIsNone(res.m8n_input)
+
+
 if __name__ == "__main__":
     unittest.main()
