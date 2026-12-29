@@ -526,6 +526,58 @@ def _exact_spec(nd):
         raise SystemExit("exactconv node %r invalid spec: %s" % (nd.get("out"), e))
 
 
+
+def _gemm_m8n_validate(nd):
+    """Validate gemm_f32_m8k8_ab2b geometry/attrs; raise typed errors."""
+    from xmnpu_ir import XmnpuError
+    op = nd.get("op", "gemm_f32_m8k8_ab2b")
+    node = nd.get("out")
+    M = int(nd.get("M", 8))
+    K = int(nd.get("K", 8))
+    N = int(nd.get("N", 512))
+    dtype = str(nd.get("dtype", "f32")).lower()
+    if (M, K, N) != (8, 8, 512) or dtype != "f32":
+        raise XmnpuError("E_GEMM_M8N_GEOMETRY",
+                         "gemm_f32_m8k8_ab2b requires M=8,K=8,N=512 f32 "
+                         "(got M=%d,K=%d,N=%d,dtype=%s)" % (M, K, N, dtype),
+                         node=node, op=op)
+    layout = str(nd.get("layout", nd.get("order", nd.get("memory_layout", "row-major"))))
+    layout = layout.lower().replace("_", "-").replace(" ", "-")
+    if layout not in ("row-major", "rowmajor"):
+        raise XmnpuError("E_GEMM_M8N_GEOMETRY",
+                         "gemm_f32_m8k8_ab2b requires row-major layout (got %r)" % layout,
+                         node=node, op=op)
+    transA = bool(nd.get("transA", nd.get("trans_a", False)))
+    transB = bool(nd.get("transB", nd.get("trans_b", False)))
+    if transA or transB:
+        raise XmnpuError("E_UNSUPPORTED_ATTR",
+                         "gemm_f32_m8k8_ab2b does not support transpose (transA=%s,transB=%s)"
+                         % (transA, transB), node=node, op=op)
+    bias = nd.get("bias", nd.get("beta", None))
+    if bias not in (None, False, 0, 0.0, "none", "None"):
+        raise XmnpuError("E_UNSUPPORTED_ATTR",
+                         "gemm_f32_m8k8_ab2b does not support bias (got %r)" % (bias,),
+                         node=node, op=op)
+    act = nd.get("activation", nd.get("act", nd.get("relu", None)))
+    if act not in (None, "", "none", "None", False, 0):
+        raise XmnpuError("E_UNSUPPORTED_ATTR",
+                         "gemm_f32_m8k8_ab2b does not support activation (got %r)" % (act,),
+                         node=node, op=op)
+    shared_B = nd.get("shared_B", nd.get("shared_b", True))
+    if shared_B in (False, 0, "false", "False", "no"):
+        raise XmnpuError("E_UNSUPPORTED_ATTR",
+                         "gemm_f32_m8k8_ab2b requires shared B", node=node, op=op)
+    # extra unknown attrs check (allow known)
+    known = {"op", "in", "input", "out", "M", "K", "N", "dtype", "layout", "order",
+             "memory_layout", "transA", "trans_a", "transB", "trans_b", "bias", "beta",
+             "activation", "act", "relu", "shared_B", "shared_b", "gemm_backend"}
+    for k in nd.keys():
+        if k not in known:
+            raise XmnpuError("E_UNSUPPORTED_ATTR",
+                             "gemm_f32_m8k8_ab2b unsupported attr %r" % (k,),
+                             node=node, op=op)
+
+
 def compile_graph(ir):
     ir = LO.expand_ir(ir)  # kc-elem task-41: expand layout_* nodes to copy2d/gather (no new ELF)
     ir = PL.expand_ir(ir)  # kc-asm task-39: expand maxpool_f16/avgpool_f16 to existing primitives
@@ -1176,6 +1228,54 @@ def compile_graph(ir):
                               ih_bits=ih_bits, il_bits=il_bits,
                               extra="block=512 dispatch=%d traversal=0 shared=0x20000" % n_blocks))
             continue
+        if op == "gemm_f32_m8k8_ab2b":
+            _gemm_m8n_validate(nd)
+            import xmnpu_p2_tma_probe_m8n as _P8
+            _ins = nd.get("in", ([nd.get("input")] if nd.get("input") else []))
+            _in_name = _ins[0] if _ins else "ab"
+            _out_name = nd.get("out", "c")
+            # fixed buffers matching the frozen M8N recipe
+            add_buf(_in_name, _P8.AB2B_INPUT_BYTES, "zero")
+            add_buf(_out_name, _P8.AB2B_C_BYTES, "zero")
+            _elf_name = _P8.elf_name_for_sha(_P8.AB2B_ELF_SHA256)
+            _plan = _P8.gen_probe_ab2b_plan(_elf_name)
+            # aliases (subbuf views) for the frozen recipe (parents fixed ab/c)
+            _alias_list = []
+            for _line in _P8.AB2B_PLAN_BUFFER_LINES:
+                _parts = _line.split()
+                if _parts and _parts[0] == "subbuf":
+                    _alias_list.append((_parts[1], _parts[2],
+                                       int(_parts[3]), int(_parts[4])))
+            for _al in _alias_list:
+                add_alias(_al[0], _al[1], _al[2], _al[3])
+            # 8 nodes matching frozen recipe
+            _nodes = []
+            for _d in range(_P8.AB2B_NODE_COUNT):
+                _args = " ".join("arg=" + a for a in _P8.AB2B_PLAN_ARGS_BY_ROW[_d])
+                _nodes.append(dict(id="n%d" % _d, elf=_elf_name,
+                                   kernel=_P8.AB2B_KERNEL, args=_P8.AB2B_PLAN_ARGS_BY_ROW[_d],
+                                   op=op, extra=_P8.AB2B_LAUNCH))
+            # store a raw combined plan override on first node? We'll override final plan below.
+            # Record in a module-level-ish stash via nd? Use comp plan replacement after loop.
+            # Instead, set a flag and stash plan/aliases in local closure variables captured
+            # by monkeypatching? compile_graph assembles plan after loop; need inject.
+            # We'll append a sentinel node with raw_line containing full plan? Simpler:
+            # Override by storing in a global dict keyed by id(self)? Use list on ir.
+            ir.setdefault("_m8n_plan", _plan)
+            ir.setdefault("_m8n_nodes", _nodes)
+            # prevent generic plan node emission for this op by 'continue' with no node append
+            # But edges/aliases already added. We still need avoid appending generic node.
+            # Record outputs producer
+            if _in_name in producers:
+                pass
+            producers[_out_name] = "n0"
+            # append node dicts for metadata (optional)
+            for _ndd in _nodes:
+                nodes.append(dict(id=_ndd["id"], elf=_ndd["elf"], kernel=_ndd["kernel"],
+                                  args=list(_ndd["args"]), op=op, in_name=_in_name,
+                                  out=_out_name, extra=_P8.AB2B_LAUNCH))
+            continue
+
         if op not in OPS:
             raise SystemExit("unsupported op %r" % op)
         spec = OPS[op]
@@ -1217,22 +1317,28 @@ def compile_graph(ir):
                           args=args, op=op, in_name=in_name, out=out, length=length, value=nd.get("value")))
         if len(ir.get("inputs", [])):
             pass
-    plan_lines = ["# xmnpu graph plan (xmnpu_graph_compiler.py)"]
-    for name in order:
-        b = bufs[name]
-        init = "in" if b["init"].startswith("hex:") else b["init"]
-        plan_lines.append("buf %s %d %s" % (name, b["size"], init))
-    for (an, parent, off, size) in aliases:
-        plan_lines.append("subbuf %s %s %d %d" % (an, parent, off, size))
-    for n in nodes:
-        if n.get("raw_line"):
-            plan_lines.append(n["raw_line"])
-            continue
-        extra = (" " + n["extra"]) if n.get("extra") else ""
-        plan_lines.append("node %s %s %s %s%s" % (n["id"], n["elf"], n["kernel"], " ".join(n["args"]), extra))
-    for a, b in edges:
-        plan_lines.append("edge %s %s" % (a, b))
-    plan = "\n".join(plan_lines) + "\n"
+    if ir.get("_m8n_plan"):
+        plan = ir["_m8n_plan"]
+        # ensure trailing newline
+        if not plan.endswith("\n"):
+            plan = plan + "\n"
+    else:
+        plan_lines = ["# xmnpu graph plan (xmnpu_graph_compiler.py)"]
+        for name in order:
+            b = bufs[name]
+            init = "in" if b["init"].startswith("hex:") else b["init"]
+            plan_lines.append("buf %s %d %s" % (name, b["size"], init))
+        for (an, parent, off, size) in aliases:
+            plan_lines.append("subbuf %s %s %d %d" % (an, parent, off, size))
+        for n in nodes:
+            if n.get("raw_line"):
+                plan_lines.append(n["raw_line"])
+                continue
+            extra = (" " + n["extra"]) if n.get("extra") else ""
+            plan_lines.append("node %s %s %s %s%s" % (n["id"], n["elf"], n["kernel"], " ".join(n["args"]), extra))
+        for a, b in edges:
+            plan_lines.append("edge %s %s" % (a, b))
+        plan = "\n".join(plan_lines) + "\n"
     return {"bufs": bufs, "nodes": nodes, "edges": edges, "plan": plan,
             "outputs": ir.get("outputs", []), "elem_configs": elem_cfgs,
             "elem_elf": elem_elf, "phase_configs": phase_cfgs,
@@ -1280,6 +1386,23 @@ def interpret(ir, compiled):
 
     for nd in ir["nodes"]:
         op = nd["op"]
+        if op == "gemm_f32_m8k8_ab2b":
+            _gemm_m8n_validate(nd)
+            import xmnpu_p2_tma_probe_m8n as _P8
+            ins = nd.get("in", ([nd.get("input")] if nd.get("input") else []))
+            in_name = ins[0] if ins else "ab"
+            out_name = nd.get("out", "c")
+            raw_in = _getbuf(in_name)
+            raw_bytes = bytes(raw_in.tolist()) if hasattr(raw_in, "tolist") else bytes(raw_in)
+            raw_bytes = raw_bytes[:_P8.AB2B_INPUT_BYTES]
+            out_arr = _P8.simulate_probe_ab2b(raw_bytes)
+            out_bytes = np.ascontiguousarray(out_arr, dtype=np.float32).tobytes()
+            if out_arr.dtype != np.float32:
+                out_bytes = np.ascontiguousarray(out_arr.astype(np.float32)).tobytes()
+            outbuf = _getbuf(out_name)
+            outbuf[:len(out_bytes)] = np.frombuffer(out_bytes, dtype=np.uint8)
+            env[out_name] = outbuf
+            continue
         if op == "conv":
             dt = nd.get("dtype", "f16")
             Bpp = 2 if dt == "f16" else 1
