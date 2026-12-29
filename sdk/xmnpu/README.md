@@ -12,6 +12,12 @@
 
 
 
+## 近期更新（2026-12-29 Round 136 Q98/Q99 静态扫描零命中 + 台账/文档/SDK 同步，host-only）
+
+- **R136（worktree `.worktrees/beam_batch_r136` / `beam/batch-r136`，基线 main `d939d0d` = R135；本批待 ff-only 入 main）**：按序 cherry-pick 2 提交（无冲突）：`fda382c`（Q98 全仓/可读工作区盲区扫描，`notes/xmnpu-p2-tma-cbox-gt1-repo-scan.md` 60 行）+ `ab1f6e6`（Q99 .bell/APK/截断 mida 主机只读静态扫描，`notes/xmnpu-p2-ab2b-bell-apk-npu-scan.md` 47 行）；更新 `notes/xmnpu-ab2b-probe-ledger.md` §10；新增 `notes/xmnpu-p3-sdk-sync-20261229-r136.md`（根+SDK）；镜像 Q98/Q99 两笔记与 §10 台账更新到 `sdk/xmnpu/notes/`；同步 README/CHANGELOG/docs/final-report/release-notes/acceptance/toolchain-status。
+- **事实/边界**：Q98 扫描 262,477 文本文件（22,919 含 TMA 标记、5,549,696 node 行）+ 厂商库/ELF：3-desc C box>1 非探针 0 例（仅 P0-B 探针 2 例）；3-desc C_SETUP f10 bits3:1≠3 变体 0 例。Q99：18 .bell OMDL、2 APK、8 截断 mida、3 完整 mida、>20MB 代表样本有界扫描；精确描述符计数全 0，零命中。**不能据此称"不存在"**（设备端样本、部分大文件、缺失 `.tmp_device_queue/run/work/efficientnet_lite4/plan.xkg` 仍为盲区）；**主机静态侧已穷尽，无更多可挖**。P0-B C box2 维持暂缓；P0-C 维持原状态；V3 暂不批准；V2 deferred/禁排窗；W4b-lite 不运行。M2 未达成；验收 3/4 PARTIAL 不变；D1–D9 待决。若解阻 P0-B 需设备端探针/厂商 AINR 样本，须按 AGENTS §5 交 ds 子代理并经 lead/用户批准。不改 AGENTS/roadmap/.gitignore/阈值/验收判定/guard/代码/CLI/默认行为；不触设备/不 push。
+- **验证（主机/离线）**：`run_local_tests.py` 待跑；`tools/xmnpu_guard.py` 待跑；`git diff --check` 待跑；`tools/xmnpu_doc_counts.py --json` 待跑。
+
 ## 近期更新（2026-12-29 Round 132 Q88/Q89 静态解码 + P0-B/W4b-lite 离线实现/评审集成，host-only）
 
 - **R132（worktree `.worktrees/ice_batch_r132` / `ice/batch-r132`，基线 main `b79b873` = R131；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q88/Q89（`505f8d7`→`593bc3e`、`ea5fb7c`→`a68c882`）+ P0-B 离线实现/beam 评审（`e6aa867`→`da970ab`、`a3bae01`→`8da8ff8`）+ W4b-lite 离线实现/beam 评审（`97b3b39`→`36685f1`、`0566b9d`→`692eab2`）；guard 冲突合并保留两套合同及全部旧合同/waiver/SHA。

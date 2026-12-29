@@ -331,3 +331,41 @@
 - lo32=基址仍为 [推断] 而非 [直证]（Q90 降级状态未完全恢复；Q95 提供静态支持但硬件确认仍需）。
 
 _最后更新：2026-12-29（Q96 核对补记 §9：P0-D-safe 单窗 PASS（§1.9/§9.1，lead 已复核归档）、P0-A V1 单窗 FAIL（§1.10/§9.1，fail-closed FROZEN 负证据）、Q93/Q94/beam 安全复审与 ds `891500d` 修复（§9.2）、现行窗口状态 P0-A V1 FAIL/V3 暂不批准/V2 deferred（§9.3）、Q95 窗口语义结论（§9.4）、未决问题更新（§9.5）；§2 新增 P0-D-safe/P0-A V1 SHA 行；§3 第 2 条修订与第 8 条窗口字结构新增；§5 Q96 追加；§8.2/§8.3/§8.5 Q96 注记；基线 main `82d8120`/R133）。历史：Q91 核对补记 §8（基线 main b79b873/R131）；R121 补记 W4a Q53-P2 修复、W4b 决策与 Q55 字段结论（基线 main c45838b）。_
+
+## 10. Q98/Q99 核对补记（R136 集成，2026-12-29）
+
+> 本节为 R136 集成任务（beam，分支 `beam/batch-r136`，基线 main `d939d0d`/R135）新增，仅追加核对补记；不重写 §1–§9 历史。cherry-pick 映射：Q98 `fda382c`（分支 `qwen/p2-tma-cbox-gt1-repo-scan`），Q99 `ab1f6e6`（分支 `qwen/p2-ab2b-bell-apk-scan`）；集成后映射为 Q98/Q99，主仓入 R136。本批仅新增笔记/台账/文档/SDK，不触设备、不改代码/工具、不 push。
+
+### 10.1 零命中结论与证据数字（仅主机静态，非设备）
+
+- **Q98（全仓/可读工作区盲区扫描）**：扫描 262,477 个文本文件（22,919 含 TMA 标记、5,549,696 条 node 行）+ 厂商库/ELF；3-desc（a/b/c DemoAdd）C box>1：**仅 2 例，均为 P0-B 探针**（`notes/xmnpu-p2-ab2b-p0b-cbox2.md` 及 sdk 镜像，kernel `ProbeAb2bB8M8K8N512F32`，c_p1=2）；**非探针 0 例**。3-desc C_SETUP f10 bits3:1≠3 变体：0 例（厂商库 libxnnl sha `c3f96635` 8.7MB f10 C_SETUP 仅 `0x1006`×3（3-desc，bits3:1=3）、`0x100c`×67（2-desc，bits3:1=6）、`0x1a00e`×12（gather，bits3:1=7）；所有 3-desc DemoAdd ELF C f10 恒 `0x1006`）。其余 4,909 个 C box>1 命中均为 1-desc 或 2-desc，非 3-desc DemoAdd 模板，不可迁移为 P0-B 依据。松散 blob 检测在 GroupNorm/Softmax 内核报出 20 个 "flag"（c_f10=0x1d00e/0x2500e 等），但 C 窗均无效，判为假阳性，不构成权威样例。
+- **Q99（.bell/APK/截断 mida 补扫）**：18 个 .bell OMDL（6 主含 3 ELF + 12 stripe）、o3root1.apk=KernelSU manager 无 NPU、shizuku-base.apk=Shizuku 无 NPU、8 截断 mida=完整 bell ELF 前缀、3 完整 mida、>20MB 代表样本有界扫描；精确描述符计数（A_f00/B_window/C_window_3d/C_f10_3d/C_f10_2d/C_f10_gather/Csetup_start_3d/d44_12）全 0，零命中；f10 命中为 ARM64/AINR/假阳性。stripe bell/AINR 内核 ELF 的 f10 字（43–48 个/文件）bits3:1∈{1,2,6}，无 C_window 前导，非 DemoAdd C_SETUP；宿主 dispatcher ELF f10 字（267 个）为 ARM64 指令假阳性。
+
+### 10.2 对 P0-B/P0-C 的影响（维持暂缓）
+
+- **P0-B（C box2）维持暂缓**：全仓 + 可读工作区 + 厂商库 + 设备 AINR 样本均无 3-desc C box>1 的非探针权威样例；C box>1 仅在探针契约（P0-B 笔记）与 1/2-desc 实验中出现。f10 bits3:1≠3 的 C_SETUP（0x100c/6=2-desc、0x1a00e/7=gather）属其它模板族，与 3-desc DemoAdd（0x1006/3）不同；Q89/Q90 已述 C box 静态不可见、运行时经 populateTmaDescription/tmaConfig 补丁。与既有结论一致：Q88/Q89/Q90、C8 evidence（992 个 3-desc ELF 全 P3[1]=1）、field-evidence §10（AINR 不可审计）。
+- **P0-C 维持原状态**：无新证据。
+- **不能据此称"不存在"**：设备端样本、部分大文件、缺失 `.tmp_device_queue/run/work/efficientnet_lite4/plan.xkg` 仍为盲区；主机静态侧已穷尽，但不作绝对性结论。
+
+### 10.3 盲区（未覆盖）
+
+1. 大文件跳过（>20MB）：fsr402_full/int8_full 的 plan.xkg（22–118MB）、device.log（71MB）——多为 conv/FSR4 生产计划（mode 2），非 DemoAdd 3-desc，但未逐行审计；部分大文件（int8_full nomemplan 102MB、其余 evidence plan.xkg、p3_fsr4 device.log）仅扫代表样本（同编译器格式），有界检查，非穷尽。
+2. `.bell`（OMDL 容器）已深提取（Q99），但设备端样本未扫（任务禁触设备）。
+3. 截断的 `extracted_npu_elfs/*.mida` 已比对为 bell ELF 前缀（Q99），无新证据。
+4. 代码生成的计划（探针 .py 经 build_tma_desc 构造，非字面 node 行）未作文本扫描，改由 ELF 扫描覆盖。
+5. `.tmp_device_queue/run/work/efficientnet_lite4/plan.xkg`：路径不存在（stat 失败），未覆盖。
+6. o3root1.apk/shizuku-base.apk 已扫（无 NPU）；其余 APK/设备端样本未扫。
+
+### 10.4 状态维持（本批不宣称任何变化）
+
+- **V3 暂不批准**（beam 2fad531/bc9ab5e 复审建议；lead 批准仍需）；**V2 deferred/禁排窗**；**P0-B C box2 暂缓**；**P0-C 暂缓**；**W4b-lite 不运行**；P0-D-safe PASS 完成（ts `20261229_120000`，无需再窗）；P0-A V1 FAIL（fail-closed FROZEN，ts `20261229_120500`）。
+- 若需解阻 P0-B：需设备端探针或含 3-desc C box>1 的厂商 AINR 样本；**须按 AGENTS §5 交 ds 子代理并经 lead/用户批准**（设备探针类任务一律优先交 ds；iceman 可派其他纯离线任务，beam 仍可用于只读调研/评审）。
+- 本批不宣称 M2/验收变化/发布就绪；Gate M2 未达成；v1.0 验收 3 PARTIAL 维持；不改 PASS/PARTIAL/阈值/口径。
+- 建议：主机静态侧已无更多可挖（Q98/Q99 零命中）；进一步收窄需设备端/厂商 AINR 样本（交 ds 子代理）或提取 APK 内 NPU blob；现有静态证据已足够支持 P0-B 暂缓，无需为 C box2 强行找依据。
+
+
+### 10.5 Q100 有界独立复核补记（引脚 `67f1a61`）
+
+- **Q100**（分支 `qwen/p2-ab2b-bell-apk-review`，commit `67f1a61`）：抽样复核 2 主 .bell + 2 APK + 8 截断 mida，8B LE 精确计数全 0，支持 Q99 零命中；offset 仅近似值差异（实测 0x5c18/0x5da8 vs "~0x5c14"；0xb0700 vs "0xb0800"），不影响结论；P0-B/P0-C 维持暂缓无反证。不夸大"绝对不存在"；设备端探针仍为唯一解阻路径。
+
+_最后更新：2026-12-29（R136 集成：Q98/Q99 cherry-pick 入主仓，§10 核对补记；基线 main `d939d0d`→本批提交）。_

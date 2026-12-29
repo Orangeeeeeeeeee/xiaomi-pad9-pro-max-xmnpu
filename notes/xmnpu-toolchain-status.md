@@ -3506,3 +3506,17 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **文档/SDK/计数（commit 前实测，`tools/xmnpu_doc_counts.py --json`）**：见 `notes/xmnpu-p3-sdk-sync-20261229-r128.md`（根+SDK 镜像）。同步根/SDK README、`sdk/xmnpu/CHANGELOG.md`、`docs/final-report.md`（+sdk）、`docs/xmnpu-v1.0-release-notes-draft.md`（+sdk）、`notes/xmnpu-toolchain-status.md`（+sdk，本 §182）、`notes/xmnpu-p3-sdk-sync-20261229-r128.md`（+sdk）；M1 note、ds result、Q70/Q71/Q72/Q73 六篇笔记 + `sdk/xmnpu/tools/{xmnpu_guard.py,test_xmnpu_p2_tma_probe_m8n.py}` 镜像同步。计数仅同步当前命令/当前状态（QA 26→30），历史记录保留原值。
 - **待决（未改）**：`AGENTS.md`、`notes/xmnpu-general-compiler-roadmap.md`（+SDK 镜像）、`.gitignore`、`tools/xmnpu_qa_repro.py`（+SDK 镜像）；Q70 P1-1/P1-2/P2-1；R129 `f37a0d0`/`17cc6dd`/beam 评审/Q75。
 - **限制**：本轮仅主机/离线集成，不 push；未触设备/adb/su/NPU/重启；不改验收 PASS/PARTIAL 判定/门禁/阈值/waiver/ULP 口径（`AGENTS.md`、`notes/xmnpu-general-compiler-roadmap.md` 未改）；不改编译器行为/guard 逻辑/合同/waiver/阈值/验收判定；不得写 device proven（超出既有单窗证据）/M2 达成/生产化完成。
+
+
+## §R136 Round 136（2026-12-29）：Q98/Q99 静态扫描零命中 + 台账/文档/SDK 同步（worktree 本地，host-only）
+
+- **基线/分支**：main `d939d0d`（R135）；工作树 `.worktrees/beam_batch_r136` / 分支 `beam/batch-r136`。本批待 ff-only 入 main，R136 hash 待本批提交后确定。
+- **cherry-pick（按序，无冲突）**：`fda382c`→（Q98 全仓/可读工作区盲区扫描，`notes/xmnpu-p2-tma-cbox-gt1-repo-scan.md` 60 行）+ `ab1f6e6`→（Q99 .bell/APK/截断 mida 主机只读静态扫描，`notes/xmnpu-p2-ab2b-bell-apk-npu-scan.md` 47 行）。
+- **追加 cherry-pick（lead Q100 通知，R136 未 ff 前）**：`67f1a61`（Q100 有界独立复核，`notes/xmnpu-p2-ab2b-bell-apk-review.md` 40 行）：抽样 2 主 .bell + 2 APK + 8 截断 mida，8B LE 全 0，支持 Q99 零命中；offset 仅近似值差异（0x5c18/0x5da8 vs ~0x5c14；0xb0700 vs 0xb0800）；P0-B/P0-C 维持暂缓无反证。
+- **更新**：`notes/xmnpu-ab2b-probe-ledger.md` §10（Q98/Q99 核对补记）；新增 `notes/xmnpu-p3-sdk-sync-20261229-r136.md`（根+SDK）。
+- **主机静态扫描零命中**：Q98 扫描 262,477 文本文件（22,919 含 TMA 标记、5,549,696 node 行）+ 厂商库/ELF：3-desc C box>1 非探针 0 例（仅 P0-B 探针 2 例）；3-desc C_SETUP f10 bits3:1≠3 变体 0 例（厂商库 libxnnl f10 仅 `0x1006`×3/`0x100c`×67/`0x1a00e`×12）。Q99：18 .bell OMDL、2 APK、8 截断 mida、3 完整 mida、>20MB 代表样本有界扫描；精确描述符计数全 0，零命中。
+- **不能据此称"不存在"**（设备端样本、部分大文件、缺失 `.tmp_device_queue/run/work/efficientnet_lite4/plan.xkg` 仍为盲区）；**主机静态侧已穷尽，无更多可挖**。
+- **Q100 复核**：引脚 `67f1a61`，抽样 PASS，offset 近似值差异，支持 P0-B/C 暂缓；不夸大"绝对不存在"。
+- **状态不变**：P0-B C box2 维持暂缓；P0-C 维持原状态；V3 暂不批准；V2 deferred/禁排窗；W4b-lite 不运行；P0-D-safe PASS 完成（ts `20261229_120000`）；P0-A V1 FAIL（fail-closed FROZEN，ts `20261229_120500`）；M2 未达成；验收 3/4 PARTIAL 不变；D1–D9 待决。若解阻 P0-B 需设备端探针/厂商 AINR 样本，须按 AGENTS §5 交 ds 子代理并经 lead/用户批准。**本注不改变任何验收 PASS/PARTIAL 判定/门禁/阈值/ULP 口径。**
+- **验证（主机/离线）**：待跑 `run_local_tests.py` 30/30、`tools/xmnpu_guard.py` 214/214、`git diff --check`、`tools/xmnpu_doc_counts.py --json`；worktree 缺夹具时使用临时只读 symlink 指向 main，跑后清理，worktree 保持 clean。
+- **文档/SDK**：镜像 Q98/Q99 两笔记 + §10 台账更新 + `xmnpu-p3-sdk-sync-20261229-r136.md` 到 `sdk/xmnpu/notes/`；根+SDK README/CHANGELOG/final-report/release-notes/acceptance/toolchain-status 同步 R136 事实。未改 AGENTS/roadmap/.gitignore/验收判定/阈值/默认行为；不触设备/不 push。

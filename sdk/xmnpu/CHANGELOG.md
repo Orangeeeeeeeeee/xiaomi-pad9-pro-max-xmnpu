@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 136（Q98/Q99 静态扫描零命中 + 台账/文档/SDK 同步，host-only）
+
+- **R136（`.worktrees/beam_batch_r136` / `beam/batch-r136`，基线 main `d939d0d`=R135；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序 cherry-pick 2 提交无冲突：`fda382c`（Q98 `notes/xmnpu-p2-tma-cbox-gt1-repo-scan.md` 60 行）+ `ab1f6e6`（Q99 `notes/xmnpu-p2-ab2b-bell-apk-npu-scan.md` 47 行）；更新 `notes/xmnpu-ab2b-probe-ledger.md` §10；新增 `notes/xmnpu-p3-sdk-sync-20261229-r136.md`（根+SDK）。
+- **事实/边界**：Q98 扫描 262,477 文本文件（22,919 含 TMA 标记、5,549,696 node 行）+ 厂商库/ELF：3-desc C box>1 非探针 0 例（仅 P0-B 探针 2 例）；3-desc C_SETUP f10 bits3:1≠3 变体 0 例。Q99：18 .bell OMDL、2 APK、8 截断 mida、3 完整 mida、>20MB 代表样本有界扫描；精确描述符计数全 0，零命中。**不能据此称"不存在"**（设备端样本、部分大文件、缺失 `.tmp_device_queue/run/work/efficientnet_lite4/plan.xkg` 仍为盲区）；**主机静态侧已穷尽，无更多可挖**。P0-B C box2 维持暂缓；P0-C 维持原状态；V3 暂不批准；V2 deferred/禁排窗；W4b-lite 不运行。M2 未达成；验收 3/4 PARTIAL 不变；D1–D9 待决。若解阻 P0-B 需设备端探针/厂商 AINR 样本，须按 AGENTS §5 交 ds 子代理并经 lead/用户批准。不改 AGENTS/roadmap/.gitignore/阈值/验收判定/guard/代码/CLI/默认行为；不触设备/不 push。
+- **验证（主机/离线）**：`run_local_tests.py` 待跑；`tools/xmnpu_guard.py` 待跑；`git diff --check` 待跑；`tools/xmnpu_doc_counts.py --json` 待跑。
+- **SDK 镜像**：新增/更新 `notes/xmnpu-p2-tma-cbox-gt1-repo-scan.md`、`notes/xmnpu-p2-ab2b-bell-apk-npu-scan.md`、`notes/xmnpu-ab2b-probe-ledger.md`、`notes/xmnpu-p3-sdk-sync-20261229-r136.md` 到 `sdk/xmnpu/notes/`；根/SDK cmp 通过。
+
 ## 2026-12-29 Round 135（Q95 窗口语义 + P0-D-safe PASS / P0-A V1 FAIL 设备结果 + Q96/Q97 台账修正 集成，host-only）
 
 - **R135（`.worktrees/beam_batch_r135` / `beam/batch-r135`，基线 main `ad18c98`=R134；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序 cherry-pick 12 提交无冲突：`54bfb28`（Q95 `notes/xmnpu-p2-window-parser-decode.md` 53 行）+ `2e83137`（P0-D-safe 结果 `notes/xmnpu-p2-ab2b-p0d-b8-device-result.md` 34 行）+ `bf3818d`（P0-A runner 清理 REMOTE_GONE/FROZEN）+ `40d7849`（P0-A V1 结果 `notes/xmnpu-p2-ab2b-p0a-v1-device-result.md` 36 行）+ `670ff62`/`2fad531`/`bc9ab5e`/`b354e49`（beam 安全评审更新/V1 FAIL 分析/f00/f10 深解码/窗语义暂缓重评）+ `10ba5d3`（Q96 台账）+ `fb87471`+`5abe363`+`1514414`（Q97 复核与修正）。

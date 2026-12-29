@@ -448,3 +448,11 @@ tools/mlvenv/bin/python tools/fsr4/run_full.py --ref tools/fsr4/tests/fsr4_ref_6
 - 设备事实：P0-D-safe 单窗 **PASS**（h1_exact、rows2..7 零、Path C max_abs 0；证据 `artifacts/xmnpu/qa/ab2b_p0d_evidence_20261229_120000/`）；P0-A V1 单窗 **FAIL**（fail-closed FROZEN、row0 garbage/nan；证据 `ab2b_p0a_v1_evidence_20261229_120500/`）。
 - 状态不变：V3 **暂不批准**；V2 deferred/不可排窗；P0-B C box2 暂缓；W4b-lite 不运行（已被 P0-D-safe 取代）；Q95 窗口语义部分采信（lo32 基址/size 由 box 推导仍 [推断]；f00/f10 未完全解码）；Route A 参考不入 AB2b 验收；D1–D9 待用户；Q93/Q94/beam/Q95 已 lead 复核。**不宣称 M2/验收变化/发布就绪**。
 - 验证：`run_local_tests.py` 30/30 PASS（real 42.6s）；`test_xmnpu_p2_tma_probe_p0a.py` 34/34 PASS（23.967s）；`test_xmnpu_p2_tma_probe_p0d_b8.py` 31/31 PASS（11.757s）；`test_xmnpu_guard.py` 214/214 PASS（57.991s）；`git diff --check` 通过。未触设备/不 push。
+
+
+## R136 集成事实（2026-12-29，host-only，不改验收判定/阈值/AGENTS/roadmap/.gitignore）
+
+- 基线 main `d939d0d`（R135）；worktree `beam/batch-r136`；按序 cherry-pick 2 提交无冲突（`fda382c` Q98 全仓/可读工作区盲区扫描 `notes/xmnpu-p2-tma-cbox-gt1-repo-scan.md` 60 行；`ab1f6e6` Q99 .bell/APK/截断 mida 主机只读静态扫描 `notes/xmnpu-p2-ab2b-bell-apk-npu-scan.md` 47 行）；更新 `notes/xmnpu-ab2b-probe-ledger.md` §10；新增 `notes/xmnpu-p3-sdk-sync-20261229-r136.md`（根+SDK）。
+- 主机静态扫描零命中：Q98 扫描 262,477 文本文件（22,919 含 TMA 标记、5,549,696 node 行）+ 厂商库/ELF：3-desc C box>1 非探针 0 例（仅 P0-B 探针 2 例）；3-desc C_SETUP f10 bits3:1≠3 变体 0 例（厂商库 libxnnl f10 仅 `0x1006`×3/`0x100c`×67/`0x1a00e`×12）。Q99：18 .bell OMDL、2 APK、8 截断 mida、3 完整 mida、>20MB 代表样本有界扫描；精确描述符计数全 0，零命中。
+- **不能据此称"不存在"**（设备端样本、部分大文件、缺失 `.tmp_device_queue/run/work/efficientnet_lite4/plan.xkg` 仍为盲区）；**主机静态侧已穷尽，无更多可挖**。
+- 状态不变：P0-B C box2 **维持暂缓**；P0-C 维持原状态；V3 暂不批准；V2 deferred/禁排窗；W4b-lite 不运行；P0-D-safe PASS 完成（ts `20261229_120000`）；P0-A V1 FAIL（fail-closed FROZEN，ts `20261229_120500`）；M2 未达成；验收 3/4 PARTIAL 不变；D1–D9 待决。若解阻 P0-B 需设备端探针/厂商 AINR 样本，须按 AGENTS §5 交 ds 子代理并经 lead/用户批准。不改 AGENTS/roadmap/.gitignore/阈值/验收判定/guard/代码/CLI/默认行为；不触设备/不 push。
