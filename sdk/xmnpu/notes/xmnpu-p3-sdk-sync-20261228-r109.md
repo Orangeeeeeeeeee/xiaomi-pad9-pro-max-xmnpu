@@ -80,3 +80,11 @@
 - **P2/P3 结论保持既有**：TMA f00/f10 未解码、B box8 无 3-descriptor 证据（ab2b_blocked=true）；row_fallback GC wrapper 本体仍 device NOT RUN（仅离线结构一致性检查）；runner 审计为既有证据复述，非本轮真机复测。
 - **主仓限制**：主仓 `/vol1/1000/DeepSeek 工作区/小米Pad项目` 存在与本任务无关的预存脏改/未跟踪项（`M tools/xmnpu_compile.py`、`M tools/xmnpu_lowering.py`、`?? .review_wt/ .tmp_qwen_ln/ .worktrees/` 含 `parent_p3_contracts`），本轮未触碰；因 ff-only 合并需要干净工作区，最终 ff 结果见报告（若受阻则停在分支并报告）。
 - **验收口径不变**：验收 2 PASS（Path C 口径）、验收 3/4 PARTIAL；Gate M1 PASS、M4 项1 PASS 项2/3/4 PARTIAL；真实模型真机 17 = 15 f16 + 2 int8；5 合成非 CNN 单列；tinyyolov3 非目标。
+
+---
+
+## 7. 2026-12-28 复核准注（Q26 审计复测；2026-12-28 追加，Q27 文档一致性修正）
+
+- Q26 只读文档一致性审计（`qwen/v1-docs-consistency-audit` @ `7d76bf3`，基线 main `532a825`）在 `532a825` 时点复测 `tools/xmnpu_doc_counts.py --json`：`notes_md=418`、`notes_top_level_files=421`、`sdk_xmnpu.tracked count=881`，**与本记录 §5 计数一致**。
+- 字节数复测：`sdk_xmnpu.tracked.file_bytes=22017762`、`sdk_xmnpu.du.du_bytes=22061430`，较 §5 原记录 `22017791`/`22061459` 各差 **29 B**（测量时点/夹具差异，不影响计数结论）。
+- 处理：以当轮工具输出为准；§5 原数字保留不改。后续各轮计数以该轮同步记录与当轮 `tools/xmnpu_doc_counts.py` 实测为准（如当前 main `c648143` worktree 实测 `sdk_xmnpu.tracked count=893`、`file_bytes=22206472`）。

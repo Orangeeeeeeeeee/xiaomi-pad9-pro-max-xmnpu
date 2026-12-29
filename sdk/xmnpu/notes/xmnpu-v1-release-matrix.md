@@ -100,3 +100,11 @@
 - **工具存在性核验**：`tools/xmnpu_p4_evidence.py`、`tools/xmnpu_ulp_report.py`、`tools/check_device_queue_evidence.py`。
 - **日期**：审计 2026-12-28；证据日期 2026-12-22 / 12-23 / 12-25 / 12-26 / 12-28。
 - **限制**：本审计只读，未触设备/未跑测试/未 push；12-28 复跑原始 JSON 在 `artifacts/`（gitignore），仅凭笔记 sha256 与 scratch 路径复核。
+
+---
+
+## 9. 勘误/后续注（2026-12-28 追加，Q27 文档一致性修正；原审计正文与表格保持不变）
+
+- **`models/reports/m1_*.json` 计数勘误**：§8「读取数据」中「`m1_*.json`（16 个，含 tinyyolov3 非目标）」为计数错误。实测（本 worktree，main `c648143`）：`models/reports/m1_*.json` 共 **93** 个文件（`git ls-tree -r --name-only HEAD -- models/reports/ | grep -c 'm1_.*\.json'`），其中非 history 主报告 **18** 个（15 f16 + 2 int8 + tinyyolov3 非目标；`ls models/reports/m1_*.json | grep -vc '_history_'`），其余 **75** 个为 history/evidence 变体（文件名含 `_history_`）。原「16 个」与任何一致口径不符（仅 15 f16 + tinyyolov3 = 16 勉强吻合但漏 2 个 int8），系历史基线 `243a8f7` 下的计数错误。
+- Q26 只读审计（`qwen/v1-docs-consistency-audit` @ `7d76bf3`，基线 main `532a825`）在 `532a825` 时点实测同为 93 总 / 18 主报告，与本注一致。
+- 本注为勘误附录：原审计正文、表格、基线 `243a8f7` 与日期均保留不改；93/18/75 为 `c648143` 时点实测，不同基线计数不混写。
