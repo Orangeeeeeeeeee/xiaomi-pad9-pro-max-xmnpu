@@ -8610,7 +8610,7 @@ AB2B_P0B2_ELF_SHA256 = AB2B_W4B_ELF_SHA256
 AB2B_P0B2_ELF_TOKEN = AB2B_W4B_ELF_TOKEN
 AB2B_P0B2_PLAN_CONTRACT = "tma_probe_ab2b_p0b2_f32_plan"
 AB2B_P0B2_PLAN_SHA256 = (
-    "c5bf499b4ba2d5d0d1fc4404166de1f848050c0cd4a54b832c415fa71d70f0f6")
+    "fc939bffefeea17c94bd9cab8eafe0d169cfe3010e2ed6eeb6c35edadfec553d")
 AB2B_P0B2_MARKER = "P2-AB2b-P0B2"
 AB2B_P0B2_WORDS = 128
 AB2B_P0B2_WIDTH = 512
@@ -14616,6 +14616,234 @@ def _gather_tma_limit_reasons(kernel: str, args: Sequence[str],
     return reasons
 
 
+def _tma_ab2b_p0b2_plan_node_check(
+        nd: PlanNode,
+        parsed: Sequence[Optional[PlanArg]],
+        bufs: Dict[str, int],
+        report: Report,
+        plan_text: str) -> None:
+    """Exact plan contract for P2-AB2b-P0D-B8 (dispatch=2, K=2, B box8).
+
+    Exact ELF/plan SHA binding is enforced by the caller (exact W4b-lite
+    ELF 9bda4e7d reused, new plan b1ac99de...).  This structural gate survives any
+    plan-SHA waiver: exactly 6 args (3 TMA descriptors + 3 u32:0 scalars);
+    TMA gid 0/1/2; A/C boxes 512x1 with tensor rows 8 (unchanged); B
+    P1/P2 = 512,8,1 / 512,8,1,1 and P3 = 512,8,1,1 (box bytes 512*8*4 =
+    0x4000), B window [0x8000,0xC000) non-overlapping after C [0x4000,
+    0x4800) and below shared 0x20000, A [0x0,0x800) unchanged; B max
+    consumed tensor row under H1 = (dispatch-1)+(K-1) = 2 < 8 (max read
+    end 0x9800 <= 0xC000); distinct
+    buffers >= 16384 B (ab >= 32768 B); launch block=[512,1,1],
+    dispatch=[2,1,1], grid=[1,1,1], traversal=0, shared=0x20000; and exactly
+    the five reviewed semantic plan lines.  Violations are hard
+    (PLAN_AB2B_P0B2_*); device NOT RUN (2026-12-29).
+    """
+    def fail(code: str, msg: str, key: str) -> None:
+        report.hard(
+            code,
+            "node %s: tma_probe_ab2b_p0b2_f32_plan plan contract: %s"
+            % (nd.id, msg),
+            line=nd.line, kernel=nd.kernel, key=(key, nd.id))
+
+    if len(nd.args) != 6:
+        fail("PLAN_AB2B_P0B2_ARGS",
+             "kernel %s expects exactly 6 args (3 TMA descriptors + 3 u32 "
+             "scalars), got %d" % (nd.kernel, len(nd.args)), "args")
+
+    tma_problems: List[str] = []
+    names: List[str] = []
+    if len(parsed) < 6:
+        tma_problems.append("fewer than 6 parsed args")
+    for i in (0, 1, 2):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            tma_problems.append("arg[%d] failed to parse" % i)
+            names.append("")
+            continue
+        if pa.kind != 6 or not pa.tma:
+            tma_problems.append("arg[%d] %r is not a TMA descriptor (kind=6)"
+                                % (i, pa.spec))
+            names.append(pa.name if pa.kind == 6 else "")
+            continue
+        tm = pa.tma
+        names.append(pa.name)
+        if tm.get("fmt") != 3:
+            tma_problems.append("arg[%d] TMA fmt=%r != 3 (f32)"
+                                % (i, tm.get("fmt")))
+        if tm.get("gid") != i:
+            tma_problems.append("arg[%d] TMA gid=%r != %d"
+                                % (i, tm.get("gid"), i))
+        p1, p2, p3 = tm.get("p1"), tm.get("p2"), tm.get("p3")
+        if i == 1:
+            if p1 != [AB2B_P0B2_WIDTH, AB2B_P0B2_B_TENSOR_ROWS, 1]:
+                tma_problems.append("B arg[%d] P1=%r != [512,8,1]"
+                                    % (i, p1))
+            if p2 != [AB2B_P0B2_WIDTH, AB2B_P0B2_B_TENSOR_ROWS, 1, 1]:
+                tma_problems.append("B arg[%d] P2=%r != [512,8,1,1]"
+                                    % (i, p2))
+            if p3 != [AB2B_P0B2_WIDTH, AB2B_P0B2_B_BOX_ROWS, 1, 1]:
+                tma_problems.append("B arg[%d] P3=%r != [512,8,1,1]"
+                                    % (i, p3))
+            if isinstance(p3, list) and len(p3) >= 2:
+                b_box_bytes = p3[0] * p3[1] * 4
+                if b_box_bytes != AB2B_P0B2_B_BOX_BYTES:
+                    tma_problems.append(
+                        "B box bytes %d != 512*8*4 = 0x4000"
+                        % b_box_bytes)
+                b_end = AB2B_P0B2_B_WINDOW_START + b_box_bytes
+                if b_end != AB2B_P0B2_B_WINDOW_END:
+                    tma_problems.append(
+                        "B window end %#x != %#x"
+                        % (b_end, AB2B_P0B2_B_WINDOW_END))
+                if (AB2B_P0B2_B_WINDOW_START
+                        < AB2B_P0B2_C_WINDOW_END):
+                    tma_problems.append(
+                        "B window start %#x overlaps/precedes C window end %#x"
+                        % (AB2B_P0B2_B_WINDOW_START,
+                           AB2B_P0B2_C_WINDOW_END))
+                if (AB2B_P0B2_A_WINDOW_END > AB2B_P0B2_C_WINDOW_START
+                        or AB2B_P0B2_C_WINDOW_END > AB2B_P0B2_B_WINDOW_START):
+                    tma_problems.append(
+                        "window layout must be A [0x0,0x800), C [0x4000,"
+                        "0x4800), B [0x8000,0xC000)")
+                if b_end > AB2B_P0B2_SHARED:
+                    tma_problems.append(
+                        "B window end %#x exceeds shared %#x"
+                        % (b_end, AB2B_P0B2_SHARED))
+                if (AB2B_P0B2_B_WINDOW_START
+                        + (AB2B_P0B2_B_BOX_ROWS - 1) * AB2B_P0B2_WIDTH * 4
+                        >= AB2B_P0B2_B_WINDOW_START
+                        + AB2B_P0B2_B_TENSOR_ROWS * AB2B_P0B2_WIDTH * 4):
+                    tma_problems.append(
+                        "B box window exceeds B tensor end")
+                h1_end = (AB2B_P0B2_B_WINDOW_START
+                          + ((AB2B_P0B2_DISPATCH - 1)
+                             + (AB2B_P0B2_K - 1)) * AB2B_P0B2_WIDTH * 4
+                          + AB2B_P0B2_WIDTH * 4)
+                if h1_end > AB2B_P0B2_B_WINDOW_END:
+                    tma_problems.append(
+                        "H1 max read end %#x exceeds B window end %#x"
+                        % (h1_end, AB2B_P0B2_B_WINDOW_END))
+                if AB2B_P0B2_B_BOX_ROWS != 8:
+                    tma_problems.append(
+                        "B box rows %d != 8 (P0-D-safe requires box8)"
+                        % AB2B_P0B2_B_BOX_ROWS)
+        else:
+            if i == 2:
+                if p1 != [AB2B_P0B2_WIDTH, 2, 1]:
+                    tma_problems.append("arg[%d] P1=%r != [512,2,1]"
+                                        % (i, p1))
+                if p2 != [AB2B_P0B2_WIDTH, AB2B_P0B2_A_C_ROWS, 1, 1]:
+                    tma_problems.append("arg[%d] P2=%r != [512,8,1,1]"
+                                        % (i, p2))
+                if p3 != [AB2B_P0B2_WIDTH, 2, 1, 1]:
+                    tma_problems.append("arg[%d] P3=%r != [512,2,1,1]"
+                                        % (i, p3))
+            else:
+                if p1 != [AB2B_P0B2_WIDTH, 1, 1]:
+                    tma_problems.append("arg[%d] P1=%r != [512,1,1]"
+                                        % (i, p1))
+                if p2 != [AB2B_P0B2_WIDTH, AB2B_P0B2_A_C_ROWS, 1, 1]:
+                    tma_problems.append("arg[%d] P2=%r != [512,8,1,1]"
+                                        % (i, p2))
+                if p3 != [AB2B_P0B2_WIDTH, 1, 1, 1]:
+                    tma_problems.append("arg[%d] P3=%r != [512,1,1,1]"
+                                        % (i, p3))
+    if names != ["a", "b", "c"]:
+        tma_problems.append("TMA buffers %r != ['a','b','c']" % (names,))
+    if tma_problems:
+        fail("PLAN_AB2B_P0B2_TMA", "; ".join(tma_problems), "tma")
+
+    u32_problems: List[str] = []
+    for i in (3, 4, 5):
+        pa = parsed[i] if i < len(parsed) else None
+        if pa is None:
+            u32_problems.append("arg[%d] missing" % i)
+        elif pa.kind != 1 or pa.ptype != 0 or pa.size != 4:
+            u32_problems.append("arg[%d] %r is not a u32 scalar "
+                                "(kind=u32,size=4,ptype=0)"
+                                % (i, pa.spec))
+        elif pa.spec != "u32:0":
+            u32_problems.append("arg[%d] %r must be the literal u32:0"
+                                % (i, pa.spec))
+    if u32_problems:
+        fail("PLAN_AB2B_P0B2_U32", "; ".join(u32_problems), "u32")
+
+    buf_problems: List[str] = []
+    if len(names) == 3 and len(set(names)) != 3:
+        buf_problems.append("TMA buffers %r must be distinct" % (names,))
+    for i, name in enumerate(names):
+        if not name:
+            continue
+        if name not in bufs:
+            buf_problems.append("arg[%d] buffer %r is not declared"
+                                % (i, name))
+        elif bufs[name] < AB2A_PLAN_BUFFER_BYTES:
+            buf_problems.append("buffer %r size=%d < required %d"
+                                % (name, bufs[name],
+                                   AB2A_PLAN_BUFFER_BYTES))
+    for name in ("ab", "c"):
+        need = (AB2A_PARENT_BUFFER_BYTES if name == "ab"
+                else AB2A_PLAN_BUFFER_BYTES)
+        if name not in bufs:
+            buf_problems.append("buffer %r is not declared" % name)
+        elif bufs[name] < need:
+            buf_problems.append("buffer %r size=%d < required %d"
+                                % (name, bufs[name], need))
+    if buf_problems:
+        fail("PLAN_AB2B_P0B2_BUFFER", "; ".join(buf_problems), "buffer")
+
+    launch_problems: List[str] = []
+    if nd.block != (AB2B_P0B2_WIDTH, 1, 1):
+        launch_problems.append("block=%s != [512,1,1]"
+                               % (list(nd.block),))
+    if nd.dispatch != (AB2B_P0B2_DISPATCH, 1, 1):
+        launch_problems.append("dispatch=%s != [2,1,1]"
+                               % (list(nd.dispatch),))
+    if nd.grid != (1, 1, 1):
+        launch_problems.append("grid=%s != [1,1,1] (single launch)"
+                               % (list(nd.grid),))
+    if nd.traversal != 0:
+        launch_problems.append("traversal=%d != 0" % nd.traversal)
+    if nd.shared != AB2B_P0B2_SHARED:
+        launch_problems.append("shared=%#x != 0x20000"
+                               % (nd.shared,))
+    if launch_problems:
+        fail("PLAN_AB2B_P0B2_LAUNCH", "; ".join(launch_problems), "launch")
+
+    lines = []
+    for raw in plan_text.splitlines():
+        s = raw.split("#", 1)[0].strip()
+        if s:
+            lines.append(s)
+    expected_lines = [
+        "buf ab %d zero" % AB2A_PARENT_BUFFER_BYTES,
+        "subbuf a ab 0 %d" % AB2A_PLAN_BUFFER_BYTES,
+        "subbuf b ab %d %d" % (AB2A_PLAN_BUFFER_BYTES,
+                               AB2A_PLAN_BUFFER_BYTES),
+        "buf c %d out" % AB2A_PLAN_BUFFER_BYTES,
+        "node n0 %s %s %s %s"
+        % (AB2B_P0B2_ELF_TOKEN, AB2B_P0B2_KERNEL,
+           " ".join(AB2B_P0B2_ARGS), AB2B_P0B2_LAUNCH),
+    ]
+    layout_problems: List[str] = []
+    if lines != expected_lines:
+        layout_problems.append(
+            "plan semantic lines differ from the reviewed 5-line AB2b-P0D-B8 "
+            "layout (B box rows=8, B window 0x8000, K=2, dispatch=2; got %d "
+            "lines)" % len(lines))
+    if nd.id != "n0":
+        layout_problems.append("node id %r != 'n0'" % nd.id)
+    if nd.elf != AB2B_P0B2_ELF_TOKEN:
+        layout_problems.append("node ELF token %r != %r"
+                               % (nd.elf, AB2B_P0B2_ELF_TOKEN))
+    if nd.deps:
+        layout_problems.append("node deps %r must be empty" % nd.deps)
+    if layout_problems:
+        fail("PLAN_AB2B_P0B2_LAYOUT", "; ".join(layout_problems), "layout")
+
+
+
 def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                   elf_root: Optional[str] = None,
                   extra_waivers: Optional[Dict[str, str]] = None,
@@ -15689,6 +15917,7 @@ def validate_plan(path: str, strict: bool = True, waiver: bool = True,
                                             AB2B_P0B2_C_ALLOC_END),
                     line=nd.line, kernel=nd.kernel,
                     key=("plan_ab2b_p0b2_c_worst_write", nd.id))
+            _tma_ab2b_p0b2_plan_node_check(nd, parsed, bufs, report, text)
 
         # ---- 2026-12-29 (Q93): P2-AB2b-P0A V1/V3/V2 (single-word f00/f10
         # on the exact B8 192-word ELF; geometry/windows/input/expected

@@ -87,16 +87,16 @@ RESULT_MATRIX = tuple(
 PINNED = {
     ELF_NAME: (2696,
                "9bda4e7d3d0dddd23f96795f0eb0af49af82275febf8e1c37f2bf7a0c43f3c40"),
-    PLAN_NAME: (1012,
-                "258df66f5d141abc98d241785e99d1c2849d85709efa232600d444d93abfd293"),
+    PLAN_NAME: (1024,
+                "fc939bffefeea17c94bd9cab8eafe0d169cfe3010e2ed6eeb6c35edadfec553d"),
     INPUT_NAME: (32768,
                  "ed13298534e49ca7734f94bb4524255bf89ac5a9f4cebc79cdd3e341119fcb4f"),
     EXPECTED_NAME: (4096,
                     "a3521e7ec334ef541c0ed2d1ea6f4105fe817cc8273d1eae5b7bf2de4f553eba"),
-    "meta.json": (27883,
-                  "d15ae047643dfd695300148f963d6b791e2f139b7ef5fd6299a8db2236470cf5"),
-    "SHA256SUMS": (497,
-                   "12208f72dc3eae6b5f5628e39c5683ff7942ea2ac34d7cfd0eaeeb827fc9af48"),
+    "meta.json": (26776,
+                  "f79096e7c169939276bc897ed664db85616a4c5b3cfff79b7bb603e1002ecb4e"),
+    "SHA256SUMS": (485,
+                   "398f3522fbd8973d658cd460cfe61e02fac0ca57d938d72d3a7c1fd7aada9ccb"),
 }
 GUARD_PASS_RE = re.compile(r": PASS \(strict=True errors=0\b")
 GUARD_NOWAIVER_FAIL = "FAIL (strict=True errors=12"
@@ -429,10 +429,10 @@ def classify_output(got: bytes | None, expected: bytes) -> dict:
     if garbage and any(rows[d]["classification"] == "garbage_or_nan"
                       for d in (0, 1) if d < len(rows)):
         overall = "garbage_or_nan"
-    elif not rows01_exact:
-        overall = "rows01_mismatch"
     elif short:
         overall = "short_output"
+    elif not rows01_exact:
+        overall = "rows01_mismatch"
     elif missing:
         overall = "missing_row"
     elif spill_rows:

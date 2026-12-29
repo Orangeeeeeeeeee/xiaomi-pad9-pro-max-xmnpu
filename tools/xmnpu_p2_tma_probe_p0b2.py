@@ -67,7 +67,7 @@ P0B2_DIR_DEFAULT = os.path.join("artifacts", "xmnpu", "p2gemm_static",
 
 P0B2_PROBE = "P2-AB2b-P0B2"
 P0B2_STAGE = "P2-AB2b-P0B2"
-P0B2_TEMPLATE = "tma_probe_ab2b_p0b2_f32"
+P0B2_TEMPLATE = "tma_probe_ab2b_w4b_lite_f32"
 P0B2_CONTRACT_NAME = "tma_probe_ab2b_p0b2_f32_plan"
 P0B2_MARKER = "P2-AB2b-P0B2"
 P0B2_KERNEL = "ProbeAb2bW4bLiteD2K2N512F32"
@@ -78,8 +78,8 @@ P0B2_STEM = "tma_ab2b_p0b2_d2k2n512"
 P0B2_ELF_SHA256 = "9bda4e7d3d0dddd23f96795f0eb0af49af82275febf8e1c37f2bf7a0c43f3c40"
 P0B2_INPUT_SHA256 = "ed13298534e49ca7734f94bb4524255bf89ac5a9f4cebc79cdd3e341119fcb4f"
 P0B2_EXPECTED_SHA256 = "a3521e7ec334ef541c0ed2d1ea6f4105fe817cc8273d1eae5b7bf2de4f553eba"
-P0B2_PLAN_SHA256 = "c5bf499b4ba2d5d0d1fc4404166de1f848050c0cd4a54b832c415fa71d70f0f6"
-P0B2_META_SHA256 = "b9a7e660d64b5073bee719742a69035ea63c6a1971a646e67302747b7b77d00e"
+P0B2_PLAN_SHA256 = "fc939bffefeea17c94bd9cab8eafe0d169cfe3010e2ed6eeb6c35edadfec553d"
+P0B2_META_SHA256 = "f79096e7c169939276bc897ed664db85616a4c5b3cfff79b7bb603e1002ecb4e"
 
 P0B2_WAIVED_COUNT = 12  # 2x d4c/06 + 10x d60 in the new ELF
 
@@ -245,7 +245,7 @@ P0B2_COMMENT_LINES = (
     "B_CFG B vector; 24-word body; dispatch=2",
     "# baseline H1: C[d,i] = rn_f32(rn_f32(1.0 + rn_f32(A[d,0]*B[d,i])) + "
     "rn_f32(A[d,1]*B[d+1,i]))",
-    "# marker P2-AB2b-P0B2; device NOT RUN; rows 0..1 compared (out[0:4096]); "
+    "# device NOT RUN; rows 0..1 compared (out[0:4096]); "
     "single window only after lead approval",
 )
 
@@ -317,14 +317,8 @@ P0B2_C_HYPOTHESES = (
 P0B2_HYPOTHESES = P0B2_PER_ROW_HYPOTHESES + P0B2_C_HYPOTHESES
 
 P0B2_CLASSIFICATIONS = (
-    "h1_exact",
-    "hyp_fma1", "hyp_fma0", "hyp_fma01", "hyp_single", "hyp_zero_init",
-    "hyp_order_swapped", "hyp_k_only_k0", "hyp_a_k1_reload",
-    "hyp_a_k0_reload", "hyp_a_off0", "hyp_a_off2", "hyp_b_kstride0",
-    "hyp_b_off2", "hyp_b_off0", "hyp_vmem_fixed_tma", "hyp_dbl_tma_vmem",
-    "hyp_c_off0", "hyp_c_off2",
-    "row_mismatch", "garbage_or_nan", "zero_row", "missing_row",
-    "short_output", "oob_hang",
+    "no_extra_write", "box2_spill", "rows01_mismatch", "garbage_or_nan",
+    "zero_row", "missing_row", "short_output", "oob_hang",
 )
 
 P0B2_RESULT_MATRIX = (

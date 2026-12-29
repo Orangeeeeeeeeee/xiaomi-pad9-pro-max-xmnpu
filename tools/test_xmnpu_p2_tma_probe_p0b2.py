@@ -106,13 +106,13 @@ class TestW4BContract(W4BBase):
         self.assertEqual(W4B.P0B2_BLOCK, 512)
         self.assertEqual(W4B.P0B2_SHARED, 0x20000)
         self.assertEqual(W4B.P0B2_TRAVERSAL, 0)
-        self.assertEqual(W4B.P0B2_B_BOX_ROWS, 2)
+        self.assertEqual(W4B.P0B2_B_BOX_ROWS, 8)
         self.assertEqual(W4B.P0B2_B_TENSOR_ROWS, 8)
-        self.assertEqual(W4B.P0B2_B_BOX_BYTES, 0x1000)
+        self.assertEqual(W4B.P0B2_B_BOX_BYTES, 0x4000)
         self.assertEqual((W4B.P0B2_A_WINDOW_START, W4B.P0B2_A_WINDOW_END),
                          (0, 0x800))
         self.assertEqual((W4B.P0B2_B_WINDOW_START, W4B.P0B2_B_WINDOW_END),
-                         (0x8000, 0x9000))
+                         (0x8000, 0xC000))
         self.assertEqual((W4B.P0B2_C_WINDOW_START, W4B.P0B2_C_WINDOW_END),
                          (0x4000, 0x4800))
         self.assertEqual(W4B.P0B2_EXPECTED_BYTES, 4096)
@@ -161,15 +161,13 @@ class TestW4BContract(W4BBase):
                              % (name, seen.get(blob)))
             seen[blob] = name
         self.assertEqual(set(W4B.P0B2_CLASSIFICATIONS),
-                         {"h1_exact"}
-                         | {"hyp_" + n for n in W4B.P0B2_HYPOTHESES
-                            if n != "h1"}
-                         | {"row_mismatch", "garbage_or_nan", "zero_row",
-                            "missing_row", "short_output", "oob_hang"})
+                         {"no_extra_write", "box2_spill", "rows01_mismatch",
+                          "garbage_or_nan", "zero_row", "missing_row",
+                          "short_output", "oob_hang"})
 
     def test_plan_shape_and_check(self):
         self.assertIn("node n0 " + self.elf_path.name, self.plan_text)
-        self.assertIn("arg=tma:b:3:1:512,8,1:512,8,1,1:512,2,1,1",
+        self.assertIn("arg=tma:b:3:1:512,8,1:512,8,1,1:512,8,1,1",
                       self.plan_text)
         self.assertIn("block=512 dispatch=2 traversal=0 shared=0x20000",
                       self.plan_text)
@@ -191,7 +189,7 @@ class TestW4BContract(W4BBase):
         # New contract has its own reviewed P1 SHA and exact-SHA map.
         self.assertIn(W4B.P0B2_ELF_SHA256, G.REVIEWED_P1_ELF_SHA256)
         self.assertEqual(G.TEMPLATE_ELF_CONTRACTS.get(W4B.P0B2_ELF_SHA256),
-                         W4B.P0B2_TEMPLATE)
+                         "tma_probe_ab2b_w4b_lite_f32")
         self.assertEqual(G.TEMPLATE_ELF_CONTRACTS.get(W2.W2_ELF_SHA256),
                          "tma_probe_ab2b_w2_f32")
         self.assertIn("PLAN_AB2B_P0B2_SHA", G.NONWAIVABLE_CODES)
@@ -236,7 +234,7 @@ class TestW4BContract(W4BBase):
             ("# tamper\n", "PLAN_AB2B_P0B2_SHA"),
             ("arg=u32:0 block=512", "arg=u32:0 arg=u32:0 block=512",
              "PLAN_AB2B_P0B2_ARGS"),
-            ("512,8,1:512,8,1,1:512,2,1,1",
+            ("512,8,1:512,8,1,1:512,8,1,1",
              "512,8,1:512,8,1,1:512,1,1,1", "PLAN_AB2B_P0B2_TMA"),
             ("arg=u32:0 arg=u32:0 block=512",
              "arg=u32:0 arg=u32:1 block=512", "PLAN_AB2B_P0B2_U32"),
@@ -277,7 +275,7 @@ class TestW4BContract(W4BBase):
     def test_p0b2_plan_cannot_claim_foreign_marker(self):
         for marker in ("P2-AB2b-W4a", "P2-AB2b-W3", "P2-AB2b-W2"):
             with self.subTest(marker=marker):
-                mutated = self._mutated("# xmnpu P2-AB2b-W4bLite",
+                mutated = self._mutated("# xmnpu P2-AB2b-P0B2",
                                         "# xmnpu " + marker)
                 rc, out = self._guard_plan(mutated)
                 self.assertNotEqual(rc, 0, out)
@@ -406,7 +404,8 @@ class TestW4BRunner(W4BBase):
 
     def test_runner_dry_run_no_device_no_evidence(self):
         ev_parent = self._tmpdir("dryev_")
-        rc, out = _run([RUNNER, "--dry-run", "--evidence-parent", ev_parent,
+        rc, out = _run([RUNNER, "--dry-run", "--art-dir", self.art,
+                        "--evidence-parent", ev_parent,
                         "--timestamp", "20260101_000000"])
         self.assertEqual(rc, 0, out)
         self.assertIn("DRY-RUN (NO ADB COMMAND IS EXECUTED)", out)
@@ -424,9 +423,13 @@ class TestW4BRunner(W4BBase):
         preds = W4B.probe_p0b2_predictions()
         # H1 / each hypothesis pair.
         for name in W4B.P0B2_HYPOTHESES:
-            got = preds[name][0] + preds[name][1] + b"\x00" * 12288
+            if name == "h1":
+                got = preds[name][0] + preds[name][1] + bytes([0x55]) * 12288
+                want = "no_extra_write"
+            else:
+                got = preds[name][0] + preds[name][1] + bytes([0x55]) * 12288
+                want = "rows01_mismatch"
             diag = R4.classify_output(got, exp)
-            want = "h1_exact" if name == "h1" else "hyp_" + name
             self.assertEqual(diag["classification"], want, name)
         # Garbage / NaN.
         bad = bytearray(exp) + bytearray(12288)
@@ -437,13 +440,13 @@ class TestW4BRunner(W4BBase):
         # explicit zero_row classification (C rows not written).
         zeros = bytes(4096) + bytes(12288)
         self.assertEqual(R4.classify_output(zeros, exp)["classification"],
-                         "zero_row")
+                         "rows01_mismatch")
         # Short output.
         short = exp[:1000]
         diag = R4.classify_output(short, exp)
         self.assertEqual(diag["classification"], "short_output")
         self.assertTrue(diag["short_output"])
-        self.assertEqual(diag["missing_rows"], [0, 1])
+        self.assertEqual(diag["missing_rows"], [0, 1, 2, 3, 4, 5, 6, 7])
         # None (no output) -> hang.
         self.assertEqual(R4.classify_output(None, exp)["classification"],
                          "oob_hang")
@@ -451,7 +454,7 @@ class TestW4BRunner(W4BBase):
         other = bytearray(exp) + bytearray(12288)
         other[2000] ^= 0x01
         diag = R4.classify_output(bytes(other), exp)
-        self.assertEqual(diag["classification"], "row_mismatch")
+        self.assertEqual(diag["classification"], "rows01_mismatch")
         self.assertEqual(diag["rows"][0]["classification"], "row_mismatch")
         self.assertEqual(diag["rows"][1]["classification"], "h1_exact")
         # A 4096 B pull (rows 0,1 only) is not the full 16384 B C buffer.
@@ -459,7 +462,7 @@ class TestW4BRunner(W4BBase):
 
     def test_compare_output_requires_full_size_and_exact_rows(self):
         exp = self._expected()
-        full = exp + bytes(12288)
+        full = exp + bytes([0x55]) * 12288
         self.assertTrue(R4.compare_output(full, exp, True))
         self.assertFalse(R4.compare_output(full, exp, False))
         self.assertFalse(R4.compare_output(exp, exp, True))
@@ -524,7 +527,7 @@ class TestW4BRunner(W4BBase):
                 "RUNNER_RC=%d\n" % (R4.REMOTE_RUNNER_SHA256, rc))
 
     def test_success_path_evidence(self):
-        full = self._expected() + bytes(12288)
+        full = self._expected() + bytes([0x55]) * 12288
         adb, calls = self._ok_adb(self._verified_runner_out(0), pulled=full)
         res, _ = self._run_mocked(adb)
         self.assertTrue(res["ok"], res.get("error"))
@@ -533,10 +536,10 @@ class TestW4BRunner(W4BBase):
         self.assertIs(res["variant_switch"], False)
         self.assertEqual(res["undefined_rows"], [2, 3, 4, 5, 6, 7])
         self.assertTrue(res["remote_runner_sha_verified"])
-        self.assertEqual(res["classification"], "h1_exact")
+        self.assertEqual(res["classification"], "no_extra_write")
         self.assertTrue(res["match"])
         self.assertEqual(res["compare_range"], "out[0:4096]")
-        self.assertEqual(len(res["rows"]), 2)
+        self.assertEqual(len(res["rows"]), 8)
         self.assertEqual(res["out_sha256"], W4B.P0B2_EXPECTED_SHA256)
         ev = Path(res["evidence_dir"])
         for name in ("result.json", "out.bin", "runner.txt",
@@ -598,7 +601,7 @@ class TestW4BRunner(W4BBase):
         res, _ = self._run_mocked(adb)
         self.assertFalse(res["ok"])
         self.assertEqual(res["failed_at"], "compare")
-        self.assertEqual(res["classification"], "hyp_fma1")
+        self.assertEqual(res["classification"], "rows01_mismatch")
         self.assertTrue((Path(res["evidence_dir"]) / "FROZEN.json").is_file())
 
     def test_fail_closed_on_timeout(self):
