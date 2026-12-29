@@ -104,6 +104,15 @@
 - Guard：合同 `tma_probe_ab2b_p0a_v1_f32`/`_plan`；per-variant 新 ELF/plan SHA 绑定（`891500d`，不再复用 B8 plan SHA `97540bcb…`）；旧合同不变。
 - 边界：单窗、单形状/单字编辑；V3 未执行（暂不批准；beam 2fad531/bc9ab5e 复审建议；lead 批准仍需）；V2 deferred；P0-B/原 W4b-lite 仍暂缓；**不外推为 f00 全语义或通用 GEMM 结论**。
 
+### 1.11 AB2b-P0-B2'（C box2, W4b-lite K=2/dispatch=2）[已验证=单窗 FAIL（box2_spill，fail-closed FROZEN）]
+
+- 目的/内容：P0-B2' 单窗（C box2 plan-only；C TMA p1/p3[1]=2，C window 仍 `[0x4000,0x4800)` 未改）+ W4b-lite K=2/dispatch=2 ELF（复用 `9bda4e7d…`）；比较 out[0:4096]（row0+row1），rows2..7 undefined。C_SETUP/f10 仍 stock `0x1006`（3-desc, bits3:1=3，未改）。
+- 日期/来源：2026-12-29 ts `20261229_163747`（started 16:37:47 +0800, finished 16:37:48）；主仓证据 `artifacts/xmnpu/p2gemm_static/evidence_tma_probe_ab2b_p0b2_20261229_163747/`；产物 `artifacts/xmnpu/p2gemm_static/ab2b_p0b2/`；离线分析 `notes/xmnpu-p2-ab2b-p0b2-result-analysis.md`（183d8b6）；Q113-Q117 复核/补测已归并（`notes/xmnpu-p2-ab2b-p0b2-review.md`/literal-audit/review-soft/test-review.md）。
+- 已验证字段（负结果）：单窗 **FAIL**（exit 由 compare 失败触发；ok=false、match=false、failed_at=compare）；attempts=1、retry=false、variant_switch=false、FROZEN；`classification=box2_spill`、`box2_effect=spill`、`cbox2_proven=false`、`production_ready=false`；runner rc=0/adb_rc=0/elapsed 0.12s/lock_acquired=true/remote_runner_sha_verified=true（`6cccfb7a…`）；boot_id `26dedf3e…` before==after；health/transition/cleanup ok；out 16384B full sha `f943bff0…`，out[0:4096] sha==expected `a3521e7e…`（rows0..1 H1 exact，NaN=0/Inf=0）；changed_vs_0x55=6122；row2 spill_byte（2042/2048 改变，6 字节仍 0x55，nan=1@lane117 `0x7f95b39a`，inf=0，lane0=-86545296.0，lane1=-0.17701339721679688，row_hypotheses=[]，sha `df8999cd…`）；rows3..7 全 0x55 sentinel（sha `9226615d…`）。
+- 未验证字段：C box2 正确写入语义（未证）；C_SETUP/f10 box>1 支持；窗口 size 上限；row2 垃圾来源（未初始化寄存器/内存等，推断）；泛化。
+- Guard/合同：P0-B2 产物 pin/guard 合同沿用 P0-B2 落盘工件（plan `fc939bff…`/meta `f79096e7…`/expected `a3521e7e…`/ELF 复用 `9bda4e7d…`）；guard strict PASS waived=12（W4b-lite 既有）；旧合同不变。
+- 边界：**非 C box2 已证、非生产 PASS**；仅观察到 row2 额外 spill 写（box2_spill），rows0..1 H1 仍成立但不能外推 C box2 正确；`no_extra_write` 不能证明 C box2；C 声明窗 `[0x4000,0x4800)` 被超（declared_window_overrun_bytes=6144）但 C 分配 `[0x4000,0x8000)` 内、B `[0x8000,0xC000)` 未触碰（几何安全、窗口 size 上限未证）；不重试同窗；后续离线解码 C_SETUP/f10 后再议新 ELF/单窗（需新 ELF/guard 登记、lead 批准、持锁 timeout、单窗）。
+
 ## 2. 关键 SHA256（只读核对）
 
 | 探针 | 产物 | SHA256（完整） |
@@ -144,6 +153,14 @@
 | AB2b-W4a | meta `meta.json` 19287B | `3d7a8973ae4db770159d9dc0d382c22459e5b6c6d9116835bf76e1ce82835d43` |
 | AB2b-W4a | `SHA256SUMS` 477B | `f462add70b102c1dfb7b7513fe9106500ed0d6f4294fb83202d41971e677d0be` |
 | AB2b-W4a | out full（设备实测）16384B | `66878cb4fcf7f42de1a594bf66d2b97fc77cc1bd937b3c1c59b07b232c3c44f2` |
+| AB2b-P0-B2' | ELF（复用 W4b-lite）`probe_ProbeAb2bW4bLiteD2K2N512F32_9bda4e7d3d.elf` 2696B [P0-B2 单窗] | `9bda4e7d3d0dddd23f96795f0eb0af49af82275febf8e1c37f2bf7a0c43f3c40` |
+| AB2b-P0-B2' | plan `tma_ab2b_p0b2_d2k2n512.xkg` [P0-B2 单窗] | `fc939bffefeea17c94bd9cab8eafe0d169cfe3010e2ed6eeb6c35edadfec553d` |
+| AB2b-P0-B2' | input `tma_ab2b_p0b2_d2k2n512.input.bin` 32768B [P0-B2 单窗] | `ed13298534e49ca7734f94bb4524255bf89ac5a9f4cebc79cdd3e341119fcb4f` |
+| AB2b-P0-B2' | expected `tma_ab2b_p0b2_d2k2n512.expected.bin` 4096B [P0-B2 单窗] | `a3521e7ec334ef541c0ed2d1ea6f4105fe817cc8273d1eae5b7bf2de4f553eba` |
+| AB2b-P0-B2' | meta `meta.json` [P0-B2 单窗] | `f79096e7c169939276bc897ed664db85616a4c5b3cfff79b7bb603e1002ecb4e` |
+| AB2b-P0-B2' | SHA256SUMS [P0-B2 单窗] | `398f3522fbd8973d658cd460cfe61e02fac0ca57d938d72d3a7c1fd7aada9ccb` |
+| AB2b-P0-B2' | out full（设备实测，box2_spill FAIL）16384B [P0-B2 单窗] | `f943bff00078e3560c18487984d866d125a51bffe158fe4b6c53f9c2a6d108bc` |
+| AB2b-P0-B2' | out[0:4096]（rows0..1 H1 exact==expected，compare 仍 FAIL 因 row2 spill）[P0-B2 单窗] | `a3521e7ec334ef541c0ed2d1ea6f4105fe817cc8273d1eae5b7bf2de4f553eba` |
 | AB2b-P0-D-safe | ELF（复用 W4b-lite）`probe_ProbeAb2bW4bLiteD2K2N512F32_9bda4e7d3d.elf` 2696B [Q96 新增] | `9bda4e7d3d0dddd23f96795f0eb0af49af82275febf8e1c37f2bf7a0c43f3c40` |
 | AB2b-P0-D-safe | plan `tma_ab2b_p0d_b8_d2k2n512.xkg` 1117B [Q96 新增] | `b1ac99dee0e07c891909b0a6a1599f97c54684dc89df971118714caeacec3d20` |
 | AB2b-P0-D-safe | input `tma_ab2b_p0d_b8_d2k2n512.input.bin` 32768B（复用 W4b-lite）[Q96 新增] | `ed13298534e49ca7734f94bb4524255bf89ac5a9f4cebc79cdd3e341119fcb4f` |
@@ -265,7 +282,7 @@
 
 - **C8/C box>1 仍 blocked**（§1.4：3-desc C_SETUP 恒 23 词、f10=0x1006、C 恒 box1；无样本）。
 - **W4b-full 不建议**（§7：H1 下 block d 消费 B 行 d..d+7，d≥1 越 8 行 B tensor，无安全 oracle）。
-- **P0-B/W4b-lite 设备窗未批准**（Q90 后 beam 重排已存在 `e6723d7`/`43c3cb8`，等待 lead 批准）；历史上 W3/W4a 已按单窗纪律完成并清理。**[Q96 注 2026-12-29]**：现行窗口状态更新至 §9.3——P0-D-safe PASS 完成（ts `20261229_120000`，无需再窗）；P0-A V1 已执行并 **FAIL**（fail-closed FROZEN，ts `20261229_120500`，§1.10）；V3 未执行（暂不批准；beam 2fad531/bc9ab5e 复审建议；lead 批准仍需）；V2 deferred（禁排窗）；P0-B/原 W4b-lite 继续暂缓。
+- **P0-B/W4b-lite 设备窗未批准**（Q90 后 beam 重排已存在 `e6723d7`/`43c3cb8`，等待 lead 批准）；历史上 W3/W4a 已按单窗纪律完成并清理。**[Q96 注 2026-12-29]**：现行窗口状态更新至 §9.3——P0-D-safe PASS 完成（ts `20261229_120000`，无需再窗）；P0-A V1 已执行并 **FAIL**（fail-closed FROZEN，ts `20261229_120500`，§1.10）；V3 未执行（暂不批准；beam 2fad531/bc9ab5e 复审建议；lead 批准仍需）；V2 deferred（禁排窗）；P0-B/原 W4b-lite 继续暂缓。**[P0-B2' 2026-12-29]**：P0-B2'（C box2, W4b-lite ELF）单窗已执行/FROZEN box2_spill（ts `20261229_163747`，attempts=1，no retry）——rows0..1 H1 exact 但 row2 spill，`cbox2_proven=false`/`production_ready=false`；见 §1.11。P0-B 类仍暂缓（不重试同窗）。
 - **f00/f10 精确语义未解**；**B 窗低32=基址 [待证/推断]**（Q90 降级）；dispatch 泛化、K>8、FMA、模板 blob 位置、规划器代码定位、C box>1 patch（内核模板层）均未解（Q90 残余不确定性＋§3/§5）。
 
 ### 8.4 Route A 参考（GEMM 路线，非 AB2b 探针，本台账仅引用不入验收）
@@ -308,7 +325,7 @@
 | P0-A V3 | **暂不批准（未执行）** | beam 2fad531/bc9ab5e 复审建议；lead 批准仍需 |
 | P0-A V2 | **deferred（禁排窗）** | C_SETUP 模式切换风险中-高；`--run` hard-refuse（rc=4） |
 | P0-D-safe | **PASS 完成** | ts `20261229_120000`，无需再窗 |
-| P0-B（C box2） | 暂缓 | 硬件窗口 size 上限未知，溢出风险未知 |
+| P0-B（C box2） | 暂缓（P0-B2' 已执行单窗/FROZEN box2_spill） | 硬件窗口 size 上限未知；P0-B2' ts 20261229_163747 单窗 fail-closed（box2_spill，rows0..1 H1 exact 但 row2 spill，cbox2_proven=false）见 §1.11；不重试同窗 |
 | 原 W4b-lite（B box2） | 暂缓 | 同上；beam 复审继续暂缓 |
 
 ### 9.4 Q95 窗口语义结论（证据分级；静态逆向，已 lead 复核、未入 main）
