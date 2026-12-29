@@ -1,5 +1,11 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 134（Q93 设计复核 + beam 安全评审 + Q94 窗前审计 + ds P0-A/P0-D-safe 离线实现/修复 集成，host-only）
+
+- **R134（`.worktrees/ice_batch_r134` / `ice/batch-r134`，基线 main `82d8120`=R133；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q93 设计独立复核（`3ade897`→`04e950a`）+ beam P0-A/P0-D-safe 安全评审（`5c5d4cc`→`cee4b7f`）+ Q94 P0-D-safe 窗前审计（`a883185`→`9528dae`）+ ds P0-A/P0-D-safe 离线实现/修复（`cdb404b`→`acfe9b7`、`891500d`→`5099619`）。5 提交无冲突。
+- **事实/边界**：P0-A V1/V3 离线实现已修（不复用 B8 plan；新 plan/ELF/SHA/合同）；V2 **DEFERRED**（runner 拒绝 `--run`/`--dry-run`）。P0-D-safe（B box8，窗 `[0x8000,0xC000)`，复用 W4b-lite ELF/marker）离线实现已修，Q94 判定“可有条件单窗候选”，但**设备结果不在本批 / 另行 R135**；本批不写任何新设备 PASS/FAIL/窗口结果。P0-B/原 W4b-lite 设备窗仍暂缓；f00/f10/C box>1/窗口语义未解；M2 未达；验收 1/2 PASS、3/4 PARTIAL 不变；D1–D9 待用户决定。不纳入 Q95 与 P0-D-safe 设备窗口结果；不改 AGENTS/roadmap/.gitignore/阈值/验收判定；不触设备/不 push；不得把离线 PASS 写成真机 PASS。
+- **验证（主机/离线）**：`test_xmnpu_p2_tma_probe_p0a.py` 33/33（24.098s）；`test_xmnpu_p2_tma_probe_p0d_b8.py` 31/31（12.154s）；`test_xmnpu_guard.py` 214/214（64.261s，主仓 artifacts+fixtures）；旧套件 B8 17/17、AB2a 17/17、M8N 16/16、P0-B 38/38、W4b-lite 39/39、W4a 46/46、W2 18/18、W3 30/30；`run_local_tests.py` 30/30 PASS（real 38.3s，user 159.72s，sys 7.33s，FAILS:[]，worktree 缺 gitignored 夹具用临时只读 symlink 跑后清理）；`git diff --check` 通过。
+
 ## 2026-12-29 Round 133（Q90 独立复核 + beam Q90 重排设计/实现规格 + Q91/Q92 台账修正 集成，host-only）
 
 - **R133（`.worktrees/ice_batch_r133` / `ice/batch-r133`，基线 main `480846c`=R132；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q90 独立复核（`2be7ad2`→`ad7fb28`，`notes/xmnpu-p2-tma-vendor-decode-review.md`，29 行）+ beam Q90 重排设计包/实现级补丁规格（`e6723d7`→`69b2d25` +104 行、`43c3cb8`→`48864b5` +17 行，同一 `notes/xmnpu-p2-ab2b-p0-design-pack.md` 总 121 行）+ Q91 AB2b 台账更新（`ef51f29`→`be5ebc2`，`notes/xmnpu-ab2b-probe-ledger.md`）+ Q92 独立复核（`8c57dc2`→`e4a79e9`，`notes/xmnpu-p2-ab2b-ledger-update-review.md`，32 行）+ Q92 P1 修正落地（`fd2910e`→`b217d6f`，同台账 +7/-6；须在 ef51f29 之后应用）。6 个提交无冲突。

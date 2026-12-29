@@ -3439,6 +3439,14 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **验证（主机/离线；临时只读 symlink 指向主仓 artifacts/tools/mlvenv/fsr4 tests，跑后仅删 symlink，git status 干净）**：P0-B 38/38；W4b-lite 39/39；guard 214/214（0 fail/0 err）；P0-B emit/check strict PASS waived=18、`--no-waiver` FAIL18；W4b-lite strict PASS waived=12、`--no-waiver` FAIL12；runner --check PASS（P0-B/W4b-lite）；runner --dry-run 仅打印计划（无 adb/su）；QA 30/30 PASS（FAILS=[]，real 38.4s）；`git diff --check` 通过。
 - **文档/SDK**：根+SDK README/CHANGELOG/final-report/release-notes/acceptance/status 同步 R132+Q90 暂缓注记；镜像 6 篇新笔记 + P0-B/W4b-lite 工具/测试/guard；新增 `notes/xmnpu-p3-sdk-sync-20261229-r132.md`（根+SDK）。未改 AGENTS/roadmap/.gitignore/验收判定/阈值/默认行为。未触设备/未 push。
 
+## §188 Round 134（2026-12-29）：Q93/beam 安全评审/Q94 窗前审计 + ds P0-A/P0-D-safe 离线实现/修复 集成（worktree 本地，host-only）
+
+- **基线/分支**：main `82d8120`（R133）；工作树 `.worktrees/ice_batch_r134` / 分支 `ice/batch-r134`。本批待 ff-only 入 main，R134 hash 待本批提交后确定。
+- **cherry-pick（按序，无冲突）**：`3ade897`→`04e950a`（Q93 设计复核 `notes/xmnpu-p2-ab2b-p0a-p0d-design-review.md`，39 行）+ `5c5d4cc`→`cee4b7f`（beam 安全评审 `notes/xmnpu-p2-ab2b-p0a-p0d-safety-review.md`，34 行）+ `a883185`→`9528dae`（Q94 窗前审计 `notes/xmnpu-p2-ab2b-p0d-window-audit.md`，39 行）+ `cdb404b`→`acfe9b7`（ds P0-A V1/V3/V2 + P0-D-safe B box8 离线实现：生成器/runner/测试/guard/note）+ `891500d`→`5099619`（ds P0-A plan 绑定修复：V1/V3 新 plan/SHA/新合同，不复用 B8 plan；V2 `--run` REFUSED/DEFERRED）。
+- **内容/边界**：P0-A V1/V3 离线实现已修（不复用 B8 plan；V2 deferred 且 runner 拒绝）；P0-D-safe 离线实现已修且 Q94 判定可有条件单窗候选，但**设备结果不在本批（结果另行 R135；若过程中到达也忽略，仅记“结果另行 R135”）**。**不得把离线 PASS 写成真机 PASS；不得声称任何新设备 PASS/FAIL/窗口结果。** P0-B/原 W4b-lite 设备窗仍暂缓；未解决 f00/f10/C box>1/窗语义；M2 未达；验收 1/2 PASS、3/4 PARTIAL 不变；D1–D9 待用户决定。不纳入 Q95（进行中）与 ds P0-D-safe 设备窗口结果（R135）。不改代码逻辑/guard 合同语义外的历史事实（仅集成 ds 已有提交）；不改 AGENTS/roadmap/.gitignore/验收判定/阈值/默认行为；未触设备/未 push。
+- **验证（主机/离线）**：`test_xmnpu_p2_tma_probe_p0a.py` 33/33 PASS（24.098s）；`test_xmnpu_p2_tma_probe_p0d_b8.py` 31/31 PASS（12.154s）；`test_xmnpu_guard.py` 214/214 PASS（64.261s，failures=0 errors=0 skipped=0）；旧套件 B8 17/17、AB2a 17/17、M8N 16/16、P0-B 38/38、W4b-lite 39/39、W4a 46/46、W2 18/18、W3 30/30 PASS；`run_local_tests.py` 30/30 PASS（real 38.3s，user 159.72s，sys 7.33s，FAILS: []；临时只读 symlink 指向 main gitignored 夹具，跑后清理）；`git diff --check` 通过。
+- **文档/SDK**：镜像 Q93/beam 安全评审/Q94/ds P0-A/P0-D note 到 `sdk/xmnpu/notes/`；根+SDK README/CHANGELOG/final-report/release-notes/acceptance/toolchain-status 同步 R134 事实；新增 `notes/xmnpu-p3-sdk-sync-20261229-r134.md`（根+SDK）。未改 AGENTS/roadmap/.gitignore/验收判定/阈值/默认行为。
+
 ## §187 Round 133（2026-12-29）：Q90 独立复核 + beam Q90 重排设计/实现规格 + Q91/Q92 台账修正 集成（worktree 本地，host-only）
 
 - **基线/分支**：main `480846c`（R132）；工作树 `.worktrees/ice_batch_r133` / 分支 `ice/batch-r133`。本批待 ff-only 入 main，R133 hash 待本批提交后确定。
