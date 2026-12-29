@@ -3439,6 +3439,14 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 - **验证（主机/离线；临时只读 symlink 指向主仓 artifacts/tools/mlvenv/fsr4 tests，跑后仅删 symlink，git status 干净）**：P0-B 38/38；W4b-lite 39/39；guard 214/214（0 fail/0 err）；P0-B emit/check strict PASS waived=18、`--no-waiver` FAIL18；W4b-lite strict PASS waived=12、`--no-waiver` FAIL12；runner --check PASS（P0-B/W4b-lite）；runner --dry-run 仅打印计划（无 adb/su）；QA 30/30 PASS（FAILS=[]，real 38.4s）；`git diff --check` 通过。
 - **文档/SDK**：根+SDK README/CHANGELOG/final-report/release-notes/acceptance/status 同步 R132+Q90 暂缓注记；镜像 6 篇新笔记 + P0-B/W4b-lite 工具/测试/guard；新增 `notes/xmnpu-p3-sdk-sync-20261229-r132.md`（根+SDK）。未改 AGENTS/roadmap/.gitignore/验收判定/阈值/默认行为。未触设备/未 push。
 
+## §187 Round 133（2026-12-29）：Q90 独立复核 + beam Q90 重排设计/实现规格 + Q91/Q92 台账修正 集成（worktree 本地，host-only）
+
+- **基线/分支**：main `480846c`（R132）；工作树 `.worktrees/ice_batch_r133` / 分支 `ice/batch-r133`。本批待 ff-only 入 main，R133 hash 待本批提交后确定。
+- **cherry-pick（按序，无冲突）**：`2be7ad2`→`ad7fb28`（Q90 独立复核 `notes/xmnpu-p2-tma-vendor-decode-review.md`，29 行；将窗口低32=基址降为[待证/推断]，P0-B 风险重述，f10 bits3:1 推断，不支持当前 P0-B 单窗）+ `e6723d7`→`69b2d25`（beam Q90 重排设计包 `notes/xmnpu-p2-ab2b-p0-design-pack.md`，+104 行；P0-B/原 P0-D 暂缓，P0-A V1→V3→V2，P0-D-safe B box8 窗 `[0x8000,0xC000)`）+ `43c3cb8`→`48864b5`（同一设计包 +17 行实现级规格，总 121 行）+ `ef51f29`→`be5ebc2`（Q91 台账更新 `notes/xmnpu-ab2b-probe-ledger.md`：校正 4 处 size/5 处过期记录、新增 M8N/W2 SHA、§8 核对补记）+ `8c57dc2`→`e4a79e9`（Q92 独立复核 `notes/xmnpu-p2-ab2b-ledger-update-review.md`，32 行，PASS 但 2 P1）+ `fd2910e`→`b217d6f`（Q92 P1 修正落地同台账 +7/-6：Probe-A 证据路径、§8.5 顺序改 Q90 重排、可选项；须在 ef51f29 之后应用）。
+- **内容/边界**：R133 仅集成 Q90/Q91/Q92 与 beam 重排设计；**不改代码/guard/合同/waiver/阈值/验收/AGENTS/roadmap/.gitignore，不触设备、不 push**。Q90 否定了“窗口低32=基址已证”的说法（改为[待证/推断]）并指出若窗 size 固定，P0-B C box2 有溢出风险；**P0-B 与原 W4b-lite 设备窗暂缓、未经批准不得 `--run`**；下一步为 P0-A V1/V3/V2 + P0-D-safe（B box8）离线实现（不在本批）；窗口语义未定前不做 P0-B/P0-C/原 W4b-lite。**不纳入** ds 的 P0-A/P0-D-safe 实现（另一工作树，R134）与 Q93 设计独立复核（进行中）；不得写入任何新的设备 PASS/FAIL 结论或设备窗批准。不宣称任何 M2/验收变化；Q91/Q92/e6723d7 行数事实据实测（e6723d7 +104/43c3cb8 +17=121；Q91 +67/-10；Q92 修正 +7/-6）。D1–D9 仍未决。
+- **验证（主机/离线）**：`run_local_tests.py` 30/30 PASS（临时只读 symlink 指向 main 跑后清理）；`git diff --check` 通过；根/SDK 同名文档 cmp 通过；`tools/xmnpu_doc_counts.py --json` 计数写入 R133 同步记录。未触设备/未 push。
+- **文档/SDK**：根+SDK README/CHANGELOG/final-report/release-notes/acceptance/status 同步 R133 事实；镜像 Q90 复核笔记、beam 设计包（121 行）、Q92 复核笔记、修正后的 `notes/xmnpu-ab2b-probe-ledger.md`（root/SDK 一致）；新增 `notes/xmnpu-p3-sdk-sync-20261229-r133.md`（根+SDK）。未改 AGENTS/roadmap/.gitignore/验收判定/阈值/默认行为。
+
 ## §185 Round 131（2026-12-29）：Q82–Q87 发布卫生/手册/SDK 镜像审计集成 + 2 篇 notes 漂移修复（worktree 本地，host-only）
 
 - **基线/分支**：main `96e31f1`（R130）；工作树 `.worktrees/ice_batch_r131` / 分支 `ice/batch-r131`。本批待 ff-only 入 main，R131 hash 待本批提交后确定。

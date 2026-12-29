@@ -1,5 +1,11 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 133（Q90 独立复核 + beam Q90 重排设计/实现规格 + Q91/Q92 台账修正 集成，host-only）
+
+- **R133（`.worktrees/ice_batch_r133` / `ice/batch-r133`，基线 main `480846c`=R132；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q90 独立复核（`2be7ad2`→`ad7fb28`，`notes/xmnpu-p2-tma-vendor-decode-review.md`，29 行）+ beam Q90 重排设计包/实现级补丁规格（`e6723d7`→`69b2d25` +104 行、`43c3cb8`→`48864b5` +17 行，同一 `notes/xmnpu-p2-ab2b-p0-design-pack.md` 总 121 行）+ Q91 AB2b 台账更新（`ef51f29`→`be5ebc2`，`notes/xmnpu-ab2b-probe-ledger.md`）+ Q92 独立复核（`8c57dc2`→`e4a79e9`，`notes/xmnpu-p2-ab2b-ledger-update-review.md`，32 行）+ Q92 P1 修正落地（`fd2910e`→`b217d6f`，同台账 +7/-6；须在 ef51f29 之后应用）。6 个提交无冲突。
+- **事实/边界**：仅集成 Q90/Q91/Q92 与 beam 重排设计；**不改代码/guard/合同/waiver/阈值/验收/AGENTS/roadmap/.gitignore，不触设备、不 push**。Q90 将“窗口低32=基址”降为[待证/推断]并指出固定窗 size 下 P0-B C box2 有溢出风险；**P0-B 与原 W4b-lite 设备窗暂缓、未经批准不得 `--run`**。下一步为 P0-A V1/V3/V2 + P0-D-safe（B box8，窗 `[0x8000,0xC000)`）离线实现（不在本批）；窗口语义未定前不做 P0-B/P0-C/原 W4b-lite。**不纳入** ds P0-A/P0-D-safe 实现（另一工作树，R134）与 Q93 设计独立复核（进行中）；不得写入任何新的设备 PASS/FAIL 结论或设备窗批准。不宣称 M2/验收变化；D1–D9 仍未决。
+- **验证（主机/离线）**：`run_local_tests.py` 30/30 PASS（临时只读 symlink 指向 main 跑后清理）；`git diff --check` 通过；根/SDK 同名文档 cmp 通过；`tools/xmnpu_doc_counts.py --json` 计数写入 R133 同步记录。未触设备/未 push。
+
 ## 2026-12-29 Round 132（Q88/Q89 静态解码 + P0-B/W4b-lite 离线实现/评审集成，host-only）
 
 - **R132（`.worktrees/ice_batch_r132` / `ice/batch-r132`，基线 main `b79b873`=R131；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q88/Q89（`505f8d7`→`593bc3e`、`ea5fb7c`→`a68c882`）+ P0-B（C box2）离线实现/beam 安全评审（`e6aa867`→`da970ab`、`a3bae01`→`8da8ff8`）+ W4b-lite（dispatch=2,K=2,B box2）离线实现/beam 安全/语义评审（`97b3b39`→`36685f1`、`0566b9d`→`692eab2`）。`tools/xmnpu_guard.py` 冲突合并：保留 P0-B + W4b-lite 两套新合同/登记及全部旧合同/waiver/SHA。
