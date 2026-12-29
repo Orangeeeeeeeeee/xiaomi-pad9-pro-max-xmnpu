@@ -1,5 +1,12 @@
 # xmnpu SDK 同步变更记录
 
+## 2026-12-29 Round 132（Q88/Q89 静态解码 + P0-B/W4b-lite 离线实现/评审集成，host-only）
+
+- **R132（`.worktrees/ice_batch_r132` / `ice/batch-r132`，基线 main `b79b873`=R131；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q88/Q89（`505f8d7`→`593bc3e`、`ea5fb7c`→`a68c882`）+ P0-B（C box2）离线实现/beam 安全评审（`e6aa867`→`da970ab`、`a3bae01`→`8da8ff8`）+ W4b-lite（dispatch=2,K=2,B box2）离线实现/beam 安全/语义评审（`97b3b39`→`36685f1`、`0566b9d`→`692eab2`）。`tools/xmnpu_guard.py` 冲突合并：保留 P0-B + W4b-lite 两套新合同/登记及全部旧合同/waiver/SHA。
+- **Q90 暂缓注记（不改历史评审原文）**：Q90（`2be7ad2`，`qwen/p2-tma-vendor-decode-review`，未入本批）将 Q89“窗口字低32=基址”降为[待证/推断]，并提示 P0-B C box2 `0x1000>0x800`（窗 size 0x800 时）溢出风险、W4b-lite B 窗需同语义重审。**P0-B/W4b-lite 离线实现/评审批复完成，但设备窗暂缓、未批准；未触设备、不宣称 PASS/设备验证；离线 plan/工件不作生产/验收依据**。P0-B 先于 P0-D；任一单窗需 Q90 结论落地后 lead 批准。
+- **验证（主机/离线）**：P0-B 38/38、W4b-lite 39/39、guard 214/214；P0-B emit/check waived=18（--no-waiver FAIL18）、W4b-lite waived=12（--no-waiver FAIL12）；runner --check/--dry-run 仅离线；QA 30/30 PASS（real 38.4s，临时只读 symlink 指向 main 跑后清理）；`git diff --check` 通过。
+- **边界**：未触设备/未 push；不改 AGENTS/roadmap/.gitignore/验收判定/阈值/默认行为；D1–D9 待决；验收 1/2 PASS、3/4 PARTIAL、M2 未达成；不宣称发布就绪/已归档。
+
 ## 2026-12-29 Round 131（Q82–Q87 发布卫生/手册/SDK 镜像审计集成，host-only）
 
 - **R131（`.worktrees/ice_batch_r131` / `ice/batch-r131`，基线 main `96e31f1`=R130；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q82–Q87（`bd4e749`→`a5f929e` 发布卫生审计、`24e5a9f`→`f876a80` 掩码+4 篇 SDK notes 漂移修复、`ff2e648`→`87d341a` 发布手册、`a2846f7`→`dfe7d33` SDK tools 镜像审计、`9d32588`→`1a05e21` 手册实跑校验、`ae0cb8d`→`c95c340` 手册更新）+ 独立提交（`2aaadae`）修复 2 篇剩余 notes 漂移（`xmnpu-p1-sdk-sync-20261225-layernorm.md`、`xmnpu-p1-sdk-sync-20261225-negabs-layouts.md`，root↔SDK 同字节）。六篇 Q82–Q87 笔记入 root notes 与 `sdk/xmnpu/notes/`；新增 `notes/xmnpu-p3-sdk-sync-20261229-r131.md`（根+SDK）。

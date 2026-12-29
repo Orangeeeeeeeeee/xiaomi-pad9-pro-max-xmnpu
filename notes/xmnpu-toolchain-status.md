@@ -3430,6 +3430,15 @@ tools/mlvenv/bin/python tools/test_xmnpu_fsr4_fp8.py --device            # fp8 �
 
 
 
+## §186 Round 132（2026-12-29）：Q88/Q89 静态解码 + P0-B/W4b-lite 离线实现/评审集成（worktree 本地，host-only；Q90 暂缓）
+
+- **基线/分支**：main `b79b873`（R131）；工作树 `.worktrees/ice_batch_r132` / 分支 `ice/batch-r132`。本批待 ff-only 入 main，R132 hash 待本批提交后确定。
+- **cherry-pick（按序；commit 5 guard 冲突已解）**：`505f8d7`→`593bc3e`（Q88 `notes/xmnpu-p2-tma-vendor-decode.md`）+ `ea5fb7c`→`a68c882`（Q89 `notes/xmnpu-p2-tma-vendor-function-decode.md`）+ `e6aa867`→`da970ab`（P0-B C box2 plan-only 离线实现：`tools/xmnpu_p2_tma_probe_p0b.py`/`_run.py`/`test_...`+guard 合同 `tma_probe_ab2b_p0b_cbox2_f32[_plan]`+8 PLAN_AB2B_P0B_*+note）+ `a3bae01`→`8da8ff8`（P0-B beam 安全评审 note）+ `97b3b39`→`36685f1`（W4b-lite dispatch=2,K=2,B box2 离线实现：`tools/xmnpu_p2_tma_probe_w4b_lite.py`/`_run.py`/`test_...`+guard 合同 `tma_probe_ab2b_w4b_lite_f32[_plan]`+8 PLAN_AB2B_W4B_*+note）+ `0566b9d`→`692eab2`（W4b-lite beam 安全/语义评审 note）。
+- **guard 冲突处理**：仅 `tools/xmnpu_guard.py`（同基线插入）；按 hunk 合并保留 P0-B + W4b-lite 两套合同/常量/登记与 template 分发（P0-B 复用 B8 checker；W4b-lite 自身 checker）；**未删除/放宽任何旧合同/旧 waiver/旧 SHA**。
+- **Q90 暂缓注记（不改历史评审原文）**：Q90（`2be7ad2`，`qwen/p2-tma-vendor-decode-review`，未入本批）将 Q89“窗口字低32=基址”由[强推断]降为[待证/推断]，并指出若低32=基址且窗 size 固定（C box1 `[0x4000,0x4800)` size=0x800）则 P0-B C box2 `0x1000>0x800` 存在溢出风险、W4b-lite B 窗 `[0x8000,0x9000)` 亦需同语义重审。**P0-B/W4b-lite：离线实现/beam 评审批复完成，但设备窗暂缓、未批准；未触设备、不宣称 PASS/设备验证；离线 plan/工件不作生产/验收依据**（a3bae01/0566b9d 原文不改）。顺序 P0-B 先于 P0-D；任一单窗需 Q90 结论落地后 lead 批准。C box>1、f00/f10 精确语义仍未解；D1–D9 待决。
+- **验证（主机/离线；临时只读 symlink 指向主仓 artifacts/tools/mlvenv/fsr4 tests，跑后仅删 symlink，git status 干净）**：P0-B 38/38；W4b-lite 39/39；guard 214/214（0 fail/0 err）；P0-B emit/check strict PASS waived=18、`--no-waiver` FAIL18；W4b-lite strict PASS waived=12、`--no-waiver` FAIL12；runner --check PASS（P0-B/W4b-lite）；runner --dry-run 仅打印计划（无 adb/su）；QA 30/30 PASS（FAILS=[]，real 38.4s）；`git diff --check` 通过。
+- **文档/SDK**：根+SDK README/CHANGELOG/final-report/release-notes/acceptance/status 同步 R132+Q90 暂缓注记；镜像 6 篇新笔记 + P0-B/W4b-lite 工具/测试/guard；新增 `notes/xmnpu-p3-sdk-sync-20261229-r132.md`（根+SDK）。未改 AGENTS/roadmap/.gitignore/验收判定/阈值/默认行为。未触设备/未 push。
+
 ## §185 Round 131（2026-12-29）：Q82–Q87 发布卫生/手册/SDK 镜像审计集成 + 2 篇 notes 漂移修复（worktree 本地，host-only）
 
 - **基线/分支**：main `96e31f1`（R130）；工作树 `.worktrees/ice_batch_r131` / 分支 `ice/batch-r131`。本批待 ff-only 入 main，R131 hash 待本批提交后确定。

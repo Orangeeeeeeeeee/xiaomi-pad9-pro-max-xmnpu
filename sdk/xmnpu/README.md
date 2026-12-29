@@ -12,6 +12,11 @@
 
 
 
+## 近期更新（2026-12-29 Round 132 Q88/Q89 静态解码 + P0-B/W4b-lite 离线实现/评审集成，host-only）
+
+- **R132（worktree `.worktrees/ice_batch_r132` / `ice/batch-r132`，基线 main `b79b873` = R131；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q88/Q89（`505f8d7`→`593bc3e`、`ea5fb7c`→`a68c882`）+ P0-B 离线实现/beam 评审（`e6aa867`→`da970ab`、`a3bae01`→`8da8ff8`）+ W4b-lite 离线实现/beam 评审（`97b3b39`→`36685f1`、`0566b9d`→`692eab2`）；guard 冲突合并保留两套合同及全部旧合同/waiver/SHA。
+- **事实/边界（Q90 暂缓注记）**：Q90（`2be7ad2`，未入本批）将 Q89“窗口字低32=基址”降为[待证/推断]，并提示 P0-B C box2 `0x1000>0x800`（窗 size 0x800 时）溢出风险、W4b-lite B 窗需同语义重审。**P0-B/W4b-lite 离线实现/评审批复完成，但设备窗暂缓、未批准；未触设备、不宣称 PASS/设备验证；离线 plan/工件不作生产/验收依据**（历史评审原文不改）。P0-B 先于 P0-D；任一单窗需 Q90 结论落地后 lead 批准。D1–D9 待决；不宣称 M2/v1.0 达成。未触设备/未 push。
+
 ## 近期更新（2026-12-29 Round 131 Q82–Q87 发布卫生/手册/SDK 镜像审计集成，host-only）
 
 - **R131（worktree `.worktrees/ice_batch_r131` / `ice/batch-r131`，基线 main `96e31f1` = R130；本批待 ff-only 入 main，hash 待本批提交后确定）**：按序集成 Q82–Q87（Q82 发布卫生审计、Q83 掩码+4 篇 SDK notes 漂移修复、Q84 发布手册、Q85 SDK tools 镜像审计、Q86 手册实跑校验、Q87 手册更新）；另加独立提交修复 2 篇剩余 notes 漂移（`xmnpu-p1-sdk-sync-20261225-layernorm.md`、`xmnpu-p1-sdk-sync-20261225-negabs-layouts.md`，root↔SDK 同字节）。六篇 Q82–Q87 笔记入 root notes 与 `sdk/xmnpu/notes/`；新增 `notes/xmnpu-p3-sdk-sync-20261229-r131.md`（根+SDK）。
